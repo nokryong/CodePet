@@ -1,0 +1,39 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { fileURLToPath } = require("node:url");
+const { listPetAssets } = require("../src/pet-assets");
+const { chatPetSprites, updateChatPetKeys } = require("../src/chat/chat-pets");
+
+test("CLI assignments update independently, accept registered pets, and clear explicitly", () => {
+  const pets = [{ key: "builtin" }, { key: "codex:등록된 펫" }];
+  const saved = { codex: "unavailable", agy: "builtin", grok: "builtin" };
+  const updates = { agy: "codex:등록된 펫", grok: "", claude: "unknown", unknownProvider: "builtin" };
+  assert.deepEqual(updateChatPetKeys(saved, updates, pets), { codex: "unavailable", agy: "codex:등록된 펫" });
+  assert.deepEqual(saved, { codex: "unavailable", agy: "builtin", grok: "builtin" });
+});
+
+test("chat resolves only current files from the desktop pet inventory", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-chat-pets-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const builtin = { filePath: path.join(root, "builtin.webp"), spriteVersionNumber: 2 };
+  const codexPetsDir = path.join(root, "pets");
+  const registered = path.join(codexPetsDir, "시험 #1", "spritesheet.webp");
+  fs.mkdirSync(path.dirname(registered), { recursive: true });
+  fs.writeFileSync(registered, "");
+  fs.writeFileSync(builtin.filePath, "");
+  const pets = listPetAssets({ baseDir: root, codexPetsDir, builtin });
+  const keys = { codex: "builtin", agy: "codex:시험 #1", claude: "custom" };
+  assert.deepEqual(chatPetSprites(undefined, pets), {});
+  const sprites = chatPetSprites(keys, pets);
+  assert.deepEqual(Object.keys(sprites), ["codex", "agy"]);
+  assert.equal(fileURLToPath(sprites.codex.url), builtin.filePath);
+  assert.equal(fileURLToPath(sprites.agy.url), registered);
+  assert.equal(sprites.codex.spriteVersionNumber, 2);
+  fs.writeFileSync(registered, "replacement");
+  assert.notEqual(chatPetSprites(keys, pets).agy.url, sprites.agy.url);
+  fs.unlinkSync(registered);
+  assert.deepEqual(chatPetSprites(keys, pets), { codex: sprites.codex });
+});

@@ -1,4 +1,4 @@
-/* global chatMarkdown, chatClipboard */
+/* global chatMarkdown, chatClipboard, CodePetSpriteLayout */
 const chatScroll = document.getElementById("chat-scroll");
 const messageList = document.getElementById("message-list");
 const typingRow = document.getElementById("typing-row");
@@ -60,6 +60,8 @@ let activeSessionId = null;
 let sessionMeta = null;
 let providersLoading = false;
 let agents = [];
+let chatPetSprites = {};
+const petAvatarImages = new Map();
 let pendingAttachments = [];
 const approvalQueue = [];
 let activeApproval = null;
@@ -275,6 +277,12 @@ function applyAppearance(appearance) {
   const size = Number(appearance?.fontSize);
   root.style.setProperty("--chat-font-size", `${size >= 10 && size <= 20 ? Math.round(size) : 12}px`);
   root.classList.toggle("work-mode", Boolean(appearance?.workMode));
+  const sprites = appearance?.chatPetSprites || {};
+  if (JSON.stringify(sprites) !== JSON.stringify(chatPetSprites)) {
+    chatPetSprites = sprites;
+    petAvatarImages.clear();
+    for (const avatar of document.querySelectorAll("[data-pet-provider]")) updateAgentAvatarPet(avatar);
+  }
 }
 
 function agentById(id) {
@@ -382,22 +390,69 @@ function closeDoctor() {
   localStorage.setItem(DOCTOR_SEEN_KEY, "true");
 }
 
-function makeAgentAvatar(agent, className = "avatar") {
-  const visual = AGENT_VISUALS[agent?.providerId || agent?.id];
-  const avatar = document.createElement("span");
-  avatar.className = className;
-  avatar.dataset.initial = (agent?.name || agent?.id || "?").slice(0, 1).toUpperCase();
-  avatar.style.setProperty("--agent-color", agent?.color || "#52525b");
-  avatar.style.setProperty("--agent-bg", visual?.background || agent?.color || "#e4e4e7");
-  if (visual) {
+async function extractPetAvatar({ url, spriteVersionNumber }) {
+  const sprite = new Image();
+  sprite.src = url;
+  await sprite.decode();
+  const { naturalWidth: width, naturalHeight: height } = sprite;
+  const { SPRITE_COLS, detectSpriteRows } = CodePetSpriteLayout;
+  const rows = detectSpriteRows({ width, height, spriteVersionNumber });
+  if (!width || !height || width % SPRITE_COLS || height % rows) return null;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 96;
+  canvas.height = 104;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(sprite, 0, 0, width / SPRITE_COLS, height / rows, 0, 0, canvas.width, canvas.height);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return data.some((value, index) => index % 4 === 3 && value > 0) ? canvas.toDataURL() : null;
+}
+
+function setAgentAvatarImage(avatar, src) {
+  avatar.replaceChildren();
+  if (src) {
     const image = document.createElement("img");
-    image.src = visual.src;
-    image.alt = `${agent.name} 프로필`;
+    image.src = src;
+    image.alt = `${avatar.dataset.profileName} 프로필`;
     image.draggable = false;
     avatar.append(image);
   } else {
-    avatar.textContent = (agent?.name || agent?.id || "?").slice(0, 1).toUpperCase();
+    avatar.textContent = avatar.dataset.initial;
   }
+}
+
+function updateAgentAvatarPet(avatar) {
+  const providerId = avatar.dataset.petProvider;
+  const visual = Object.hasOwn(AGENT_VISUALS, providerId) ? AGENT_VISUALS[providerId] : null;
+  avatar.style.setProperty("--agent-bg", visual?.background || avatar.style.getPropertyValue("--agent-color"));
+  avatar.classList.remove("has-pet-avatar");
+  setAgentAvatarImage(avatar, visual?.src);
+  const sprite = chatPetSprites[providerId];
+  if (!sprite?.url) return;
+  if (!petAvatarImages.has(sprite.url)) {
+    petAvatarImages.set(sprite.url, extractPetAvatar(sprite).catch(() => null));
+  }
+  petAvatarImages.get(sprite.url).then((src) => {
+    if (!src || avatar.dataset.petProvider !== providerId || chatPetSprites[providerId] !== sprite) return;
+    avatar.classList.add("has-pet-avatar");
+    setAgentAvatarImage(avatar, src);
+  });
+}
+
+function makeAgentAvatar(agent, className = "avatar") {
+  const avatar = document.createElement("span");
+  avatar.className = className;
+  avatar.dataset.petProvider = agent.providerId || agent.id;
+  avatar.dataset.profileName = agent.name || agent.id || "?";
+  avatar.dataset.initial = avatar.dataset.profileName.slice(0, 1).toUpperCase();
+  avatar.style.setProperty("--agent-color", agent.color || "#52525b");
+  updateAgentAvatarPet(avatar);
+  return avatar;
+}
+
+function makeStatusAgentAvatar(agent) {
+  const avatar = makeAgentAvatar(agent, "agent-avatar status-avatar");
+  avatar.setAttribute("aria-hidden", "true");
   return avatar;
 }
 
@@ -986,6 +1041,15 @@ function openAgentPopover(anchor, agentId) {
       await configureAgent(agentId, { autoApprove: autoApproveToggle.checked });
     });
     root.append(makeField("도구 자동 승인", autoApproveToggle));
+    const petSettings = document.createElement("button");
+    petSettings.type = "button";
+    petSettings.className = "button";
+    petSettings.textContent = "CLI별 채팅 펫 설정";
+    petSettings.addEventListener("click", () => {
+      closePopover();
+      window.chatApi.openPetSettings();
+    });
+    root.append(petSettings);
     if (config.profileKey) {
       const remove = document.createElement("button");
       remove.type = "button";
@@ -1430,11 +1494,19 @@ function refreshMessageLabels() {
     const data = messageLabelData.get(label);
     if (!data) continue;
     renderMessageLabel(label, data.message, data.live);
-    const name = agentById(data.message.author)?.name || data.message.agentMeta?.name || data.message.author;
+    const { author, agentMeta } = data.message;
+    const agent = agentById(author);
+    const name = agent?.name || agentMeta?.name || author;
     const item = label.closest(".message");
     const avatar = item.querySelector(".avatar");
     if (avatar) {
+      avatar.dataset.profileName = name;
       avatar.dataset.initial = name.slice(0, 1).toUpperCase();
+      const providerId = agentMeta?.providerId || agent?.providerId || author;
+      if (avatar.dataset.petProvider !== providerId) {
+        avatar.dataset.petProvider = providerId;
+        updateAgentAvatarPet(avatar);
+      }
       const image = avatar.querySelector("img");
       if (image) image.alt = `${name} 프로필`;
       else avatar.textContent = avatar.dataset.initial;
@@ -1596,7 +1668,8 @@ function renderMessage(message) {
   body.append(meta, bubble);
 
   if (!isUser) {
-    const avatar = makeAgentAvatar(agent || { id: message.author, providerId: message.agentMeta?.providerId, name, color });
+    const providerId = message.agentMeta?.providerId || agent?.providerId;
+    const avatar = makeAgentAvatar({ id: message.author, providerId, name, color });
     item.append(avatar, body);
   } else {
     item.append(body);
@@ -1734,7 +1807,7 @@ function handleRunEvent(payload) {
     meta.className = "meta";
     const nameEl = document.createElement("span");
     nameEl.className = "name";
-    const liveMessage = { author: agentId, agentMeta: { model: agent?.model, effort: agent?.effort } };
+    const liveMessage = { author: agentId, agentMeta: { providerId: agent?.providerId, model: agent?.model, effort: agent?.effort } };
     messageLabelData.set(nameEl, { message: liveMessage, live: true });
     renderMessageLabel(nameEl, liveMessage, true);
     meta.append(nameEl);
@@ -1790,7 +1863,7 @@ function renderTyping() {
     const dots = document.createElement("span");
     dots.className = "dots";
     dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
-    pill.append(dots, document.createTextNode(`${agent.name} 입력 중`));
+    pill.append(makeStatusAgentAvatar(agent), dots, document.createTextNode(`${agent.name} 입력 중`));
     typingRow.append(pill);
   }
   renderAgents();
@@ -1834,8 +1907,9 @@ function renderTurnQueue() {
   if (turnState.current) {
     const currentIds = turnState.currentAgents.length ? turnState.currentAgents : [turnState.current];
     const label = currentIds.map((id) => agentById(id)?.name || `@${id}`).join(", ");
+    const avatars = currentIds.map(agentById).filter(Boolean).map(makeStatusAgentAvatar);
     turnCurrent.style.setProperty("--turn-agent-color", currentAgent?.color || "#52525b");
-    turnCurrent.append(makeTurnAgentDot(currentAgent), document.createTextNode(`${label} 작업 중`));
+    turnCurrent.append(...avatars, makeTurnAgentDot(currentAgent), document.createTextNode(`${label} 작업 중`));
   }
 
   turnQueueList.textContent = "";
@@ -1864,6 +1938,7 @@ function renderTurnQueue() {
       if (!result) cancel.disabled = false;
     });
 
+    if (agent) chip.append(makeStatusAgentAvatar(agent));
     chip.append(makeTurnAgentDot(agent), document.createTextNode(agentLabel), cancel);
     turnQueueList.append(chip);
   }

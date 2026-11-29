@@ -661,7 +661,7 @@ function createChatFeature(options) {
     return {
       // 저장소 문제는 하드 실패가 아니라 경고 배너로 전달합니다.
       error: storeError || null,
-      appearance: options.getAppearance?.(),
+      appearance: options.getChatAppearance?.() ?? options.getAppearance?.(),
       providers: toPublicProviders(records),
       providersLoading: Boolean(providerRefresh),
       diagnostics: toDiagnostics(records),
@@ -1114,6 +1114,7 @@ function createChatFeature(options) {
     ipcMain.on("chat:open-settings", () => {
       if (typeof openSettings === "function") openSettings();
     });
+    ipcMain.on("chat:open-pet-settings", () => options.openChatPetSettings?.());
     ipcMain.on("chat:minimize", () => {
       if (chatWindow && !chatWindow.isDestroyed()) chatWindow.minimize();
     });
