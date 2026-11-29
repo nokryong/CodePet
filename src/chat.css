@@ -649,6 +649,24 @@ button.agent-chip:hover,
   height: 34px;
 }
 
+.agent-avatar.has-pet-avatar img,
+.popover-avatar.has-pet-avatar img,
+.message .avatar.has-pet-avatar img {
+  object-fit: contain;
+  transform: none;
+}
+
+.agent-avatar.status-avatar {
+  width: 17px;
+  height: 17px;
+}
+
+.status-avatar:not(.has-pet-avatar),
+.work-mode .status-avatar,
+:root:not(.work-mode) :is(.turn-current, .turn-queue-chip):has(> .status-avatar.has-pet-avatar) > .turn-agent-dot {
+  display: none;
+}
+
 @keyframes soft-pulse {
   50% {
     opacity: 0.45;

@@ -524,7 +524,9 @@ function createChatFeature(options) {
 
   function buildRoomAgents(meta) {
     const discovered = participantProviders(meta);
-    return roomAgentsFromCapabilities(discovered, meta?.agents || {}, meta?.permissionMode || "chat");
+    return roomAgentsFromCapabilities(
+      discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {}
+    );
   }
 
   function getRoom(sessionId) {
@@ -616,6 +618,10 @@ function createChatFeature(options) {
     if (meta) room.setMeta({ permissionMode: meta.permissionMode || "chat" });
   }
 
+  function refreshAgentIdentities() {
+    for (const sessionId of rooms.keys()) refreshRoomAgents(sessionId);
+  }
+
   function sessionState(sessionId) {
     const room = getRoom(sessionId);
     const meta = store?.readMeta(sessionId);
@@ -661,7 +667,7 @@ function createChatFeature(options) {
     return {
       // 저장소 문제는 하드 실패가 아니라 경고 배너로 전달합니다.
       error: storeError || null,
-      appearance: options.getAppearance?.(),
+      appearance: options.getChatAppearance?.() ?? options.getAppearance?.(),
       providers: toPublicProviders(records),
       providersLoading: Boolean(providerRefresh),
       diagnostics: toDiagnostics(records),
@@ -1114,6 +1120,7 @@ function createChatFeature(options) {
     ipcMain.on("chat:open-settings", () => {
       if (typeof openSettings === "function") openSettings();
     });
+    ipcMain.on("chat:open-pet-settings", () => options.openChatPetSettings?.());
     ipcMain.on("chat:minimize", () => {
       if (chatWindow && !chatWindow.isDestroyed()) chatWindow.minimize();
     });
@@ -1235,7 +1242,7 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAgentIdentities, shutdown };
 }
 
 module.exports = {

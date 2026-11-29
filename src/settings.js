@@ -106,14 +106,17 @@ function applyAppearance(appearance, fontFamily = appearance?.fontFamily || "") 
   }
 }
 
+function hideError() {
+  clearTimeout(toastTimer);
+  toastElement.hidden = true;
+  toastElement.textContent = "";
+}
+
 function showError(message) {
   clearTimeout(toastTimer);
   toastElement.textContent = String(message || "오류가 발생했습니다.");
   toastElement.hidden = false;
-  toastTimer = setTimeout(() => {
-    toastElement.hidden = true;
-    toastElement.textContent = "";
-  }, 4500);
+  toastTimer = setTimeout(hideError, 4500);
 }
 
 function responseError(response, fallback) {
@@ -217,6 +220,48 @@ async function loadFonts() {
   if (state) renderFonts();
 }
 
+function renderChatDefaults() {
+  function field(text, control) {
+    const label = createElement("label", "control-field");
+    label.append(createElement("span", "", text), control);
+    return label;
+  }
+  const groups = (state.chatPetProviders || []).map(({ id, name }) => {
+    const group = createElement("fieldset", "chat-defaults-provider");
+    group.dataset.chatProvider = id;
+    const identity = state.chatAgentDefaults?.[id] || {};
+    const nameInput = createElement("input");
+    nameInput.type = "text";
+    nameInput.name = "name";
+    nameInput.maxLength = 40;
+    nameInput.placeholder = name;
+    nameInput.defaultValue = identity.name || "";
+    const mentionInput = createElement("input");
+    mentionInput.type = "text";
+    mentionInput.name = "mention";
+    mentionInput.maxLength = 41;
+    mentionInput.spellcheck = false;
+    mentionInput.placeholder = `@${id}`;
+    mentionInput.defaultValue = identity.mention || "";
+
+    const select = createElement("select");
+    select.dataset.chatPetProvider = id;
+    const options = [new Option("기본 프로필", ""), ...state.pets.map(({ key, label }) => new Option(label, key))];
+    const saved = state.chatPetKeys?.[id];
+    const selected = state.pets.some((pet) => pet.key === saved) ? saved : "";
+    replaceOptions(select, options, selected);
+    select.dataset.savedValue = selected;
+    group.append(
+      createElement("legend", "", name),
+      field("표시 이름", nameInput),
+      field("호출명 (@)", mentionInput),
+      field("채팅 펫", select)
+    );
+    return group;
+  });
+  $("#chat-pets").replaceChildren(...groups);
+}
+
 function renderGeneral({ resetAppearance = false } = {}) {
   if (!state) return;
   if (resetAppearance) {
@@ -228,6 +273,7 @@ function renderGeneral({ resetAppearance = false } = {}) {
     state.pets.map((pet) => new Option(pet.label, pet.key)),
     state.petKey
   );
+  renderChatDefaults();
   $("#bubble-mode").value = state.activityBubbleMode;
   $("#autostart").checked = state.autoStart;
   $("#work-mode").checked = Boolean(state.appearance.workMode);
@@ -465,7 +511,7 @@ async function runAccountAction(input, sourceButton) {
   }
 }
 
-function activateSection(button, { focus = false } = {}) {
+function activateSection(button, { focus = false, scroll = true } = {}) {
   const sectionId = button.dataset.section;
   for (const navButton of document.querySelectorAll(".nav-item")) {
     const active = navButton === button;
@@ -480,7 +526,7 @@ function activateSection(button, { focus = false } = {}) {
   }
   $("#section-label").textContent = button.dataset.label;
   if (focus) button.focus();
-  $(".workspace").scrollTo({ top: 0, behavior: "smooth" });
+  if (scroll) $(".workspace").scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function registerNavigation() {
@@ -506,8 +552,14 @@ function registerNavigation() {
     });
   });
   api.onNavigate((section) => {
-    const target = buttons.find((button) => button.dataset.section === section);
-    if (target) activateSection(target);
+    const chatPets = section === "chat-pets";
+    const target = buttons.find((button) => button.dataset.section === (chatPets ? "general" : section));
+    if (target) activateSection(target, { scroll: !chatPets });
+    if (chatPets) {
+      const heading = $("#chat-pets-title");
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start" });
+    }
   });
 }
 
@@ -534,20 +586,34 @@ function registerAppearanceControls() {
     updateFontPreview();
   });
   $("#save").addEventListener("click", async (event) => {
+    if (!state) return;
     const button = event.currentTarget;
     setButtonBusy(button, true, "적용 중…");
     try {
+      const petKey = $("#pet").value;
+      const chatPetChanges = [...document.querySelectorAll("[data-chat-pet-provider]")]
+        .filter((select) => select.value !== select.dataset.savedValue)
+        .map((select) => [select.dataset.chatPetProvider, select.value]);
+      const identityChanges = [...document.querySelectorAll("[data-chat-provider]")].flatMap((group) => {
+        const fields = [...group.querySelectorAll("input")]
+          .filter((input) => input.value !== input.defaultValue)
+          .map((input) => [input.name, input.value]);
+        return fields.length ? [[group.dataset.chatProvider, Object.fromEntries(fields)]] : [];
+      });
       const response = await api.save({
         fontFamily: selectedFont || null,
         fontSize: selectedFontSize,
         workMode: $("#work-mode").checked,
-        petKey: $("#pet").value,
+        ...(petKey !== state.petKey ? { petKey } : {}),
+        ...(chatPetChanges.length ? { chatPetKeys: Object.fromEntries(chatPetChanges) } : {}),
+        ...(identityChanges.length ? { chatAgentDefaults: Object.fromEntries(identityChanges) } : {}),
         activityBubbleMode: $("#bubble-mode").value,
         autoStart: $("#autostart").checked,
         bubbleBgColor: $("#bubble-bg-color").value.trim() || null,
         bubbleTextColor: $("#bubble-text-color").value.trim() || null,
       });
       if (!response?.ok) throw new Error(responseError(response, "설정을 적용하지 못했습니다."));
+      hideError();
       state = response.data;
       renderAll({ resetAppearance: true });
       applyAppearance(state.appearance, selectedFont);

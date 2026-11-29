@@ -113,6 +113,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   onMaximizedState: (handler) => subscribe("chat:maximized-state", handler),
 
   openSettings: () => ipcRenderer.send("chat:open-settings"),
+  openPetSettings: () => ipcRenderer.send("chat:open-pet-settings"),
   minimize: () => ipcRenderer.send("chat:minimize"),
   maximize: () => ipcRenderer.send("chat:maximize"),
   close: () => ipcRenderer.send("chat:close"),
