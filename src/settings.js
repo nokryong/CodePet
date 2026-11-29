@@ -106,14 +106,17 @@ function applyAppearance(appearance, fontFamily = appearance?.fontFamily || "") 
   }
 }
 
+function hideError() {
+  clearTimeout(toastTimer);
+  toastElement.hidden = true;
+  toastElement.textContent = "";
+}
+
 function showError(message) {
   clearTimeout(toastTimer);
   toastElement.textContent = String(message || "오류가 발생했습니다.");
   toastElement.hidden = false;
-  toastTimer = setTimeout(() => {
-    toastElement.hidden = true;
-    toastElement.textContent = "";
-  }, 4500);
+  toastTimer = setTimeout(hideError, 4500);
 }
 
 function responseError(response, fallback) {
@@ -217,9 +220,30 @@ async function loadFonts() {
   if (state) renderFonts();
 }
 
-function renderChatPetSettings() {
-  const fields = (state.chatPetProviders || []).map(({ id, name }) => {
+function renderChatDefaults() {
+  function field(text, control) {
     const label = createElement("label", "control-field");
+    label.append(createElement("span", "", text), control);
+    return label;
+  }
+  const groups = (state.chatPetProviders || []).map(({ id, name }) => {
+    const group = createElement("fieldset", "chat-defaults-provider");
+    group.dataset.chatProvider = id;
+    const identity = state.chatAgentDefaults?.[id] || {};
+    const nameInput = createElement("input");
+    nameInput.type = "text";
+    nameInput.name = "name";
+    nameInput.maxLength = 40;
+    nameInput.placeholder = name;
+    nameInput.defaultValue = identity.name || "";
+    const mentionInput = createElement("input");
+    mentionInput.type = "text";
+    mentionInput.name = "mention";
+    mentionInput.maxLength = 41;
+    mentionInput.spellcheck = false;
+    mentionInput.placeholder = `@${id}`;
+    mentionInput.defaultValue = identity.mention || "";
+
     const select = createElement("select");
     select.dataset.chatPetProvider = id;
     const options = [new Option("기본 프로필", ""), ...state.pets.map(({ key, label }) => new Option(label, key))];
@@ -227,10 +251,15 @@ function renderChatPetSettings() {
     const selected = state.pets.some((pet) => pet.key === saved) ? saved : "";
     replaceOptions(select, options, selected);
     select.dataset.savedValue = selected;
-    label.append(createElement("span", "", name), select);
-    return label;
+    group.append(
+      createElement("legend", "", name),
+      field("표시 이름", nameInput),
+      field("호출명 (@)", mentionInput),
+      field("채팅 펫", select)
+    );
+    return group;
   });
-  $("#chat-pets").replaceChildren(...fields);
+  $("#chat-pets").replaceChildren(...groups);
 }
 
 function renderGeneral({ resetAppearance = false } = {}) {
@@ -244,7 +273,7 @@ function renderGeneral({ resetAppearance = false } = {}) {
     state.pets.map((pet) => new Option(pet.label, pet.key)),
     state.petKey
   );
-  renderChatPetSettings();
+  renderChatDefaults();
   $("#bubble-mode").value = state.activityBubbleMode;
   $("#autostart").checked = state.autoStart;
   $("#work-mode").checked = Boolean(state.appearance.workMode);
@@ -565,18 +594,26 @@ function registerAppearanceControls() {
       const chatPetChanges = [...document.querySelectorAll("[data-chat-pet-provider]")]
         .filter((select) => select.value !== select.dataset.savedValue)
         .map((select) => [select.dataset.chatPetProvider, select.value]);
+      const identityChanges = [...document.querySelectorAll("[data-chat-provider]")].flatMap((group) => {
+        const fields = [...group.querySelectorAll("input")]
+          .filter((input) => input.value !== input.defaultValue)
+          .map((input) => [input.name, input.value]);
+        return fields.length ? [[group.dataset.chatProvider, Object.fromEntries(fields)]] : [];
+      });
       const response = await api.save({
         fontFamily: selectedFont || null,
         fontSize: selectedFontSize,
         workMode: $("#work-mode").checked,
         ...(petKey !== state.petKey ? { petKey } : {}),
         ...(chatPetChanges.length ? { chatPetKeys: Object.fromEntries(chatPetChanges) } : {}),
+        ...(identityChanges.length ? { chatAgentDefaults: Object.fromEntries(identityChanges) } : {}),
         activityBubbleMode: $("#bubble-mode").value,
         autoStart: $("#autostart").checked,
         bubbleBgColor: $("#bubble-bg-color").value.trim() || null,
         bubbleTextColor: $("#bubble-text-color").value.trim() || null,
       });
       if (!response?.ok) throw new Error(responseError(response, "설정을 적용하지 못했습니다."));
+      hideError();
       state = response.data;
       renderAll({ resetAppearance: true });
       applyAppearance(state.appearance, selectedFont);

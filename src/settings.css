@@ -622,6 +622,39 @@ input[type="text"]::placeholder {
   padding-right: 24px;
 }
 
+.chat-defaults-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chat-defaults-provider {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 14px;
+  min-inline-size: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.chat-defaults-provider legend {
+  padding: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.chat-defaults-provider input[type="text"] {
+  font: inherit;
+  font-size: 13px;
+}
+
+@media (max-width: 540px) {
+  .chat-defaults-provider {
+    grid-template-columns: 1fr;
+  }
+}
+
 .switch-row {
   position: relative;
   min-width: 0;

@@ -524,7 +524,9 @@ function createChatFeature(options) {
 
   function buildRoomAgents(meta) {
     const discovered = participantProviders(meta);
-    return roomAgentsFromCapabilities(discovered, meta?.agents || {}, meta?.permissionMode || "chat");
+    return roomAgentsFromCapabilities(
+      discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {}
+    );
   }
 
   function getRoom(sessionId) {
@@ -614,6 +616,10 @@ function createChatFeature(options) {
     const meta = store.readMeta(sessionId);
     room.setAgents(buildRoomAgents(meta));
     if (meta) room.setMeta({ permissionMode: meta.permissionMode || "chat" });
+  }
+
+  function refreshAgentIdentities() {
+    for (const sessionId of rooms.keys()) refreshRoomAgents(sessionId);
   }
 
   function sessionState(sessionId) {
@@ -1236,7 +1242,7 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAgentIdentities, shutdown };
 }
 
 module.exports = {

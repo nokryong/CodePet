@@ -1,8 +1,8 @@
 // 채팅방 에이전트 구성 유틸.
 // CLI 탐지/검증은 src/providers/provider-capabilities.js 한 곳에서만 수행하고,
-// 이 모듈은 탐지 결과(capability record)와 세션별 설정을 방 참가자로 합칩니다.
+// 이 모듈은 탐지 결과, CLI별 기본값, 세션별 설정을 방 참가자로 합칩니다.
 
-const { GROUP_ALIASES } = require("./chat-agent-identity");
+const { GROUP_ALIASES, aliasKey } = require("./chat-agent-identity");
 const { selectionError } = require("../providers/provider-model-catalog");
 
 function concreteModelOptions(record) {
@@ -49,10 +49,27 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat") {
   };
 }
 
-function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat") {
-  return (records || []).map((record) =>
+function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat", defaults = {}) {
+  const agents = (records || []).map((record) =>
     roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode)
   );
+  const claimed = new Map(agents.flatMap((agent) => agent.aliases.map((alias) => [aliasKey(alias), agent.id])));
+  for (const agent of agents) {
+    if (agent.id !== agent.providerId) continue;
+    const fallback = defaults[agent.id];
+    if (!fallback) continue;
+    const override = sessionAgents[agent.id];
+    if (!override?.name && fallback.name) agent.name = fallback.name;
+    if (!override?.mention && fallback.mention) {
+      const key = aliasKey(fallback.mention);
+      const owner = claimed.get(key);
+      if (owner && owner !== agent.id) continue;
+      claimed.set(key, agent.id);
+      agent.mention = fallback.mention;
+      agent.aliases = [...new Set([agent.mention, ...agent.aliases])];
+    }
+  }
+  return agents;
 }
 
 module.exports = {

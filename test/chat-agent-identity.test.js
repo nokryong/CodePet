@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { identityPatch, GROUP_ALIASES } = require("../src/chat/chat-agent-identity");
-const { roomAgentFromCapability } = require("../src/chat/chat-agents");
+const { identityPatch, updateDefaultIdentities, GROUP_ALIASES } = require("../src/chat/chat-agent-identity");
+const { roomAgentFromCapability, roomAgentsFromCapabilities } = require("../src/chat/chat-agents");
 const { parseMentions } = require("../src/chat/chat-mention");
 const { tokenizeBlocks } = require("../src/chat-markdown");
 
@@ -35,6 +35,44 @@ test("custom identities retain provider aliases and independent execution settin
   const reset = roomAgentFromCapability(record, { name: "", mention: "" });
   assert.equal(reset.name, "Antigravity");
   assert.equal(reset.mention, "agy");
+});
+
+test("default identities permit swapping aliases and reject reserved and duplicate handles", () => {
+  const providers = [
+    { id: "codex", name: "Codex", aliases: ["codex"] },
+    { id: "agy", name: "Antigravity", aliases: ["agy", "antigravity"] },
+  ];
+  const saved = { codex: { name: "작성 담당", mention: "작성" }, agy: { mention: "검토" } };
+  assert.deepEqual(updateDefaultIdentities(saved, { codex: { mention: " @검토 " }, agy: { mention: "@작성" } }, providers),
+    { codex: { name: "작성 담당", mention: "검토" }, agy: { mention: "작성" } });
+  assert.throws(() => updateDefaultIdentities(saved, { codex: { mention: "검토" } }, providers), /이미 사용 중/);
+  assert.throws(() => updateDefaultIdentities(saved, { codex: { mention: "ANTIGRAVITY" } }, providers), /이미 사용 중/);
+  assert.throws(() => updateDefaultIdentities(saved, { codex: { mention: "모두" } }, providers), /이미 사용 중/);
+  assert.deepEqual(updateDefaultIdentities(saved, { codex: { name: "", mention: "" } }, providers), { agy: { mention: "검토" } });
+  assert.equal(saved.codex.mention, "작성");
+});
+
+test("room overrides and existing aliases take precedence over inherited CLI defaults", () => {
+  const records = [
+    { id: "codex", name: "Codex", aliases: ["codex"] },
+    { id: "agy", name: "Antigravity", aliases: ["agy", "antigravity"] },
+    { id: "codex-2", providerId: "codex", name: "Codex 2", aliases: ["codex-2"] },
+  ];
+  const defaults = { codex: { name: "작성 담당", mention: "작성" }, agy: { name: "검토 담당", mention: "검토" } };
+  const inherited = roomAgentsFromCapabilities(records, {}, "chat", defaults);
+  assert.equal(inherited[0].name, "작성 담당");
+  assert.equal(inherited[2].name, "Codex 2");
+  assert.deepEqual(parseMentions("@작성 @codex @검토 @antigravity @codex-2", inherited), ["codex", "agy", "codex-2"]);
+
+  const overrides = { codex: { name: "", mention: "검토", model: "fixture" }, agy: { name: "이 방의 이름" } };
+  const configured = roomAgentsFromCapabilities(records, overrides, "chat", defaults);
+  assert.equal(configured[0].name, "작성 담당");
+  assert.equal(configured[0].model, "fixture");
+  assert.equal(configured[1].name, "이 방의 이름");
+  assert.equal(configured[1].mention, "agy");
+  assert.deepEqual(parseMentions("@검토 @agy", configured), ["codex", "agy"]);
+  assert.deepEqual(parseMentions("@검토", configured), ["codex"]);
+  assert.equal(overrides.agy.mention, undefined);
 });
 
 test("Korean custom handles use the longest match and preserve particles, groups, and code exclusions", () => {

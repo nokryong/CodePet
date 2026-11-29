@@ -932,8 +932,15 @@ function openAgentPopover(anchor, agentId) {
     identityForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (activeSessionId !== sessionId) return;
+      const patch = {};
+      if (nameInput.value !== agent.name) patch.name = nameInput.value;
+      if (mentionInput.value !== agentMention(agent)) patch.mention = mentionInput.value;
+      if (Object.keys(patch).length === 0) {
+        closePopover();
+        return;
+      }
       saveIdentity.disabled = true;
-      const result = await configureAgent(agentId, { name: nameInput.value, mention: mentionInput.value });
+      const result = await configureAgent(agentId, patch);
       saveIdentity.disabled = false;
       if (result && activeSessionId === sessionId && identityForm.isConnected) closePopover();
     });
@@ -1044,7 +1051,7 @@ function openAgentPopover(anchor, agentId) {
     const petSettings = document.createElement("button");
     petSettings.type = "button";
     petSettings.className = "button";
-    petSettings.textContent = "CLI별 채팅 펫 설정";
+    petSettings.textContent = "CLI별 채팅 기본값 설정";
     petSettings.addEventListener("click", () => {
       closePopover();
       window.chatApi.openPetSettings();
