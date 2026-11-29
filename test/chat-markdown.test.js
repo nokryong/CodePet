@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { tokenizeBlocks, tokenizeInline } = require("../src/chat-markdown");
+const { tokenizeBlocks, tokenizeInline, tokenizePlain } = require("../src/chat-markdown");
+const { parseMentions } = require("../src/chat/chat-mention");
 
 test("문단과 코드 펜스를 분리하고 언어를 보존한다", () => {
   const blocks = tokenizeBlocks("설명입니다.\n\n```js\nconst a = 1;\nconsole.log(a);\n```\n끝.");
@@ -77,11 +78,60 @@ test("인라인 코드 안의 마크다운 표시는 추가 해석하지 않는�
   }]);
 });
 
-test("http 이외 스킴은 링크로 인식하지 않는다", () => {
-  const source = "[위험](javascript:alert(1)) file:///etc/passwd";
+test("지원하지 않는 스킴은 링크로 인식하지 않는다", () => {
+  const source = "[위험](javascript:alert(1)) [네트워크](file://server/share/file.png)";
   const tokens = tokenizeInline(source);
-  assert.ok(tokens.every((token) => token.type !== "link"));
+  assert.ok(tokens.every((token) => token.type === "text"));
   assert.equal(tokens.map((token) => token.text).join(""), source);
+});
+
+test("로컬 링크 제목과 한글, 공백, 괄호, 혼용한 Windows 구분자를 보존한다", () => {
+  const sources = [
+    "[그림](file:///c:/작업%20폴더/image(20261126-123633).png#L10-L20)",
+    String.raw`[그림](<C:\작업 폴더/image(20261126-123633).png>)`,
+    String.raw`[그림](C:/작업 폴더\image(20261126-123633).png)`,
+  ];
+  for (const source of sources) {
+    assert.deepEqual(tokenizeInline(source), [{
+      type: "local-link", text: "그림", path: String.raw`C:\작업 폴더\image(20261126-123633).png`,
+    }]);
+  }
+  assert.deepEqual(tokenizeInline("[문서](/tmp/테스트 (2).txt)"), [{
+    type: "local-link", text: "문서", path: "/tmp/테스트 (2).txt",
+  }]);
+});
+
+test("꺾쇠와 일반 file URL은 클릭 가능하며 인코딩 경로를 한 번만 디코딩한다", () => {
+  const tokens = tokenizeInline("(file:///C:/%ED%95%9C%EA%B8%80/file(1)%2520.png#L3), <C:/report folder/index.html>");
+  assert.deepEqual(tokens.filter((token) => token.type === "local-link").map((token) => token.path), [
+    String.raw`C:\한글\file(1)%20.png`, String.raw`C:\report folder\index.html`,
+  ]);
+  assert.equal(tokens.filter((token) => token.type === "text").map((token) => token.text).join(""), "(), ");
+});
+
+test("인라인 코드와 펜스의 로컬 경로는 링크나 호출로 처리하지 않는다", () => {
+  const link = "[그림](<C:/@agy test/사진.png>)";
+  const source = ["`" + link + "`", "```text", link, "```", link + " @codex"].join("\r\n");
+  const blocks = tokenizeBlocks(source);
+  assert.equal(blocks[0].lines[0][0].type, "code");
+  assert.equal(blocks[1].code, link);
+  assert.equal(blocks[2].lines[0][0].type, "local-link");
+  assert.equal(tokenizePlain(source).filter((token) => token.type === "local-link").length, 1);
+  assert.deepEqual(parseMentions(source, [
+    { id: "codex", aliases: ["codex"] }, { id: "agy", aliases: ["agy"] },
+  ]), ["codex"]);
+});
+
+test("안쪽에 백틱이 있는 인라인 코드와 긴 펜스에도 링크를 만들지 않는다", () => {
+  const link = "[그림](<C:/@agy/사진.png>)";
+  const inline = "``예시 ` " + link + "``";
+  assert.equal(tokenizeInline(inline)[0].type, "code");
+  const source = [inline, "", "````text", "```", link, "````", "~~~", link, "~~~", "@codex"].join("\n");
+  const blocks = tokenizeBlocks(source);
+  assert.equal(blocks[1].code, "```\n" + link);
+  assert.equal(blocks[2].code, link);
+  assert.equal(tokenizePlain(source).some((token) => token.type === "local-link"), false);
+  assert.deepEqual(parseMentions(source, [{ id: "codex", aliases: ["codex"] }, { id: "agy", aliases: ["agy"] }]), ["codex"]);
 });
 
 test("HTML 마크업은 일반 텍스트 토큰으로만 나온다 (XSS 안전)", () => {

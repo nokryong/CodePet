@@ -2,55 +2,135 @@
 // HTML을 만들지 않고 토큰만 반환합니다. 렌더링은 chat.js가 DOM API(textContent)로만 수행하므로
 // 에이전트 출력에 어떤 마크업이 있어도 스크립트/HTML로 해석되지 않습니다.
 // 지원: 문단, 제목, 인용구, 순서/비순서 목록, ``` 코드 펜스(언어 라벨),
-// `인라인 코드`, **굵게**, *기울임*, ~~취소선~~, http(s) 링크, @멘션.
+// `인라인 코드`, **굵게**, *기울임*, ~~취소선~~, http(s)·로컬 링크, @멘션.
 (function attachChatMarkdown(global) {
-  const FENCE_OPEN = /^```([A-Za-z0-9_+-]*)\s*$/;
+  const { parseLocalLinkTarget } = typeof module !== "undefined" && module.exports
+    ? require("./chat-local-path")
+    : global.chatLocalPath;
+  const FENCE_OPEN = /^(`{3,}|~{3,})([A-Za-z0-9_+-]*)\s*$/;
+  const FENCE_CLOSE = /^(`{3,}|~{3,})\s*$/;
   const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
   const HEADING = /^(#{1,3})[ \t]+(.+?)\s*$/;
   const QUOTE_LINE = /^\s{0,3}>[ \t]?(.*)$/;
-  const INLINE_PATTERN =
-    /(`[^`\n]+`)|(\[([^\]\n]+)\]\((https?:\/\/[^\s<>"'`()\]]+)\))|(\*\*([^*\n]+)\*\*)|(~~([^~\n]+)~~)|(\*([^*\n]+)\*)|(_([^_\n]+)_)|(https?:\/\/[^\s<>"'`)\]]+)|(@[\p{L}\p{N}_-]+)/gu;
+  const INLINE_CODE = /(?<!`)(?<ticks>`+)(?!`)(?<code>[^\r\n]+?)(?<!`)\k<ticks>(?!`)/g;
+  const INLINE_FORMATS =
+    /\[(?<webLabel>[^\]\n]+)\]\((?<webTarget>https?:\/\/[^\s<>"'`()\]]+)\)|\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:)[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<webUrl>https?:\/\/[^\s<>"'`)\]]+)|(?<mention>@[\p{L}\p{N}_-]+)/u;
+  const INLINE_PATTERN = new RegExp(`${INLINE_CODE.source}|${INLINE_FORMATS.source}`, "giu");
 
-  function tokenizeInline(text) {
+  function openFence(line) {
+    return FENCE_OPEN.exec(line);
+  }
+
+  function closesFence(line, marker) {
+    const candidate = FENCE_CLOSE.exec(line)?.[1];
+    return candidate?.[0] === marker[0] && candidate.length >= marker.length;
+  }
+
+  function closingParenthesis(text, start) {
+    let depth = 0;
+    const limit = Math.min(text.length, start + 32770);
+    for (let i = start; i < limit; i += 1) {
+      const char = text[i];
+      if (char === "\r" || char === "\n") return -1;
+      if (char === "(") depth += 1;
+      if (char === ")") {
+        if (!depth) return i;
+        depth -= 1;
+      }
+    }
+    return -1;
+  }
+
+  function localDestination(source, start) {
+    if (source.slice(start).match(/^[ \t]*</)) {
+      const angle = /^[ \t]*<([^<>\r\n]+)>[ \t]*\)/.exec(source.slice(start));
+      return angle ? { target: angle[1], end: start + angle[0].length } : null;
+    }
+    const close = closingParenthesis(source, start);
+    return close < 0 ? null : { target: source.slice(start, close), end: close + 1 };
+  }
+
+  function scanInline(text, visitLocalLink) {
     const source = String(text || "");
     const tokens = [];
     let lastIndex = 0;
-    for (const match of source.matchAll(INLINE_PATTERN)) {
+    const matcher = new RegExp(INLINE_PATTERN);
+    let match;
+    while ((match = matcher.exec(source))) {
       if (match.index > lastIndex) {
         tokens.push({ type: "text", text: source.slice(lastIndex, match.index) });
       }
-      const [
-        full,
-        code,
-        markdownLink,
-        markdownLinkText,
-        markdownLinkHref,
-        bold,
-        boldText,
-        strike,
-        strikeText,
-        italicAsterisk,
-        italicAsteriskText,
-        italicUnderscore,
-        italicUnderscoreText,
-        link,
-        mention,
-      ] = match;
-      if (code) tokens.push({ type: "code", text: code.slice(1, -1) });
-      else if (markdownLink) {
-        tokens.push({ type: "link", href: markdownLinkHref, text: markdownLinkText });
-      } else if (bold) tokens.push({ type: "bold", text: boldText });
-      else if (strike) tokens.push({ type: "strike", text: strikeText });
-      else if (italicAsterisk) tokens.push({ type: "italic", text: italicAsteriskText });
-      else if (italicUnderscore) tokens.push({ type: "italic", text: italicUnderscoreText });
-      else if (link) tokens.push({ type: "link", href: link, text: link });
+      const {
+        code, webLabel, webTarget, localLabel, angleTarget, bareFile,
+        bold, strike, italicAsterisk, italicUnderscore, webUrl, mention,
+      } = match.groups;
+      if (code) tokens.push({ type: "code", text: code });
+      else if (webTarget) tokens.push({ type: "link", href: webTarget, text: webLabel });
+      else if (localLabel || angleTarget || bareFile) {
+        let target = angleTarget;
+        if (localLabel) {
+          const destination = localDestination(source, matcher.lastIndex);
+          if (destination) {
+            target = destination.target;
+            matcher.lastIndex = destination.end;
+          }
+        } else if (bareFile) {
+          const close = closingParenthesis(bareFile, 0);
+          target = (close < 0 ? bareFile : bareFile.slice(0, close)).replace(/[.,;!]+$/, "");
+          matcher.lastIndex = match.index + target.length;
+        }
+        const path = target && parseLocalLinkTarget(target);
+        if (path) {
+          visitLocalLink?.(match.index, matcher.lastIndex);
+          tokens.push({ type: "local-link", path, text: localLabel || target });
+        } else {
+          tokens.push({ type: "text", text: source.slice(match.index, matcher.lastIndex) });
+        }
+      } else if (bold) tokens.push({ type: "bold", text: bold });
+      else if (strike) tokens.push({ type: "strike", text: strike });
+      else if (italicAsterisk || italicUnderscore) tokens.push({ type: "italic", text: italicAsterisk || italicUnderscore });
+      else if (webUrl) tokens.push({ type: "link", href: webUrl, text: webUrl });
       else if (mention) tokens.push({ type: "mention", text: mention });
-      lastIndex = match.index + full.length;
+      lastIndex = matcher.lastIndex;
     }
     if (lastIndex < source.length) {
       tokens.push({ type: "text", text: source.slice(lastIndex) });
     }
     return tokens;
+  }
+
+  function tokenizeInline(text) {
+    return scanInline(text);
+  }
+
+  function tokenizePlain(text) {
+    let fence = "";
+    return String(text || "").split(/(\r?\n)/).flatMap((line, index) => {
+      if (index % 2) return { type: "text", text: line };
+      const opening = fence ? null : openFence(line);
+      if (opening || fence) {
+        if (opening) fence = opening[1];
+        else if (closesFence(line, fence)) fence = "";
+        return { type: "text", text: line };
+      }
+      return tokenizeInline(line).map((token) =>
+        token.type === "local-link" || token.type === "mention" ? token : { type: "text", text: token.text }
+      );
+    });
+  }
+
+  function maskLocalLinks(source) {
+    let start = 0;
+    const parts = [];
+    scanInline(source, (from, to) => {
+      parts.push(source.slice(start, from), " ".repeat(to - from));
+      start = to;
+    });
+    return start ? parts.join("") + source.slice(start) : source;
+  }
+
+  function maskInlineCode(source) {
+    return source.replace(INLINE_CODE, (match) => " ".repeat(match.length));
   }
 
   function tokenizeBlocks(text) {
@@ -67,13 +147,13 @@
 
     while (index < lines.length) {
       const line = lines[index];
-      const fenceMatch = line.match(FENCE_OPEN);
+      const fenceMatch = openFence(line);
       if (fenceMatch) {
         flushParagraph();
-        const lang = fenceMatch[1] || "";
+        const [, marker, lang] = fenceMatch;
         const codeLines = [];
         index += 1;
-        while (index < lines.length && !/^```\s*$/.test(lines[index])) {
+        while (index < lines.length && !closesFence(lines[index], marker)) {
           codeLines.push(lines[index]);
           index += 1;
         }
@@ -136,7 +216,7 @@
     return blocks;
   }
 
-  const api = { tokenizeBlocks, tokenizeInline };
+  const api = { tokenizeBlocks, tokenizeInline, tokenizePlain, maskInlineCode, maskLocalLinks, openFence, closesFence };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   } else {

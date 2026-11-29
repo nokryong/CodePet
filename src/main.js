@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor } = require("electron");
+const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor, clipboard } = require("electron");
 const { spawn, spawnSync, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -457,7 +457,7 @@ const grokDockerRuntime = new GrokDockerRuntime();
 let chatActivityState = null;
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
-  electron: { ipcMain, dialog, BrowserWindow, shell },
+  electron: { ipcMain, dialog, BrowserWindow, shell, Menu, clipboard },
   onWindowReady: () => sendAppearanceToWindows(),
   getAppearance: () => getAppearancePayload(),
   getChatAppearance: getChatAppearancePayload,
