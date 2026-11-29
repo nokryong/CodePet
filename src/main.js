@@ -72,6 +72,7 @@ const {
   parseGrokModels,
 } = require("./providers/provider-capabilities");
 const { updateChatPetKeys, chatPetSprites } = require("./chat/chat-pets");
+const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { createLiveFeature } = require("./live/live-feature");
 const { buildWindowsCodexLaunchScript } = require("./codex-desktop-launch");
@@ -280,8 +281,10 @@ function writeSettings(patch) {
   const next = { ...current, ...patch };
   try {
     fs.writeFileSync(getSettingsPath(), JSON.stringify(next, null, 2));
+    return true;
   } catch (error) {
     console.warn("[desktop-pet] Failed to save settings.", error.message);
+    return false;
   }
 }
 
@@ -458,6 +461,7 @@ const chatFeature = createChatFeature({
   onWindowReady: () => sendAppearanceToWindows(),
   getAppearance: () => getAppearancePayload(),
   getChatAppearance: getChatAppearancePayload,
+  getDefaultIdentities: () => readSettings().chatAgentDefaults,
   getCodexAccountSwitcher: () => codexAccountSwitcher,
   getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher, grok: grokAccountSwitcher })[provider],
   openSettings: () => openSettingsWindow(),
@@ -3474,6 +3478,15 @@ function registerIpcHandlers() {
     if (next.chatPetKeys && typeof next.chatPetKeys === "object" && !Array.isArray(next.chatPetKeys)) {
       patch.chatPetKeys = updateChatPetKeys(readSettings().chatPetKeys, next.chatPetKeys, listAvailablePets());
     }
+    if (next.chatAgentDefaults && typeof next.chatAgentDefaults === "object" && !Array.isArray(next.chatAgentDefaults)) {
+      try {
+        patch.chatAgentDefaults = updateDefaultIdentities(
+          readSettings().chatAgentDefaults, next.chatAgentDefaults, PROVIDER_DEFS
+        );
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    }
     if (
       typeof next.petKey === "string" &&
       listAvailablePets().some((pet) => pet.key === next.petKey)
@@ -3487,7 +3500,8 @@ function registerIpcHandlers() {
       toggleAutoLaunch();
     }
 
-    writeSettings(patch);
+    if (!writeSettings(patch)) return { ok: false, error: "설정 파일을 저장하지 못했습니다." };
+    if (patch.chatAgentDefaults) chatFeature.refreshAgentIdentities();
     if (patch.workMode === true) hidePetWindowToTray();
     else if (patch.workMode === false && previousSettings.workMode && previousSettings.workModeRestorePet !== false) {
       showPetWindowFromTray();
@@ -3874,6 +3888,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     pets: pets.map((pet) => ({ key: pet.key, label: pet.label })),
     petKey: resolveSelectedPet()?.key || "",
     chatPetKeys: settings.chatPetKeys || {},
+    chatAgentDefaults: settings.chatAgentDefaults || {},
     chatPetProviders: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: isAutoLaunchEnabled(),
