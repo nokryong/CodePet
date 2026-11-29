@@ -66,10 +66,13 @@ const { UsageMonitor } = require("./usage-monitor");
 const { releaseHiddenWindow } = require("./idle-window-release");
 const { createUsageWindows } = require("./usage-windows");
 const {
+  PROVIDER_DEFS,
   cliCandidates,
   parseGrokAuthStatus,
   parseGrokModels,
 } = require("./providers/provider-capabilities");
+const { updateChatPetKeys, chatPetSprites } = require("./chat/chat-pets");
+const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { createLiveFeature } = require("./live/live-feature");
 const { buildWindowsCodexLaunchScript } = require("./codex-desktop-launch");
@@ -278,8 +281,10 @@ function writeSettings(patch) {
   const next = { ...current, ...patch };
   try {
     fs.writeFileSync(getSettingsPath(), JSON.stringify(next, null, 2));
+    return true;
   } catch (error) {
     console.warn("[desktop-pet] Failed to save settings.", error.message);
+    return false;
   }
 }
 
@@ -455,9 +460,12 @@ const chatFeature = createChatFeature({
   electron: { ipcMain, dialog, BrowserWindow, shell },
   onWindowReady: () => sendAppearanceToWindows(),
   getAppearance: () => getAppearancePayload(),
+  getChatAppearance: getChatAppearancePayload,
+  getDefaultIdentities: () => readSettings().chatAgentDefaults,
   getCodexAccountSwitcher: () => codexAccountSwitcher,
   getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher, grok: grokAccountSwitcher })[provider],
   openSettings: () => openSettingsWindow(),
+  openChatPetSettings: () => openSettingsWindow("chat-pets"),
   prepareAgent: ({ agent }) => prepareChatAgent(agent),
   onActivity: (state) => {
     chatActivityState = state || null;
@@ -3467,6 +3475,18 @@ function registerIpcHandlers() {
     if (Object.hasOwn(next, "bubbleTextColor")) {
       patch.bubbleTextColor = typeof next.bubbleTextColor === "string" ? next.bubbleTextColor.trim() : "";
     }
+    if (next.chatPetKeys && typeof next.chatPetKeys === "object" && !Array.isArray(next.chatPetKeys)) {
+      patch.chatPetKeys = updateChatPetKeys(readSettings().chatPetKeys, next.chatPetKeys, listAvailablePets());
+    }
+    if (next.chatAgentDefaults && typeof next.chatAgentDefaults === "object" && !Array.isArray(next.chatAgentDefaults)) {
+      try {
+        patch.chatAgentDefaults = updateDefaultIdentities(
+          readSettings().chatAgentDefaults, next.chatAgentDefaults, PROVIDER_DEFS
+        );
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    }
     if (
       typeof next.petKey === "string" &&
       listAvailablePets().some((pet) => pet.key === next.petKey)
@@ -3480,7 +3500,8 @@ function registerIpcHandlers() {
       toggleAutoLaunch();
     }
 
-    writeSettings(patch);
+    if (!writeSettings(patch)) return { ok: false, error: "설정 파일을 저장하지 못했습니다." };
+    if (patch.chatAgentDefaults) chatFeature.refreshAgentIdentities();
     if (patch.workMode === true) hidePetWindowToTray();
     else if (patch.workMode === false && previousSettings.workMode && previousSettings.workModeRestorePet !== false) {
       showPetWindowFromTray();
@@ -3672,6 +3693,12 @@ function getAppearancePayload() {
   };
 }
 
+function getChatAppearancePayload(appearance = getAppearancePayload()) {
+  const keys = readSettings().chatPetKeys;
+  const sprites = keys && Object.keys(keys).length ? chatPetSprites(keys, listAvailablePets()) : {};
+  return { ...appearance, chatPetSprites: sprites };
+}
+
 function sendAppearanceToWindows() {
   const payload = getAppearancePayload();
   if (petWindow && !petWindow.isDestroyed()) {
@@ -3685,7 +3712,7 @@ function sendAppearanceToWindows() {
   }
   const chatWindow = chatFeature.getWindow();
   if (chatWindow) {
-    chatWindow.webContents.send("appearance:update", payload);
+    chatWindow.webContents.send("appearance:update", getChatAppearancePayload(payload));
   }
   liveFeature.getWindow()?.webContents.send("appearance:update", payload);
 }
@@ -3860,6 +3887,9 @@ async function getSettingsData({ forceUsage = false } = {}) {
     appearance: getAppearancePayload(),
     pets: pets.map((pet) => ({ key: pet.key, label: pet.label })),
     petKey: resolveSelectedPet()?.key || "",
+    chatPetKeys: settings.chatPetKeys || {},
+    chatAgentDefaults: settings.chatAgentDefaults || {},
+    chatPetProviders: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: isAutoLaunchEnabled(),
     providers: [
@@ -3873,7 +3903,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
 }
 
 function openSettingsWindow(section = "general") {
-  const requestedSection = ["general", "accounts", "usage"].includes(section)
+  const requestedSection = ["general", "accounts", "usage", "chat-pets"].includes(section)
     ? section
     : "general";
   if (settingsWindow && !settingsWindow.isDestroyed()) {

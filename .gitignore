@@ -19,6 +19,7 @@
 /.cache/
 /tmp/
 /temp/
+/.temp/
 /tmp_*
 *.log
 *.tmp

@@ -35,4 +35,27 @@ function identityPatch(patch, agentId, agents) {
   return next;
 }
 
-module.exports = { GROUP_ALIASES, agentMention, aliasKey, identityPatch };
+function updateDefaultIdentities(saved, changes, providers) {
+  const defaults = { ...saved };
+  for (const { id, name } of providers) {
+    if (!Object.hasOwn(changes, id)) continue;
+    try {
+      const next = { ...defaults[id], ...identityPatch(changes[id], id, providers) };
+      if (next.name || next.mention) defaults[id] = next;
+      else delete defaults[id];
+    } catch (error) {
+      throw new Error(`${name} · ${error.message}`);
+    }
+  }
+  const used = new Set();
+  for (const { id } of providers) {
+    const mention = defaults[id]?.mention;
+    if (!mention) continue;
+    const key = aliasKey(mention);
+    if (used.has(key)) throw new Error("이미 사용 중인 호출명입니다. CLI마다 다른 호출명을 입력해 주세요.");
+    used.add(key);
+  }
+  return defaults;
+}
+
+module.exports = { GROUP_ALIASES, agentMention, aliasKey, identityPatch, updateDefaultIdentities };
