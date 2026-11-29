@@ -1222,6 +1222,24 @@ permissionSelect.addEventListener("change", async () => {
 });
 
 // --- 메시지 렌더링 (모든 텍스트는 textContent로만 삽입) ---
+function makeLocalLink(token) {
+  const anchor = document.createElement("a");
+  anchor.href = "#";
+  anchor.className = "local-file-link";
+  anchor.textContent = token.text;
+  anchor.title = token.path;
+  anchor.addEventListener("click", (event) => {
+    event.preventDefault();
+    void call(window.chatApi.openLocalLink(token.path));
+  });
+  anchor.addEventListener("auxclick", (event) => event.preventDefault());
+  anchor.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    void call(window.chatApi.showLocalLinkMenu(token.path));
+  });
+  return anchor;
+}
+
 function renderInlineTokens(container, tokens) {
   for (const token of tokens) {
     if (token.type === "code") {
@@ -1241,6 +1259,8 @@ function renderInlineTokens(container, tokens) {
       const deleted = document.createElement("del");
       deleted.textContent = token.text;
       container.append(deleted);
+    } else if (token.type === "local-link") {
+      container.append(makeLocalLink(token));
     } else if (token.type === "link") {
       const anchor = document.createElement("a");
       anchor.href = token.href;
@@ -1330,12 +1350,7 @@ function renderRichText(container, text) {
 }
 
 function renderTextWithMentions(container, text) {
-  renderInlineTokens(
-    container,
-    chatMarkdown.tokenizeInline(text).map((token) =>
-      token.type === "mention" ? token : { type: "text", text: token.text ?? token.href ?? "" }
-    )
-  );
+  renderInlineTokens(container, chatMarkdown.tokenizePlain(text));
 }
 
 function formatBytes(size) {
@@ -2416,6 +2431,7 @@ window.chatApi.onApprovalRequest((payload) => {
   showNextApproval();
 });
 window.chatApi.onAppearance(applyAppearance);
+window.chatApi.onLocalLinkError((error) => flashNotice(error));
 
 // --- 초기화 ---
 (async () => {

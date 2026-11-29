@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { ChatStore, readJsonlTolerant } = require("./chat-store");
 const {
   createCapabilityService,
@@ -33,6 +34,7 @@ const {
 } = require("./chat-attachments");
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
+const { createLocalLinkActions } = require("./chat-local-links");
 
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
@@ -131,7 +133,11 @@ function resolveAgentExecution({
 
 function createChatFeature(options) {
   const { electron, onWindowReady, openSettings } = options;
-  const { ipcMain, dialog, BrowserWindow, shell } = electron;
+  const { ipcMain, dialog, BrowserWindow, shell, Menu, clipboard } = electron;
+  const chatPageUrl = pathToFileURL(path.join(__dirname, "..", "chat.html")).href;
+  const localLinks = createLocalLinkActions({ shell, Menu, clipboard, reportError: (win, error) => {
+    if (!win.isDestroyed()) win.webContents.send("chat:local-link:error", error);
+  } });
 
   let store = null;
   const pendingProcesses = new Set();
@@ -684,14 +690,23 @@ function createChatFeature(options) {
   }
 
   function wrap(handler) {
-    return async (_event, input) => {
+    return async (event, input) => {
       try {
-        const data = await handler(input || {});
+        const data = await handler(input || {}, event);
         return { ok: true, ...(data || {}) };
       } catch (error) {
         return { ok: false, error: error?.message || String(error) };
       }
     };
+  }
+
+  function requireLocalLinkWindow(event) {
+    const win = getWindow();
+    if (!win || event?.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame
+      || event.senderFrame?.url !== chatPageUrl) {
+      throw new Error("채팅창에서만 로컬 링크를 열 수 있습니다.");
+    }
+    return win;
   }
 
   function registerIpcHandlers() {
@@ -725,6 +740,8 @@ function createChatFeature(options) {
         return {};
       })
     );
+    ipcMain.handle("chat:local-link:open", wrap(({ path }, event) => localLinks.open(path, requireLocalLinkWindow(event))));
+    ipcMain.handle("chat:local-link:menu", wrap(({ path }, event) => localLinks.showMenu(path, requireLocalLinkWindow(event))));
 
     ipcMain.handle(
       "chat:sessions:create",
