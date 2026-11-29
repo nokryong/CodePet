@@ -1,5 +1,17 @@
 # Release notes / 릴리즈 노트
 
+## 1.3.5 — 2026-11-29
+
+### 한국어
+
+- 설정의 **CLI별 채팅 기본값**에서 표시 이름, `@호출명`, 채팅용 펫을 각각 지정할 수 있어요. 채팅방에서 직접 정한 이름과 호출명은 우선하며, 데스크톱 펫과 채팅용 펫은 별도로 설정할 수 있습니다.
+- 이 기능은 [@Rockbell7777](https://github.com/Rockbell7777)님이 보내주신 [PR #34](https://github.com/nokryong/CodePet/pull/34)를 반영했습니다. 기여해 주셔서 감사합니다!
+
+### English
+
+- Set a display name, `@mention`, and chat pet per CLI in Settings. Room-specific identities take precedence, and the desktop pet remains a separate setting.
+- This feature was contributed by [@Rockbell7777](https://github.com/Rockbell7777) in [PR #34](https://github.com/nokryong/CodePet/pull/34). Thank you!
+
 ## 1.3.4 — 2026-11-27
 
 ### 한국어
