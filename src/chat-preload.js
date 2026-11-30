@@ -6,6 +6,8 @@ const INVOKE = Object.freeze({
   MESSAGES_HISTORY: "chat:messages:history",
   PROVIDERS_REFRESH: "chat:providers:refresh",
   OPEN_EXTERNAL: "chat:open-external",
+  LOCAL_LINK_OPEN: "chat:local-link:open",
+  LOCAL_LINK_MENU: "chat:local-link:menu",
   SESSIONS_CREATE: "chat:sessions:create",
   SESSIONS_SELECT: "chat:sessions:select",
   SESSIONS_SEARCH: "chat:sessions:search",
@@ -46,6 +48,9 @@ contextBridge.exposeInMainWorld("chatApi", {
   messagesHistory: (sessionId, before) => ipcRenderer.invoke(INVOKE.MESSAGES_HISTORY, { sessionId, before }),
   providersRefresh: () => ipcRenderer.invoke(INVOKE.PROVIDERS_REFRESH),
   openExternal: (url) => ipcRenderer.invoke(INVOKE.OPEN_EXTERNAL, { url }),
+  openLocalLink: (path) => ipcRenderer.invoke(INVOKE.LOCAL_LINK_OPEN, { path }),
+  showLocalLinkMenu: (path) => ipcRenderer.invoke(INVOKE.LOCAL_LINK_MENU, { path }),
+  onLocalLinkError: (handler) => subscribe("chat:local-link:error", handler),
 
   sessionsCreate: () => ipcRenderer.invoke(INVOKE.SESSIONS_CREATE),
   sessionsSelect: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_SELECT, { sessionId }),

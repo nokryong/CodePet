@@ -207,8 +207,10 @@
           <section class="setting-section" aria-labelledby="chat-pets-title">
             <div class="section-title-row">
               <h2 id="chat-pets-title" tabindex="-1">CLI별 채팅 기본값</h2>
+              <button class="text-button" id="refresh-chat-models" type="button">모델 목록 새로고침</button>
             </div>
-            <p class="chat-defaults-note">채팅방에서 따로 지정한 이름과 호출명이 우선합니다. 입력란을 비우면 기본 CLI 이름과 호출명을 사용합니다.</p>
+            <p class="chat-defaults-note">채팅방에서 따로 지정한 이름, 호출명, 모델과 추론 설정이 우선합니다.</p>
+            <p class="chat-defaults-note" id="chat-models-status" role="status" hidden></p>
             <div id="chat-pets"></div>
           </section>
 
@@ -263,6 +265,7 @@
       </main>
     </div>
 
+    <script src="./chat-model-labels.js"></script>
     <script src="./settings.js"></script>
   </body>
 </html>

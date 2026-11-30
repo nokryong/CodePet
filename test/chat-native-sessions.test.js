@@ -50,6 +50,21 @@ test("native links survive restart, isolate participants/rooms/scopes, and rejec
   assert.equal(store.readMeta(room).nativeSessions, undefined);
 });
 
+test("protection matches the original provider and full execution scope only", t => {
+  const store = temporaryStore(t), room = store.createSession({}).id;
+  const nativeId = randomUUID();
+  const oldScope = { providerId: "codex", profileKey: "a", activeKey: "a", home: "home-a", cwd: "project-a",
+    permissionMode: "chat", autoApprove: false, model: "model-a", effort: "high" };
+  const fallback = { ...oldScope, model: "default", effort: "default" };
+  for (const field of ["providerId", "profileKey", "activeKey", "home", "cwd", "permissionMode", "autoApprove"]) {
+    new NativeSessionLink(store, room, "codex", oldScope).observe(nativeId);
+    assert.throws(() => new NativeSessionLink(store, room, "codex", fallback, { protectedScopes: [oldScope] }), /대화 연결을 유지/);
+    const newScope = { ...fallback, [field]: "different" };
+    const protectedScopes = [{ ...oldScope, [field]: "different" }];
+    assert.equal(new NativeSessionLink(store, room, "codex", newScope, { protectedScopes }).cliSessionId, null, field);
+  }
+});
+
 test("incremental context retains all unseen messages and honors a concurrent broadcast snapshot", t => {
   const store = temporaryStore(t), room = store.createSession({}).id;
   const append = (id, authorType = "user", author = "user") => store.appendEvent(room, { kind: "message", message: { id, text: `한글 ${id}`, authorType, author } });
@@ -78,10 +93,10 @@ test("deleted chats cannot be recreated by late session callbacks; corrupt curso
   assert.throws(() => new NativeSessionLink(store, other, "codex", {}), /읽지 못했습니다/);
 });
 
-async function setup(t, providerId, behavior) {
+async function setup(t, providerId, behavior, { modelDefaults, modelOptions } = {}) {
   const store = temporaryStore(t), calls = [];
   const record = { id: providerId, name: providerId, status: "cli", aliases: [providerId], commandPath: "fixture",
-    catalogStatus: "ready", modelOptions: [{ id: "fixture" }], permissions: { chat: { supported: true } } };
+    catalogStatus: "ready", modelOptions: modelOptions || [{ id: "fixture" }], permissions: { chat: { supported: true } } };
   t.mock.method(capabilities, "createCapabilityService", () => ({ defs: [record], getRecord: () => record, discover: async () => [record] }));
   t.mock.method(runner, "runAgentProcess", input => {
     calls.push(input);
@@ -101,7 +116,7 @@ async function setup(t, providerId, behavior) {
   t.after(() => { delete require.cache[modulePath]; });
   const { createChatFeature } = require(modulePath);
   const handlers = new Map();
-  const options = { store, storeRoot: store.root, platform: "linux", env: { CODEX_HOME: path.join(store.root, "source-codex") }, electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: class {}, shell: {} } };
+  const options = { getModelDefaults: () => modelDefaults, store, storeRoot: store.root, platform: "linux", env: { CODEX_HOME: path.join(store.root, "source-codex") }, electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: class {}, shell: {} } };
   let feature;
   const restart = () => { feature?.shutdown(); feature = createChatFeature(options); feature.registerIpcHandlers(); };
   restart();
@@ -120,8 +135,59 @@ async function setup(t, providerId, behavior) {
     }
     assert.fail("Response did not finish");
   };
-  return { store, calls, invoke, send, restart, sessionId };
+  return { store, calls, invoke, send, restart, sessionId, record, refreshCatalog: () => feature.loadModelCatalog(true) };
 }
+
+const defaultModelOptions = [{ id: "model-a", efforts: ["high"] }, { id: "model-b", efforts: ["low"] }];
+const defaultModelFixture = { modelDefaults: { codex: { model: "model-a", effort: "high" } }, modelOptions: defaultModelOptions };
+
+for (const [unavailable, reducedOptions] of [
+  ["model", defaultModelOptions.slice(1)],
+  ["effort", [{ id: "model-a", efforts: ["low"] }, defaultModelOptions[1]]],
+]) test(`temporarily missing default ${unavailable} cannot replace an existing native session`, async t => {
+  const { store, calls, send, sessionId, record, refreshCatalog } = await setup(t, "codex", null, defaultModelFixture);
+  const linkFile = path.join(store.sessionDir(sessionId), "native-sessions.json");
+  assert.equal((await send("begin with the supported app default")).error, undefined);
+  assert.ok(calls[0].argv.includes("model-a"));
+  const original = fs.readFileSync(linkFile, "utf8");
+  const nativeId = JSON.parse(original).codex.cliSessionId;
+
+  record.modelOptions = reducedOptions;
+  await refreshCatalog();
+  const skipped = await send("during catalog loss");
+  assert.equal(skipped.error, true);
+  assert.match(skipped.text, /기존 CLI 대화 연결을 유지했습니다/);
+  assert.equal(calls.length, 1, "do not launch the fallback CLI for a bound conversation");
+  assert.equal(fs.readFileSync(linkFile, "utf8"), original, "keep the previous cursor byte-for-byte");
+
+  record.modelOptions = defaultModelOptions;
+  await refreshCatalog();
+  assert.equal((await send("after catalog recovery")).error, undefined);
+  assert.ok(calls[1].argv.includes("resume"));
+  assert.ok(calls[1].argv.includes(nativeId));
+  assert.match(calls[1].prompt, /during catalog loss/);
+  assert.doesNotMatch(calls[1].prompt, /begin with the supported app default/);
+});
+
+test("fresh rooms can fall back; explicit room changes can replace the native scope", async t => {
+  const { calls, send, invoke, sessionId, record, refreshCatalog } = await setup(t, "codex", null, defaultModelFixture);
+  record.modelOptions = defaultModelOptions.slice(1);
+  await refreshCatalog();
+  assert.equal((await send("first turn with unavailable app default")).error, undefined);
+  assert.ok(!calls[0].argv.includes("model-a"));
+
+  record.modelOptions = defaultModelOptions;
+  await refreshCatalog();
+  assert.equal((await send("establish native session on app default")).error, undefined);
+  assert.ok(calls[1].argv.includes("model-a"));
+
+  record.modelOptions = defaultModelOptions.slice(1);
+  await refreshCatalog();
+  assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex", patch: { model: "model-b", effort: "low" } })).ok, true);
+  assert.equal((await send("explicit room override")).error, undefined);
+  assert.ok(calls[2].argv.includes("model-b"));
+  assert.ok(!calls[2].argv.includes("resume"));
+});
 
 test("partial failure resumes without replaying the previously consumed user input", async t => {
   const {calls,send} = await setup(t,"codex", ({input,calls}) => {
