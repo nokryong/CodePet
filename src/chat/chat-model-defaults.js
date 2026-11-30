@@ -8,6 +8,13 @@ function inheritedModelSelection(record, defaults = {}) {
   };
 }
 
+function requestedModelSelection(config = {}, defaults = {}) {
+  const defaultModel = defaults?.model || "default";
+  const model = config.model || defaultModel;
+  const effort = config.effort || (model === defaultModel ? defaults?.effort : null) || "default";
+  return { model, effort };
+}
+
 function resolveModelSelection(record, config = {}, inherited = inheritedModelSelection(record)) {
   const model = config.model || inherited.model;
   const inheritedEffort = model === inherited.model ? inherited.effort : "default";
@@ -40,4 +47,4 @@ function updateModelDefaults(saved, changes, { defs, getRecord }) {
   return defaults;
 }
 
-module.exports = { inheritedModelSelection, resolveModelSelection, updateModelDefaults };
+module.exports = { inheritedModelSelection, requestedModelSelection, resolveModelSelection, updateModelDefaults };

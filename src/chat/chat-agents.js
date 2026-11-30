@@ -4,7 +4,7 @@
 
 const { GROUP_ALIASES, aliasKey } = require("./chat-agent-identity");
 const { selectionError } = require("../providers/provider-model-catalog");
-const { inheritedModelSelection, resolveModelSelection } = require("./chat-model-defaults");
+const { inheritedModelSelection, requestedModelSelection, resolveModelSelection } = require("./chat-model-defaults");
 
 function concreteModelOptions(record) {
   return (record.modelOptions || []).filter((option) => option.id && option.id !== "default");
@@ -15,6 +15,8 @@ function concreteModelOptions(record) {
 function roomAgentFromCapability(record, config = {}, permissionMode = "chat", modelDefaults) {
   const inherited = inheritedModelSelection(record, modelDefaults);
   const { model, effort } = resolveModelSelection(record, config, inherited);
+  const requested = requestedModelSelection(config, modelDefaults);
+  const unavailableSelection = requested.model !== model || requested.effort !== effort ? requested : null;
   const invalidSelection = selectionError(record, model, effort);
   const permission = record.permissions?.[permissionMode];
   const modeSupported = permission?.supported !== false;
@@ -38,6 +40,7 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
     effort,
     defaultModel: inherited.model,
     defaultEffort: inherited.effort,
+    unavailableSelection,
     autoApprove: (record.providerId || record.id) === "grok" && permissionMode === "workspace-write"
       ? false
       : Boolean(config.autoApprove),
