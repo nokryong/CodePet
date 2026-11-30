@@ -1,5 +1,4 @@
-const { execFile, spawn } = require("node:child_process");
-const fs = require("node:fs");
+const { execFile } = require("node:child_process");
 const path = require("node:path");
 const { promisify } = require("node:util");
 
@@ -61,31 +60,12 @@ async function openWithMac(filePath) {
   await run("/usr/bin/open", ["-a", application, filePath]);
 }
 
-async function openWithLinux(filePath) {
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-  const file = await fs.promises.open(filePath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-  try {
-    const stat = await file.stat();
-    if (!stat.isFile() || (stat.mode & 0o111)) throw new Error("Not a viewable file");
-    // gdbus passes its inherited descriptor to the desktop portal as a Unix FD.
-    const child = spawn("gdbus", [
-      "call", "--session", "--dest", "org.freedesktop.portal.Desktop",
-      "--object-path", "/org/freedesktop/portal/desktop",
-      "--method", "org.freedesktop.portal.OpenURI.OpenFile", "", "3", "{'ask': <true>}",
-    ], { stdio: ["ignore", "ignore", "ignore", file.fd] });
-    await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("close", (code) => code === 0 ? resolve() : reject(new Error("Desktop portal unavailable")));
-    });
-  } finally {
-    await file.close();
-  }
-}
-
 async function openWith(filePath, win) {
   if (process.platform === "win32") return openWithWindows(filePath, win);
   if (process.platform === "darwin") return openWithMac(filePath);
-  return openWithLinux(filePath);
+  // A Linux portal chooser must keep its requesting D-Bus connection alive
+  // through the response. A one-shot gdbus call closes it immediately.
+  throw new Error("Open With is unavailable on this platform");
 }
 
 async function isMacFilePackage(filePath) {

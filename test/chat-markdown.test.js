@@ -109,6 +109,44 @@ test("꺾쇠와 일반 file URL은 클릭 가능하며 인코딩 경로를 한 �
   assert.equal(tokens.filter((token) => token.type === "text").map((token) => token.text).join(""), "(), ");
 });
 
+test("일반 절대 경로와 꺾쇠로 감싼 POSIX 경로도 링크가 된다", () => {
+  const sources = [
+    [String.raw`보고서: (C:\작업\보고서(1).txt#L7-L9), 다음`, String.raw`C:\작업\보고서(1).txt`],
+    ["보고서: /tmp/한글(1).txt. 다음", "/tmp/한글(1).txt"],
+    ["/tmp/project", "/tmp/project"],
+    ["폴더는 /tmp/project/ 입니다.", "/tmp/project"],
+    ["파일: </tmp/한글 문서(2).txt> 입니다.", "/tmp/한글 문서(2).txt"],
+    ["/tmp/100%20real.txt", "/tmp/100%20real.txt"],
+  ];
+  for (const [source, path] of sources) {
+    for (const tokenize of [tokenizeInline, tokenizePlain]) {
+      assert.deepEqual(tokenize(source).filter((token) => token.type === "local-link").map((token) => token.path), [path], source);
+    }
+  }
+  const source = "보고서: (/tmp/a(2).txt), 다음.";
+  assert.equal(tokenizeInline(source).map((token) => token.text).join(""), source);
+});
+
+test("상대 경로, 명령, 마크업, 코드에는 일반 경로 링크를 만들지 않는다", () => {
+  const sources = [
+    "src/report.txt ./src/report.txt ../a/b.txt",
+    "/help", "먼저 /help 를 입력하세요.",
+    "</div>", "열기: /tmp/my document.txt",
+    "https://example.com/tmp/report.txt", "[웹](https://example.com/tmp/report.txt)",
+    "`/tmp/report.txt`",
+  ];
+  for (const source of sources) {
+    assert.equal(tokenizeInline(source).some((token) => token.type === "local-link"), false, source);
+  }
+  assert.equal(tokenizePlain("~~~\n/tmp/report.txt\n~~~").some((token) => token.type === "local-link"), false);
+  assert.deepEqual(parseMentions("동작 /tmp/@agy.txt @codex", [
+    { id: "codex", aliases: ["codex"] }, { id: "agy", aliases: ["agy"] },
+  ]), ["codex"]);
+  assert.deepEqual(parseMentions("동작\n/tmp/@agy\n@codex", [
+    { id: "codex", aliases: ["codex"] }, { id: "agy", aliases: ["agy"] },
+  ]), ["codex"]);
+});
+
 test("인라인 코드와 펜스의 로컬 경로는 링크나 호출로 처리하지 않는다", () => {
   const link = "[그림](<C:/@agy test/사진.png>)";
   const source = ["`" + link + "`", "```text", link, "```", link + " @codex"].join("\r\n");
