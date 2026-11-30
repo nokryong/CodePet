@@ -250,20 +250,7 @@ function renderAgentMessageContent(bubble, message) {
   if (!rendered) renderRichText(bubble, message.text);
 }
 
-const EFFORT_LABELS = Object.freeze({
-  minimal: "최소",
-  low: "낮음",
-  medium: "중간",
-  high: "높음",
-  xhigh: "매우 높음",
-  max: "최대",
-  ultra: "극대",
-});
-
-function effortLabel(value) {
-  if (value === "default") return "CLI 설정";
-  return EFFORT_LABELS[value] || value;
-}
+const { effortLabel } = globalThis.chatModelLabels;
 
 function modelLabel(value) {
   return value === "default" ? "CLI 설정" : value || "모델 확인 불가";
@@ -959,6 +946,10 @@ function openAgentPopover(anchor, agentId) {
     // 모델 선택
     const modelSelect = document.createElement("select");
     const modelOptions = provider.modelOptions || [];
+    const inheritedModel = agent.defaultModel || "default";
+    const inheritedEffort = agent.defaultEffort || "default";
+    const inheritedModelLabel = modelOptions.find(({ id }) => id === inheritedModel)?.label || modelLabel(inheritedModel);
+    modelSelect.append(new Option(`앱 기본값 따름 · ${inheritedModelLabel}`, ""));
     const defaultModel = document.createElement("option");
     defaultModel.value = "default";
     defaultModel.textContent = provider.available ? "CLI 설정 따름" : "모델 목록 확인 불가";
@@ -969,21 +960,17 @@ function openAgentPopover(anchor, agentId) {
       option.textContent = model.label || model.id;
       modelSelect.append(option);
     }
-    const currentModel = agent.model;
-    if (currentModel !== "default" && !modelOptions.some((option) => option.id === currentModel)) {
+    let savedModel = config.model || "";
+    let savedEffort = config.effort || "";
+    if (savedModel && savedModel !== "default" && !modelOptions.some((option) => option.id === savedModel)) {
       const legacyOption = document.createElement("option");
-      legacyOption.value = currentModel;
-      legacyOption.textContent = `${currentModel} (현재 설정 · 목록에 없음)`;
+      legacyOption.value = savedModel;
+      legacyOption.textContent = `${savedModel} (현재 설정 · 목록에 없음)`;
       legacyOption.disabled = true;
       modelSelect.append(legacyOption);
     }
-    modelSelect.value = currentModel;
+    modelSelect.value = savedModel;
     modelSelect.disabled = !provider.available;
-    modelSelect.addEventListener("change", () => {
-      const nextEffort = "default";
-      populateEfforts(modelSelect.value, nextEffort);
-      configureAgent(agentId, { model: modelSelect.value, effort: nextEffort });
-    });
     root.append(makeField("모델", modelSelect));
 
     // 추론 단계 선택
@@ -994,7 +981,10 @@ function openAgentPopover(anchor, agentId) {
     }
     function populateEfforts(modelId, selected) {
       effortSelect.textContent = "";
-      const efforts = effortsForModel(modelId);
+      const effectiveModel = modelId || inheritedModel;
+      const efforts = effortsForModel(effectiveModel);
+      const defaultValue = effectiveModel === inheritedModel ? inheritedEffort : "default";
+      effortSelect.append(new Option(`앱 기본값 따름 · ${effortLabel(defaultValue)}`, ""));
       const cliDefault = document.createElement("option");
       cliDefault.value = "default";
       cliDefault.textContent = provider.available ? "CLI 설정 따름" : "조회 불가";
@@ -1005,7 +995,7 @@ function openAgentPopover(anchor, agentId) {
         option.textContent = effortLabel(effort);
         effortSelect.append(option);
       }
-      if (selected !== "default" && !efforts.includes(selected)) {
+      if (selected && selected !== "default" && !efforts.includes(selected)) {
         const stale = document.createElement("option");
         stale.value = selected;
         stale.textContent = `${effortLabel(selected)} (지원 확인 불가)`;
@@ -1013,16 +1003,29 @@ function openAgentPopover(anchor, agentId) {
         effortSelect.append(stale);
       }
       effortSelect.value = selected;
-      effortSelect.disabled = !provider.available || (efforts.length === 0 && selected === "default");
+      effortSelect.disabled = !provider.available || (efforts.length === 0 && !selected);
+      effortSelect.title = efforts.length === 0 ? "이 모델에서 CLI가 제공한 추론 선택지가 없습니다" : "";
     }
-    populateEfforts(currentModel, agent.effort);
-    if (effortSelect.disabled && provider.status !== "cli") {
-      effortSelect.title = "CLI 설치 후 사용할 수 있습니다";
-    } else if (effortsForModel(currentModel).length === 0) {
-      effortSelect.title = "이 모델에서 CLI가 제공한 추론 선택지가 없습니다";
-    }
-    effortSelect.addEventListener("change", () => {
-      configureAgent(agentId, { effort: effortSelect.value });
+    populateEfforts(savedModel, savedEffort);
+    modelSelect.addEventListener("change", async () => {
+      const requested = modelSelect.value;
+      modelSelect.disabled = true;
+      effortSelect.disabled = true;
+      if (await configureAgent(agentId, { model: requested, effort: "" })) {
+        savedModel = requested;
+        savedEffort = "";
+      }
+      modelSelect.value = savedModel;
+      modelSelect.disabled = !provider.available;
+      populateEfforts(savedModel, savedEffort);
+    });
+    effortSelect.addEventListener("change", async () => {
+      const requested = effortSelect.value;
+      modelSelect.disabled = true;
+      effortSelect.disabled = true;
+      if (await configureAgent(agentId, { effort: requested })) savedEffort = requested;
+      modelSelect.disabled = !provider.available;
+      populateEfforts(savedModel, savedEffort);
     });
     root.append(makeField("추론", effortSelect));
 

@@ -10,6 +10,7 @@ const { toDiagnostics } = require("../providers/provider-diagnostics");
 const { roomAgentsFromCapabilities } = require("./chat-agents");
 const { identityPatch, aliasKey } = require("./chat-agent-identity");
 const { selectionError } = require("../providers/provider-model-catalog");
+const { inheritedModelSelection, resolveModelSelection, updateModelDefaults } = require("./chat-model-defaults");
 const { ChatRoom } = require("./chat-room");
 const { ChatActivity } = require("./chat-activity");
 const { CodexChatAccounts, FILE_AUTH_ARGS } = require("./codex-chat-accounts");
@@ -525,7 +526,8 @@ function createChatFeature(options) {
   function buildRoomAgents(meta) {
     const discovered = participantProviders(meta);
     return roomAgentsFromCapabilities(
-      discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {}
+      discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {},
+      options.getModelDefaults?.() || {}
     );
   }
 
@@ -618,8 +620,26 @@ function createChatFeature(options) {
     if (meta) room.setMeta({ permissionMode: meta.permissionMode || "chat" });
   }
 
-  function refreshAgentIdentities() {
+  function refreshAgents() {
     for (const sessionId of rooms.keys()) refreshRoomAgents(sessionId);
+  }
+
+  async function loadModelCatalog(force = false) {
+    await ensureCapabilityService().discover({ force });
+    refreshAgents();
+    if (getWindow()) {
+      const sessionId = getActiveSessionId();
+      broadcast("chat:providers-changed", {
+        sessionId,
+        providers: toPublicProviders(participantProviders(store?.readMeta(sessionId))),
+        diagnostics: toDiagnostics(providerRecords()),
+      });
+    }
+    return toPublicProviders(providerRecords());
+  }
+
+  function validateModelDefaults(saved, changes) {
+    return updateModelDefaults(saved, changes, ensureCapabilityService());
   }
 
   function sessionState(sessionId) {
@@ -957,10 +977,17 @@ function createChatFeature(options) {
         const next = { ...current };
         Object.assign(next, identityPatch(patch, agentId, buildRoomAgents(meta)));
         if (typeof patch?.enabled === "boolean") next.enabled = patch.enabled;
-        if (typeof patch?.model === "string") next.model = patch.model.slice(0, 64);
-        if (typeof patch?.effort === "string") next.effort = patch.effort.slice(0, 16);
         if (typeof patch?.model === "string" || typeof patch?.effort === "string") {
-          const invalidSelection = selectionError(record, next.model, next.effort);
+          for (const [key, limit] of [["model", 64], ["effort", 16]]) {
+            if (typeof patch[key] !== "string") continue;
+            if (patch[key]) next[key] = patch[key].slice(0, limit);
+            else delete next[key];
+          }
+          const defaults = options.getModelDefaults?.()?.[record.providerId || record.id];
+          const inherited = inheritedModelSelection(record, defaults);
+          const selection = resolveModelSelection(record, next, inherited);
+          const effort = typeof patch.effort === "string" && patch.effort ? next.effort : selection.effort;
+          const invalidSelection = selectionError(record, selection.model, effort);
           if (invalidSelection) throw new Error(invalidSelection);
         }
         if (typeof patch?.autoApprove === "boolean") {
@@ -1242,7 +1269,7 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAgentIdentities, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, loadModelCatalog, validateModelDefaults, refreshAgents, shutdown };
 }
 
 module.exports = {
