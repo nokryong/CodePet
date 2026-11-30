@@ -414,8 +414,14 @@ function createChatFeature(options) {
               cwd: invocation.cwd, permissionMode, autoApprove: invocationInput.autoApprove,
               model: agent.model || "default", effort: agent.effort || "default",
             };
-            native = new NativeSessionLink(store, sessionId, agent.id, scope, runtime
-              ? { legacyScope: { ...scope, home: sourceHome }, migrate: runtime.migrate } : {});
+            const requestedScope = agent.unavailableSelection && { ...scope, ...agent.unavailableSelection };
+            const protectedScopes = requestedScope ? [requestedScope] : [];
+            if (runtime && requestedScope) protectedScopes.push({ ...requestedScope, home: sourceHome });
+            native = new NativeSessionLink(store, sessionId, agent.id, scope, {
+              legacyScope: runtime ? { ...scope, home: sourceHome } : null,
+              migrate: runtime?.migrate,
+              protectedScopes,
+            });
             if (providerId === "codex" && native.cliSessionId) codexRooms.set(native.cliSessionId, sessionId);
           }
           let processPrompt = nextPrompt;
