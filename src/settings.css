@@ -649,9 +649,17 @@ input[type="text"]::placeholder {
   font-size: 13px;
 }
 
+.chat-defaults-model {
+  grid-column: span 2;
+}
+
 @media (max-width: 540px) {
   .chat-defaults-provider {
     grid-template-columns: 1fr;
+  }
+
+  .chat-defaults-model {
+    grid-column: auto;
   }
 }
 

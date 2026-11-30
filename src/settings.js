@@ -1,4 +1,5 @@
 const api = window.settingsApi;
+const { effortLabel } = globalThis.chatModelLabels;
 const rootElement = document.documentElement;
 const toastElement = document.querySelector("#toast");
 const fontSelect = document.querySelector("#font");
@@ -18,6 +19,7 @@ const previewedFontOptions = new Set();
 let selectedFont = "";
 let selectedFontSize = 12;
 let toastTimer = null;
+const chatModelCatalog = new Map();
 
 function $(selector) {
   return document.querySelector(selector);
@@ -220,6 +222,60 @@ async function loadFonts() {
   if (state) renderFonts();
 }
 
+function fillChatModelChoices(group, model, effort) {
+  const provider = chatModelCatalog.get(group.dataset.chatProvider);
+  const models = provider?.modelOptions || [];
+  const modelSelect = group.querySelector('[name="model"]');
+  const effortSelect = group.querySelector('[name="effort"]');
+  const modelOptions = [
+    new Option("CLI 설정 따름", "default"),
+    ...models.map(({ id, label }) => new Option(label || id, id)),
+  ];
+  const selectedModel = models.find(({ id }) => id === model);
+  if (!selectedModel && model !== "default") {
+    const missing = new Option(`${model} (저장됨 · 목록에 없음)`, model);
+    missing.disabled = true;
+    modelOptions.push(missing);
+  }
+  replaceOptions(modelSelect, modelOptions, model);
+  modelSelect.disabled = !models.length && model === "default";
+  modelSelect.title = models.length ? "" : provider?.reason || "모델 목록을 새로고침해 주세요.";
+
+  const efforts = selectedModel?.efforts || [];
+  const effortOptions = [new Option("CLI 설정 따름", "default"), ...efforts.map((id) => new Option(effortLabel(id), id))];
+  if (effort !== "default" && !efforts.includes(effort)) {
+    const missing = new Option(`${effortLabel(effort)} (저장됨 · 지원 확인 불가)`, effort);
+    missing.disabled = true;
+    effortOptions.push(missing);
+  }
+  replaceOptions(effortSelect, effortOptions, effort);
+  effortSelect.disabled = !selectedModel || (!efforts.length && effort === "default");
+  effortSelect.title = efforts.length ? "" : "선택한 모델에 별도로 제공되는 추론 단계가 없습니다.";
+}
+
+async function loadChatModels(force = false) {
+  const button = $("#refresh-chat-models");
+  const status = $("#chat-models-status");
+  setButtonBusy(button, true, "조회 중…");
+  status.hidden = false;
+  status.textContent = "설치된 CLI에서 모델 목록을 확인하고 있습니다.";
+  try {
+    const response = await api.chatModels(force);
+    if (!response?.ok) throw new Error(responseError(response, "모델 목록을 불러오지 못했습니다."));
+    chatModelCatalog.clear();
+    for (const provider of response.data) chatModelCatalog.set(provider.id, provider);
+    for (const group of document.querySelectorAll("[data-chat-provider]")) {
+      fillChatModelChoices(group, group.querySelector('[name="model"]').value, group.querySelector('[name="effort"]').value);
+    }
+    status.hidden = [...chatModelCatalog.values()].some((provider) => provider.available);
+    if (!status.hidden) status.textContent = "사용 가능한 모델 목록이 없습니다. CLI 설치와 로그인을 확인해 주세요.";
+  } catch {
+    status.textContent = "모델 목록을 불러오지 못했습니다. 다시 새로고침해 주세요.";
+  } finally {
+    setButtonBusy(button, false);
+  }
+}
+
 function renderChatDefaults() {
   function field(text, control) {
     const label = createElement("label", "control-field");
@@ -251,12 +307,30 @@ function renderChatDefaults() {
     const selected = state.pets.some((pet) => pet.key === saved) ? saved : "";
     replaceOptions(select, options, selected);
     select.dataset.savedValue = selected;
+    const modelSelect = createElement("select");
+    modelSelect.name = "model";
+    const effortSelect = createElement("select");
+    effortSelect.name = "effort";
+    const savedDefaults = state.chatModelDefaults?.[id];
+    modelSelect.dataset.savedValue = savedDefaults?.model || "default";
+    effortSelect.dataset.savedValue = savedDefaults?.effort || "default";
+    const modelField = field("모델", modelSelect);
+    modelField.classList.add("chat-defaults-model");
     group.append(
       createElement("legend", "", name),
       field("표시 이름", nameInput),
       field("호출명 (@)", mentionInput),
-      field("채팅 펫", select)
+      field("채팅 펫", select),
+      modelField,
+      field("추론", effortSelect)
     );
+    fillChatModelChoices(group, modelSelect.dataset.savedValue, effortSelect.dataset.savedValue);
+    modelSelect.addEventListener("change", () => {
+      const model = modelSelect.value;
+      const option = chatModelCatalog.get(id)?.modelOptions?.find((entry) => entry.id === model);
+      const effort = option?.efforts?.includes(effortSelect.value) ? effortSelect.value : "default";
+      fillChatModelChoices(group, model, effort);
+    });
     return group;
   });
   $("#chat-pets").replaceChildren(...groups);
@@ -600,6 +674,12 @@ function registerAppearanceControls() {
           .map((input) => [input.name, input.value]);
         return fields.length ? [[group.dataset.chatProvider, Object.fromEntries(fields)]] : [];
       });
+      const modelChanges = [...document.querySelectorAll("[data-chat-provider]")].flatMap((group) => {
+        const model = group.querySelector('[name="model"]');
+        const effort = group.querySelector('[name="effort"]');
+        if (model.value === model.dataset.savedValue && effort.value === effort.dataset.savedValue) return [];
+        return [[group.dataset.chatProvider, { model: model.value, effort: effort.value }]];
+      });
       const response = await api.save({
         fontFamily: selectedFont || null,
         fontSize: selectedFontSize,
@@ -607,6 +687,7 @@ function registerAppearanceControls() {
         ...(petKey !== state.petKey ? { petKey } : {}),
         ...(chatPetChanges.length ? { chatPetKeys: Object.fromEntries(chatPetChanges) } : {}),
         ...(identityChanges.length ? { chatAgentDefaults: Object.fromEntries(identityChanges) } : {}),
+        ...(modelChanges.length ? { chatModelDefaults: Object.fromEntries(modelChanges) } : {}),
         activityBubbleMode: $("#bubble-mode").value,
         autoStart: $("#autostart").checked,
         bubbleBgColor: $("#bubble-bg-color").value.trim() || null,
@@ -756,6 +837,8 @@ async function initialize() {
   registerUpdateControls();
 
   void loadFonts();
+  $("#refresh-chat-models").addEventListener("click", () => void loadChatModels(true));
+  void loadChatModels();
   try {
     const settingsResponse = await api.get();
     if (!settingsResponse?.ok) {

@@ -5,22 +5,31 @@ const { writeJsonAtomic } = require("./chat-store");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function scopeKey(scope) {
+  return createHash("sha256").update(JSON.stringify(scope)).digest("hex");
+}
+
 // A tiny cursor per participant, separate from renderer-visible metadata and
 // the append-only transcript. Native histories remain owned by each CLI.
 class NativeSessionLink {
-  constructor(store, sessionId, agentId, scope, { legacyScope, migrate } = {}) {
+  constructor(store, sessionId, agentId, scope, { legacyScope, migrate, protectedScopes = [] } = {}) {
     this.store = store;
     this.sessionId = sessionId;
     this.agentId = agentId;
     this.file = path.join(store.sessionDir(sessionId), "native-sessions.json");
-    this.scope = createHash("sha256").update(JSON.stringify(scope)).digest("hex");
+    this.scope = scopeKey(scope);
     this.token = randomUUID();
     const previous = this.read()[agentId];
     if (previous && (typeof previous !== "object" || typeof previous.scope !== "string" ||
         (previous.cliSessionId !== null && !UUID.test(previous.cliSessionId)))) {
       throw new Error("CLI 세션 연결 정보가 손상되었습니다.");
     }
-    const legacyHash = legacyScope && createHash("sha256").update(JSON.stringify(legacyScope)).digest("hex");
+    // A temporary catalog fallback is not a user-requested scope change.
+    if (UUID.test(previous?.cliSessionId) && previous.scope !== this.scope &&
+        protectedScopes.some((candidate) => previous.scope === scopeKey(candidate))) {
+      throw new Error("지정한 모델 또는 추론 단계를 지금 사용할 수 없어 기존 CLI 대화 연결을 유지했습니다. 모델 목록을 새로고침하거나 이 채팅방의 모델·추론 설정을 직접 변경해 주세요.");
+    }
+    const legacyHash = legacyScope && scopeKey(legacyScope);
     const migrating = previous?.scope === legacyHash && UUID.test(previous?.cliSessionId) && typeof migrate === "function";
     if (migrating) migrate(previous.cliSessionId); // Failure leaves the original cursor intact.
     this.cliSessionId = (previous?.scope === this.scope || migrating) && UUID.test(previous.cliSessionId) ? previous.cliSessionId : null;
