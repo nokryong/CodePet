@@ -1,19 +1,21 @@
 const MENTION_PATTERN = /@([\p{L}\p{N}_-]+)/gu;
+const { maskInlineCode, maskLocalLinks, openFence, closesFence } = require("../chat-markdown");
 
 function maskNonCallingText(text) {
-  let fenced = false;
-  return String(text || "")
+  let fence = "";
+  const maskedText = String(text || "")
     .split(/(\r?\n)/)
     .map((line, index) => {
       if (index % 2) return line;
-      // Match chat-markdown.js's line-based fence rules; retain source offsets.
-      const delimiter = fenced ? /^```\s*$/.test(line) : /^```([A-Za-z0-9_+-]*)\s*$/.test(line);
-      const masked = fenced || delimiter;
-      if (delimiter) fenced = !fenced;
+      // Keep the same fence boundaries as the renderer and preserve offsets.
+      const opening = fence ? null : openFence(line);
+      const masked = fence || opening;
+      if (opening) fence = opening[1];
+      else if (fence && closesFence(line, fence)) fence = "";
       return masked ? " ".repeat(line.length) : line;
     })
-    .join("")
-    .replace(/`[^`\r\n]*`/g, (match) => " ".repeat(match.length));
+    .join("");
+  return maskInlineCode(maskedText);
 }
 
 // "@codex야" 처럼 한국어 조사가 붙어도 별칭을 인식합니다.
@@ -26,7 +28,7 @@ function tokenMatchesAlias(token, alias) {
 }
 
 function parseMentions(text, agents, groupAliases = []) {
-  const source = maskNonCallingText(text).normalize("NFC");
+  const source = maskLocalLinks(maskNonCallingText(text)).normalize("NFC");
   const mentioned = [];
   const seen = new Set();
   // Exact names win over Korean particle matching; longer names win over prefixes.
