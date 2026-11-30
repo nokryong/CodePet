@@ -26,6 +26,7 @@ function isViewableFile(filePath, resolvedPath, stat, platform) {
 }
 
 function createLocalLinkActions({ shell, Menu, clipboard, reportError, platform = process.platform }) {
+  const canChooseApplication = platform === "win32" || platform === "darwin";
   const missing = "파일 또는 폴더를 찾을 수 없습니다.";
   const blocked = "이 파일은 직접 열 수 없습니다. 우클릭하여 폴더에서 볼 수 있습니다.";
 
@@ -57,7 +58,7 @@ function createLocalLinkActions({ shell, Menu, clipboard, reportError, platform 
       if (!info.file && !info.folder) throw new Error(blocked);
       if (await shell.openPath(info.resolved)) throw new Error("기본 앱에서 이 경로를 열 수 없습니다.");
     } else if (action === "open-with") {
-      if (!info.file) throw new Error(blocked);
+      if (!canChooseApplication || !info.file) throw new Error(blocked);
       try {
         await openWith(info.resolved, win);
       } catch {
@@ -72,7 +73,11 @@ function createLocalLinkActions({ shell, Menu, clipboard, reportError, platform 
     const run = (action) => () => operate(action, info.normalized, win).catch((error) => reportError(win, error.message));
     const template = [
       { label: "열기", enabled: Boolean(info.file || info.folder), click: run("open") },
-      { label: "연결 프로그램으로 열기", enabled: Boolean(info.file), click: run("open-with") },
+      {
+        label: canChooseApplication ? "연결 프로그램으로 열기" : "연결 프로그램으로 열기 (이 OS에서는 지원하지 않음)",
+        enabled: canChooseApplication && Boolean(info.file),
+        click: run("open-with"),
+      },
       { label: "폴더에서 보기 (경로 열기)", enabled: Boolean(info.found), click: run("reveal") },
       { type: "separator" },
       { label: "경로 복사", click: () => {

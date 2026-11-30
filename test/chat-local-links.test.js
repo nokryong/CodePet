@@ -24,6 +24,12 @@ test("unsafe Windows path forms cannot be used for filesystem access", () => {
   assert.equal(localPathForPlatform("c:/tmp/../test//photo %20.png", "win32"), String.raw`C:\test\photo %20.png`);
 });
 
+test("native paths keep literal percent sequences and file URIs decode exactly once", () => {
+  assert.equal(parseLocalLinkTarget("/tmp/100%20real.txt#L2"), "/tmp/100%20real.txt");
+  assert.equal(parseLocalLinkTarget("file:///tmp/100%20real.txt#L2"), "/tmp/100 real.txt");
+  assert.equal(parseLocalLinkTarget("file:///tmp/100%2520real.txt#L2"), "/tmp/100%20real.txt");
+});
+
 test("extension allowlist checks both the requested path and its resolved target", () => {
   const regular = { isFile: () => true, mode: 0o644 };
   for (const ext of [".PNG", ".html", ".pdf", ".mov", ".svg", ".txt"]) {
@@ -67,7 +73,17 @@ test("only safe files and folders open; blocked and missing links expose safe me
     assert.deepEqual(handled.at(-1), ["open", localPathForPlatform(await fs.realpath(file), process.platform)]);
   }
   await actions.showMenu(resolve(fixtures[0]), win);
-  assert.deepEqual(enabled(), [true, true, true, true]);
+  const canChooseApplication = ["win32", "darwin"].includes(process.platform);
+  assert.deepEqual(enabled(), [true, canChooseApplication, true, true]);
+  if (!canChooseApplication) {
+    assert.match(menu[1].label, /지원하지 않음/);
+    await menu[1].click();
+    assert.equal(handled.at(-1)[0], "error");
+  }
+  await menu[2].click();
+  assert.deepEqual(handled.at(-1), ["reveal", localPathForPlatform(resolve(fixtures[0]), process.platform)]);
+  menu.at(-1).click();
+  assert.deepEqual(handled.at(-1), ["copy", localPathForPlatform(resolve(fixtures[0]), process.platform)]);
   await actions.showMenu(root, win);
   assert.deepEqual(enabled(), [true, false, true, true]);
 

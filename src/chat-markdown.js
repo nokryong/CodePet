@@ -14,8 +14,9 @@
   const QUOTE_LINE = /^\s{0,3}>[ \t]?(.*)$/;
   const INLINE_CODE = /(?<!`)(?<ticks>`+)(?!`)(?<code>[^\r\n]+?)(?<!`)\k<ticks>(?!`)/g;
   const INLINE_FORMATS =
-    /\[(?<webLabel>[^\]\n]+)\]\((?<webTarget>https?:\/\/[^\s<>"'`()\]]+)\)|\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:)[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<webUrl>https?:\/\/[^\s<>"'`)\]]+)|(?<mention>@[\p{L}\p{N}_-]+)/u;
-  const INLINE_PATTERN = new RegExp(`${INLINE_CODE.source}|${INLINE_FORMATS.source}`, "giu");
+    /\[(?<webLabel>[^\]\n]+)\]\((?<webTarget>https?:\/\/[^\s<>"'`()\]]+)\)|\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:|\/(?![/\\]))[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<webUrl>https?:\/\/[^\s<>"'`)\]]+)|(?<mention>@[\p{L}\p{N}_-]+)/u;
+  const BARE_PATH = /(?<![^\s(["'“‘])(?<barePath>(?:[a-z]:[\\/]|\/(?![/\\]))[^\s<>"'`\[\]*]+)/u;
+  const INLINE_PATTERN = new RegExp(`${INLINE_CODE.source}|${INLINE_FORMATS.source}|${BARE_PATH.source}`, "giu");
 
   function openFence(line) {
     return FENCE_OPEN.exec(line);
@@ -50,6 +51,25 @@
     return close < 0 ? null : { target: source.slice(start, close), end: close + 1 };
   }
 
+  function barePathTarget(source, offset, token) {
+    const close = closingParenthesis(token, 0);
+    const target = (close < 0 ? token : token.slice(0, close)).replace(/[.,;!]+$/, "");
+    const path = target.replace(/#L\d+(?:-L?\d+)?$/i, "");
+    const body = path.replace(/^(?:[a-z]:)?[\\/]/i, "");
+    // In prose, do not guess where a space-containing path or an extensionless
+    // folder ends. Those can use a Markdown link or angle brackets.
+    if (!/^[\p{L}\p{N}\p{M}._+@%#~()=\\/-]+$/u.test(body)) return "";
+    const looksLikeFile = /[^\\/]\.[\p{L}\p{N}]+$/u.test(body);
+    const endsWithSeparator = /[\\/]$/.test(body);
+    if (looksLikeFile || endsWithSeparator) return target;
+    if (!/[\\/]/.test(body)) return "";
+    const end = offset + token.length;
+    const lineStart = offset ? source.lastIndexOf("\n", offset - 1) + 1 : 0;
+    const lineEnd = source.indexOf("\n", end);
+    const wholeLine = !source.slice(lineStart, offset).trim() && !source.slice(end, lineEnd < 0 ? source.length : lineEnd).trim();
+    return wholeLine ? target : "";
+  }
+
   function scanInline(text, visitLocalLink) {
     const source = String(text || "");
     const tokens = [];
@@ -61,13 +81,14 @@
         tokens.push({ type: "text", text: source.slice(lastIndex, match.index) });
       }
       const {
-        code, webLabel, webTarget, localLabel, angleTarget, bareFile,
+        code, webLabel, webTarget, localLabel, angleTarget, bareFile, barePath,
         bold, strike, italicAsterisk, italicUnderscore, webUrl, mention,
       } = match.groups;
       if (code) tokens.push({ type: "code", text: code });
       else if (webTarget) tokens.push({ type: "link", href: webTarget, text: webLabel });
-      else if (localLabel || angleTarget || bareFile) {
-        let target = angleTarget;
+      else if (localLabel || angleTarget || bareFile || barePath) {
+        // Keep simple closing HTML tags as literal markup.
+        let target = angleTarget && !/^\/[a-z][\w:-]*$/i.test(angleTarget) ? angleTarget : "";
         if (localLabel) {
           const destination = localDestination(source, matcher.lastIndex);
           if (destination) {
@@ -78,6 +99,10 @@
           const close = closingParenthesis(bareFile, 0);
           target = (close < 0 ? bareFile : bareFile.slice(0, close)).replace(/[.,;!]+$/, "");
           matcher.lastIndex = match.index + target.length;
+        }
+        if (barePath) {
+          target = barePathTarget(source, match.index, barePath);
+          matcher.lastIndex = match.index + (target ? target.length : 1);
         }
         const path = target && parseLocalLinkTarget(target);
         if (path) {

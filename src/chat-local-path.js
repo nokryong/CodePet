@@ -44,13 +44,8 @@
     }
 
     const withoutAnchor = target.replace(/#L\d+(?:-L?\d+)?$/i, "");
-    // Named paths may also be copied from a URL. Keep literal percent signs that
-    // do not form an encoded character and decode each valid sequence only once.
-    const decoded = withoutAnchor.replace(/(?:%[\da-f]{2})+/gi, (encoded) => {
-      try { return decodeURIComponent(encoded); }
-      catch { return encoded; }
-    });
-    return normalizeLocalPath(decoded);
+    // Only file URIs encode characters; a native path may literally contain %NN.
+    return normalizeLocalPath(withoutAnchor);
   }
 
   return { normalizeLocalPath, parseLocalLinkTarget };
