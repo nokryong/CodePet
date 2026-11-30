@@ -28,7 +28,7 @@
     </div>
     <div class="app-shell">
       <aside class="sidebar">
-        <div class="brand-lockup" aria-label="CodePet 1.3.5">
+        <div class="brand-lockup" aria-label="CodePet 1.3.6">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
           <span>
             <strong>CodePet</strong>
@@ -80,7 +80,7 @@
         </nav>
 
         <div class="sidebar-foot">
-          <span class="version" id="app-version" role="status" aria-live="polite" title="현재 실행 중인 버전">VERSION 1.3.5</span>
+          <span class="version" id="app-version" role="status" aria-live="polite" title="현재 실행 중인 버전">VERSION 1.3.6</span>
           <button class="update-download" id="download-update" type="button" aria-label="새 버전 다운로드" title="새 버전 다운로드" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5" />
@@ -207,8 +207,10 @@
           <section class="setting-section" aria-labelledby="chat-pets-title">
             <div class="section-title-row">
               <h2 id="chat-pets-title" tabindex="-1">CLI별 채팅 기본값</h2>
+              <button class="text-button" id="refresh-chat-models" type="button">모델 목록 새로고침</button>
             </div>
-            <p class="chat-defaults-note">채팅방에서 따로 지정한 이름과 호출명이 우선합니다. 입력란을 비우면 기본 CLI 이름과 호출명을 사용합니다.</p>
+            <p class="chat-defaults-note">채팅방에서 따로 지정한 이름, 호출명, 모델과 추론 설정이 우선합니다.</p>
+            <p class="chat-defaults-note" id="chat-models-status" role="status" hidden></p>
             <div id="chat-pets"></div>
           </section>
 
@@ -263,6 +265,7 @@
       </main>
     </div>
 
+    <script src="./chat-model-labels.js"></script>
     <script src="./settings.js"></script>
   </body>
 </html>

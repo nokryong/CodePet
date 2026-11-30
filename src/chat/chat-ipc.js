@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { ChatStore, readJsonlTolerant } = require("./chat-store");
 const {
   createCapabilityService,
@@ -10,6 +11,7 @@ const { toDiagnostics } = require("../providers/provider-diagnostics");
 const { roomAgentsFromCapabilities } = require("./chat-agents");
 const { identityPatch, aliasKey } = require("./chat-agent-identity");
 const { selectionError } = require("../providers/provider-model-catalog");
+const { inheritedModelSelection, resolveModelSelection, updateModelDefaults } = require("./chat-model-defaults");
 const { ChatRoom } = require("./chat-room");
 const { ChatActivity } = require("./chat-activity");
 const { CodexChatAccounts, FILE_AUTH_ARGS } = require("./codex-chat-accounts");
@@ -33,6 +35,7 @@ const {
 } = require("./chat-attachments");
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
+const { createLocalLinkActions } = require("./chat-local-links");
 
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
@@ -131,7 +134,11 @@ function resolveAgentExecution({
 
 function createChatFeature(options) {
   const { electron, onWindowReady, openSettings } = options;
-  const { ipcMain, dialog, BrowserWindow, shell } = electron;
+  const { ipcMain, dialog, BrowserWindow, shell, Menu, clipboard } = electron;
+  const chatPageUrl = pathToFileURL(path.join(__dirname, "..", "chat.html")).href;
+  const localLinks = createLocalLinkActions({ shell, Menu, clipboard, reportError: (win, error) => {
+    if (!win.isDestroyed()) win.webContents.send("chat:local-link:error", error);
+  } });
 
   let store = null;
   const pendingProcesses = new Set();
@@ -413,8 +420,14 @@ function createChatFeature(options) {
               cwd: invocation.cwd, permissionMode, autoApprove: invocationInput.autoApprove,
               model: agent.model || "default", effort: agent.effort || "default",
             };
-            native = new NativeSessionLink(store, sessionId, agent.id, scope, runtime
-              ? { legacyScope: { ...scope, home: sourceHome }, migrate: runtime.migrate } : {});
+            const requestedScope = agent.unavailableSelection && { ...scope, ...agent.unavailableSelection };
+            const protectedScopes = requestedScope ? [requestedScope] : [];
+            if (runtime && requestedScope) protectedScopes.push({ ...requestedScope, home: sourceHome });
+            native = new NativeSessionLink(store, sessionId, agent.id, scope, {
+              legacyScope: runtime ? { ...scope, home: sourceHome } : null,
+              migrate: runtime?.migrate,
+              protectedScopes,
+            });
             if (providerId === "codex" && native.cliSessionId) codexRooms.set(native.cliSessionId, sessionId);
           }
           let processPrompt = nextPrompt;
@@ -525,7 +538,8 @@ function createChatFeature(options) {
   function buildRoomAgents(meta) {
     const discovered = participantProviders(meta);
     return roomAgentsFromCapabilities(
-      discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {}
+      discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {},
+      options.getModelDefaults?.() || {}
     );
   }
 
@@ -618,8 +632,26 @@ function createChatFeature(options) {
     if (meta) room.setMeta({ permissionMode: meta.permissionMode || "chat" });
   }
 
-  function refreshAgentIdentities() {
+  function refreshAgents() {
     for (const sessionId of rooms.keys()) refreshRoomAgents(sessionId);
+  }
+
+  async function loadModelCatalog(force = false) {
+    await ensureCapabilityService().discover({ force });
+    refreshAgents();
+    if (getWindow()) {
+      const sessionId = getActiveSessionId();
+      broadcast("chat:providers-changed", {
+        sessionId,
+        providers: toPublicProviders(participantProviders(store?.readMeta(sessionId))),
+        diagnostics: toDiagnostics(providerRecords()),
+      });
+    }
+    return toPublicProviders(providerRecords());
+  }
+
+  function validateModelDefaults(saved, changes) {
+    return updateModelDefaults(saved, changes, ensureCapabilityService());
   }
 
   function sessionState(sessionId) {
@@ -684,14 +716,23 @@ function createChatFeature(options) {
   }
 
   function wrap(handler) {
-    return async (_event, input) => {
+    return async (event, input) => {
       try {
-        const data = await handler(input || {});
+        const data = await handler(input || {}, event);
         return { ok: true, ...(data || {}) };
       } catch (error) {
         return { ok: false, error: error?.message || String(error) };
       }
     };
+  }
+
+  function requireLocalLinkWindow(event) {
+    const win = getWindow();
+    if (!win || event?.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame
+      || event.senderFrame?.url !== chatPageUrl) {
+      throw new Error("채팅창에서만 로컬 링크를 열 수 있습니다.");
+    }
+    return win;
   }
 
   function registerIpcHandlers() {
@@ -725,6 +766,8 @@ function createChatFeature(options) {
         return {};
       })
     );
+    ipcMain.handle("chat:local-link:open", wrap(({ path }, event) => localLinks.open(path, requireLocalLinkWindow(event))));
+    ipcMain.handle("chat:local-link:menu", wrap(({ path }, event) => localLinks.showMenu(path, requireLocalLinkWindow(event))));
 
     ipcMain.handle(
       "chat:sessions:create",
@@ -957,10 +1000,17 @@ function createChatFeature(options) {
         const next = { ...current };
         Object.assign(next, identityPatch(patch, agentId, buildRoomAgents(meta)));
         if (typeof patch?.enabled === "boolean") next.enabled = patch.enabled;
-        if (typeof patch?.model === "string") next.model = patch.model.slice(0, 64);
-        if (typeof patch?.effort === "string") next.effort = patch.effort.slice(0, 16);
         if (typeof patch?.model === "string" || typeof patch?.effort === "string") {
-          const invalidSelection = selectionError(record, next.model, next.effort);
+          for (const [key, limit] of [["model", 64], ["effort", 16]]) {
+            if (typeof patch[key] !== "string") continue;
+            if (patch[key]) next[key] = patch[key].slice(0, limit);
+            else delete next[key];
+          }
+          const defaults = options.getModelDefaults?.()?.[record.providerId || record.id];
+          const inherited = inheritedModelSelection(record, defaults);
+          const selection = resolveModelSelection(record, next, inherited);
+          const effort = typeof patch.effort === "string" && patch.effort ? next.effort : selection.effort;
+          const invalidSelection = selectionError(record, selection.model, effort);
           if (invalidSelection) throw new Error(invalidSelection);
         }
         if (typeof patch?.autoApprove === "boolean") {
@@ -1242,7 +1292,7 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAgentIdentities, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, loadModelCatalog, validateModelDefaults, refreshAgents, shutdown };
 }
 
 module.exports = {

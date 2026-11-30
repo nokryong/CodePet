@@ -1,5 +1,19 @@
 # Release notes / 릴리즈 노트
 
+## 1.3.6 — 2026-12-01
+
+### 한국어
+
+- 채팅의 로컬 파일·폴더 링크를 기본 앱으로 열거나, 우클릭으로 폴더에서 보고 경로를 복사할 수 있습니다. 실행 파일과 스크립트는 직접 열지 않습니다. 연결 프로그램 선택은 Windows와 macOS에서 지원합니다.
+- 설정에서 CLI별 기본 모델과 추론 단계를 지정하고, 채팅방에서 개별 값을 설정할 수 있습니다. 저장한 모델이나 추론 단계를 일시적으로 사용할 수 없을 때 기존 CLI 대화 연결을 자동으로 덮어쓰지 않습니다.
+- [@Rockbell7777](https://github.com/Rockbell7777)님의 [PR #35](https://github.com/nokryong/CodePet/pull/35)와 [PR #36](https://github.com/nokryong/CodePet/pull/36)을 반영했습니다. 기여해 주셔서 감사합니다!
+
+### English
+
+- Open local file and folder links in chat, or use the context menu to reveal them in a folder or copy their path. Executables and scripts cannot be opened directly. The app chooser is supported on Windows and macOS.
+- Set the default model and reasoning effort per CLI, with overrides per chat room. If a saved model or effort becomes temporarily unavailable, CodePet no longer automatically replaces the existing CLI conversation link.
+- Thanks to [@Rockbell7777](https://github.com/Rockbell7777) for [PR #35](https://github.com/nokryong/CodePet/pull/35) and [PR #36](https://github.com/nokryong/CodePet/pull/36)!
+
 ## 1.3.5 — 2026-11-29
 
 ### 한국어
