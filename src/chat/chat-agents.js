@@ -4,24 +4,17 @@
 
 const { GROUP_ALIASES, aliasKey } = require("./chat-agent-identity");
 const { selectionError } = require("../providers/provider-model-catalog");
+const { inheritedModelSelection, resolveModelSelection } = require("./chat-model-defaults");
 
 function concreteModelOptions(record) {
   return (record.modelOptions || []).filter((option) => option.id && option.id !== "default");
 }
 
-function resolvedModel(record, configured) {
-  return configured || "default";
-}
-
-function resolvedEffort(record, model, configured) {
-  return configured || "default";
-}
-
 // capability record + 세션 설정 → 채팅방 참가자.
 // commandPath/needsShell 같은 실행 정보는 여기서 제거되어 방/renderer로 가지 않습니다.
-function roomAgentFromCapability(record, config = {}, permissionMode = "chat") {
-  const model = resolvedModel(record, config.model);
-  const effort = resolvedEffort(record, model, config.effort);
+function roomAgentFromCapability(record, config = {}, permissionMode = "chat", modelDefaults) {
+  const inherited = inheritedModelSelection(record, modelDefaults);
+  const { model, effort } = resolveModelSelection(record, config, inherited);
   const invalidSelection = selectionError(record, model, effort);
   const permission = record.permissions?.[permissionMode];
   const modeSupported = permission?.supported !== false;
@@ -43,15 +36,17 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat") {
     version: record.version || "",
     model,
     effort,
+    defaultModel: inherited.model,
+    defaultEffort: inherited.effort,
     autoApprove: (record.providerId || record.id) === "grok" && permissionMode === "workspace-write"
       ? false
       : Boolean(config.autoApprove),
   };
 }
 
-function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat", defaults = {}) {
+function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat", defaults = {}, modelDefaults = {}) {
   const agents = (records || []).map((record) =>
-    roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode)
+    roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode, modelDefaults[record.providerId || record.id])
   );
   const claimed = new Map(agents.flatMap((agent) => agent.aliases.map((alias) => [aliasKey(alias), agent.id])));
   for (const agent of agents) {
@@ -75,8 +70,6 @@ function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode 
 module.exports = {
   GROUP_ALIASES,
   concreteModelOptions,
-  resolvedModel,
-  resolvedEffort,
   roomAgentFromCapability,
   roomAgentsFromCapabilities,
 };

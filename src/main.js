@@ -462,6 +462,7 @@ const chatFeature = createChatFeature({
   getAppearance: () => getAppearancePayload(),
   getChatAppearance: getChatAppearancePayload,
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
+  getModelDefaults: () => readSettings().chatModelDefaults,
   getCodexAccountSwitcher: () => codexAccountSwitcher,
   getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher, grok: grokAccountSwitcher })[provider],
   openSettings: () => openSettingsWindow(),
@@ -3448,6 +3449,13 @@ function registerIpcHandlers() {
     ok: true,
     data: await getInstalledFonts(),
   }));
+  ipcMain.handle("settings:chat-models", async (_event, input) => {
+    try {
+      return { ok: true, data: await chatFeature.loadModelCatalog(input?.force === true) };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
   ipcMain.handle("settings:save", async (_event, input) => {
     const next = input && typeof input === "object" ? input : {};
     const patch = {};
@@ -3487,6 +3495,13 @@ function registerIpcHandlers() {
         return { ok: false, error: error.message };
       }
     }
+    if (next.chatModelDefaults && typeof next.chatModelDefaults === "object" && !Array.isArray(next.chatModelDefaults)) {
+      try {
+        patch.chatModelDefaults = chatFeature.validateModelDefaults(readSettings().chatModelDefaults, next.chatModelDefaults);
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    }
     if (
       typeof next.petKey === "string" &&
       listAvailablePets().some((pet) => pet.key === next.petKey)
@@ -3501,7 +3516,7 @@ function registerIpcHandlers() {
     }
 
     if (!writeSettings(patch)) return { ok: false, error: "설정 파일을 저장하지 못했습니다." };
-    if (patch.chatAgentDefaults) chatFeature.refreshAgentIdentities();
+    if (patch.chatAgentDefaults || patch.chatModelDefaults) chatFeature.refreshAgents();
     if (patch.workMode === true) hidePetWindowToTray();
     else if (patch.workMode === false && previousSettings.workMode && previousSettings.workModeRestorePet !== false) {
       showPetWindowFromTray();
@@ -3889,6 +3904,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     petKey: resolveSelectedPet()?.key || "",
     chatPetKeys: settings.chatPetKeys || {},
     chatAgentDefaults: settings.chatAgentDefaults || {},
+    chatModelDefaults: settings.chatModelDefaults || {},
     chatPetProviders: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: isAutoLaunchEnabled(),
