@@ -19,7 +19,7 @@ const instanceReady = relaunchingForX11 ? null : require("./app-instance").claim
     if (argv.includes("--chat")) openChatWindow();
     if (argv.includes("--settings")) openSettingsWindow();
     if (argv.includes("--live")) liveFeature.openWindow();
-    if (argv.includes("--usage")) usageWindows?.togglePopup();
+    if (argv.includes("--usage")) openSettingsWindow("usage");
   });
 if (!relaunchingForX11 && !instanceReady) return;
 const { CodexAccountSwitcher } = require("./codex-account-switcher");
@@ -116,6 +116,7 @@ const IPC_CHANNELS = Object.freeze({
   RESIZE_WINDOW: "pet:resize-window",
   RESIZE_END: "pet:resize-end",
   SHOW_CODEX_STATUS: "pet:show-codex-status",
+  OPEN_WORKSPACE: "pet:open-workspace",
   SET_SPRITE: "pet:set-sprite",
 });
 
@@ -444,7 +445,6 @@ const BUBBLE_CONFIG = Object.freeze({
 });
 
 let petWindow = null;
-let settingsWindow = null;
 const liveFeature = createLiveFeature({
   electron: { BrowserWindow, ipcMain, powerMonitor, dialog },
   root: path.join(os.homedir(), ".codepet", "live"),
@@ -465,7 +465,7 @@ const chatFeature = createChatFeature({
   getModelDefaults: () => readSettings().chatModelDefaults,
   getCodexAccountSwitcher: () => codexAccountSwitcher,
   getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher, grok: grokAccountSwitcher })[provider],
-  openSettings: () => openSettingsWindow(),
+  openSettings: openSettingsWindow,
   openChatPetSettings: () => openSettingsWindow("chat-pets"),
   prepareAgent: ({ agent }) => prepareChatAgent(agent),
   onActivity: (state) => {
@@ -2052,7 +2052,7 @@ function buildAppMenu() {
   const isPetVisible = Boolean(petWindow && !petWindow.isDestroyed() && petWindow.isVisible());
 
   return Menu.buildFromTemplate([
-    { label: "남은 한도 보기…", click: () => usageWindows?.togglePopup(tray?.getBounds()) },
+    { label: "남은 한도 보기…", click: () => openSettingsWindow("usage") },
     { label: "작업표시줄에 표시", type: "checkbox", checked: readSettings().taskbarUsageVisible !== false,
       click: () => usageWindows?.toggleBar() },
     { type: "separator" },
@@ -3368,6 +3368,9 @@ function registerIpcHandlers() {
   ipcMain.on(IPC_CHANNELS.SHOW_CODEX_STATUS, () => {
     void showUsageBubble();
   });
+  ipcMain.on(IPC_CHANNELS.OPEN_WORKSPACE, (event) => {
+    if (petWindow && !petWindow.isDestroyed() && event.sender === petWindow.webContents) openChatWindow();
+  });
 
   // 말풍선 renderer가 내용 높이를 보고하면 창 크기와 위치를 맞춘 뒤 표시합니다.
   ipcMain.on(BUBBLE_CHANNELS.RESIZE, (_event, height) => {
@@ -3434,7 +3437,7 @@ function registerIpcHandlers() {
 
   const updater = new AppUpdateInstaller({ app });
   updater.on("progress", (state) => {
-    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send("settings:update-progress", state);
+    chatFeature.getWindow()?.webContents.send("settings:update-progress", state);
   });
   registerUpdateIpc({ ipcMain, shell, checker: new AppUpdateChecker({ currentVersion: app.getVersion() }), updater });
   ipcMain.handle("settings:get", async () => ({
@@ -3571,26 +3574,6 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.on("settings:minimize", () => {
-    if (settingsWindow && !settingsWindow.isDestroyed()) {
-      settingsWindow.minimize();
-    }
-  });
-  ipcMain.on("settings:maximize", () => {
-    if (settingsWindow && !settingsWindow.isDestroyed()) {
-      if (settingsWindow.isMaximized()) {
-        settingsWindow.unmaximize();
-      } else {
-        settingsWindow.maximize();
-      }
-    }
-  });
-  ipcMain.on("settings:close", () => {
-    if (settingsWindow && !settingsWindow.isDestroyed()) {
-      settingsWindow.close();
-    }
-  });
-
   chatFeature.registerIpcHandlers();
   liveFeature.registerIpcHandlers();
 }
@@ -3629,6 +3612,8 @@ if (!relaunchingForX11) app.whenReady().then(() => {
     { id: "claude", label: "Claude", load: loadClaudeProvider },
     { id: "grok", label: "Grok", load: loadGrokProvider },
   ]);
+  usageMonitor.on("update", chatFeature.updateUsageMini);
+  chatFeature.updateUsageMini(usageMonitor.snapshot());
   if (!nativePetUi) createWindow();
   usageWindows = createUsageWindows({ electron: { BrowserWindow, ipcMain, screen, powerMonitor },
     monitor: usageMonitor, readSettings, writeSettings, openSettings: openSettingsWindow,
@@ -3642,7 +3627,7 @@ if (!relaunchingForX11) app.whenReady().then(() => {
     openChatWindow();
   }
   if (process.argv.includes("--live")) liveFeature.openWindow();
-  if (process.argv.includes("--usage")) usageWindows.togglePopup();
+  if (process.argv.includes("--usage")) openSettingsWindow("usage");
   instanceReady?.();
   // 사용량 풍선은 수동 호출이라 문제가 없지만, 대화 말풍선은 watcher가 시작되지 않으면 절대 뜨지 않습니다.
   // 그래서 말풍선 renderer 로드 여부와 무관하게 감시를 바로 시작하고, 표시 데이터는 showBubble()에서 큐잉합니다.
@@ -3721,9 +3706,6 @@ function sendAppearanceToWindows() {
   }
   if (bubbleWindow && !bubbleWindow.isDestroyed()) {
     bubbleWindow.webContents.send("appearance:update", payload);
-  }
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    settingsWindow.webContents.send("appearance:update", payload);
   }
   const chatWindow = chatFeature.getWindow();
   if (chatWindow) {
@@ -3918,56 +3900,21 @@ async function getSettingsData({ forceUsage = false } = {}) {
   };
 }
 
+function showWorkspacePage(page) {
+  const win = chatFeature.openWindow();
+  const contents = win.webContents;
+  const navigate = () => {
+    if (!win.isDestroyed()) contents.send("chat:open-page", page);
+  };
+  if (contents.isLoadingMainFrame()) contents.once("did-finish-load", navigate);
+  else navigate();
+}
+
 function openSettingsWindow(section = "general") {
-  const requestedSection = ["general", "accounts", "usage", "chat-pets"].includes(section)
-    ? section
-    : "general";
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
-    settingsWindow.show();
-    settingsWindow.focus();
-    settingsWindow.webContents.send("settings:navigate", requestedSection);
-    return;
-  }
-
-  settingsWindow = new BrowserWindow({
-    width: 980,
-    height: 720,
-    minWidth: 620,
-    minHeight: 500,
-    show: false,
-    frame: false,
-    title: "CodePet 설정",
-    backgroundColor: "#ffffff",
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, "settings-preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-    },
-  });
-
-  settingsWindow.on("maximize", () => {
-    settingsWindow.webContents.send("settings:maximized-state", true);
-  });
-  settingsWindow.on("unmaximize", () => {
-    settingsWindow.webContents.send("settings:maximized-state", false);
-  });
-
-  settingsWindow.setMenuBarVisibility(false);
-  settingsWindow.once("ready-to-show", () => {
-    settingsWindow.show();
-    settingsWindow.focus();
-    sendAppearanceToWindows();
-    settingsWindow.webContents.send("settings:navigate", requestedSection);
-  });
-  settingsWindow.on("closed", () => {
-    settingsWindow = null;
-  });
-  settingsWindow.loadFile(path.join(__dirname, "settings.html"));
+  showWorkspacePage(["general", "accounts", "usage", "chat-pets"].includes(section) ? section : "general");
 }
 
 // 채팅 창 열기: 트레이/컨텍스트 메뉴에서 호출됩니다. 실제 구현은 chat/chat-window.js.
 function openChatWindow() {
-  chatFeature.openWindow();
+  showWorkspacePage("chat");
 }

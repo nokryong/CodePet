@@ -42,6 +42,22 @@ test("chat opens and switches during CLI discovery, then updates providers witho
   const initial = await beforeDiscovery(invoke("chat:state", { backgroundProviders: true }));
   assert.equal(initial.providersLoading, true);
   assert.equal(initial.session.agents.length, 0);
+  const usage = { providers: [
+    { id: "codex", label: "Codex", gauges: [{ usedPercent: 25 }, { usedPercent: 70 }], account: "private" },
+    { id: "agy", label: "AGY", gauges: [], stale: false },
+    { id: "claude", label: "Claude", gauges: [{ usedPercent: 0 }] },
+    { id: "grok", label: "Grok", gauges: [{ usedPercent: 100 }], stale: true },
+  ] };
+  feature.updateUsageMini(usage);
+  feature.updateUsageMini({ providers: usage.providers.map((row) => ({ ...row, updatedAt: 123 })) });
+  const usageUpdates = messages.filter(({ channel }) => channel === "chat:usage-mini");
+  assert.equal(usageUpdates.length, 1);
+  assert.deepEqual(usageUpdates[0].payload, [
+    { id: "codex", label: "Codex", remaining: 30, stale: false },
+    { id: "agy", label: "Antigravity", remaining: null, stale: false },
+    { id: "claude", label: "Claude", remaining: 100, stale: false },
+    { id: "grok", label: "Grok", remaining: 0, stale: true },
+  ]);
   const created = await beforeDiscovery(invoke("chat:sessions:create"));
   assert.notEqual(created.activeSessionId, initial.activeSessionId);
   const selected = await beforeDiscovery(invoke("chat:sessions:select", { sessionId: initial.activeSessionId }));

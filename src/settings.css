@@ -60,6 +60,17 @@ body {
   flex-direction: column;
 }
 
+:host(.workspace-settings-host) {
+  color: var(--ink);
+  font-family: var(--user-font, var(--font-body));
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+:host(.workspace-settings-host) > .app-shell {
+  width: 100%;
+}
+
 button,
 input,
 select {

@@ -151,3 +151,29 @@ test("read-only project IPC refuses changes before opening the system picker", a
   }
   assert.equal(pickerCalls, 0);
 });
+
+test("an empty thread can select a project in place, and sending locks its workspace", async (t) => {
+  const { workspace, storeRoot } = fixture(t);
+  const invoke = projectIpc(t, storeRoot, {
+    async showOpenDialog() { return { filePaths: [workspace] }; },
+  });
+  const { project } = await invoke("projects:create");
+  const { activeSessionId: sessionId } = await invoke("sessions:create");
+  const assigned = await invoke("sessions:set-project", { sessionId, projectId: project.id });
+  assert.equal(assigned.meta.id, sessionId);
+  assert.equal(assigned.meta.projectId, project.id);
+  assert.equal(assigned.meta.workspace, workspace);
+  assert.equal(assigned.sessions.length, 1);
+  const inherited = await invoke("sessions:create", { inheritProject: true });
+  assert.equal(inherited.session.meta.projectId, project.id);
+  await invoke("sessions:select", { sessionId });
+  const detached = await invoke("sessions:set-project", { sessionId, projectId: null });
+  assert.equal(detached.meta.projectId, null);
+  assert.equal(detached.meta.workspace, null);
+  assert.equal((await invoke("sessions:set-project", { sessionId, projectId: "missing" })).ok, false);
+  const sent = await invoke("send", { sessionId, text: "Hello there" });
+  assert.equal(sent.ok, true);
+  const locked = await invoke("sessions:set-project", { sessionId, projectId: project.id });
+  assert.equal(locked.ok, false);
+  assert.match(locked.error, /메시지/);
+});

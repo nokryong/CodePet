@@ -9,6 +9,7 @@ const INVOKE = Object.freeze({
   LOCAL_LINK_OPEN: "chat:local-link:open",
   LOCAL_LINK_MENU: "chat:local-link:menu",
   SESSIONS_CREATE: "chat:sessions:create",
+  SESSIONS_SET_PROJECT: "chat:sessions:set-project",
   SESSIONS_SELECT: "chat:sessions:select",
   SESSIONS_SEARCH: "chat:sessions:search",
   SESSIONS_RENAME: "chat:sessions:rename",
@@ -58,7 +59,9 @@ contextBridge.exposeInMainWorld("chatApi", {
   showLocalLinkMenu: (path) => ipcRenderer.invoke(INVOKE.LOCAL_LINK_MENU, { path }),
   onLocalLinkError: (handler) => subscribe("chat:local-link:error", handler),
 
-  sessionsCreate: (projectId = null) => ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId }),
+  sessionsCreate: (projectId = null, inheritProject = false) =>
+    ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId, inheritProject }),
+  sessionSetProject: (sessionId, projectId) => ipcRenderer.invoke(INVOKE.SESSIONS_SET_PROJECT, { sessionId, projectId }),
   sessionsSelect: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_SELECT, { sessionId }),
   sessionsSearch: (query) => ipcRenderer.invoke(INVOKE.SESSIONS_SEARCH, { query }),
   sessionsRename: (sessionId, title) =>
@@ -125,11 +128,19 @@ contextBridge.exposeInMainWorld("chatApi", {
   onOpenSession: (handler) => subscribe("chat:open-session", handler),
   onAgents: (handler) => subscribe("chat:agents", handler),
   onProvidersChanged: (handler) => subscribe("chat:providers-changed", handler),
+  onUsageMini: (handler) => subscribe("chat:usage-mini", handler),
+  onOpenPage: (handler) => subscribe("chat:open-page", handler),
   onApprovalRequest: (handler) => subscribe("chat:approval-request", handler),
   onAppearance: (handler) => subscribe("appearance:update", handler),
   onMaximizedState: (handler) => subscribe("chat:maximized-state", handler),
 
   openSettings: () => ipcRenderer.send("chat:open-settings"),
+  openAccountSettings: () => ipcRenderer.send("chat:open-settings", "accounts"),
+  openUsage: () => ipcRenderer.send("chat:open-settings", "usage"),
+  settingsMarkup: () => {
+    require("./settings-preload");
+    return require("node:fs/promises").readFile(require("node:path").join(__dirname, "settings.html"), "utf8");
+  },
   openPetSettings: () => ipcRenderer.send("chat:open-pet-settings"),
   minimize: () => ipcRenderer.send("chat:minimize"),
   maximize: () => ipcRenderer.send("chat:maximize"),

@@ -22,6 +22,9 @@ const clearTurnsButton = document.getElementById("btn-clear-turns");
 const sessionListEl = document.getElementById("session-list");
 const sessionSearchInput = document.getElementById("session-search-input");
 const newSessionButton = document.getElementById("btn-new-session");
+const usageMiniBars = document.querySelector("#sidebar-usage-mini .sidebar-usage-bars");
+const emptyThreadHome = document.getElementById("empty-thread-home");
+const emptyThreadProject = document.getElementById("empty-thread-project");
 const newProjectButton = document.getElementById("btn-new-project") || document.createElement("button");
 if (!newProjectButton.id) {
   newProjectButton.id = "btn-new-project";
@@ -380,6 +383,7 @@ function renderDoctor() {
 }
 
 function openDoctor({ firstRun = false } = {}) {
+  if (firstRun && window.workspacePages?.isOpen()) return;
   renderDoctor();
   doctorBackdrop.hidden = false;
   if (firstRun) doctorBackdrop.dataset.firstRun = "true";
@@ -693,6 +697,7 @@ function applyProjectState(result) {
     renderHeader();
   }
   renderSessions();
+  renderEmptyThread();
 }
 
 function openProjectMenu(anchor, project) {
@@ -960,6 +965,55 @@ function renderHeader() {
   exportSessionButton.disabled = !activeSessionId;
 }
 
+const USAGE_MINI_COLORS = { codex: "#10a37f", agy: "#3b82f6", claude: "#d97757", grok: "#52525b" };
+function renderUsageMini(rows) {
+  if (!usageMiniBars) return;
+  const fragment = document.createDocumentFragment();
+  for (const { id, label, remaining, stale } of rows) {
+    const row = document.createElement("div");
+    row.className = "usage-mini-row";
+    row.dataset.provider = id;
+    const dot = document.createElement("span");
+    dot.className = "usage-mini-dot";
+    dot.style.setProperty("--provider-color", USAGE_MINI_COLORS[id] || "currentColor");
+    dot.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "usage-mini-name";
+    name.textContent = label;
+    const track = document.createElement("span");
+    track.className = "usage-mini-track";
+    track.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("i");
+    fill.style.width = `${remaining ?? 0}%`;
+    track.append(fill);
+    const value = document.createElement("span");
+    value.className = "usage-mini-val";
+    value.textContent = remaining === null ? "—" : `${remaining}%`;
+    row.title = remaining === null ? `${label} 한도 정보 없음` : `${label} ${remaining}% 남음${stale ? " · 이전 조회값" : ""}`;
+    row.append(dot, name, track, value);
+    fragment.append(row);
+  }
+  usageMiniBars.replaceChildren(fragment);
+}
+
+let projectPickerKey = "";
+let changingProject = false;
+function renderEmptyThread() {
+  if (!emptyThreadHome || !emptyThreadProject) return;
+  const empty = Boolean(activeSessionId && sessionMeta && !messageList.childElementCount && !historyHasMore && !turnState.current);
+  composerBox.closest(".chat-main").classList.toggle("is-empty-thread", empty);
+  emptyThreadHome.hidden = !empty;
+  if (!empty) return;
+  const key = JSON.stringify(projects.map(({ id, name }) => [id, name]));
+  if (key !== projectPickerKey) {
+    const choices = projects.map((project) => new Option(project.name, project.id));
+    emptyThreadProject.replaceChildren(new Option("프로젝트 없음", ""), ...choices, new Option("+ 프로젝트 추가", "add-project"));
+    projectPickerKey = key;
+  }
+  emptyThreadProject.value = sessionMeta.projectId || "";
+  emptyThreadProject.disabled = changingProject || storeReadOnly || Boolean(sessionMeta.readOnly);
+}
+
 document.addEventListener("click", (event) => {
   if (!headerMenu?.open) return;
   const menuItem = event.target.closest?.(".header-menu-item");
@@ -1180,11 +1234,11 @@ popoverBackdrop.addEventListener("click", closePopover);
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !popover.hidden) closePopover();
   const mod = event.ctrlKey || event.metaKey;
-  if (!mod || event.altKey || event.shiftKey || event.isComposing) return;
+  if (!mod || event.altKey || event.shiftKey || event.isComposing || window.workspacePages?.isOpen()) return;
   const key = event.key.toLowerCase();
   if (key === "n") {
     event.preventDefault();
-    if (!newSessionButton.disabled) newSessionButton.click();
+    if (!event.repeat) void createThread(null, newSessionButton, true);
   } else if (key === "k") {
     event.preventDefault();
     if (appEl.classList.contains("is-sidebar-collapsed")) setSidebarCollapsed(false);
@@ -2061,6 +2115,7 @@ function appendMessage(message) {
     liveRuns.delete(message.runId);
   }
   messageList.append(renderMessage(message));
+  if (!emptyThreadHome?.hidden) renderEmptyThread();
   if (message.id) displayedMessageIds.add(message.id);
   scrollToBottom(stick || message.authorType === "user");
 }
@@ -2082,6 +2137,7 @@ function renderAllMessages(messages, history = {}) {
     if (message.id) displayedMessageIds.add(message.id);
   }
   messageList.append(fragment);
+  renderEmptyThread();
 }
 
 function updateHistoryButton(failed = false) {
@@ -2563,12 +2619,12 @@ clearTurnsButton.addEventListener("click", async () => {
 });
 
 let creatingThread = false;
-async function createThread(projectId, button) {
-  if (creatingThread) return;
+async function createThread(projectId, button, inheritProject = false) {
+  if (creatingThread || storeReadOnly) return;
   creatingThread = true;
   button.disabled = true;
   try {
-    const result = await call(window.chatApi.sessionsCreate(projectId));
+    const result = await call(window.chatApi.sessionsCreate(projectId, inheritProject));
     if (result) applyFullState(result);
   } finally {
     creatingThread = false;
@@ -2577,16 +2633,40 @@ async function createThread(projectId, button) {
 }
 
 newSessionButton.addEventListener("click", () => createThread(null, newSessionButton));
-newProjectButton.addEventListener("click", async () => {
+async function chooseNewProject() {
+  if (newProjectButton.disabled) return null;
   newProjectButton.disabled = true;
   try {
     const result = await call(window.chatApi.projectsCreate());
     if (result && !result.canceled) {
       resetSessionSearchState();
       applyProjectState(result);
+      return result.project;
     }
+    return null;
   } finally {
     newProjectButton.disabled = storeReadOnly;
+  }
+}
+newProjectButton.addEventListener("click", chooseNewProject);
+emptyThreadProject?.addEventListener("change", async () => {
+  const sessionId = activeSessionId;
+  const value = emptyThreadProject.value;
+  changingProject = true;
+  emptyThreadProject.disabled = true;
+  try {
+    const projectId = value === "add-project" ? (await chooseNewProject())?.id : value || null;
+    if (projectId === undefined || activeSessionId !== sessionId) return;
+    const result = await call(window.chatApi.sessionSetProject(sessionId, projectId));
+    if (result?.meta && activeSessionId === sessionId) {
+      if (sessionMeta?.workspace !== result.meta.workspace) setSidePanelOpen(false);
+      sessionMeta = result.meta;
+      applyProjectState(result);
+      renderHeader();
+    }
+  } finally {
+    changingProject = false;
+    renderEmptyThread();
   }
 });
 
@@ -2661,6 +2741,7 @@ sessionTitleEl.addEventListener("dblclick", () => {
 
 // --- 타이틀바 ---
 document.getElementById("btn-settings").addEventListener("click", () => window.chatApi.openSettings());
+document.getElementById("btn-sidebar-accounts")?.addEventListener("click", () => window.chatApi.openAccountSettings());
 document.getElementById("btn-minimize").addEventListener("click", () => window.chatApi.minimize());
 document.getElementById("btn-maximize").addEventListener("click", () => window.chatApi.maximize());
 document.getElementById("btn-close").addEventListener("click", () => window.chatApi.close());
@@ -2673,6 +2754,7 @@ window.chatApi.onMaximizedState((isMaximized) => {
 function applyFullState(full) {
   if (Object.hasOwn(full, "providersLoading")) providersLoading = full.providersLoading;
   if (full.appearance) applyAppearance(full.appearance);
+  if (full.usageMini && !receivedUsageUpdate) renderUsageMini(full.usageMini);
   const previousSessionId = activeSessionId;
   if (full.providers) providers = full.providers;
   if (full.diagnostics) diagnostics = full.diagnostics;
@@ -2700,7 +2782,9 @@ function applyFullState(full) {
     scrollToBottom(true);
     historyScrollTop = chatScroll.scrollTop;
   } else if (Object.hasOwn(full, "activeSessionId") && !full.activeSessionId) {
+    sessionMeta = null;
     turnState = normalizeTurnState(null);
+    renderEmptyThread();
   }
 
   if (full.error) {
@@ -2723,6 +2807,16 @@ function applyFullState(full) {
 }
 
 // --- 이벤트 구독 ---
+document.addEventListener("workspace-page-open", () => {
+  closePopover();
+  if (!doctorBackdrop.hidden) doctorBackdrop.hidden = true;
+  if (headerMenu) headerMenu.open = false;
+});
+let receivedUsageUpdate = false;
+window.chatApi.onUsageMini((rows) => {
+  receivedUsageUpdate = true;
+  renderUsageMini(rows);
+});
 window.chatApi.onMessage(({ sessionId, message }) => {
   if (sessionId !== activeSessionId) return;
   appendMessage(message);
@@ -2755,7 +2849,10 @@ window.chatApi.onReset(({ sessionId }) => {
   renderTurnQueue();
 });
 window.chatApi.onRunEvent(handleRunEvent);
-window.chatApi.onOpenSession(({ sessionId }) => selectSession(sessionId));
+window.chatApi.onOpenSession(({ sessionId }) => {
+  window.workspacePages?.close();
+  selectSession(sessionId);
+});
 window.chatApi.onSessionsChanged((payload) => {
   applyProjectState(payload);
   const entry = activeSessionEntry();

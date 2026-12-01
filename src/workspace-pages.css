@@ -1,0 +1,38 @@
+.chat-main.is-empty-thread > .chat-scroll {
+  display: none;
+}
+
+.chat-main.is-empty-thread > .composer {
+  width: min(100%, 740px);
+  margin: auto;
+}
+
+#chat-workspace[hidden],
+.workspace-page[hidden] {
+  display: none;
+}
+
+.workspace-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--page);
+}
+
+.workspace-page-header,
+.workspace-page-notice {
+  padding: 8px 16px;
+}
+
+.workspace-page-header {
+  border-bottom: 1px solid var(--line);
+}
+
+.workspace-settings-host {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
