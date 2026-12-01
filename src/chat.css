@@ -3022,30 +3022,101 @@ button.sidebar-usage-note:hover {
 }
 
 /* --- 반응형 (900px / 560px) --- */
+/* --- 작업 패널 열림 시 컴포저 · 폭 균형 --- */
+.app:has(#side-panel:not([hidden])) .composer {
+  padding: 8px 14px 12px;
+}
+
+.app:has(#side-panel:not([hidden])) .composer-box {
+  gap: 6px;
+  padding: 9px 10px 8px 12px;
+}
+
+.app:has(#side-panel:not([hidden])) .composer-toolbar {
+  gap: 6px;
+}
+
+.app:has(#side-panel:not([hidden])) .composer-pills {
+  gap: 4px;
+  flex: 1 1 auto;
+}
+
+.app:has(#side-panel:not([hidden])) .composer-attach-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.app:has(#side-panel:not([hidden])) .agent-chips {
+  gap: 4px;
+}
+
+.app:has(#side-panel:not([hidden])) .agent-chip {
+  min-height: 24px;
+  padding: 2px 7px 2px 2px;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.app:has(#side-panel:not([hidden])) .agent-chip .agent-avatar {
+  width: 18px;
+  height: 18px;
+}
+
+.app:has(#side-panel:not([hidden])) .permission-pill {
+  height: 24px;
+  padding: 0 5px 0 6px;
+  gap: 3px;
+}
+
+.app:has(#side-panel:not([hidden])) #permission-select {
+  font-size: 11px;
+  max-width: 114px;
+}
+
+.app:has(#side-panel:not([hidden])) .composer-send-btn {
+  height: 26px;
+  padding: 0 10px 0 8px;
+  font-size: 11.5px;
+}
+
+@media (max-width: 1040px) {
+  .app:has(#side-panel:not([hidden])) .sidebar {
+    max-width: 214px;
+  }
+
+  .app:has(#side-panel:not([hidden])) .side-panel {
+    width: clamp(248px, 31vw, 312px);
+    min-width: 220px;
+  }
+
+  .app:has(#side-panel:not([hidden])) .composer-send-btn {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .app:has(#side-panel:not([hidden])) .composer-send-btn span {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
-  .app:has(.side-panel:not([hidden])) .sidebar {
-    max-width: 160px;
+  .app:has(#side-panel:not([hidden])) .sidebar {
+    width: 0;
+    max-width: 0;
+  }
+
+  .app:has(#side-panel:not([hidden])) .sidebar-resizer {
+    display: none;
   }
 }
 
 @media (max-width: 620px) {
-  .app:has(.side-panel:not([hidden])) .sidebar {
-    max-width: 132px;
-  }
-
-  .app:has(.side-panel:not([hidden])) .sidebar-nav-row {
-    grid-template-columns: 1fr;
-  }
-
-  .app:has(.side-panel:not([hidden])) .sidebar-foot {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .side-panel {
-    width: min(210px, 40vw);
-    min-width: 160px;
-    max-width: 44%;
+  .side-panel,
+  .app:has(#side-panel:not([hidden])) .side-panel {
+    width: min(230px, 42vw);
+    min-width: 180px;
+    max-width: 45%;
   }
 
   .room-bar {
