@@ -937,9 +937,13 @@ function openAgentPopover(anchor, agentId) {
     const enableToggle = document.createElement("input");
     enableToggle.type = "checkbox";
     enableToggle.checked = agent.enabled;
-    enableToggle.disabled = !provider.available;
-    enableToggle.addEventListener("change", () => {
-      configureAgent(agentId, { enabled: enableToggle.checked });
+    enableToggle.disabled = !enableToggle.checked && !provider.available;
+    enableToggle.addEventListener("change", async () => {
+      if (activeSessionId !== sessionId) return;
+      const enabled = enableToggle.checked;
+      enableToggle.disabled = true;
+      if (!(await configureAgent(agentId, { enabled }))) enableToggle.checked = !enabled;
+      enableToggle.disabled = !enableToggle.checked && !provider.available;
     });
     root.append(makeField("이 세션에 참여", enableToggle));
 
@@ -2033,20 +2037,13 @@ composerInput.addEventListener("paste", async (event) => {
 
 // --- 멘션 자동완성 ---
 function mentionTargets() {
-  return [
-    ...agents.map((agent) => ({
-      alias: agentMention(agent),
-      label: agent.name,
-      color: agent.color,
-      available: agent.available && agent.enabled,
-    })),
-    {
-      alias: "모두",
-      label: "모든 에이전트",
-      color: "#52525b",
-      available: agents.some((agent) => agent.available && agent.enabled),
-    },
-  ];
+  const targets = agents.filter((agent) => agent.available && agent.enabled).map((agent) => ({
+    alias: agentMention(agent),
+    label: agent.name,
+    color: agent.color,
+  }));
+  if (targets.length) targets.push({ alias: "모두", label: "참여 중인 에이전트", color: "#52525b" });
+  return targets;
 }
 
 function closeMentionPopup() {
@@ -2086,7 +2083,6 @@ function updateMentionPopup() {
     button.className = "mention-option";
     button.setAttribute("role", "option");
     if (index === mentionState.index) button.classList.add("is-active");
-    if (!option.available) button.classList.add("is-unavailable");
     button.style.setProperty("--agent-color", option.color);
 
     const dot = document.createElement("i");
@@ -2096,7 +2092,7 @@ function updateMentionPopup() {
     alias.textContent = `@${option.alias}`;
     const desc = document.createElement("span");
     desc.className = "desc";
-    desc.textContent = option.available ? option.label : `${option.label} · 사용 불가`;
+    desc.textContent = option.label;
     button.append(dot, alias, desc);
     button.addEventListener("mousedown", (event) => {
       event.preventDefault();

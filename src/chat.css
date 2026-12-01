@@ -1521,10 +1521,6 @@ button.agent-chip:hover,
   background: var(--fill);
 }
 
-.mention-option.is-unavailable {
-  opacity: 0.4;
-}
-
 /* --- Rich rendering --- */
 .bubble.is-rich {
   white-space: normal;
