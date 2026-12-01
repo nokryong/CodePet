@@ -1,7 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const path = require("node:path");
 
 const { buildAgentInvocation, assertSafeArgv, INLINE_TEXT_LIMIT } = require("../src/chat/chat-argv");
+const { attachmentContextLines } = require("../src/chat/chat-ipc");
 
 const CHAT_CWD = "C:\\Users\\u\\.code-pet\\runtime\\chat";
 const WORKSPACE = "D:\\work\\my project";
@@ -88,6 +90,7 @@ test("claude workspace-read: 읽기 도구만 + add-dir", () => {
   const argv = result.argv;
   const toolsIndex = argv.indexOf("--tools");
   assert.equal(argv[toolsIndex + 1], "Read,Grep,Glob");
+  assert.ok(argv.includes("--strict-mcp-config"));
   assert.ok(!argv.includes("--permission-mode"));
   const addDirIndex = argv.indexOf("--add-dir");
   assert.equal(argv[addDirIndex + 1], WORKSPACE);
@@ -99,6 +102,7 @@ test("claude workspace-write: acceptEdits까지만", () => {
   const argv = result.argv;
   const modeIndex = argv.indexOf("--permission-mode");
   assert.equal(argv[modeIndex + 1], "acceptEdits");
+  assert.ok(!argv.includes("--strict-mcp-config"));
 });
 
 test("claude 모델/노력 플래그", () => {
@@ -230,24 +234,37 @@ test("agy workspace 모드 매핑: read는 plan, write는 accept-edits까지만"
   assert.ok(!write.argv.some((arg) => /dangerously/.test(arg)));
 });
 
-test("agy 첨부 전달: 이미지는 항상 불가, 파일은 workspace 모드에서만 경로", () => {
-  const image = { id: "a1", name: "shot.png", mime: "image/png", size: 100, path: "C:\\p\\a1.png", kind: "image" };
-  const doc = { id: "a2", name: "big.bin", mime: "application/octet-stream", size: 500000, path: "C:\\p\\a2.bin", kind: "binary" };
+test("agy 이미지 첨부: chat에서는 차단하고 workspace 읽기·쓰기에서 경로 전달", () => {
+  const image = { id: "a1", name: "shot.png", fileName: "stored-shot.png", mime: "image/png", size: 100, kind: "image" };
+  const html = { id: "a2", name: "page.html", mime: "text/html", size: 100, kind: "text" };
 
-  const chat = build("agy", { attachments: [image, doc] });
-  assert.deepEqual(chat.deliveries.map((d) => d.method), ["unsupported", "unsupported"]);
+  const chat = build("agy", { attachmentsDir: ATTACH_DIR, attachments: [image, html] });
+  assert.deepEqual(chat.deliveries, [
+    { id: image.id, method: "unsupported" },
+    { id: html.id, method: "inline" },
+  ]);
+  assert.ok(!chat.argv.includes("--add-dir"));
+  assert.ok(chat.argv.includes("--sandbox"));
 
-  const ws = build("agy", {
-    permissionMode: "workspace-read",
-    workspace: WORKSPACE,
-    attachmentsDir: ATTACH_DIR,
-    attachments: [image, doc],
-  });
-  assert.deepEqual(ws.deliveries.map((d) => d.method), ["unsupported", "path"]);
-  const addDirs = ws.argv
-    .map((arg, index) => (arg === "--add-dir" ? ws.argv[index + 1] : null))
-    .filter(Boolean);
-  assert.ok(addDirs.includes(ATTACH_DIR));
+  for (const permissionMode of ["workspace-read", "workspace-write"]) {
+    const attachments = [image];
+    const result = build("agy", {
+      permissionMode,
+      workspace: WORKSPACE,
+      attachmentsDir: ATTACH_DIR,
+      attachments,
+    });
+    assert.deepEqual(result.deliveries, [{ id: image.id, method: "path" }], permissionMode);
+    const addDirs = result.argv
+      .map((arg, index) => (arg === "--add-dir" ? result.argv[index + 1] : null))
+      .filter(Boolean);
+    assert.deepEqual(addDirs, [WORKSPACE, ATTACH_DIR]);
+    assert.ok(result.argv.includes("--sandbox"));
+    const lines = attachmentContextLines({ attachments, deliveries: result.deliveries, attachmentsDir: ATTACH_DIR });
+    const savedPath = path.join(ATTACH_DIR, image.fileName);
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0].includes(savedPath));
+  }
 });
 
 test("첨부 전달 방식: codex 이미지 native, claude chat 모드 이미지는 unsupported", () => {

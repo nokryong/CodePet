@@ -1,4 +1,4 @@
-/* global chatMarkdown, chatClipboard */
+/* global chatMarkdown, chatClipboard, CodePetSpriteLayout */
 const chatScroll = document.getElementById("chat-scroll");
 const messageList = document.getElementById("message-list");
 const typingRow = document.getElementById("typing-row");
@@ -51,6 +51,9 @@ const appEl = document.querySelector(".app");
 const sidebarEl = document.getElementById("sidebar");
 const sidebarResizer = document.getElementById("sidebar-resizer");
 const sidebarToggle = document.getElementById("sidebar-toggle");
+const jumpLatestButton = document.getElementById("btn-jump-latest");
+const composerEl = document.querySelector(".composer");
+const chatMainEl = document.querySelector(".chat-main");
 const approvalBackdrop = document.getElementById("approval-backdrop");
 const approvalSummary = document.getElementById("approval-summary");
 const approvalDetail = document.getElementById("approval-detail");
@@ -72,6 +75,8 @@ let activeSessionId = null;
 let sessionMeta = null;
 let providersLoading = false;
 let agents = [];
+let chatPetSprites = {};
+const petAvatarImages = new Map();
 let pendingAttachments = [];
 const approvalQueue = [];
 let activeApproval = null;
@@ -260,20 +265,7 @@ function renderAgentMessageContent(bubble, message) {
   if (!rendered) renderRichText(bubble, message.text);
 }
 
-const EFFORT_LABELS = Object.freeze({
-  minimal: "최소",
-  low: "낮음",
-  medium: "중간",
-  high: "높음",
-  xhigh: "매우 높음",
-  max: "최대",
-  ultra: "극대",
-});
-
-function effortLabel(value) {
-  if (value === "default") return "CLI 설정";
-  return EFFORT_LABELS[value] || value;
-}
+const { effortLabel } = globalThis.chatModelLabels;
 
 function modelLabel(value) {
   return value === "default" ? "CLI 설정" : value || "모델 확인 불가";
@@ -287,6 +279,12 @@ function applyAppearance(appearance) {
   const size = Number(appearance?.fontSize);
   root.style.setProperty("--chat-font-size", `${size >= 10 && size <= 20 ? Math.round(size) : 12}px`);
   root.classList.toggle("work-mode", Boolean(appearance?.workMode));
+  const sprites = appearance?.chatPetSprites || {};
+  if (JSON.stringify(sprites) !== JSON.stringify(chatPetSprites)) {
+    chatPetSprites = sprites;
+    petAvatarImages.clear();
+    for (const avatar of document.querySelectorAll("[data-pet-provider]")) updateAgentAvatarPet(avatar);
+  }
 }
 
 function agentById(id) {
@@ -394,22 +392,69 @@ function closeDoctor() {
   localStorage.setItem(DOCTOR_SEEN_KEY, "true");
 }
 
-function makeAgentAvatar(agent, className = "avatar") {
-  const visual = AGENT_VISUALS[agent?.providerId || agent?.id];
-  const avatar = document.createElement("span");
-  avatar.className = className;
-  avatar.dataset.initial = (agent?.name || agent?.id || "?").slice(0, 1).toUpperCase();
-  avatar.style.setProperty("--agent-color", agent?.color || "#52525b");
-  avatar.style.setProperty("--agent-bg", visual?.background || agent?.color || "#e4e4e7");
-  if (visual) {
+async function extractPetAvatar({ url, spriteVersionNumber }) {
+  const sprite = new Image();
+  sprite.src = url;
+  await sprite.decode();
+  const { naturalWidth: width, naturalHeight: height } = sprite;
+  const { SPRITE_COLS, detectSpriteRows } = CodePetSpriteLayout;
+  const rows = detectSpriteRows({ width, height, spriteVersionNumber });
+  if (!width || !height || width % SPRITE_COLS || height % rows) return null;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 96;
+  canvas.height = 104;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(sprite, 0, 0, width / SPRITE_COLS, height / rows, 0, 0, canvas.width, canvas.height);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return data.some((value, index) => index % 4 === 3 && value > 0) ? canvas.toDataURL() : null;
+}
+
+function setAgentAvatarImage(avatar, src) {
+  avatar.replaceChildren();
+  if (src) {
     const image = document.createElement("img");
-    image.src = visual.src;
-    image.alt = `${agent.name} 프로필`;
+    image.src = src;
+    image.alt = `${avatar.dataset.profileName} 프로필`;
     image.draggable = false;
     avatar.append(image);
   } else {
-    avatar.textContent = (agent?.name || agent?.id || "?").slice(0, 1).toUpperCase();
+    avatar.textContent = avatar.dataset.initial;
   }
+}
+
+function updateAgentAvatarPet(avatar) {
+  const providerId = avatar.dataset.petProvider;
+  const visual = Object.hasOwn(AGENT_VISUALS, providerId) ? AGENT_VISUALS[providerId] : null;
+  avatar.style.setProperty("--agent-bg", visual?.background || avatar.style.getPropertyValue("--agent-color"));
+  avatar.classList.remove("has-pet-avatar");
+  setAgentAvatarImage(avatar, visual?.src);
+  const sprite = chatPetSprites[providerId];
+  if (!sprite?.url) return;
+  if (!petAvatarImages.has(sprite.url)) {
+    petAvatarImages.set(sprite.url, extractPetAvatar(sprite).catch(() => null));
+  }
+  petAvatarImages.get(sprite.url).then((src) => {
+    if (!src || avatar.dataset.petProvider !== providerId || chatPetSprites[providerId] !== sprite) return;
+    avatar.classList.add("has-pet-avatar");
+    setAgentAvatarImage(avatar, src);
+  });
+}
+
+function makeAgentAvatar(agent, className = "avatar") {
+  const avatar = document.createElement("span");
+  avatar.className = className;
+  avatar.dataset.petProvider = agent.providerId || agent.id;
+  avatar.dataset.profileName = agent.name || agent.id || "?";
+  avatar.dataset.initial = avatar.dataset.profileName.slice(0, 1).toUpperCase();
+  avatar.style.setProperty("--agent-color", agent.color || "#52525b");
+  updateAgentAvatarPet(avatar);
+  return avatar;
+}
+
+function makeStatusAgentAvatar(agent) {
+  const avatar = makeAgentAvatar(agent, "agent-avatar status-avatar");
+  avatar.setAttribute("aria-hidden", "true");
   return avatar;
 }
 
@@ -1134,6 +1179,18 @@ function openPopover(anchor, build) {
 popoverBackdrop.addEventListener("click", closePopover);
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !popover.hidden) closePopover();
+  const mod = event.ctrlKey || event.metaKey;
+  if (!mod || event.altKey || event.shiftKey || event.isComposing) return;
+  const key = event.key.toLowerCase();
+  if (key === "n") {
+    event.preventDefault();
+    if (!newSessionButton.disabled) newSessionButton.click();
+  } else if (key === "k") {
+    event.preventDefault();
+    if (appEl.classList.contains("is-sidebar-collapsed")) setSidebarCollapsed(false);
+    sessionSearchInput.focus();
+    sessionSearchInput.select();
+  }
 });
 
 function makeField(labelText, control) {
@@ -1202,8 +1259,15 @@ function openAgentPopover(anchor, agentId) {
     identityForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (activeSessionId !== sessionId) return;
+      const patch = {};
+      if (nameInput.value !== agent.name) patch.name = nameInput.value;
+      if (mentionInput.value !== agentMention(agent)) patch.mention = mentionInput.value;
+      if (Object.keys(patch).length === 0) {
+        closePopover();
+        return;
+      }
       saveIdentity.disabled = true;
-      const result = await configureAgent(agentId, { name: nameInput.value, mention: mentionInput.value });
+      const result = await configureAgent(agentId, patch);
       saveIdentity.disabled = false;
       if (result && activeSessionId === sessionId && identityForm.isConnected) closePopover();
     });
@@ -1213,15 +1277,23 @@ function openAgentPopover(anchor, agentId) {
     const enableToggle = document.createElement("input");
     enableToggle.type = "checkbox";
     enableToggle.checked = agent.enabled;
-    enableToggle.disabled = !provider.available;
-    enableToggle.addEventListener("change", () => {
-      configureAgent(agentId, { enabled: enableToggle.checked });
+    enableToggle.disabled = !enableToggle.checked && !provider.available;
+    enableToggle.addEventListener("change", async () => {
+      if (activeSessionId !== sessionId) return;
+      const enabled = enableToggle.checked;
+      enableToggle.disabled = true;
+      if (!(await configureAgent(agentId, { enabled }))) enableToggle.checked = !enabled;
+      enableToggle.disabled = !enableToggle.checked && !provider.available;
     });
     root.append(makeField("이 세션에 참여", enableToggle));
 
     // 모델 선택
     const modelSelect = document.createElement("select");
     const modelOptions = provider.modelOptions || [];
+    const inheritedModel = agent.defaultModel || "default";
+    const inheritedEffort = agent.defaultEffort || "default";
+    const inheritedModelLabel = modelOptions.find(({ id }) => id === inheritedModel)?.label || modelLabel(inheritedModel);
+    modelSelect.append(new Option(`앱 기본값 따름 · ${inheritedModelLabel}`, ""));
     const defaultModel = document.createElement("option");
     defaultModel.value = "default";
     defaultModel.textContent = provider.available ? "CLI 설정 따름" : "모델 목록 확인 불가";
@@ -1232,21 +1304,17 @@ function openAgentPopover(anchor, agentId) {
       option.textContent = model.label || model.id;
       modelSelect.append(option);
     }
-    const currentModel = agent.model;
-    if (currentModel !== "default" && !modelOptions.some((option) => option.id === currentModel)) {
+    let savedModel = config.model || "";
+    let savedEffort = config.effort || "";
+    if (savedModel && savedModel !== "default" && !modelOptions.some((option) => option.id === savedModel)) {
       const legacyOption = document.createElement("option");
-      legacyOption.value = currentModel;
-      legacyOption.textContent = `${currentModel} (현재 설정 · 목록에 없음)`;
+      legacyOption.value = savedModel;
+      legacyOption.textContent = `${savedModel} (현재 설정 · 목록에 없음)`;
       legacyOption.disabled = true;
       modelSelect.append(legacyOption);
     }
-    modelSelect.value = currentModel;
+    modelSelect.value = savedModel;
     modelSelect.disabled = !provider.available;
-    modelSelect.addEventListener("change", () => {
-      const nextEffort = "default";
-      populateEfforts(modelSelect.value, nextEffort);
-      configureAgent(agentId, { model: modelSelect.value, effort: nextEffort });
-    });
     root.append(makeField("모델", modelSelect));
 
     // 추론 단계 선택
@@ -1257,7 +1325,10 @@ function openAgentPopover(anchor, agentId) {
     }
     function populateEfforts(modelId, selected) {
       effortSelect.textContent = "";
-      const efforts = effortsForModel(modelId);
+      const effectiveModel = modelId || inheritedModel;
+      const efforts = effortsForModel(effectiveModel);
+      const defaultValue = effectiveModel === inheritedModel ? inheritedEffort : "default";
+      effortSelect.append(new Option(`앱 기본값 따름 · ${effortLabel(defaultValue)}`, ""));
       const cliDefault = document.createElement("option");
       cliDefault.value = "default";
       cliDefault.textContent = provider.available ? "CLI 설정 따름" : "조회 불가";
@@ -1268,7 +1339,7 @@ function openAgentPopover(anchor, agentId) {
         option.textContent = effortLabel(effort);
         effortSelect.append(option);
       }
-      if (selected !== "default" && !efforts.includes(selected)) {
+      if (selected && selected !== "default" && !efforts.includes(selected)) {
         const stale = document.createElement("option");
         stale.value = selected;
         stale.textContent = `${effortLabel(selected)} (지원 확인 불가)`;
@@ -1276,16 +1347,29 @@ function openAgentPopover(anchor, agentId) {
         effortSelect.append(stale);
       }
       effortSelect.value = selected;
-      effortSelect.disabled = !provider.available || (efforts.length === 0 && selected === "default");
+      effortSelect.disabled = !provider.available || (efforts.length === 0 && !selected);
+      effortSelect.title = efforts.length === 0 ? "이 모델에서 CLI가 제공한 추론 선택지가 없습니다" : "";
     }
-    populateEfforts(currentModel, agent.effort);
-    if (effortSelect.disabled && provider.status !== "cli") {
-      effortSelect.title = "CLI 설치 후 사용할 수 있습니다";
-    } else if (effortsForModel(currentModel).length === 0) {
-      effortSelect.title = "이 모델에서 CLI가 제공한 추론 선택지가 없습니다";
-    }
-    effortSelect.addEventListener("change", () => {
-      configureAgent(agentId, { effort: effortSelect.value });
+    populateEfforts(savedModel, savedEffort);
+    modelSelect.addEventListener("change", async () => {
+      const requested = modelSelect.value;
+      modelSelect.disabled = true;
+      effortSelect.disabled = true;
+      if (await configureAgent(agentId, { model: requested, effort: "" })) {
+        savedModel = requested;
+        savedEffort = "";
+      }
+      modelSelect.value = savedModel;
+      modelSelect.disabled = !provider.available;
+      populateEfforts(savedModel, savedEffort);
+    });
+    effortSelect.addEventListener("change", async () => {
+      const requested = effortSelect.value;
+      modelSelect.disabled = true;
+      effortSelect.disabled = true;
+      if (await configureAgent(agentId, { effort: requested })) savedEffort = requested;
+      modelSelect.disabled = !provider.available;
+      populateEfforts(savedModel, savedEffort);
     });
     root.append(makeField("추론", effortSelect));
 
@@ -1311,6 +1395,15 @@ function openAgentPopover(anchor, agentId) {
       await configureAgent(agentId, { autoApprove: autoApproveToggle.checked });
     });
     root.append(makeField("도구 자동 승인", autoApproveToggle));
+    const petSettings = document.createElement("button");
+    petSettings.type = "button";
+    petSettings.className = "button";
+    petSettings.textContent = "CLI별 채팅 기본값 설정";
+    petSettings.addEventListener("click", () => {
+      closePopover();
+      window.chatApi.openPetSettings();
+    });
+    root.append(petSettings);
     if (config.profileKey) {
       const remove = document.createElement("button");
       remove.type = "button";
@@ -1481,6 +1574,24 @@ permissionSelect.addEventListener("change", async () => {
 });
 
 // --- 메시지 렌더링 (모든 텍스트는 textContent로만 삽입) ---
+function makeLocalLink(token) {
+  const anchor = document.createElement("a");
+  anchor.href = "#";
+  anchor.className = "local-file-link";
+  anchor.textContent = token.text;
+  anchor.title = token.path;
+  anchor.addEventListener("click", (event) => {
+    event.preventDefault();
+    void call(window.chatApi.openLocalLink(token.path));
+  });
+  anchor.addEventListener("auxclick", (event) => event.preventDefault());
+  anchor.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    void call(window.chatApi.showLocalLinkMenu(token.path));
+  });
+  return anchor;
+}
+
 function renderInlineTokens(container, tokens) {
   for (const token of tokens) {
     if (token.type === "code") {
@@ -1500,6 +1611,8 @@ function renderInlineTokens(container, tokens) {
       const deleted = document.createElement("del");
       deleted.textContent = token.text;
       container.append(deleted);
+    } else if (token.type === "local-link") {
+      container.append(makeLocalLink(token));
     } else if (token.type === "link") {
       const anchor = document.createElement("a");
       anchor.href = token.href;
@@ -1589,12 +1702,7 @@ function renderRichText(container, text) {
 }
 
 function renderTextWithMentions(container, text) {
-  renderInlineTokens(
-    container,
-    chatMarkdown.tokenizeInline(text).map((token) =>
-      token.type === "mention" ? token : { type: "text", text: token.text ?? token.href ?? "" }
-    )
-  );
+  renderInlineTokens(container, chatMarkdown.tokenizePlain(text));
 }
 
 function formatBytes(size) {
@@ -1715,6 +1823,20 @@ function quoteMessage(message) {
   if (pendingReplyTo) composerInput.focus();
 }
 
+function updateJumpLatest() {
+  jumpLatestButton.hidden = isNearBottom();
+}
+
+chatScroll.addEventListener("scroll", updateJumpLatest, { passive: true });
+jumpLatestButton.addEventListener("click", () => {
+  chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: "smooth" });
+});
+new ResizeObserver(() => {
+  chatMainEl.style.setProperty("--composer-height", `${composerEl.offsetHeight}px`);
+  updateJumpLatest();
+}).observe(composerEl);
+new ResizeObserver(updateJumpLatest).observe(messageList);
+
 function isNearBottom() {
   return chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight < 80;
 }
@@ -1726,12 +1848,19 @@ function scrollToBottom(force = false) {
 function renderMessageLabel(nameEl, message, live = false) {
   const agent = agentById(message.author);
   const saved = message.agentMeta || {};
-  const parts = [agent?.name || saved.name || message.author,
-    `@${agentMention(agent) || saved.mention || message.author}`,
-    modelLabel(saved.model || agent?.model),
-    effortLabel(saved.effort || agent?.effort || "추론 강도 확인 불가")];
-  if (live) parts.push("응답 중");
-  nameEl.textContent = parts.join(" · ");
+  const name = agent?.name || saved.name || message.author;
+  // Unknown model or effort adds noise to every message, so only known values are shown.
+  const details = [`@${agentMention(agent) || saved.mention || message.author}`];
+  const model = saved.model || agent?.model;
+  const effort = saved.effort || agent?.effort;
+  if (model) details.push(modelLabel(model));
+  if (effort) details.push(effortLabel(effort));
+  if (live) details.push("응답 중");
+  const detail = document.createElement("span");
+  detail.className = "name-detail";
+  detail.textContent = details.join(" · ");
+  nameEl.replaceChildren(document.createTextNode(name), detail);
+  nameEl.title = [name, ...details].join(" · ");
 }
 
 function refreshMessageLabels() {
@@ -1739,11 +1868,19 @@ function refreshMessageLabels() {
     const data = messageLabelData.get(label);
     if (!data) continue;
     renderMessageLabel(label, data.message, data.live);
-    const name = agentById(data.message.author)?.name || data.message.agentMeta?.name || data.message.author;
+    const { author, agentMeta } = data.message;
+    const agent = agentById(author);
+    const name = agent?.name || agentMeta?.name || author;
     const item = label.closest(".message");
     const avatar = item.querySelector(".avatar");
     if (avatar) {
+      avatar.dataset.profileName = name;
       avatar.dataset.initial = name.slice(0, 1).toUpperCase();
+      const providerId = agentMeta?.providerId || agent?.providerId || author;
+      if (avatar.dataset.petProvider !== providerId) {
+        avatar.dataset.petProvider = providerId;
+        updateAgentAvatarPet(avatar);
+      }
       const image = avatar.querySelector("img");
       if (image) image.alt = `${name} 프로필`;
       else avatar.textContent = avatar.dataset.initial;
@@ -1905,7 +2042,8 @@ function renderMessage(message) {
   body.append(meta, bubble);
 
   if (!isUser) {
-    const avatar = makeAgentAvatar(agent || { id: message.author, providerId: message.agentMeta?.providerId, name, color });
+    const providerId = message.agentMeta?.providerId || agent?.providerId;
+    const avatar = makeAgentAvatar({ id: message.author, providerId, name, color });
     item.append(avatar, body);
   } else {
     item.append(body);
@@ -2043,7 +2181,7 @@ function handleRunEvent(payload) {
     meta.className = "meta";
     const nameEl = document.createElement("span");
     nameEl.className = "name";
-    const liveMessage = { author: agentId, agentMeta: { model: agent?.model, effort: agent?.effort } };
+    const liveMessage = { author: agentId, agentMeta: { providerId: agent?.providerId, model: agent?.model, effort: agent?.effort } };
     messageLabelData.set(nameEl, { message: liveMessage, live: true });
     renderMessageLabel(nameEl, liveMessage, true);
     meta.append(nameEl);
@@ -2099,7 +2237,7 @@ function renderTyping() {
     const dots = document.createElement("span");
     dots.className = "dots";
     dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
-    pill.append(dots, document.createTextNode(`${agent.name} 입력 중`));
+    pill.append(makeStatusAgentAvatar(agent), dots, document.createTextNode(`${agent.name} 입력 중`));
     typingRow.append(pill);
   }
   renderAgents();
@@ -2143,8 +2281,9 @@ function renderTurnQueue() {
   if (turnState.current) {
     const currentIds = turnState.currentAgents.length ? turnState.currentAgents : [turnState.current];
     const label = currentIds.map((id) => agentById(id)?.name || `@${id}`).join(", ");
+    const avatars = currentIds.map(agentById).filter(Boolean).map(makeStatusAgentAvatar);
     turnCurrent.style.setProperty("--turn-agent-color", currentAgent?.color || "#52525b");
-    turnCurrent.append(makeTurnAgentDot(currentAgent), document.createTextNode(`${label} 작업 중`));
+    turnCurrent.append(...avatars, makeTurnAgentDot(currentAgent), document.createTextNode(`${label} 작업 중`));
   }
 
   turnQueueList.textContent = "";
@@ -2173,6 +2312,7 @@ function renderTurnQueue() {
       if (!result) cancel.disabled = false;
     });
 
+    if (agent) chip.append(makeStatusAgentAvatar(agent));
     chip.append(makeTurnAgentDot(agent), document.createTextNode(agentLabel), cancel);
     turnQueueList.append(chip);
   }
@@ -2242,20 +2382,13 @@ composerInput.addEventListener("paste", async (event) => {
 
 // --- 멘션 자동완성 ---
 function mentionTargets() {
-  return [
-    ...agents.map((agent) => ({
-      alias: agentMention(agent),
-      label: agent.name,
-      color: agent.color,
-      available: agent.available && agent.enabled,
-    })),
-    {
-      alias: "모두",
-      label: "모든 에이전트",
-      color: "#52525b",
-      available: agents.some((agent) => agent.available && agent.enabled),
-    },
-  ];
+  const targets = agents.filter((agent) => agent.available && agent.enabled).map((agent) => ({
+    alias: agentMention(agent),
+    label: agent.name,
+    color: agent.color,
+  }));
+  if (targets.length) targets.push({ alias: "모두", label: "참여 중인 에이전트", color: "#52525b" });
+  return targets;
 }
 
 function closeMentionPopup() {
@@ -2295,7 +2428,6 @@ function updateMentionPopup() {
     button.className = "mention-option";
     button.setAttribute("role", "option");
     if (index === mentionState.index) button.classList.add("is-active");
-    if (!option.available) button.classList.add("is-unavailable");
     button.style.setProperty("--agent-color", option.color);
 
     const dot = document.createElement("i");
@@ -2305,7 +2437,7 @@ function updateMentionPopup() {
     alias.textContent = `@${option.alias}`;
     const desc = document.createElement("span");
     desc.className = "desc";
-    desc.textContent = option.available ? option.label : `${option.label} · 사용 불가`;
+    desc.textContent = option.label;
     button.append(dot, alias, desc);
     button.addEventListener("mousedown", (event) => {
       event.preventDefault();
@@ -2674,6 +2806,7 @@ window.chatApi.onApprovalRequest((payload) => {
   showNextApproval();
 });
 window.chatApi.onAppearance(applyAppearance);
+window.chatApi.onLocalLinkError((error) => flashNotice(error));
 
 // --- 초기화 ---
 (async () => {

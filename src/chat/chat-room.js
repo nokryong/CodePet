@@ -131,6 +131,8 @@ class ChatRoom extends EventEmitter {
       reason: agent.reason || "",
       model: agent.model || "default",
       effort: agent.effort || "default",
+      defaultModel: agent.defaultModel || "default",
+      defaultEffort: agent.defaultEffort || "default",
       version: agent.version || "",
       autoApprove: Boolean(agent.autoApprove),
     }));

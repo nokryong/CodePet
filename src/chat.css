@@ -2974,3 +2974,158 @@ summary:focus-visible {
     justify-content: flex-start;
   }
 }
+
+
+/* --- Merged from main (#33 minimal redesign, #34 CLI pets): feature styles --- */
+
+.ui-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.session-list:empty::after {
+  content: "아직 대화가 없어요.\A새 채팅으로 시작해 보세요.";
+  white-space: pre-line;
+  padding: 24px 8px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.chip-button-outline {
+  color: var(--ink-soft);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.enforcement-hint:empty {
+  display: none;
+}
+
+.agent-avatar.has-pet-avatar img,
+.popover-avatar.has-pet-avatar img,
+.message .avatar.has-pet-avatar img {
+  object-fit: contain;
+  transform: none;
+}
+
+.agent-avatar.status-avatar {
+  width: 17px;
+  height: 17px;
+}
+
+.status-avatar:not(.has-pet-avatar),
+.work-mode .status-avatar,
+:root:not(.work-mode) :is(.turn-current, .turn-queue-chip):has(> .status-avatar.has-pet-avatar) > .turn-agent-dot {
+  display: none;
+}
+
+.message-list:empty::before {
+  content: "무엇이든 물어보세요";
+  display: block;
+  padding: 18vh 0 6px;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.message-list:empty::after {
+  content: "@로 에이전트를 지정하고 Enter로 보내요. 파일은 끌어다 놓으면 첨부돼요.";
+  display: block;
+  color: var(--faint);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.name-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.jump-latest {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--composer-height, 96px) + 10px);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+  box-shadow: var(--shadow-pop);
+  transform: translateX(-50%);
+  transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+}
+
+.jump-latest:hover {
+  color: var(--ink);
+}
+
+.jump-latest[hidden] {
+  display: inline-flex;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+}
+
+.composer-hint {
+  max-width: 720px;
+  margin: 7px auto 0;
+  color: var(--faint);
+  font-size: 11px;
+  text-align: center;
+}
+
+.composer-hint kbd {
+  font-family: inherit;
+  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--muted);
+}
+
+#btn-send .ui-icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+
+.live-status:empty {
+  display: none;
+}
+
+.live-text:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

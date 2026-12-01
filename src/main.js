@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor } = require("electron");
+const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor, clipboard } = require("electron");
 const { spawn, spawnSync, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -35,7 +35,6 @@ const { AntigravityAccountSwitcher } = require("./antigravity-account-switcher")
 const { createAntigravityCredentialStore } = require("./antigravity-credential");
 const {
   clearUsageCache,
-  fetchAntigravityIdentity,
   fetchClaudeUsage,
   fetchAntigravityUsage,
   readGrokUsage,
@@ -67,10 +66,13 @@ const { UsageMonitor } = require("./usage-monitor");
 const { releaseHiddenWindow } = require("./idle-window-release");
 const { createUsageWindows } = require("./usage-windows");
 const {
+  PROVIDER_DEFS,
   cliCandidates,
   parseGrokAuthStatus,
   parseGrokModels,
 } = require("./providers/provider-capabilities");
+const { updateChatPetKeys, chatPetSprites } = require("./chat/chat-pets");
+const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { createLiveFeature } = require("./live/live-feature");
 const { buildWindowsCodexLaunchScript } = require("./codex-desktop-launch");
@@ -279,8 +281,10 @@ function writeSettings(patch) {
   const next = { ...current, ...patch };
   try {
     fs.writeFileSync(getSettingsPath(), JSON.stringify(next, null, 2));
+    return true;
   } catch (error) {
     console.warn("[desktop-pet] Failed to save settings.", error.message);
+    return false;
   }
 }
 
@@ -453,12 +457,16 @@ const grokDockerRuntime = new GrokDockerRuntime();
 let chatActivityState = null;
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
-  electron: { ipcMain, dialog, BrowserWindow, shell },
+  electron: { ipcMain, dialog, BrowserWindow, shell, Menu, clipboard },
   onWindowReady: () => sendAppearanceToWindows(),
   getAppearance: () => getAppearancePayload(),
+  getChatAppearance: getChatAppearancePayload,
+  getDefaultIdentities: () => readSettings().chatAgentDefaults,
+  getModelDefaults: () => readSettings().chatModelDefaults,
   getCodexAccountSwitcher: () => codexAccountSwitcher,
   getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher, grok: grokAccountSwitcher })[provider],
   openSettings: () => openSettingsWindow(),
+  openChatPetSettings: () => openSettingsWindow("chat-pets"),
   prepareAgent: ({ agent }) => prepareChatAgent(agent),
   onActivity: (state) => {
     chatActivityState = state || null;
@@ -1526,6 +1534,10 @@ function codexCommandCandidates() {
 
 function grokCommandCandidates() {
   return cliCandidates("grok", process.platform, process.env, os.homedir());
+}
+
+function resolveAgyCommand() {
+  return resolveCommand("agy", cliCandidates("agy", process.platform, process.env, os.homedir()));
 }
 
 function resolveAntigravityExecutable() {
@@ -2979,25 +2991,8 @@ async function startProviderLogin(provider) {
   if (provider === "codex") return Boolean(await openCodexLoginTerminal());
 
   if (provider === "agy") {
-    let meta = {};
-    try {
-      const credential = await antigravityAccountSwitcher.read();
-      try {
-        const identity = await fetchAntigravityIdentity({ credential, force: true });
-        meta.email = identity.email;
-      } catch {
-        // 한도 API와 별개인 계정 조회가 막히면 기존 저장 메타데이터를 유지합니다.
-      }
-      try {
-        const current = await fetchAntigravityUsage({ credential, force: true });
-        meta = { email: current.email || meta.email, plan: current.plan };
-      } catch {
-        // 한도 조회가 막혀도 확인한 이메일과 현재 자격 증명은 저장할 수 있습니다.
-      }
-    } catch {
-      // 처음 로그인하는 PC라면 저장할 현재 계정이 없습니다.
-    }
-    await antigravityAccountSwitcher.prepareLogin(meta);
+    const email = antigravityAccountSwitcher.currentAccountHint();
+    await antigravityAccountSwitcher.prepareLogin(email ? { email } : {});
     clearUsageCache("agy");
     refreshTrayMenu();
     return true;
@@ -3454,6 +3449,13 @@ function registerIpcHandlers() {
     ok: true,
     data: await getInstalledFonts(),
   }));
+  ipcMain.handle("settings:chat-models", async (_event, input) => {
+    try {
+      return { ok: true, data: await chatFeature.loadModelCatalog(input?.force === true) };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
   ipcMain.handle("settings:save", async (_event, input) => {
     const next = input && typeof input === "object" ? input : {};
     const patch = {};
@@ -3481,6 +3483,25 @@ function registerIpcHandlers() {
     if (Object.hasOwn(next, "bubbleTextColor")) {
       patch.bubbleTextColor = typeof next.bubbleTextColor === "string" ? next.bubbleTextColor.trim() : "";
     }
+    if (next.chatPetKeys && typeof next.chatPetKeys === "object" && !Array.isArray(next.chatPetKeys)) {
+      patch.chatPetKeys = updateChatPetKeys(readSettings().chatPetKeys, next.chatPetKeys, listAvailablePets());
+    }
+    if (next.chatAgentDefaults && typeof next.chatAgentDefaults === "object" && !Array.isArray(next.chatAgentDefaults)) {
+      try {
+        patch.chatAgentDefaults = updateDefaultIdentities(
+          readSettings().chatAgentDefaults, next.chatAgentDefaults, PROVIDER_DEFS
+        );
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    }
+    if (next.chatModelDefaults && typeof next.chatModelDefaults === "object" && !Array.isArray(next.chatModelDefaults)) {
+      try {
+        patch.chatModelDefaults = chatFeature.validateModelDefaults(readSettings().chatModelDefaults, next.chatModelDefaults);
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    }
     if (
       typeof next.petKey === "string" &&
       listAvailablePets().some((pet) => pet.key === next.petKey)
@@ -3494,7 +3515,8 @@ function registerIpcHandlers() {
       toggleAutoLaunch();
     }
 
-    writeSettings(patch);
+    if (!writeSettings(patch)) return { ok: false, error: "설정 파일을 저장하지 못했습니다." };
+    if (patch.chatAgentDefaults || patch.chatModelDefaults) chatFeature.refreshAgents();
     if (patch.workMode === true) hidePetWindowToTray();
     else if (patch.workMode === false && previousSettings.workMode && previousSettings.workModeRestorePet !== false) {
       showPetWindowFromTray();
@@ -3686,6 +3708,12 @@ function getAppearancePayload() {
   };
 }
 
+function getChatAppearancePayload(appearance = getAppearancePayload()) {
+  const keys = readSettings().chatPetKeys;
+  const sprites = keys && Object.keys(keys).length ? chatPetSprites(keys, listAvailablePets()) : {};
+  return { ...appearance, chatPetSprites: sprites };
+}
+
 function sendAppearanceToWindows() {
   const payload = getAppearancePayload();
   if (petWindow && !petWindow.isDestroyed()) {
@@ -3699,7 +3727,7 @@ function sendAppearanceToWindows() {
   }
   const chatWindow = chatFeature.getWindow();
   if (chatWindow) {
-    chatWindow.webContents.send("appearance:update", payload);
+    chatWindow.webContents.send("appearance:update", getChatAppearancePayload(payload));
   }
   liveFeature.getWindow()?.webContents.send("appearance:update", payload);
 }
@@ -3725,45 +3753,37 @@ async function loadCodexUsage() {
 }
 
 async function loadAntigravityProvider(forceUsage) {
-  let credential;
-  try {
-    credential = await antigravityAccountSwitcher.read();
-    if (!credential?.token?.access_token) throw new Error("로그인 필요");
-  } catch {
+  const commandPath = resolveAgyCommand();
+  const accountHint = antigravityAccountSwitcher.currentAccountHint() || "";
+  if (!commandPath) {
     return {
       accounts: antigravityAccountSwitcher.listProfiles(),
-      usage: { id: "agy", label: "AGY", error: "로그인 필요", gauges: [] },
+      usage: { id: "agy", label: "AGY", error: "조회 실패", gauges: [] },
     };
-  }
-
-  let identity = {};
-  try {
-    identity = await fetchAntigravityIdentity({ credential, force: forceUsage });
-  } catch {
-    // 계정 조회가 막혀도 저장된 힌트와 한도 조회는 각각 계속 시도합니다.
-  }
-  try {
-    await antigravityAccountSwitcher.snapshotCurrent({ email: identity.email });
-  } catch {
-    // 로그인 정보 자체가 없으면 아래 한도 조회에서 로그인 오류로 처리합니다.
   }
 
   let usage;
   try {
-    const data = await fetchAntigravityUsage({ credential, force: forceUsage });
-    await antigravityAccountSwitcher.snapshotCurrent({
-      email: data.email || identity.email,
-      plan: data.plan,
+    const data = await fetchAntigravityUsage({
+      commandPath,
+      needsShell: commandNeedsShell(commandPath, process.platform),
+      force: forceUsage,
+      accountHint,
     });
+    try {
+      await antigravityAccountSwitcher.snapshotCurrent(accountHint ? { email: accountHint } : {});
+    } catch {
+      // 로그인 저장소가 없어도 CLI가 응답한 사용량은 표시합니다.
+    }
     usage = { id: "agy", label: "AGY", gauges: data.gauges };
   } catch (error) {
-    try {
-      await antigravityAccountSwitcher.snapshotCurrent();
-    } catch {
-      // 로그인 정보 자체가 없으면 저장할 프로필도 없습니다.
-    }
-    usage = { id: "agy", label: "AGY", error: error.status === 401 || error.status === 400
-      ? "AGY 재로그인 필요" : "조회 불가", gauges: [] };
+    usage = {
+      id: "agy",
+      label: "AGY",
+      error: "조회 실패",
+      authRequired: error.status === 401,
+      gauges: [],
+    };
   }
   return { accounts: antigravityAccountSwitcher.listProfiles(), usage };
 }
@@ -3882,6 +3902,10 @@ async function getSettingsData({ forceUsage = false } = {}) {
     appearance: getAppearancePayload(),
     pets: pets.map((pet) => ({ key: pet.key, label: pet.label })),
     petKey: resolveSelectedPet()?.key || "",
+    chatPetKeys: settings.chatPetKeys || {},
+    chatAgentDefaults: settings.chatAgentDefaults || {},
+    chatModelDefaults: settings.chatModelDefaults || {},
+    chatPetProviders: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: isAutoLaunchEnabled(),
     providers: [
@@ -3895,7 +3919,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
 }
 
 function openSettingsWindow(section = "general") {
-  const requestedSection = ["general", "accounts", "usage"].includes(section)
+  const requestedSection = ["general", "accounts", "usage", "chat-pets"].includes(section)
     ? section
     : "general";
   if (settingsWindow && !settingsWindow.isDestroyed()) {
@@ -3913,7 +3937,7 @@ function openSettingsWindow(section = "general") {
     show: false,
     frame: false,
     title: "CodePet 설정",
-    backgroundColor: "#fafafa",
+    backgroundColor: "#ffffff",
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "settings-preload.js"),
