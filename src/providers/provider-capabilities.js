@@ -196,7 +196,7 @@ const PROVIDER_DEFS = Object.freeze([
     efforts: Object.freeze([]),
     allowCustomModel: false,
     modelsProbeArgs: Object.freeze(["models"]),
-    supportsImages: "unsupported",
+    supportsImages: "workspace-read-required",
     streaming: "stream-json",
     permissions: Object.freeze({
       chat: Object.freeze({ supported: true, enforcement: "sandbox" }),
