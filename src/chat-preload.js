@@ -26,6 +26,8 @@ const INVOKE = Object.freeze({
   WORKSPACE_CHANGES_CANCEL: "chat:workspace-changes:cancel",
   WORKSPACE_CHOOSE: "chat:workspace:choose",
   WORKSPACE_CLEAR: "chat:workspace:clear",
+  WORKSPACE_CHANGES: "chat:workspace:changes",
+  WORKSPACE_DIFF: "chat:workspace:diff",
   PERMISSION_SET: "chat:permission:set",
   AGENT_CONFIGURE: "chat:agent:configure",
   ACCOUNTS_LIST: "chat:accounts:list",
@@ -80,6 +82,8 @@ contextBridge.exposeInMainWorld("chatApi", {
 
   workspaceChoose: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CHOOSE, { sessionId }),
   workspaceClear: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CLEAR, { sessionId }),
+  workspaceChanges: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CHANGES, { sessionId }),
+  workspaceDiff: (sessionId, path) => ipcRenderer.invoke(INVOKE.WORKSPACE_DIFF, { sessionId, path }),
   permissionSet: (sessionId, mode) =>
     ipcRenderer.invoke(INVOKE.PERMISSION_SET, { sessionId, mode }),
   agentConfigure: (sessionId, agentId, patch) =>

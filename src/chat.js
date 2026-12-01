@@ -39,6 +39,11 @@ const permissionSelect = document.getElementById("permission-select");
 const enforcementHint = document.getElementById("enforcement-hint");
 const discussionButton = document.getElementById("btn-discussion");
 const exportSessionButton = document.getElementById("btn-export-session");
+const headerMenu = document.getElementById("header-menu");
+const headerMenuTrigger = headerMenu?.querySelector("summary");
+const sidePanelButton = document.getElementById("btn-side-panel");
+const sidePanel = document.getElementById("side-panel");
+const sidePanelBody = document.getElementById("side-panel-body");
 const storeWarning = document.getElementById("store-warning");
 const popover = document.getElementById("popover");
 const popoverBackdrop = document.getElementById("popover-backdrop");
@@ -910,6 +915,173 @@ function renderHeader() {
   exportSessionButton.disabled = !activeSessionId;
 }
 
+document.addEventListener("click", (event) => {
+  if (!headerMenu?.open) return;
+  const menuItem = event.target.closest?.(".header-menu-item");
+  if (!headerMenu.contains(event.target) || menuItem) {
+    headerMenu.open = false;
+    if (menuItem) headerMenuTrigger?.focus();
+  }
+});
+
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !headerMenu?.open) return;
+  headerMenu.open = false;
+  headerMenuTrigger?.focus();
+});
+
+const MAX_DIFF_LINES = 2500;
+let changesRequest = 0;
+let diffRequest = 0;
+
+function changesNotice(text) {
+  const item = document.createElement("p");
+  item.className = "changes-empty";
+  item.textContent = text;
+  return item;
+}
+
+function setSidePanelOpen(open) {
+  if (!sidePanelBody || !sidePanelButton || !sidePanel) return;
+  sidePanel.hidden = !open;
+  sidePanelButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    void refreshWorkspaceChanges();
+  } else {
+    changesRequest++;
+    diffRequest++;
+    sidePanelBody.replaceChildren();
+  }
+}
+
+if (sidePanelBody && sidePanelButton && sidePanel) {
+  sidePanelButton.disabled = false;
+  sidePanelButton.setAttribute("aria-controls", sidePanel.id);
+  sidePanelButton.setAttribute("aria-expanded", "false");
+  sidePanelButton.addEventListener("click", () => setSidePanelOpen(sidePanel.hidden));
+}
+
+async function refreshWorkspaceChanges() {
+  if (!sidePanelBody || sidePanel?.hidden) return;
+  const sessionId = activeSessionId;
+  const request = ++changesRequest;
+  diffRequest++;
+  if (!sessionId || !sessionMeta?.workspace) {
+    sidePanelBody.replaceChildren(changesNotice("작업 폴더를 선택하면 변경사항을 볼 수 있어요."));
+    return;
+  }
+  sidePanelBody.replaceChildren(changesNotice("변경사항 확인 중…"));
+  const result = await window.chatApi.workspaceChanges(sessionId).catch(() => null);
+  if (request !== changesRequest) return;
+
+  if (!result?.ok) {
+    sidePanelBody.replaceChildren(changesNotice("변경사항을 불러오지 못했어요."));
+    return;
+  }
+  if (!result.isRepo) {
+    sidePanelBody.replaceChildren(changesNotice("작업 폴더에서 Git 저장소를 찾지 못했어요."));
+    return;
+  }
+
+  const summary = document.createElement("p");
+  summary.className = "changes-summary";
+  const branch = document.createElement("code");
+  branch.textContent = result.branch || "브랜치 없음";
+  branch.title = branch.textContent;
+  const count = document.createElement("span");
+  count.textContent = `변경 파일 ${result.files.length}${result.truncated ? "+" : ""}개`;
+  summary.append(branch, count);
+  if (result.files.length === 0) {
+    sidePanelBody.replaceChildren(summary, changesNotice("변경된 파일이 없어요."));
+    return;
+  }
+
+  const list = document.createElement("ul");
+  list.className = "changes-list";
+  for (const file of result.files) {
+    const item = document.createElement("li");
+    item.className = "change-item";
+    item.dataset.status = file.status;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "change-path";
+    button.textContent = file.path;
+    button.title = file.path;
+    button.setAttribute("aria-pressed", "false");
+    const stats = document.createElement("span");
+    stats.className = "change-stat";
+    for (const [value, cssClass, prefix] of [[file.added, "stat-add", "+"], [file.removed, "stat-del", "−"]]) {
+      if (!Number.isFinite(value)) continue;
+      const stat = document.createElement("span");
+      stat.className = cssClass;
+      stat.textContent = `${prefix}${value}`;
+      stats.append(stat);
+    }
+    item.append(button, stats);
+    list.append(item);
+  }
+
+  let selected = null;
+  let detail = null;
+  list.addEventListener("click", (event) => {
+    const button = event.target.closest(".change-item")?.querySelector(".change-path");
+    if (!button) return;
+    selected?.setAttribute("aria-pressed", "false");
+    selected?.parentElement.classList.remove("is-selected");
+    selected = button;
+    button.setAttribute("aria-pressed", "true");
+    button.parentElement.classList.add("is-selected");
+    if (!detail) {
+      detail = document.createElement("div");
+      detail.className = "changes-detail";
+      list.after(detail);
+    }
+    void showFileDiff(sessionId, button.title, detail);
+  });
+  sidePanelBody.replaceChildren(summary, list);
+}
+
+async function showFileDiff(sessionId, path, detail) {
+  const request = ++diffRequest;
+  const notice = changesNotice("파일 변경 내용 확인 중…");
+  detail.replaceChildren(notice);
+  const result = await window.chatApi.workspaceDiff(sessionId, path).catch(() => null);
+  if (request !== diffRequest) return;
+  if (!result?.ok || !result.diff) {
+    notice.textContent = result?.ok ? "표시할 변경 내용이 없어요." : "파일 변경 내용을 불러오지 못했어요.";
+    return;
+  }
+
+  const pre = document.createElement("pre");
+  pre.className = "diff-view";
+  pre.tabIndex = 0;
+  pre.setAttribute("aria-label", `${path} 변경 내용`);
+  const lines = result.diff.split("\n", MAX_DIFF_LINES + 1);
+  if (lines.at(-1) === "") lines.pop();
+  let inHunk = false;
+  for (const line of lines.slice(0, MAX_DIFF_LINES)) {
+    const row = document.createElement("span");
+    row.className = "diff-line";
+    if (line.startsWith("diff --")) inHunk = false;
+    if (line.startsWith("@@")) {
+      inHunk = true;
+      row.classList.add("is-hunk");
+    } else if (!inHunk || line.startsWith("\\")) {
+      row.classList.add("is-meta");
+    } else if (line.startsWith("+")) {
+      row.classList.add("is-add");
+    } else if (line.startsWith("-")) {
+      row.classList.add("is-del");
+    }
+    row.textContent = `${line}\n`;
+    pre.append(row);
+  }
+  detail.replaceChildren(pre);
+  if (result.truncated || lines.length > MAX_DIFF_LINES) {
+    detail.append(changesNotice("변경 내용이 길어 일부만 표시했어요."));
+  }
+}
+
 // --- 에이전트 칩 + 팝오버 ---
 function renderAgents() {
   agentChips.textContent = "";
@@ -1183,7 +1355,7 @@ document.getElementById("btn-add-account").addEventListener("click", async (even
   try { result = await call(window.chatApi.accountsList()); }
   finally { anchor.disabled = false; }
   if (!result || activeSessionId !== sessionId) return;
-  openPopover(anchor, (root) => {
+  openPopover(headerMenuTrigger || anchor, (root) => {
     const heading = document.createElement("strong");
     heading.textContent = "계정 추가";
     root.append(heading);
@@ -1229,7 +1401,7 @@ document.getElementById("btn-add-account").addEventListener("click", async (even
 
 // --- 토론 팝오버 ---
 discussionButton.addEventListener("click", () => {
-  openPopover(discussionButton, (root) => {
+  openPopover(headerMenuTrigger || discussionButton, (root) => {
     const head = document.createElement("div");
     head.className = "popover-head";
     const title = document.createElement("strong");
@@ -1278,6 +1450,7 @@ workspaceButton.addEventListener("click", async () => {
   const sessionId = activeSessionId;
   const result = await call(window.chatApi.workspaceChoose(sessionId));
   if (result?.meta && sessionId === activeSessionId) {
+    if (sessionMeta?.workspace !== result.meta.workspace) setSidePanelOpen(false);
     sessionMeta = result.meta;
     sessions = result.sessions || sessions;
     renderSessions();
@@ -1291,6 +1464,7 @@ workspaceButton.addEventListener("contextmenu", async (event) => {
   const sessionId = activeSessionId;
   const result = await call(window.chatApi.workspaceClear(sessionId));
   if (result?.meta && sessionId === activeSessionId) {
+    setSidePanelOpen(false);
     sessionMeta = result.meta;
     sessions = result.sessions || sessions;
     renderSessions();
@@ -2378,6 +2552,7 @@ function applyFullState(full) {
     newProjectButton.disabled = storeReadOnly;
   }
   if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
+  if (previousSessionId !== activeSessionId) setSidePanelOpen(false);
   if (previousSessionId !== activeSessionId) clearPendingReply();
   if (previousSessionId !== activeSessionId) resetSessionSearchState();
 
@@ -2428,12 +2603,14 @@ window.chatApi.onTyping(({ sessionId, agentId, busy }) => {
 });
 window.chatApi.onTurnState(({ sessionId, ...nextTurnState }) => {
   if (sessionId !== activeSessionId) return;
+  const wasRunning = Boolean(turnState.current);
   turnState = normalizeTurnState(nextTurnState);
   renderTurnQueue();
   if (!turnState.current) {
     cancelLiveUpdate();
     for (const live of liveRuns.values()) live.item.remove();
     liveRuns.clear();
+    if (wasRunning && !turnState.queue.length && !turnState.deferred.length) void refreshWorkspaceChanges();
   }
 });
 window.chatApi.onReset(({ sessionId }) => {
