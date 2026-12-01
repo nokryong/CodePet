@@ -9,7 +9,10 @@ const capabilities = require("../src/providers/provider-capabilities");
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-projects-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const workspace = fs.realpathSync(fs.mkdirSync(path.join(root, "workspace"), { recursive: true }));
+  // mkdirSync's return value is not a reliable path on every Windows runner; resolve the path itself.
+  const workspaceDir = path.join(root, "workspace");
+  fs.mkdirSync(workspaceDir, { recursive: true });
+  const workspace = fs.realpathSync(workspaceDir);
   const storeRoot = path.join(root, "store");
   return { workspace, storeRoot };
 }
