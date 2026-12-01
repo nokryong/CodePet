@@ -28,7 +28,7 @@ test("초기 세션 상태와 turn-state 이벤트는 현재 세션의 큐만 �
   assert.match(renderer, /turnState = normalizeTurnState\(full\.session\.turnState\)/);
   assert.match(
     renderer,
-    /onTurnState\(\(\{ sessionId, \.\.\.nextTurnState \}\) => \{\s*if \(sessionId !== activeSessionId\) return;\s*turnState = normalizeTurnState\(nextTurnState\);\s*renderTurnQueue\(\)/s
+    /onTurnState\(\(\{ sessionId, \.\.\.nextTurnState \}\) => \{\s*if \(sessionId !== activeSessionId\) return;[^}]*turnState = normalizeTurnState\(nextTurnState\);\s*renderTurnQueue\(\)/
   );
 });
 

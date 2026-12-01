@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { execFile } = require("node:child_process");
 const { ChatStore, readJsonlTolerant } = require("./chat-store");
 const {
   createCapabilityService,
@@ -33,7 +34,17 @@ const {
 } = require("./chat-attachments");
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
+const { listChanges, fileDiff } = require("./chat-workspace-git");
 
+const workspaceGitOptions = {
+  execFileImpl(command, args, options, callback) {
+    // Previewing a folder must not execute repository-configured helpers.
+    const gitArgs = ["--literal-pathspecs", "-c", "core.fsmonitor=false", ...args];
+    const index = gitArgs.indexOf("diff");
+    if (index !== -1) gitArgs.splice(index + 1, 0, "--no-ext-diff", "--no-textconv");
+    return execFile(command, gitArgs, options, callback);
+  },
+};
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
@@ -194,6 +205,8 @@ function createChatFeature(options) {
   }
   const grokDockerRuntime = options.grokDockerRuntime || new GrokDockerRuntime();
   let chatWindow = null;
+  let changeListing = null;
+  let changeListingRequest = 0;
   let shuttingDown = false;
   const rooms = new Map();
   const activity = new ChatActivity(options.onActivity);
@@ -679,6 +692,12 @@ function createChatFeature(options) {
     if (!sessionId || !store.hasSession(sessionId)) throw new Error("세션을 찾을 수 없습니다.");
   }
 
+  function activeWorkspace(sessionId) {
+    requireSession(sessionId);
+    if (sessionId !== getActiveSessionId()) throw new Error("현재 스레드의 변경사항만 볼 수 있습니다.");
+    return store.readMeta(sessionId)?.workspace || null;
+  }
+
   function requireWritableStore() {
     if (!ensureStore()) throw new Error(storeError || "저장소를 사용할 수 없습니다.");
     if (store.readOnly) throw new Error("읽기 전용 저장소입니다.");
@@ -723,6 +742,25 @@ function createChatFeature(options) {
     ipcMain.handle("chat:messages:history", wrap(async ({ sessionId, before }) => {
       requireSession(sessionId);
       return publicMessagePage(store.readMessagesPage(sessionId, { before }));
+    }));
+
+    ipcMain.handle("chat:workspace:changes", wrap(async ({ sessionId }) => {
+      const workspace = activeWorkspace(sessionId);
+      const request = ++changeListingRequest;
+      changeListing = null;
+      const { isRepo, branch, files, truncated } = await listChanges(workspace, workspaceGitOptions);
+      if (request === changeListingRequest && sessionId === getActiveSessionId() && workspace === store.readMeta(sessionId)?.workspace) {
+        changeListing = { sessionId, workspace, files: new Set(files.map((file) => file.path)) };
+      }
+      return { isRepo, branch, files, truncated };
+    }));
+
+    ipcMain.handle("chat:workspace:diff", wrap(async ({ sessionId, path: file }) => {
+      const workspace = activeWorkspace(sessionId);
+      if (!workspace || changeListing?.sessionId !== sessionId || changeListing.workspace !== workspace || !changeListing.files.has(file)) {
+        throw new Error("변경 목록에서 파일을 선택해 주세요.");
+      }
+      return fileDiff(workspace, file, workspaceGitOptions);
     }));
 
     ipcMain.handle(
