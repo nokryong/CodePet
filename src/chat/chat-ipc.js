@@ -44,6 +44,7 @@ function publicMeta(meta) {
     id: meta.id,
     title: meta.title,
     workspace: meta.workspace || null,
+    projectId: meta.projectId ?? null,
     permissionMode: meta.permissionMode || "chat",
     agents: meta.agents || {},
     status: meta.status || "idle",
@@ -263,6 +264,7 @@ function createChatFeature(options) {
     const list = ensureStore() ? store.listSessions() : [];
     return {
       sessions: list,
+      projects: store?.listProjects() || [],
       activeSessionId: getActiveSessionId(),
       readOnly: Boolean(store?.readOnly || storeError),
     };
@@ -677,6 +679,33 @@ function createChatFeature(options) {
     if (!sessionId || !store.hasSession(sessionId)) throw new Error("세션을 찾을 수 없습니다.");
   }
 
+  function requireWritableStore() {
+    if (!ensureStore()) throw new Error(storeError || "저장소를 사용할 수 없습니다.");
+    if (store.readOnly) throw new Error("읽기 전용 저장소입니다.");
+  }
+
+  function requireIndependentWorkspace(sessionId) {
+    requireWritableStore();
+    requireSession(sessionId);
+    const meta = store.readMeta(sessionId);
+    if (meta?.readOnly) throw new Error("읽기 전용 세션입니다.");
+    if (meta?.projectId) throw new Error("프로젝트 스레드는 프로젝트 폴더를 사용합니다.");
+  }
+
+  async function chooseWorkspaceFolder(title) {
+    // Workspace paths come from the native folder picker.
+    const options = { properties: ["openDirectory"], title };
+    const result = chatWindow && !chatWindow.isDestroyed()
+      ? await dialog.showOpenDialog(chatWindow, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths?.[0]) return null;
+    try {
+      const workspace = fs.realpathSync(result.filePaths[0]);
+      if (fs.statSync(workspace).isDirectory()) return workspace;
+    } catch {}
+    throw new Error("선택한 폴더를 확인할 수 없습니다.");
+  }
+
   function wrap(handler) {
     return async (_event, input) => {
       try {
@@ -722,14 +751,42 @@ function createChatFeature(options) {
 
     ipcMain.handle(
       "chat:sessions:create",
-      wrap(async () => {
-        if (!ensureStore()) throw new Error(storeError || "저장소를 사용할 수 없습니다.");
-        const meta = store.createSession({});
+      wrap(async ({ projectId = null }) => {
+        requireWritableStore();
+        if (projectId != null) store.updateProject(projectId, { collapsed: false });
+        const meta = store.createSession({ projectId });
         setActiveSessionId(meta.id);
         refreshProvidersInBackground();
         return { ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id) };
       })
     );
+
+    ipcMain.handle("chat:projects:create", wrap(async () => {
+      requireWritableStore();
+      const workspace = await chooseWorkspaceFolder("프로젝트 폴더 선택");
+      if (!workspace) return { canceled: true };
+      const project = store.createProject(workspace);
+      return { ...sessionsPayload(), project };
+    }));
+
+    ipcMain.handle("chat:projects:rename", wrap(({ projectId, name }) => {
+      requireWritableStore();
+      const project = store.updateProject(projectId, { name });
+      return { ...sessionsPayload(), project };
+    }));
+
+    ipcMain.handle("chat:projects:set-collapsed", wrap(({ projectId, collapsed }) => {
+      requireWritableStore();
+      if (typeof collapsed !== "boolean") throw new Error("프로젝트 접기 상태가 올바르지 않습니다.");
+      const project = store.updateProject(projectId, { collapsed });
+      return { project };
+    }));
+
+    ipcMain.handle("chat:projects:delete", wrap(({ projectId }) => {
+      requireWritableStore();
+      store.deleteProject(projectId);
+      return sessionsPayload();
+    }));
 
     ipcMain.handle(
       "chat:sessions:select",
@@ -891,20 +948,10 @@ function createChatFeature(options) {
     ipcMain.handle(
       "chat:workspace:choose",
       wrap(async ({ sessionId }) => {
-        requireSession(sessionId);
-        // 워크스페이스 경로의 유일한 출처: OS 폴더 선택 대화상자.
-        const result = await dialog.showOpenDialog(chatWindow || undefined, {
-          properties: ["openDirectory"],
-          title: "세션 워크스페이스 선택",
-        });
-        if (result.canceled || !result.filePaths?.[0]) return { canceled: true };
-        let workspace = result.filePaths[0];
-        try {
-          workspace = fs.realpathSync(workspace);
-          if (!fs.statSync(workspace).isDirectory()) throw new Error("폴더가 아닙니다.");
-        } catch {
-          throw new Error("선택한 폴더를 확인할 수 없습니다.");
-        }
+        requireIndependentWorkspace(sessionId);
+        const workspace = await chooseWorkspaceFolder("세션 워크스페이스 선택");
+        if (!workspace) return { canceled: true };
+        requireIndependentWorkspace(sessionId);
         grokDockerRuntime.discardSessionChanges(sessionId);
         store.updateMeta(sessionId, { workspace });
         refreshRoomAgents(sessionId);
@@ -915,7 +962,7 @@ function createChatFeature(options) {
     ipcMain.handle(
       "chat:workspace:clear",
       wrap(async ({ sessionId }) => {
-        requireSession(sessionId);
+        requireIndependentWorkspace(sessionId);
         grokDockerRuntime.discardSessionChanges(sessionId);
         // 워크스페이스가 없으면 workspace 권한 모드도 의미가 없어 chat으로 되돌립니다.
         store.updateMeta(sessionId, { workspace: null, permissionMode: "chat" });

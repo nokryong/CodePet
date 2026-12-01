@@ -22,6 +22,14 @@ const clearTurnsButton = document.getElementById("btn-clear-turns");
 const sessionListEl = document.getElementById("session-list");
 const sessionSearchInput = document.getElementById("session-search-input");
 const newSessionButton = document.getElementById("btn-new-session");
+const newProjectButton = document.getElementById("btn-new-project") || document.createElement("button");
+if (!newProjectButton.id) {
+  newProjectButton.id = "btn-new-project";
+  newProjectButton.type = "button";
+  newProjectButton.className = "button";
+  newProjectButton.textContent = "프로젝트 추가";
+  document.querySelector(".sidebar-head")?.append(newProjectButton);
+}
 const refreshProvidersButton = document.getElementById("btn-refresh-providers");
 const doctorButton = document.getElementById("btn-doctor");
 const sessionTitleEl = document.getElementById("session-title");
@@ -53,6 +61,8 @@ const doctorDone = document.getElementById("doctor-done");
 let providers = [];
 let diagnostics = [];
 let sessions = [];
+let projects = [];
+let storeReadOnly = false;
 let activeSessionId = null;
 let sessionMeta = null;
 let providersLoading = false;
@@ -522,90 +532,245 @@ function renderSessions() {
   }
   sessionListEl.setAttribute("aria-label", "세션 목록");
   sessionListEl.removeAttribute("aria-busy");
+  const threadsByProject = new Map(projects.map((project) => [project.id, []]));
+  const standaloneThreads = [];
   for (const entry of sessions) {
-    const item = document.createElement("li");
-    item.className = "session-item";
-    if (entry.id === activeSessionId) item.classList.add("is-active");
-
-    const main = document.createElement("div");
-    main.setAttribute("role", "button");
-    main.tabIndex = 0;
-    main.className = "session-select";
-
-    const titleLine = document.createElement("span");
-    titleLine.className = "session-title-line";
-    if (entry.status === "running") {
-      const dot = document.createElement("i");
-      dot.className = "session-status is-running";
-      dot.title = "실행 중";
-      titleLine.append(dot);
-    } else if (entry.status === "interrupted") {
-      const dot = document.createElement("i");
-      dot.className = "session-status is-interrupted";
-      dot.title = "이전 실행이 중단되었습니다";
-      titleLine.append(dot);
-    }
-    const titleText = document.createElement("span");
-    titleText.className = "session-name";
-    titleText.textContent = entry.title;
-    titleLine.append(titleText);
-
-    const metaLine = document.createElement("span");
-    metaLine.className = "session-meta";
-    const time = document.createElement("span");
-    time.textContent = formatRelativeTime(entry.updatedAt);
-    metaLine.append(time);
-    if (entry.workspace) {
-      const workspace = document.createElement("span");
-      workspace.className = "session-workspace";
-      workspace.textContent = `📁 ${baseName(entry.workspace)}`;
-      workspace.title = entry.workspace;
-      metaLine.append(workspace);
-    }
-    main.append(titleLine, metaLine);
-    main.addEventListener("click", (event) => {
-      if (!event.target.closest(".session-rename-input")) selectSession(entry.id);
-    });
-    main.addEventListener("keydown", (event) => {
-      if (event.target !== main || !["Enter", " "].includes(event.key)) return;
-      event.preventDefault();
-      selectSession(entry.id);
-    });
-    main.addEventListener("dblclick", () => startInlineRename(titleText, entry.id));
-
-    const actions = document.createElement("span");
-    actions.className = "session-actions";
-    const renameBtn = document.createElement("button");
-    renameBtn.type = "button";
-    renameBtn.className = "session-action";
-    renameBtn.title = "이름 바꾸기";
-    renameBtn.textContent = "✎";
-    renameBtn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      startInlineRename(titleText, entry.id);
-    });
-    const deleteBtn = document.createElement("button");
-    deleteBtn.type = "button";
-    deleteBtn.className = "session-action";
-    deleteBtn.title = "휴지통으로 이동 (30일 후 정리)";
-    deleteBtn.textContent = "🗑";
-    deleteBtn.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      const yes = window.confirm(
-        `"${entry.title}" 세션을 휴지통으로 옮길까요?\n첨부 사본도 함께 이동하며 30일 후 정리됩니다.`
-      );
-      if (!yes) return;
-      const result = await call(window.chatApi.sessionsDelete(entry.id));
-      if (result) {
-        resetSessionSearchState();
-        applyFullState(result);
-      }
-    });
-    actions.append(renameBtn, deleteBtn);
-
-    item.append(main, actions);
-    sessionListEl.append(item);
+    const threads = threadsByProject.get(entry.projectId) || standaloneThreads;
+    threads.push(entry);
   }
+  const fragment = document.createDocumentFragment();
+  fragment.append(makeSidebarSection("프로젝트"));
+  for (const project of projects) {
+    fragment.append(makeProjectGroup(project, threadsByProject.get(project.id)));
+  }
+  fragment.append(makeSidebarSection("채팅"));
+  for (const entry of standaloneThreads) fragment.append(makeSessionItem(entry));
+  sessionListEl.append(fragment);
+}
+
+function makeSidebarSection(title) {
+  const item = document.createElement("li");
+  item.className = "sidebar-section";
+  const label = document.createElement("span");
+  label.className = "sidebar-section-title";
+  label.textContent = title;
+  item.append(label);
+  return item;
+}
+
+function makeProjectGroup(project, threads) {
+  const item = document.createElement("li");
+  item.className = "project-group";
+  item.classList.toggle("is-active", threads.some((entry) => entry.id === activeSessionId));
+
+  const head = document.createElement("div");
+  head.className = "project-head";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "project-toggle";
+  toggle.title = project.path;
+  toggle.setAttribute("aria-label", project.name);
+  toggle.disabled = storeReadOnly;
+  const name = document.createElement("span");
+  name.className = "project-name";
+  name.textContent = project.name;
+  name.title = project.path;
+  name.addEventListener("click", () => toggle.click());
+  const list = document.createElement("ul");
+  list.className = "project-threads";
+  const setCollapsed = (collapsed) => {
+    item.classList.toggle("is-collapsed", collapsed);
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.textContent = collapsed ? "▸" : "▾";
+    list.hidden = collapsed;
+    if (collapsed) {
+      list.replaceChildren();
+    } else {
+      for (const entry of threads) list.append(makeSessionItem(entry));
+    }
+  };
+  setCollapsed(project.collapsed);
+
+  let updating = false;
+  toggle.addEventListener("click", async () => {
+    if (updating) return;
+    updating = true;
+    try {
+      const result = await call(window.chatApi.projectsSetCollapsed(project.id, !list.hidden));
+      if (!result?.project) return;
+      projects = projects.map((entry) => entry.id === project.id
+        ? { ...entry, collapsed: result.project.collapsed }
+        : entry);
+      if (item.isConnected) setCollapsed(result.project.collapsed);
+      else renderSessions();
+    } finally {
+      updating = false;
+    }
+  });
+
+  const newThread = document.createElement("button");
+  newThread.type = "button";
+  newThread.className = "project-new-thread";
+  newThread.textContent = "+";
+  newThread.title = `${project.name}에 새 스레드`;
+  newThread.setAttribute("aria-label", newThread.title);
+  newThread.disabled = storeReadOnly;
+  newThread.addEventListener("click", () => createThread(project.id, newThread));
+
+  const menu = document.createElement("button");
+  menu.type = "button";
+  menu.className = "project-action";
+  menu.textContent = "⋯";
+  menu.title = `${project.name} 프로젝트 관리`;
+  menu.setAttribute("aria-label", menu.title);
+  menu.disabled = storeReadOnly;
+  menu.addEventListener("click", () => openProjectMenu(menu, project));
+
+  const actions = document.createElement("span");
+  actions.className = "project-actions";
+  actions.append(newThread, menu);
+  head.append(toggle, name, actions);
+  item.append(head, list);
+  return item;
+}
+
+function applyProjectState(result) {
+  projects = result.projects || projects;
+  sessions = result.sessions || sessions;
+  const entry = activeSessionEntry();
+  if (entry && sessionMeta && entry.projectId !== sessionMeta.projectId) {
+    sessionMeta = { ...sessionMeta, projectId: entry.projectId };
+    renderHeader();
+  }
+  renderSessions();
+}
+
+function openProjectMenu(anchor, project) {
+  let input;
+  openPopover(anchor, (root) => {
+    const form = document.createElement("form");
+    input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 80;
+    input.required = true;
+    input.value = project.name;
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "button popover-submit";
+    save.textContent = "이름 저장";
+    form.append(makeField("프로젝트 이름", input), save);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      save.disabled = true;
+      const result = await call(window.chatApi.projectsRename(project.id, input.value));
+      save.disabled = false;
+      if (!result) return;
+      if (popover.contains(form)) closePopover();
+      applyProjectState(result);
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "button popover-submit";
+    remove.textContent = "프로젝트 제거";
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`‘${project.name}’ 프로젝트를 제거할까요? 스레드는 채팅으로 이동하고 작업 폴더는 유지됩니다.`)) return;
+      remove.disabled = true;
+      const result = await call(window.chatApi.projectsDelete(project.id));
+      remove.disabled = false;
+      if (!result) return;
+      if (popover.contains(form)) closePopover();
+      applyProjectState(result);
+    });
+    root.append(form, remove);
+  });
+  input.focus();
+  input.select();
+}
+
+function makeSessionItem(entry) {
+  const item = document.createElement("li");
+  item.className = "session-item";
+  if (entry.id === activeSessionId) item.classList.add("is-active");
+
+  const main = document.createElement("div");
+  main.setAttribute("role", "button");
+  main.tabIndex = 0;
+  main.className = "session-select";
+
+  const titleLine = document.createElement("span");
+  titleLine.className = "session-title-line";
+  if (entry.status === "running") {
+    const dot = document.createElement("i");
+    dot.className = "session-status is-running";
+    dot.title = "실행 중";
+    titleLine.append(dot);
+  } else if (entry.status === "interrupted") {
+    const dot = document.createElement("i");
+    dot.className = "session-status is-interrupted";
+    dot.title = "이전 실행이 중단되었습니다";
+    titleLine.append(dot);
+  }
+  const titleText = document.createElement("span");
+  titleText.className = "session-name";
+  titleText.textContent = entry.title;
+  titleLine.append(titleText);
+
+  const metaLine = document.createElement("span");
+  metaLine.className = "session-meta";
+  const time = document.createElement("span");
+  time.textContent = formatRelativeTime(entry.updatedAt);
+  metaLine.append(time);
+  if (entry.workspace && !entry.projectId) {
+    const workspace = document.createElement("span");
+    workspace.className = "session-workspace";
+    workspace.textContent = `📁 ${baseName(entry.workspace)}`;
+    workspace.title = entry.workspace;
+    metaLine.append(workspace);
+  }
+  main.append(titleLine, metaLine);
+  main.addEventListener("click", (event) => {
+    if (!event.target.closest(".session-rename-input")) selectSession(entry.id);
+  });
+  main.addEventListener("keydown", (event) => {
+    if (event.target !== main || !["Enter", " "].includes(event.key)) return;
+    event.preventDefault();
+    selectSession(entry.id);
+  });
+  main.addEventListener("dblclick", () => startInlineRename(titleText, entry.id));
+
+  const actions = document.createElement("span");
+  actions.className = "session-actions";
+  const renameBtn = document.createElement("button");
+  renameBtn.type = "button";
+  renameBtn.className = "session-action";
+  renameBtn.title = "이름 바꾸기";
+  renameBtn.textContent = "✎";
+  renameBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    startInlineRename(titleText, entry.id);
+  });
+  const deleteBtn = document.createElement("button");
+  deleteBtn.type = "button";
+  deleteBtn.className = "session-action";
+  deleteBtn.title = "휴지통으로 이동 (30일 후 정리)";
+  deleteBtn.textContent = "🗑";
+  deleteBtn.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    const yes = window.confirm(
+      `"${entry.title}" 세션을 휴지통으로 옮길까요?\n첨부 사본도 함께 이동하며 30일 후 정리됩니다.`
+    );
+    if (!yes) return;
+    const result = await call(window.chatApi.sessionsDelete(entry.id));
+    if (result) {
+      resetSessionSearchState();
+      applyFullState(result);
+    }
+  });
+  actions.append(renameBtn, deleteBtn);
+
+  item.append(main, actions);
+  return item;
 }
 
 function resetSessionSearchState(render = false) {
@@ -711,7 +876,10 @@ function renderHeader() {
 
   const workspace = sessionMeta?.workspace || null;
   workspaceLabel.textContent = workspace ? baseName(workspace) : "워크스페이스 없음";
-  workspaceButton.title = workspace
+  const projectWorkspace = Boolean(sessionMeta?.projectId);
+  workspaceButton.setAttribute("aria-disabled", String(projectWorkspace));
+  if (projectWorkspace) workspaceButton.title = `${workspace}\n프로젝트 폴더`;
+  else workspaceButton.title = workspace
     ? `${workspace}\n클릭해 변경 · 우클릭으로 해제`
     : "세션에서 사용할 폴더를 선택합니다";
 
@@ -1106,8 +1274,10 @@ discussionButton.addEventListener("click", () => {
 
 // --- 워크스페이스 / 권한 ---
 workspaceButton.addEventListener("click", async () => {
-  const result = await call(window.chatApi.workspaceChoose(activeSessionId));
-  if (result && !result.canceled && result.meta) {
+  if (!activeSessionId || sessionMeta?.projectId) return;
+  const sessionId = activeSessionId;
+  const result = await call(window.chatApi.workspaceChoose(sessionId));
+  if (result?.meta && sessionId === activeSessionId) {
     sessionMeta = result.meta;
     sessions = result.sessions || sessions;
     renderSessions();
@@ -1117,9 +1287,10 @@ workspaceButton.addEventListener("click", async () => {
 
 workspaceButton.addEventListener("contextmenu", async (event) => {
   event.preventDefault();
-  if (!sessionMeta?.workspace) return;
-  const result = await call(window.chatApi.workspaceClear(activeSessionId));
-  if (result?.meta) {
+  if (!sessionMeta?.workspace || sessionMeta.projectId) return;
+  const sessionId = activeSessionId;
+  const result = await call(window.chatApi.workspaceClear(sessionId));
+  if (result?.meta && sessionId === activeSessionId) {
     sessionMeta = result.meta;
     sessions = result.sessions || sessions;
     renderSessions();
@@ -2085,9 +2256,32 @@ clearTurnsButton.addEventListener("click", async () => {
   if (sessionId === activeSessionId) clearTurnsButton.disabled = false;
 });
 
-newSessionButton.addEventListener("click", async () => {
-  const result = await call(window.chatApi.sessionsCreate());
-  if (result) applyFullState(result);
+let creatingThread = false;
+async function createThread(projectId, button) {
+  if (creatingThread) return;
+  creatingThread = true;
+  button.disabled = true;
+  try {
+    const result = await call(window.chatApi.sessionsCreate(projectId));
+    if (result) applyFullState(result);
+  } finally {
+    creatingThread = false;
+    button.disabled = storeReadOnly;
+  }
+}
+
+newSessionButton.addEventListener("click", () => createThread(null, newSessionButton));
+newProjectButton.addEventListener("click", async () => {
+  newProjectButton.disabled = true;
+  try {
+    const result = await call(window.chatApi.projectsCreate());
+    if (result && !result.canceled) {
+      resetSessionSearchState();
+      applyProjectState(result);
+    }
+  } finally {
+    newProjectButton.disabled = storeReadOnly;
+  }
 });
 
 exportSessionButton.addEventListener("click", async () => {
@@ -2177,6 +2371,12 @@ function applyFullState(full) {
   if (full.providers) providers = full.providers;
   if (full.diagnostics) diagnostics = full.diagnostics;
   if (full.sessions) sessions = full.sessions;
+  if (full.projects) projects = full.projects;
+  if (Object.hasOwn(full, "readOnly")) {
+    storeReadOnly = full.readOnly;
+    newSessionButton.disabled = storeReadOnly;
+    newProjectButton.disabled = storeReadOnly;
+  }
   if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
   if (previousSessionId !== activeSessionId) clearPendingReply();
   if (previousSessionId !== activeSessionId) resetSessionSearchState();
@@ -2248,8 +2448,7 @@ window.chatApi.onReset(({ sessionId }) => {
 window.chatApi.onRunEvent(handleRunEvent);
 window.chatApi.onOpenSession(({ sessionId }) => selectSession(sessionId));
 window.chatApi.onSessionsChanged((payload) => {
-  sessions = payload.sessions || sessions;
-  renderSessions();
+  applyProjectState(payload);
   const entry = activeSessionEntry();
   if (entry && sessionMeta && entry.title !== sessionMeta.title) {
     sessionMeta = { ...sessionMeta, title: entry.title };

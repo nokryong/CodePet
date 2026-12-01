@@ -1,0 +1,153 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { ChatStore, STORE_SCHEMA_VERSION } = require("../src/chat/chat-store");
+const capabilities = require("../src/providers/provider-capabilities");
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-projects-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const workspace = fs.realpathSync(fs.mkdirSync(path.join(root, "workspace"), { recursive: true }));
+  const storeRoot = path.join(root, "store");
+  return { workspace, storeRoot };
+}
+
+function projectIpc(t, storeRoot, dialog) {
+  t.mock.method(capabilities, "createCapabilityService", () => ({
+    defs: [], getRecord: () => null, discover: async () => [],
+  }));
+  const ipcModule = require.resolve("../src/chat/chat-ipc");
+  const { createChatFeature } = require(ipcModule);
+  const handlers = new Map();
+  const feature = createChatFeature({ storeRoot, electron: {
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} },
+    dialog, BrowserWindow: class {}, shell: {},
+  } });
+  t.after(() => {
+    feature.shutdown();
+    delete require.cache[ipcModule];
+  });
+  feature.registerIpcHandlers();
+  return (channel, data) => handlers.get(`chat:${channel}`)({}, data);
+}
+
+test("legacy workspaces migrate once by normalized path and survive index rebuild", (t) => {
+  const { workspace, storeRoot } = fixture(t);
+  let store = new ChatStore({ root: storeRoot }).init();
+  t.after(() => store.close());
+  const alternate = process.platform === "win32" ? workspace.toUpperCase() : workspace;
+  const first = store.createSession({ workspace, permissionMode: "workspace-read" });
+  const second = store.createSession({ workspace: `${alternate}${path.sep}.` });
+  const independent = store.createSession({ workspace, projectId: null });
+  for (const { projectId: _projectId, ...legacy } of [first, second]) {
+    fs.writeFileSync(store.metaPath(legacy.id), JSON.stringify(legacy));
+  }
+
+  store.close();
+  store = new ChatStore({ root: storeRoot }).init();
+  const [project] = store.listProjects();
+  assert.equal(store.listProjects().length, 1);
+  assert.equal(project.name, "workspace");
+  assert.equal(store.readMeta(first.id).projectId, project.id);
+  assert.equal(store.readMeta(second.id).projectId, project.id);
+  assert.equal(store.readMeta(second.id).workspace, workspace);
+  assert.equal(store.readMeta(second.id).updatedAt, second.updatedAt);
+  assert.equal(store.readMeta(first.id).permissionMode, "workspace-read");
+  assert.equal(store.readMeta(independent.id).projectId, null);
+  assert.equal(store.createProject(workspace).id, project.id);
+
+  const renamed = store.updateProject(project.id, { name: " 새   이름 ", collapsed: true });
+  assert.equal(renamed.name, "새 이름");
+  store.close();
+  fs.writeFileSync(store.indexPath(), "bad index");
+  store = new ChatStore({ root: storeRoot }).init();
+  assert.deepEqual(store.listProjects(), [renamed]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(store.indexPath(), "utf8")).projects, [renamed]);
+  assert.equal(store.readMeta(second.id).projectId, project.id);
+});
+
+test("removing a project detaches threads and preserves their data and workspace", (t) => {
+  const { workspace, storeRoot } = fixture(t);
+  let store = new ChatStore({ root: storeRoot }).init();
+  t.after(() => store.close());
+  const project = store.createProject(workspace);
+  const current = store.createSession({ projectId: project.id, workspace: "ignored", permissionMode: "workspace-read" });
+  const trashed = store.createSession({ projectId: project.id });
+  store.appendEvent(current.id, { kind: "message", message: { id: "m1", authorType: "user", text: "keep me" } });
+  store.deleteSession(trashed.id);
+  assert.throws(() => store.createSession({ projectId: "missing" }), /프로젝트를 찾을 수 없습니다/);
+  assert.equal(store.updateMeta(current.id, { workspace: "also ignored" }).workspace, workspace);
+
+  store.deleteProject(project.id);
+  assert.equal(store.listSessions()[0].projectId, null);
+  assert.equal(store.readMeta(current.id).projectId, null);
+  assert.equal(store.readMeta(current.id).workspace, workspace);
+  assert.equal(store.readMeta(current.id).permissionMode, "workspace-read");
+  assert.equal(store.readMessages(current.id)[0].text, "keep me");
+  assert.equal(store.restoreSession(trashed.id).projectId, null);
+
+  const replacement = store.createProject(workspace);
+  assert.notEqual(replacement.id, project.id);
+  store.close();
+  store = new ChatStore({ root: storeRoot }).init();
+  assert.deepEqual(store.listProjects(), [replacement]);
+  assert.ok(store.listSessions().every((thread) => thread.projectId === null && thread.workspace === workspace));
+});
+
+test("project IPC drives folder selection, thread creation, group state and removal", async (t) => {
+  const { workspace, storeRoot } = fixture(t);
+  let selectedPath = null;
+  let pickerCalls = 0;
+  const invoke = projectIpc(t, storeRoot, {
+    async showOpenDialog(options) {
+      assert.deepEqual(options.properties, ["openDirectory"]);
+      pickerCalls++;
+      return selectedPath ? { filePaths: [selectedPath] } : { canceled: true };
+    },
+  });
+
+  assert.deepEqual(await invoke("projects:create", { path: workspace }), { ok: true, canceled: true });
+  selectedPath = workspace;
+  const { project } = await invoke("projects:create");
+  assert.equal(project.path, workspace);
+  const renamed = await invoke("projects:rename", { projectId: project.id, name: "연구" });
+  assert.equal(renamed.project.name, "연구");
+  const collapsed = await invoke("projects:set-collapsed", { projectId: project.id, collapsed: true });
+  assert.equal(collapsed.project.collapsed, true);
+  assert.equal((await invoke("projects:set-collapsed", { projectId: project.id, collapsed: "yes" })).ok, false);
+
+  const independent = await invoke("sessions:create");
+  assert.equal(independent.session.meta.projectId, null);
+  assert.equal((await invoke("sessions:create", { projectId: "missing" })).ok, false);
+  const nested = await invoke("sessions:create", { projectId: project.id });
+  assert.equal(nested.session.meta.projectId, project.id);
+  assert.equal(nested.session.meta.workspace, workspace);
+  assert.equal(nested.projects[0].collapsed, false);
+  assert.equal((await invoke("workspace:choose", { sessionId: nested.activeSessionId })).ok, false);
+  assert.equal((await invoke("workspace:clear", { sessionId: nested.activeSessionId })).ok, false);
+  assert.equal(pickerCalls, 2);
+
+  const removed = await invoke("projects:delete", { projectId: project.id });
+  assert.deepEqual(removed.projects, []);
+  assert.equal(removed.activeSessionId, nested.activeSessionId);
+  assert.ok(removed.sessions.every((thread) => thread.projectId === null));
+  const cleared = await invoke("workspace:clear", { sessionId: nested.activeSessionId });
+  assert.equal(cleared.meta.workspace, null);
+});
+
+test("read-only project IPC refuses changes before opening the system picker", async (t) => {
+  const { storeRoot } = fixture(t);
+  fs.mkdirSync(storeRoot);
+  fs.writeFileSync(path.join(storeRoot, "config.json"), JSON.stringify({ schemaVersion: STORE_SCHEMA_VERSION + 1 }));
+  let pickerCalls = 0;
+  const invoke = projectIpc(t, storeRoot, { showOpenDialog() { pickerCalls++; } });
+
+  for (const action of ["create", "rename", "set-collapsed", "delete"]) {
+    const result = await invoke(`projects:${action}`, { projectId: "p1", name: "test", collapsed: true });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /읽기 전용/);
+  }
+  assert.equal(pickerCalls, 0);
+});
