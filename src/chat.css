@@ -1,44 +1,8 @@
-:root {
-  color-scheme: light;
-  --page: #f8f8f9;
-  --sidebar: #f3f3f5;
-  --surface: #ffffff;
-  --surface-strong: #ffffff;
-  --surface-muted: #f7f7f8;
-  --surface-hover: rgba(9, 9, 11, 0.045);
-  --surface-active: rgba(9, 9, 11, 0.08);
-  --ink: #09090b;
-  --ink-soft: #27272a;
-  --muted: #63636b;
-  --muted-soft: #8e8e96;
-  --line: #e6e6e9;
-  --line-subtle: #ededf0;
-  --line-strong: #d4d4d8;
-  --accent: #111827;
-  --accent-hover: #1f2937;
-  --accent-soft: #f1f1f4;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
-  --warning: #b45309;
-  --warning-soft: #fffbeb;
-  --success: #16a34a;
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 16px;
-  --radius-pill: 999px;
-  --shadow: 0 1px 2px rgba(9, 9, 11, 0.05);
-  --shadow-sm: 0 1px 2px rgba(9, 9, 11, 0.05);
-  --shadow-md: 0 4px 14px rgba(9, 9, 11, 0.08);
-  --shadow-lg: 0 12px 28px rgba(9, 9, 11, 0.16);
-  --titlebar-h: 36px;
-  --header-h: 48px;
-  --content-max-w: 780px;
-  --font-body: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "D2Coding", monospace;
-}
+/*
+ * Chat window layout and component styles.
+ * Shared design tokens and titlebar live in app-theme.css (loaded after this file).
+ * Visual language: main #33 warm monochrome minimal palette + Codex 3-pane workspace.
+ */
 
 * {
   box-sizing: border-box;
@@ -47,14 +11,20 @@
 body {
   margin: 0;
   overflow: hidden;
-  background: var(--surface);
+  background: var(--page);
   color: var(--ink);
   font-family: var(--user-font, var(--font-body));
   font-size: 13.5px;
   line-height: 1.5;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
   height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+::selection {
+  background: var(--selection);
 }
 
 button,
@@ -75,99 +45,22 @@ textarea:focus-visible,
 input:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-/* --- 타이틀바 --- */
-.titlebar {
-  height: var(--titlebar-h);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--sidebar);
-  border-bottom: 1px solid var(--line);
+.ui-icon {
+  width: 15px;
+  height: 15px;
   flex: none;
-  user-select: none;
-}
-
-.titlebar-drag {
-  flex: 1;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  padding-left: 14px;
-  -webkit-app-region: drag;
-  gap: 8px;
-}
-
-.titlebar-logo {
-  display: inline-flex;
-  align-items: center;
-  position: relative;
-  width: 14px;
-  height: 14px;
-}
-
-.titlebar-logo i {
-  position: absolute;
-  display: block;
-  width: 8px;
-  height: 8px;
-  border: 1.2px solid var(--accent);
-  border-radius: 2px;
-}
-
-.titlebar-logo i:first-child {
-  top: 0;
-  left: 0;
-  background: var(--accent-soft);
-}
-
-.titlebar-logo i:last-child {
-  right: 0;
-  bottom: 0;
-  background: var(--surface);
-}
-
-.titlebar-title {
-  font-family: var(--font-display);
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--ink-soft);
-  letter-spacing: -0.01em;
-}
-
-.titlebar-controls {
-  display: flex;
-  height: 100%;
-  -webkit-app-region: no-drag;
-}
-
-.titlebar-btn {
-  width: 46px;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: transparent;
-  color: var(--ink-soft);
-  outline: none;
-}
-
-.titlebar-btn:hover {
-  background-color: var(--line);
-}
-
-.titlebar-btn svg {
-  width: 10px;
-  height: 10px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.25;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
+/* Titlebar settings button rule preserved for shared window chrome contract */
 .titlebar-btn.btn-settings {
   width: 40px;
   border-right: 1px solid var(--line);
@@ -178,30 +71,24 @@ summary:focus-visible {
   height: 12px;
 }
 
-.titlebar-btn.btn-close:hover {
-  background-color: #e81123;
-  color: #ffffff;
-}
-
-.titlebar-btn:active {
-  opacity: 0.72;
-}
-
 /* --- 메인 창 3-패널 셸 --- */
 .app {
   flex: 1;
   min-height: 0;
   display: flex;
   --sidebar-width: 248px;
+  --header-h: 48px;
+  --content-max-w: 760px;
 }
 
 .chat-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow-x: clip;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background: var(--page);
 }
 
 .side-panel {
@@ -212,7 +99,7 @@ summary:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--page);
+  background: var(--sidebar);
   border-left: 1px solid var(--line);
 }
 
@@ -243,7 +130,7 @@ summary:focus-visible {
   padding: 10px 12px 12px;
 }
 
-/* --- 사이드 패널: 변경 파일 · Diff 뷰 (5단계 계약) --- */
+/* --- 사이드 패널: 변경 파일 · Diff 뷰 --- */
 .changes-summary {
   margin: 0;
   flex: none;
@@ -251,10 +138,9 @@ summary:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  padding: 6px 10px;
+  border-radius: var(--radius-s);
+  background: var(--fill);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 550;
@@ -290,12 +176,12 @@ summary:focus-visible {
   gap: 7px;
   min-height: 28px;
   padding: 4px 8px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-s);
   color: var(--ink-soft);
 }
 
 .change-item:hover {
-  background: var(--surface-hover);
+  background: var(--fill);
   color: var(--ink);
 }
 
@@ -315,19 +201,19 @@ summary:focus-visible {
   height: 6px;
   flex: none;
   border-radius: 50%;
-  background: var(--muted-soft);
+  background: var(--faint);
 }
 
 .change-item[data-status="modified"]::before {
-  background: #d97706;
+  background: var(--warn);
 }
 
 .change-item[data-status="added"]::before {
-  background: var(--success);
+  background: var(--ok);
 }
 
 .change-item[data-status="untracked"]::before {
-  background: #059669;
+  background: var(--ok);
 }
 
 .change-item[data-status="deleted"]::before {
@@ -335,11 +221,11 @@ summary:focus-visible {
 }
 
 .change-item[data-status="renamed"]::before {
-  background: #2563eb;
+  background: var(--muted);
 }
 
 .change-item[data-status="conflict"]::before {
-  background: #e11d48;
+  background: var(--danger);
 }
 
 .change-path {
@@ -370,11 +256,11 @@ summary:focus-visible {
 }
 
 .stat-add {
-  color: #15803d;
+  color: var(--ok);
 }
 
 .stat-del {
-  color: #b91c1c;
+  color: var(--danger-ink);
 }
 
 .changes-detail {
@@ -397,8 +283,8 @@ summary:focus-visible {
   min-height: 120px;
   overflow: auto;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
   padding: 6px 0;
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -422,32 +308,32 @@ summary:focus-visible {
 }
 
 .diff-line.is-add {
-  background: #ecfdf3;
-  color: #14532d;
+  background: #eef8f2;
+  color: #155d3e;
 }
 
 .diff-line.is-del {
-  background: #fef2f2;
-  color: #7f1d1d;
+  background: var(--danger-soft);
+  color: var(--danger-ink);
 }
 
 .diff-line.is-hunk {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--fill);
+  color: var(--muted);
   font-weight: 600;
   padding-top: 2px;
   padding-bottom: 2px;
 }
 
 .diff-line.is-meta {
-  color: var(--muted-soft);
+  color: var(--faint);
 }
 
 .changes-empty {
   margin: auto 0;
   padding: 20px 12px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--muted);
   font-size: 12px;
@@ -467,7 +353,6 @@ summary:focus-visible {
   width: var(--sidebar-width);
   flex: none;
   background: var(--sidebar);
-  border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -496,7 +381,7 @@ summary:focus-visible {
 .sidebar-resizer:hover::before,
 .sidebar-resizer:focus-visible::before,
 .app.is-resizing .sidebar-resizer::before {
-  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  background: var(--line-strong);
 }
 
 .sidebar-toggle {
@@ -507,15 +392,15 @@ summary:focus-visible {
   width: 24px;
   height: 32px;
   transform: translateX(-50%);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--muted);
   font-size: 16px;
   line-height: 1;
   box-shadow: var(--shadow-sm);
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity 120ms var(--ease);
 }
 
 .sidebar-resizer:hover .sidebar-toggle,
@@ -528,13 +413,12 @@ summary:focus-visible {
 .sidebar-toggle:hover,
 .sidebar-toggle:focus-visible {
   color: var(--ink);
-  border-color: var(--line-strong);
+  border-color: var(--focus);
   outline: none;
 }
 
 .app.is-sidebar-collapsed .sidebar {
   width: 0;
-  border-right-color: transparent;
 }
 
 .app.is-sidebar-collapsed .sidebar-resizer {
@@ -544,6 +428,10 @@ summary:focus-visible {
 
 .app.is-sidebar-collapsed .sidebar-toggle {
   transform: translateX(4px);
+}
+
+.app.is-sidebar-collapsed .room-bar {
+  padding-left: 40px;
 }
 
 .app.is-resizing,
@@ -568,18 +456,23 @@ summary:focus-visible {
   align-items: center;
   gap: 7px;
   padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border: none;
+  border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--ink);
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
   box-shadow: var(--shadow-sm);
 }
 
+.sidebar-primary-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sidebar-primary-btn:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-strong);
+  background: var(--fill);
 }
 
 .sidebar-primary-btn svg,
@@ -602,23 +495,22 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
   color: var(--muted);
-  box-shadow: var(--shadow-sm);
 }
 
 .sidebar-icon-btn:hover,
 #btn-new-project:hover {
   color: var(--ink);
-  border-color: var(--line-strong);
+  background: var(--fill);
 }
 
 .session-search {
   flex: none;
   position: relative;
-  padding: 4px 10px 6px;
+  padding: 4px 10px 8px;
 }
 
 .session-search-icon {
@@ -627,9 +519,9 @@ summary:focus-visible {
   top: 50%;
   width: 13px;
   height: 13px;
-  transform: translateY(-54%);
+  transform: translateY(-58%);
   fill: none;
-  stroke: var(--muted-soft);
+  stroke: var(--faint);
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -640,35 +532,48 @@ summary:focus-visible {
   width: 100%;
   min-width: 0;
   height: 30px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: rgba(9, 9, 11, 0.045);
+  border: none;
+  border-radius: var(--radius-s);
+  background: var(--fill);
   color: var(--ink);
   padding: 0 9px 0 28px;
   font-size: 12px;
 }
 
+.session-search input:hover {
+  background: var(--fill-strong);
+}
+
 .session-search input:focus {
   background: var(--surface);
-  border-color: var(--line-strong);
-  outline: none;
+  outline: 1px solid var(--line-strong);
 }
 
 .session-search input::placeholder {
-  color: var(--muted-soft);
+  color: var(--faint);
 }
 
-/* --- 프로젝트 · 스레드 그룹 목록 (2단계 계약 포함) --- */
+/* --- 프로젝트 · 스레드 그룹 목록 --- */
 .session-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   list-style: none;
   margin: 0;
-  padding: 4px 8px 10px;
+  padding: 2px 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.session-list:empty::after {
+  content: "아직 대화가 없어요.\A새 스레드로 시작해 보세요.";
+  white-space: pre-line;
+  padding: 24px 8px;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
 }
 
 .sidebar-section {
@@ -685,7 +590,7 @@ summary:focus-visible {
   display: block;
   font-size: 11px;
   font-weight: 600;
-  color: var(--muted-soft);
+  color: var(--faint);
   letter-spacing: 0.02em;
 }
 
@@ -702,13 +607,13 @@ summary:focus-visible {
   align-items: center;
   gap: 4px;
   min-height: 30px;
-  padding: 2px 4px 2px 4px;
-  border-radius: var(--radius-sm);
+  padding: 2px 4px;
+  border-radius: var(--radius-s);
   color: var(--ink-soft);
 }
 
 .project-head:hover {
-  background: var(--surface-hover);
+  background: var(--fill);
 }
 
 .project-group.is-active > .project-head {
@@ -723,17 +628,17 @@ summary:focus-visible {
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   font-size: 11px;
   padding: 0;
-  transition: transform 100ms ease-out;
+  transition: transform 100ms var(--ease);
 }
 
 .project-toggle:hover {
   color: var(--ink);
-  background: var(--surface-active);
+  background: var(--fill-strong);
 }
 
 .project-name {
@@ -744,7 +649,7 @@ summary:focus-visible {
   white-space: nowrap;
   border: none;
   background: transparent;
-  padding: 2px 2px;
+  padding: 2px;
   text-align: left;
   font-size: 12.5px;
   font-weight: 600;
@@ -761,14 +666,14 @@ summary:focus-visible {
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
   line-height: 1;
   padding: 0;
   opacity: 0;
-  transition: opacity 100ms ease-out;
+  transition: opacity 100ms var(--ease);
 }
 
 .project-actions {
@@ -789,14 +694,14 @@ summary:focus-visible {
 .project-new-thread:hover,
 .project-action:hover {
   color: var(--ink);
-  background: var(--surface-active);
+  background: var(--fill-strong);
 }
 
 .project-threads {
   list-style: none;
   margin: 0 0 2px 11px;
   padding: 0 0 0 8px;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--line-strong);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -810,13 +715,13 @@ summary:focus-visible {
 
 .session-search-state {
   padding: 18px 10px;
-  color: var(--muted);
-  font-size: 11.5px;
+  color: var(--faint);
+  font-size: 12px;
   text-align: center;
 }
 
 .session-search-result {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-s);
 }
 
 .session-search-result-button {
@@ -824,7 +729,7 @@ summary:focus-visible {
   display: grid;
   gap: 3px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-s);
   background: transparent;
   padding: 7px 8px;
   text-align: left;
@@ -832,7 +737,7 @@ summary:focus-visible {
 
 .session-search-result-button:hover,
 .session-search-result-button:focus-visible {
-  background: var(--surface);
+  background: var(--fill);
 }
 
 .session-search-result-title {
@@ -841,13 +746,13 @@ summary:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: var(--muted);
+  color: var(--faint);
   font-size: 10.5px;
 }
 
 .session-search-result-title strong {
   overflow: hidden;
-  color: var(--ink-soft);
+  color: var(--ink);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -870,20 +775,19 @@ summary:focus-visible {
 
 .session-search-result-snippet mark {
   border-radius: 3px;
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  background: var(--highlight);
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 600;
   padding: 0 2px;
 }
 
 .session-item {
   position: relative;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-s);
 }
 
 .session-item.is-active {
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  background: var(--fill-strong);
 }
 
 .session-select {
@@ -895,11 +799,11 @@ summary:focus-visible {
   border: none;
   background: transparent;
   padding: 6px 8px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-s);
 }
 
 .session-item:not(.is-active) .session-select:hover {
-  background: var(--surface-hover);
+  background: var(--fill);
 }
 
 .session-title-line {
@@ -931,11 +835,11 @@ summary:focus-visible {
 }
 
 .session-status.is-running {
-  background: var(--success);
+  background: var(--ok);
 }
 
 .session-status.is-interrupted {
-  background: #f59e0b;
+  background: var(--warn);
 }
 
 .session-meta {
@@ -943,7 +847,7 @@ summary:focus-visible {
   align-items: center;
   gap: 6px;
   font-size: 10.5px;
-  color: var(--muted-soft);
+  color: var(--faint);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -968,25 +872,25 @@ summary:focus-visible {
 }
 
 .session-action {
-  border: 1px solid var(--line);
+  border: none;
   background: var(--surface);
-  border-radius: var(--radius-xs);
+  border-radius: 6px;
   font-size: 11px;
-  padding: 1px 5px;
+  padding: 2px 5px;
   color: var(--muted);
+  box-shadow: var(--shadow-sm);
 }
 
 .session-action:hover {
   color: var(--ink);
-  border-color: var(--line-strong);
 }
 
 .session-rename-input {
   width: 100%;
   font-size: 12.5px;
   background: var(--surface);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-xs);
+  border: 1px solid var(--focus);
+  border-radius: 6px;
   padding: 2px 6px;
   outline: none;
 }
@@ -1006,9 +910,9 @@ summary:focus-visible {
   display: grid;
   gap: 5px;
   padding: 8px 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-s);
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .sidebar-usage-head {
@@ -1024,7 +928,15 @@ summary:focus-visible {
 }
 
 .sidebar-usage-note {
-  color: var(--muted-soft);
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+button.sidebar-usage-note:hover {
+  color: var(--ink);
 }
 
 .sidebar-usage-bars {
@@ -1034,7 +946,7 @@ summary:focus-visible {
 
 .usage-mini-row {
   display: grid;
-  grid-template-columns: 6px 42px minmax(0, 1fr) 26px;
+  grid-template-columns: 6px 64px minmax(0, 1fr) 30px;
   align-items: center;
   gap: 6px;
   font-size: 10.5px;
@@ -1045,7 +957,7 @@ summary:focus-visible {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--provider-color, var(--muted-soft));
+  background: var(--provider-color, var(--faint));
 }
 
 .usage-mini-name {
@@ -1059,22 +971,22 @@ summary:focus-visible {
 .usage-mini-track {
   display: block;
   height: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-soft);
+  border-radius: 999px;
+  background: var(--fill);
   overflow: hidden;
 }
 
 .usage-mini-track i {
   display: block;
   height: 100%;
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   background: var(--accent);
 }
 
 .usage-mini-val {
   text-align: right;
   font-variant-numeric: tabular-nums;
-  color: var(--muted-soft);
+  color: var(--faint);
 }
 
 .sidebar-nav-row {
@@ -1085,17 +997,24 @@ summary:focus-visible {
 
 .sidebar-nav-btn {
   height: 30px;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  border: none;
+  border-radius: var(--radius-s);
+  background: var(--fill);
   color: var(--ink-soft);
   font-size: 12px;
   font-weight: 550;
   padding: 0 8px;
+  white-space: nowrap;
+}
+
+.sidebar-nav-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sidebar-nav-btn svg {
@@ -1110,7 +1029,7 @@ summary:focus-visible {
 }
 
 .sidebar-nav-btn:hover {
-  border-color: var(--line-strong);
+  background: var(--fill-strong);
   color: var(--ink);
 }
 
@@ -1119,37 +1038,53 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 2px 0;
+  gap: 4px;
+  padding: 2px 0 0;
 }
 
 .text-button {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   border: none;
   background: transparent;
   color: var(--muted);
   font-size: 11px;
-  padding: 3px 5px;
-  border-radius: var(--radius-xs);
+  padding: 4px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.text-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.text-button .ui-icon {
+  width: 13px;
+  height: 13px;
 }
 
 .text-button:hover {
   color: var(--ink);
-  background: var(--surface-hover);
+  background: var(--fill);
 }
 
 .button-small {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  border: none;
+  border-radius: var(--radius-s);
+  background: var(--fill);
   font-size: 11.5px;
   font-weight: 600;
   padding: 4px 10px;
 }
 
 .button-small:hover {
-  border-color: var(--accent);
+  background: var(--fill-strong);
 }
 
-/* --- 스레드 헤더 (Codex 미니멀 단일 행) --- */
+/* --- 스레드 헤더 (단일 행, 선 최소화) --- */
 .room-bar {
   flex: none;
   min-height: var(--header-h);
@@ -1158,8 +1093,7 @@ summary:focus-visible {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 18px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line-subtle);
+  background: var(--page);
 }
 
 .room-info {
@@ -1172,7 +1106,7 @@ summary:focus-visible {
 
 .room-info strong {
   font-family: var(--font-display);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 650;
   letter-spacing: -0.015em;
   color: var(--ink);
@@ -1192,7 +1126,7 @@ summary:focus-visible {
 .room-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
   flex-wrap: wrap;
 }
@@ -1201,23 +1135,29 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
+  border: none;
+  border-radius: 999px;
+  background: var(--fill);
   font-size: 11.5px;
   color: var(--ink-soft);
-  padding: 3px 10px;
+  padding: 4px 10px;
   max-width: 240px;
 }
 
 .chip-button:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-muted);
+  background: var(--fill-strong);
+  color: var(--ink);
 }
 
 .chip-button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
+}
+
+.chip-button-outline {
+  background: transparent;
+  color: var(--ink-soft);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .chip-button span:last-child {
@@ -1229,17 +1169,15 @@ summary:focus-visible {
 .header-workspace-chip {
   height: 26px;
   padding: 0 9px;
-  border-color: transparent;
   background: transparent;
   color: var(--muted);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-s);
   max-width: 260px;
 }
 
 .header-workspace-chip:hover {
   color: var(--ink);
-  background: var(--surface-hover);
-  border-color: transparent;
+  background: var(--fill);
 }
 
 .header-workspace-chip .chip-icon {
@@ -1259,8 +1197,8 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border: none;
+  border-radius: var(--radius-s);
   background: transparent;
   color: var(--muted);
   list-style: none;
@@ -1283,22 +1221,22 @@ summary:focus-visible {
 
 .header-icon-btn:hover:not(:disabled) {
   color: var(--ink);
-  background: var(--surface-hover);
+  background: var(--fill);
 }
 
 .header-icon-btn.is-active,
 .header-icon-btn[aria-expanded="true"],
 .header-icon-btn[aria-pressed="true"] {
   color: var(--ink);
-  background: var(--surface-active);
+  background: var(--fill-strong);
 }
 
 .header-icon-btn:disabled {
-  opacity: 0.38;
+  opacity: 0.35;
   cursor: default;
 }
 
-/* --- 헤더 ⋯ 오버플로 메뉴 (Zero-JS details) --- */
+/* --- 헤더 ⋯ 오버플로 메뉴 --- */
 .header-menu {
   position: relative;
 }
@@ -1314,7 +1252,7 @@ summary:focus-visible {
 
 .header-menu[open] > .header-menu-trigger {
   color: var(--ink);
-  background: var(--surface-active);
+  background: var(--fill-strong);
 }
 
 .header-menu-panel {
@@ -1324,10 +1262,9 @@ summary:focus-visible {
   z-index: 30;
   min-width: 176px;
   padding: 5px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-m);
   background: var(--surface);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-pop);
   display: grid;
   gap: 2px;
 }
@@ -1338,7 +1275,7 @@ summary:focus-visible {
   align-items: center;
   gap: 8px;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-s);
   background: transparent;
   color: var(--ink-soft);
   font-size: 12px;
@@ -1360,42 +1297,40 @@ summary:focus-visible {
 }
 
 .header-menu-item:hover:not(:disabled) {
-  background: var(--surface-hover);
+  background: var(--fill);
   color: var(--ink);
 }
 
 .header-menu-item:disabled {
-  opacity: 0.42;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
 .header-menu-sep {
   height: 1px;
   margin: 3px 4px;
-  background: var(--line-subtle);
+  background: var(--line);
 }
 
 .store-warning {
   flex: none;
   font-size: 11.5px;
-  padding: 6px 18px;
-  background: var(--warning-soft);
-  border-bottom: 1px solid #fde68a;
-  color: #92400e;
+  padding: 7px 18px;
+  background: var(--warn-soft);
+  color: var(--warn-ink);
 }
 
 .store-warning.is-error {
   background: var(--danger-soft);
-  border-bottom-color: #fecaca;
-  color: #991b1b;
+  color: var(--danger-ink);
 }
 
-/* --- 메시지 목록 --- */
+/* --- 메시지 목록 (#33 문서형 응답 + 부드러운 사용자 pill) --- */
 .chat-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 20px 10px;
+  padding: 18px 20px 14px;
 }
 
 .message-list {
@@ -1405,17 +1340,37 @@ summary:focus-visible {
   max-width: var(--content-max-w);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
+}
+
+.message-list:empty::before {
+  content: "무엇이든 물어보세요";
+  display: block;
+  padding: clamp(6vh, 14vh, 18vh) 0 6px;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.message-list:empty::after {
+  content: "@로 에이전트를 지정하고 Enter로 보내요. 파일은 끌어다 놓으면 첨부돼요.";
+  display: block;
+  color: var(--faint);
+  font-size: 12.5px;
+  text-align: center;
 }
 
 .history-load {
   display: block;
-  margin: 0 auto 14px;
+  margin: 0 auto 16px;
   min-height: 30px;
   padding: 4px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
+  border: none;
+  border-radius: 999px;
+  background: var(--fill);
   color: var(--muted);
   font: inherit;
   font-size: 11.5px;
@@ -1427,7 +1382,7 @@ summary:focus-visible {
 }
 
 .history-load:hover {
-  background: var(--surface-muted);
+  background: var(--fill-strong);
   color: var(--ink);
 }
 
@@ -1436,32 +1391,31 @@ summary:focus-visible {
 }
 
 .history-load:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .message {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-start;
 }
 
 .message .avatar {
   position: relative;
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 600;
   color: #ffffff;
   background: var(--agent-bg, var(--agent-color, var(--accent)));
   overflow: hidden;
   isolation: isolate;
-  box-shadow: var(--shadow-sm);
   margin-top: 2px;
 }
 
@@ -1472,8 +1426,8 @@ summary:focus-visible {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--agent-bg, var(--agent-color, var(--muted)));
   flex: none;
@@ -1505,14 +1459,32 @@ summary:focus-visible {
   object-fit: cover;
   transform: scale(1.06);
   user-select: none;
-  outline: 1px solid rgba(0, 0, 0, 0.08);
-  outline-offset: -1px;
+}
+
+.agent-avatar.has-pet-avatar img,
+.popover-avatar.has-pet-avatar img,
+.message .avatar.has-pet-avatar img {
+  object-fit: contain;
+  transform: none;
+}
+
+.agent-avatar.status-avatar {
+  width: 17px;
+  height: 17px;
+}
+
+.status-avatar:not(.has-pet-avatar),
+.work-mode .status-avatar,
+:root:not(.work-mode) :is(.turn-current, .turn-queue-chip):has(> .status-avatar.has-pet-avatar) > .turn-agent-dot {
+  display: none;
 }
 
 .message .body {
   min-width: 0;
-  max-width: 84%;
+  flex: 1;
+  max-width: 100%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 
@@ -1521,30 +1493,40 @@ summary:focus-visible {
   align-items: baseline;
   gap: 8px;
   font-size: 11px;
-  color: var(--muted-soft);
+  color: var(--faint);
 }
 
 .message .meta .name {
   font-weight: 650;
-  color: var(--ink-soft);
-  font-size: 12px;
+  color: var(--ink);
+  font-size: 12.5px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.name-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--faint);
 }
 
 .message-reply {
   flex: none;
   margin-left: auto;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
-  padding: 1px 6px;
+  padding: 2px 6px;
   font-size: 10.5px;
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 100ms ease-out;
+  transition: opacity 100ms var(--ease);
 }
 
 .message:hover .message-reply,
@@ -1555,7 +1537,7 @@ summary:focus-visible {
 
 .message-reply:hover,
 .message-reply:focus-visible {
-  background: var(--surface-hover);
+  background: var(--fill);
   color: var(--ink);
 }
 
@@ -1567,11 +1549,12 @@ summary:focus-visible {
 }
 
 .message .bubble {
-  font-size: var(--chat-font-size, 12.5px);
-  background: var(--page);
-  border: 1px solid var(--line-subtle);
-  border-radius: 4px 13px 13px 13px;
-  padding: 10px 14px;
+  font-size: var(--chat-font-size, 13px);
+  line-height: 1.7;
+  color: var(--ink-soft);
+  background: transparent;
+  border: none;
+  padding: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -1606,9 +1589,8 @@ summary:focus-visible {
 .work-mode .agent-avatar,
 .work-mode .popover-avatar,
 .work-mode .message .avatar {
-  background: var(--surface);
+  background: var(--fill-strong);
   color: var(--ink-soft);
-  border: 1px solid var(--line);
 }
 
 .work-mode .agent-avatar:has(img)::after,
@@ -1622,20 +1604,43 @@ summary:focus-visible {
 }
 
 .message.is-user .body {
+  flex: 0 1 auto;
+  max-width: min(78%, 560px);
   justify-items: end;
 }
 
+.message.is-user .meta {
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+
+.message.is-user:hover .meta,
+.message.is-user:focus-within .meta {
+  opacity: 1;
+}
+
+.message.is-user .meta .name {
+  display: none;
+}
+
+.message.is-user .message-reply {
+  margin-left: 0;
+}
+
 .message.is-user .bubble {
-  background: var(--accent);
-  color: #fafafa;
-  border-color: var(--accent);
-  border-radius: 13px 4px 13px 13px;
+  background: var(--fill);
+  color: var(--ink);
+  border-radius: 20px;
+  padding: 9px 15px;
+  line-height: 1.55;
 }
 
 .message.is-error .bubble {
   background: var(--danger-soft);
-  border-color: #fecaca;
-  color: #991b1b;
+  color: var(--danger-ink);
+  border-radius: var(--radius-m);
+  padding: 9px 13px;
+  justify-self: start;
 }
 
 .message.is-system {
@@ -1646,25 +1651,58 @@ summary:focus-visible {
   background: transparent;
   border: none;
   box-shadow: none;
-  color: var(--muted);
+  color: var(--faint);
   font-size: 11.5px;
   text-align: center;
   padding: 2px 0;
 }
 
 .bubble .mention {
-  color: #1d4ed8;
+  color: var(--ink);
   font-weight: 600;
 }
 
 .message.is-user .bubble .mention {
-  color: #bfdbfe;
+  color: var(--ink);
 }
 
-/* --- 타이핑 표시 (정적 경량 도트, 무한 애니메이션 없음) --- */
+/* --- 최신 메시지 점프 버튼 --- */
+.jump-latest {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--composer-height, 96px) + 10px);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+  box-shadow: var(--shadow-pop);
+  transform: translateX(-50%);
+  transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+}
+
+.jump-latest:hover {
+  color: var(--ink);
+}
+
+.jump-latest[hidden] {
+  display: inline-flex;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+}
+
+/* --- 타이핑 표시 (무한 애니메이션 없음) --- */
 .typing-row {
   max-width: var(--content-max-w);
-  margin: 10px auto 0;
+  margin: 12px auto 0;
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
@@ -1674,9 +1712,8 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  border-radius: var(--radius-pill);
+  background: var(--fill);
+  border-radius: 999px;
   padding: 4px 11px;
   font-size: 11.5px;
   color: var(--muted);
@@ -1707,7 +1744,7 @@ summary:focus-visible {
   flex: none;
   position: relative;
   padding: 8px 20px 14px;
-  background: var(--surface);
+  background: var(--page);
   border-top: none;
 }
 
@@ -1715,10 +1752,10 @@ summary:focus-visible {
   display: grid;
   gap: 2px;
   margin: 0 0 7px;
-  padding: 5px 8px;
-  border-left: 3px solid var(--line-strong);
-  border-radius: 5px;
-  background: var(--accent-soft);
+  padding: 5px 9px;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface-muted);
   color: var(--muted);
   white-space: normal;
 }
@@ -1738,13 +1775,8 @@ summary:focus-visible {
 }
 
 .message.is-user .reply-context {
-  border-left-color: rgba(255, 255, 255, 0.48);
-  background: rgba(255, 255, 255, 0.12);
-  color: #e2e8f0;
-}
-
-.message.is-user .reply-context strong {
-  color: #ffffff;
+  background: var(--surface);
+  border-left-color: var(--line-strong);
 }
 
 .turn-queue-bar[hidden] {
@@ -1771,9 +1803,8 @@ summary:focus-visible {
   gap: 10px;
   min-height: 36px;
   padding: 5px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--page);
+  border-radius: var(--radius-m);
+  background: var(--surface-muted);
 }
 
 .turn-queue-status {
@@ -1792,18 +1823,16 @@ summary:focus-visible {
   gap: 6px;
   flex: none;
   min-height: 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   background: var(--surface);
   color: var(--ink-soft);
   font-size: 11.5px;
   white-space: nowrap;
+  box-shadow: var(--shadow-sm);
 }
 
 .turn-current {
   padding: 2px 9px;
-  border-color: color-mix(in srgb, var(--turn-agent-color, var(--accent)) 35%, var(--line));
-  background: color-mix(in srgb, var(--turn-agent-color, var(--accent)) 8%, var(--surface));
   font-weight: 600;
 }
 
@@ -1817,9 +1846,9 @@ summary:focus-visible {
 
 .turn-next-label {
   flex: none;
-  color: var(--muted);
+  color: var(--faint);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .turn-queue-list {
@@ -1828,8 +1857,8 @@ summary:focus-visible {
   align-items: center;
   gap: 5px;
   overflow-x: auto;
-  scrollbar-width: thin;
-  padding: 1px 0;
+  scrollbar-width: none;
+  padding: 2px 0;
 }
 
 .turn-queue-chip {
@@ -1837,7 +1866,8 @@ summary:focus-visible {
 }
 
 .turn-queue-chip.is-deferred {
-  border-style: dashed;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .turn-cancel {
@@ -1855,12 +1885,12 @@ summary:focus-visible {
 
 .turn-cancel:hover {
   background: var(--danger-soft);
-  color: #b91c1c;
+  color: var(--danger-ink);
 }
 
 .turn-cancel:disabled,
 .turn-action:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: wait;
 }
 
@@ -1873,29 +1903,30 @@ summary:focus-visible {
 
 .turn-action {
   min-height: 26px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
+  border: none;
+  border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--muted);
-  padding: 3px 8px;
+  padding: 3px 9px;
   font-size: 10.5px;
   font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
 .turn-action:hover {
-  border-color: var(--accent);
+  background: var(--fill);
   color: var(--ink);
 }
 
 .turn-action-danger {
-  border-color: #fecaca;
   background: var(--danger-soft);
-  color: #b91c1c;
+  color: var(--danger-ink);
+  box-shadow: none;
 }
 
 .turn-action-danger:hover {
-  border-color: var(--danger);
-  color: #991b1b;
+  background: var(--danger-soft-strong);
+  color: var(--danger-ink);
 }
 
 .reply-preview {
@@ -1906,10 +1937,9 @@ summary:focus-visible {
   gap: 10px;
   min-height: 40px;
   padding: 6px 8px 6px 11px;
-  border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: var(--radius-md);
-  background: var(--page);
+  border-radius: var(--radius-s);
+  background: var(--surface-muted);
 }
 
 .reply-preview-copy {
@@ -1949,7 +1979,7 @@ summary:focus-visible {
 
 .reply-preview-clear:hover {
   background: var(--danger-soft);
-  color: #b91c1c;
+  color: var(--danger-ink);
 }
 
 .composer-box {
@@ -1961,20 +1991,20 @@ summary:focus-visible {
   gap: 8px;
   background: var(--surface);
   border: none;
-  outline: 1px solid var(--line);
+  outline: 1px solid var(--line-strong);
   border-radius: var(--radius-xl);
   padding: 11px 12px 9px 14px;
-  box-shadow: var(--shadow-md);
-  transition: transform 120ms ease-out;
+  box-shadow: 0 4px 16px rgba(23, 23, 23, 0.06);
+  transition: transform 120ms var(--ease);
 }
 
 .composer-box:focus-within {
-  outline-color: var(--line-strong);
+  outline-color: var(--focus);
   transform: translateY(-1px);
 }
 
 .composer-box.is-dragover {
-  background: var(--accent-soft);
+  background: var(--fill);
   outline-color: var(--accent);
 }
 
@@ -1992,12 +2022,12 @@ summary:focus-visible {
   resize: none;
   background: transparent;
   max-height: 140px;
-  padding: 2px 2px;
+  padding: 2px;
   line-height: 1.5;
 }
 
 #composer-input::placeholder {
-  color: var(--muted-soft);
+  color: var(--faint);
 }
 
 .composer-toolbar {
@@ -2025,9 +2055,9 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border-radius: 999px;
+  border: none;
+  background: var(--fill);
   color: var(--muted);
   padding: 0;
 }
@@ -2044,8 +2074,7 @@ summary:focus-visible {
 
 .composer-attach-btn:hover {
   color: var(--ink);
-  border-color: var(--line-strong);
-  background: var(--surface-muted);
+  background: var(--fill-strong);
 }
 
 /* --- 컴포저 하단 에이전트 · 권한 pill --- */
@@ -2064,10 +2093,10 @@ summary:focus-visible {
   gap: 5px;
   min-height: 26px;
   min-width: 0;
-  padding: 2px 8px 2px 3px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--page);
+  padding: 2px 9px 2px 3px;
+  border: none;
+  border-radius: 999px;
+  background: var(--fill);
   font-size: 11.5px;
   color: var(--ink-soft);
   user-select: none;
@@ -2075,8 +2104,8 @@ summary:focus-visible {
 }
 
 .agent-chip:hover {
-  border-color: var(--line-strong);
-  background: var(--surface);
+  background: var(--fill-strong);
+  color: var(--ink);
 }
 
 .agent-chip-label {
@@ -2086,16 +2115,16 @@ summary:focus-visible {
 }
 
 .agent-chip.is-unavailable {
-  opacity: 0.45;
+  opacity: 0.42;
 }
 
 .agent-chip.is-unavailable .agent-avatar {
-  filter: grayscale(0.8);
+  filter: grayscale(1);
 }
 
 .agent-chip.is-typing {
-  border-color: var(--agent-color, var(--accent));
   background: var(--surface);
+  outline: 1.5px solid var(--agent-color, var(--accent));
 }
 
 .permission-pill {
@@ -2107,16 +2136,15 @@ summary:focus-visible {
   min-width: 0;
   max-width: 100%;
   padding: 0 7px 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--page);
+  border: none;
+  border-radius: 999px;
+  background: var(--fill);
   color: var(--muted);
 }
 
 .permission-pill:hover,
 .permission-pill:focus-within {
-  border-color: var(--line-strong);
-  background: var(--surface);
+  background: var(--fill-strong);
   color: var(--ink-soft);
 }
 
@@ -2136,7 +2164,7 @@ summary:focus-visible {
   min-width: 0;
   max-width: 100%;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   background: transparent;
   font-size: 11.5px;
   color: var(--ink-soft);
@@ -2152,19 +2180,20 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   padding: 0 12px 0 10px;
   font-size: 12px;
   font-weight: 600;
   flex: none;
 }
 
-.composer-send-btn svg {
-  width: 13px;
-  height: 13px;
+.composer-send-btn svg,
+#btn-send .ui-icon {
+  width: 14px;
+  height: 14px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.85;
+  stroke-width: 1.9;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -2173,53 +2202,126 @@ summary:focus-visible {
   max-width: var(--content-max-w);
   margin: 6px auto 0;
   padding: 0 4px;
-  min-height: 15px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+/* --- 빈 스레드 홈 (중앙 컴포저 + 프로젝트 선택기) --- */
+.chat-main.is-empty-thread > .composer::before {
+  content: "무엇이든 물어보세요";
+  display: block;
+  margin-bottom: 16px;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.empty-thread-home {
+  max-width: var(--content-max-w);
+  margin: 10px auto 0;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.empty-thread-home[hidden] {
+  display: none;
+}
+
+.empty-thread-project {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.empty-thread-project-select {
+  height: 28px;
+  min-width: 0;
+  max-width: min(240px, 100%);
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.empty-thread-project-select:hover {
+  background: var(--fill-strong);
+  color: var(--ink);
 }
 
 .enforcement-hint {
   font-size: 10.5px;
-  color: var(--muted-soft);
+  color: var(--faint);
   overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.enforcement-hint:empty {
+  display: none;
+}
+
+.composer-hint {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11px;
+  text-align: center;
+  line-height: 1.45;
+}
+
+.composer-hint kbd {
+  font-family: inherit;
+  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--muted);
 }
 
 .button {
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius-s);
+  padding: 7px 14px;
   font-weight: 600;
-  background: var(--surface);
+  font-size: 12.5px;
+  background: var(--fill);
+  color: var(--ink);
 }
 
 .button:hover {
-  background: var(--surface-muted);
+  background: var(--fill-strong);
 }
 
 .button-primary {
   background: var(--accent);
-  border-color: var(--accent);
-  color: #fafafa;
+  color: var(--accent-contrast);
 }
 
 .button-primary:hover {
-  background: var(--accent-hover);
+  background: var(--accent-strong);
 }
 
 .button-primary:disabled {
-  opacity: 0.4;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
 .button-danger {
   background: var(--danger-soft);
-  border-color: #fecaca;
-  color: #b91c1c;
+  color: var(--danger-ink);
 }
 
 .button-danger:hover {
-  background: #fee2e2;
+  background: var(--danger-soft-strong);
 }
 
 /* --- 멘션 자동완성 --- */
@@ -2230,9 +2332,8 @@ summary:focus-visible {
   transform: translateX(-50%);
   width: min(340px, calc(100% - 32px));
   background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-pop);
   padding: 5px;
   z-index: 10;
 }
@@ -2244,7 +2345,7 @@ summary:focus-visible {
   width: 100%;
   border: none;
   background: transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-s);
   padding: 7px 10px;
   text-align: left;
 }
@@ -2264,19 +2365,19 @@ summary:focus-visible {
 .mention-option .desc {
   margin-left: auto;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--faint);
 }
 
 .mention-option.is-active,
 .mention-option:hover {
-  background: var(--accent-soft);
+  background: var(--fill);
 }
 
 .mention-option.is-unavailable {
   opacity: 0.45;
 }
 
-/* --- 리치 렌더링 --- */
+/* --- 리치 렌더링 (#33 모노크롬 문서 스타일) --- */
 .bubble.is-rich {
   white-space: normal;
 }
@@ -2299,9 +2400,9 @@ summary:focus-visible {
 }
 
 .md-heading {
-  margin: 10px 0 6px;
+  margin: 12px 0 6px;
   color: var(--ink);
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .md-heading:first-child {
@@ -2313,11 +2414,11 @@ summary:focus-visible {
 }
 
 .md-heading-1 {
-  font-size: 1.28em;
+  font-size: 1.25em;
 }
 
 .md-heading-2 {
-  font-size: 1.16em;
+  font-size: 1.15em;
 }
 
 .md-heading-3 {
@@ -2326,8 +2427,8 @@ summary:focus-visible {
 
 .md-quote {
   margin: 0 0 8px;
-  padding: 2px 0 2px 10px;
-  border-left: 3px solid var(--line-strong);
+  padding: 2px 0 2px 11px;
+  border-left: 2px solid var(--line-strong);
   color: var(--muted);
 }
 
@@ -2336,7 +2437,7 @@ summary:focus-visible {
 }
 
 .bubble del {
-  color: var(--muted);
+  color: var(--faint);
 }
 
 /* 본문과 줄을 나누되 같은 말풍선 안에 놓이는 에이전트 이모티콘 */
@@ -2344,7 +2445,7 @@ summary:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
   margin: 7px 0;
 }
@@ -2374,25 +2475,22 @@ summary:focus-visible {
 
 .inline-code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 0 4px;
+  font-size: 0.9em;
+  background: var(--fill);
+  border-radius: 5px;
+  padding: 1px 5px;
 }
 
 .message.is-user .inline-code {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: transparent;
-  color: inherit;
+  background: var(--surface);
 }
 
 .code-block {
-  margin: 8px 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
+  margin: 10px 0;
+  max-width: 100%;
+  border-radius: var(--radius-m);
   overflow: hidden;
-  background: #0f172a;
+  background: var(--code-bg);
 }
 
 .code-block:first-child {
@@ -2407,54 +2505,64 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 10px;
-  background: #1e293b;
-  color: #cbd5e1;
-  font-size: 10.5px;
+  padding: 6px 8px 0 14px;
+  color: var(--faint);
+  font-size: 11px;
   font-family: var(--font-mono);
 }
 
 .code-copy {
   border: none;
   background: transparent;
-  color: #cbd5e1;
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
 }
 
 .code-copy:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--fill-strong);
+  color: var(--ink);
 }
 
 .code-block pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 14px 12px;
   overflow-x: auto;
 }
 
 .code-block code {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: #e2e8f0;
+  line-height: 1.6;
+  color: var(--ink);
   white-space: pre;
 }
 
 .bubble a {
-  color: #1d4ed8;
+  color: var(--ink);
   text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 2px;
   cursor: default;
+}
+
+.bubble a:hover {
+  text-decoration-color: currentColor;
+}
+
+.bubble a.local-file-link {
+  cursor: pointer;
 }
 
 /* --- 라이브(스트리밍) 초안 --- */
 .bubble.is-live-bubble {
-  border-style: dashed;
   color: var(--muted);
 }
 
 .live-status {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--faint);
 }
 
 .live-status:empty {
@@ -2479,17 +2587,17 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  font-size: 15px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  font-size: 16px;
   line-height: 1;
   color: var(--muted);
 }
 
 .icon-button:hover {
   color: var(--ink);
-  border-color: var(--line-strong);
+  background: var(--fill);
 }
 
 .attachment-row {
@@ -2504,10 +2612,9 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--line);
-  background: var(--page);
-  border-radius: var(--radius-sm);
-  padding: 3px 8px;
+  background: var(--fill);
+  border-radius: var(--radius-s);
+  padding: 4px 8px;
   font-size: 11.5px;
   max-width: 220px;
 }
@@ -2517,7 +2624,7 @@ summary:focus-visible {
   height: 24px;
   object-fit: cover;
   border-radius: 5px;
-  background: var(--accent-soft);
+  background: var(--fill-strong);
 }
 
 .attachment-icon {
@@ -2550,20 +2657,18 @@ summary:focus-visible {
 }
 
 .message.is-user .attachment-pill {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: transparent;
+  background: var(--surface);
   color: inherit;
 }
 
 .delivery-badge {
-  margin-top: 6px;
-  font-size: 10.5px;
-  color: #92400e;
-  background: var(--warning-soft);
-  border: 1px solid #fde68a;
-  border-radius: var(--radius-xs);
-  padding: 2px 6px;
   display: inline-block;
+  margin-top: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--warn-ink);
+  background: var(--warn-soft);
 }
 
 /* --- 팝오버 --- */
@@ -2586,12 +2691,11 @@ summary:focus-visible {
   z-index: 41;
   width: 268px;
   background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  padding: 12px;
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-pop);
+  padding: 14px;
   display: grid;
-  gap: 8px;
+  gap: 10px;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
 }
@@ -2627,13 +2731,13 @@ summary:focus-visible {
 }
 
 .popover-status.is-warning {
-  color: #92400e;
+  color: var(--warn-ink);
 }
 
 .popover-hint {
   margin: 0;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--faint);
 }
 
 .popover-field {
@@ -2647,11 +2751,11 @@ summary:focus-visible {
 .popover-field select,
 .popover-field input[type="text"] {
   max-width: 150px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding: 3px 6px;
+  border: none;
+  border-radius: var(--radius-s);
+  padding: 5px 8px;
   font-size: 11.5px;
-  background: var(--surface);
+  background: var(--fill);
 }
 
 .popover:has(.account-picker) {
@@ -2671,15 +2775,16 @@ summary:focus-visible {
 
 .popover input[type="text"] {
   width: 100%;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-s);
+  padding: 6px 9px;
   font-size: 11.5px;
+  background: var(--fill);
 }
 
 .popover-submit {
   width: 100%;
-  padding: 6px 0;
+  padding: 7px 0;
 }
 
 /* --- 모달 (진단 · 승인) --- */
@@ -2697,7 +2802,7 @@ summary:focus-visible {
   z-index: 55;
   display: grid;
   place-items: center;
-  background: rgba(15, 23, 42, 0.36);
+  background: var(--scrim);
   padding: 24px;
 }
 
@@ -2706,9 +2811,8 @@ summary:focus-visible {
   max-height: min(680px, calc(100vh - 48px));
   overflow: auto;
   background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-dialog);
   padding: 22px;
 }
 
@@ -2721,10 +2825,10 @@ summary:focus-visible {
 
 .doctor-eyebrow {
   margin: 0 0 5px;
-  color: var(--muted);
+  color: var(--faint);
   font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.13em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
 }
 
 .doctor-head h2 {
@@ -2755,21 +2859,20 @@ summary:focus-visible {
   grid-template-columns: 10px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  background: var(--page);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border-radius: var(--radius-m);
   padding: 12px 14px;
 }
 
 .doctor-marker {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
-  background: var(--success);
+  background: var(--ok);
 }
 
 .doctor-item.is-warning .doctor-marker {
-  background: #d97706;
+  background: var(--warn);
 }
 
 .doctor-item.is-error .doctor-marker {
@@ -2786,7 +2889,7 @@ summary:focus-visible {
 .doctor-badge {
   color: var(--muted);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .doctor-item-body p {
@@ -2813,17 +2916,16 @@ summary:focus-visible {
   z-index: 60;
   display: grid;
   place-items: center;
-  background: rgba(15, 23, 42, 0.36);
+  background: var(--scrim);
   padding: 24px;
 }
 
 .approval-dialog {
   width: min(520px, 100%);
   background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  padding: 18px;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-dialog);
+  padding: 20px;
 }
 
 .approval-dialog h2 {
@@ -2842,14 +2944,13 @@ summary:focus-visible {
   white-space: pre-wrap;
   font-size: 11px;
   font-family: var(--font-mono);
-  background: var(--page);
-  border: 1px solid var(--line);
-  padding: 10px;
-  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
 }
 
 .approval-warning {
-  color: #92400e;
+  color: var(--warn-ink);
 }
 
 .approval-actions {
@@ -2862,10 +2963,10 @@ summary:focus-visible {
 /* --- Grok 워크스페이스 변경 검토 --- */
 .workspace-change-review {
   margin-top: 12px;
-  padding: 10px;
+  padding: 12px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  border-radius: var(--radius-m);
+  background: var(--surface-muted);
 }
 
 .workspace-change-review ul {
@@ -2900,6 +3001,27 @@ summary:focus-visible {
   font-size: 11px;
 }
 
+/* --- 스크롤바 (#33) --- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--scrollbar) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-hover);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* --- 반응형 (900px / 560px) --- */
 @media (max-width: 720px) {
   .app:has(.side-panel:not([hidden])) .sidebar {
     max-width: 160px;
@@ -2909,6 +3031,15 @@ summary:focus-visible {
 @media (max-width: 620px) {
   .app:has(.side-panel:not([hidden])) .sidebar {
     max-width: 132px;
+  }
+
+  .app:has(.side-panel:not([hidden])) .sidebar-nav-row {
+    grid-template-columns: 1fr;
+  }
+
+  .app:has(.side-panel:not([hidden])) .sidebar-foot {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .side-panel {
@@ -2923,8 +3054,13 @@ summary:focus-visible {
     flex-direction: column;
   }
 
+  .room-actions {
+    min-width: 0;
+    justify-content: flex-end;
+  }
+
   .chat-scroll {
-    padding: 14px 12px 8px;
+    padding: 14px 12px 10px;
   }
 
   .composer {
@@ -2937,11 +3073,6 @@ summary:focus-visible {
 
   .composer-send-btn {
     margin-left: auto;
-  }
-
-  .room-actions {
-    min-width: 0;
-    justify-content: flex-end;
   }
 
   .agent-chips {
@@ -2973,150 +3104,6 @@ summary:focus-visible {
     grid-column: 2;
     justify-content: flex-start;
   }
-}
-
-
-/* --- Merged from main (#33 minimal redesign, #34 CLI pets): feature styles --- */
-
-.ui-icon {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.session-list:empty::after {
-  content: "아직 대화가 없어요.\A새 채팅으로 시작해 보세요.";
-  white-space: pre-line;
-  padding: 24px 8px;
-  color: var(--faint);
-  font-size: 12px;
-  line-height: 1.6;
-  text-align: center;
-}
-
-.chip-button-outline {
-  color: var(--ink-soft);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-
-.enforcement-hint:empty {
-  display: none;
-}
-
-.agent-avatar.has-pet-avatar img,
-.popover-avatar.has-pet-avatar img,
-.message .avatar.has-pet-avatar img {
-  object-fit: contain;
-  transform: none;
-}
-
-.agent-avatar.status-avatar {
-  width: 17px;
-  height: 17px;
-}
-
-.status-avatar:not(.has-pet-avatar),
-.work-mode .status-avatar,
-:root:not(.work-mode) :is(.turn-current, .turn-queue-chip):has(> .status-avatar.has-pet-avatar) > .turn-agent-dot {
-  display: none;
-}
-
-.message-list:empty::before {
-  content: "무엇이든 물어보세요";
-  display: block;
-  padding: 18vh 0 6px;
-  color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  text-align: center;
-}
-
-.message-list:empty::after {
-  content: "@로 에이전트를 지정하고 Enter로 보내요. 파일은 끌어다 놓으면 첨부돼요.";
-  display: block;
-  color: var(--faint);
-  font-size: 12.5px;
-  text-align: center;
-}
-
-.name-detail {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11.5px;
-  font-weight: 400;
-  color: var(--faint);
-}
-
-.jump-latest {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--composer-height, 96px) + 10px);
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px 0 10px;
-  border: none;
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink-soft);
-  font-size: 12px;
-  box-shadow: var(--shadow-pop);
-  transform: translateX(-50%);
-  transition: opacity 140ms var(--ease), transform 140ms var(--ease);
-}
-
-.jump-latest:hover {
-  color: var(--ink);
-}
-
-.jump-latest[hidden] {
-  display: inline-flex;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translate(-50%, 6px);
-}
-
-.composer-hint {
-  max-width: 720px;
-  margin: 7px auto 0;
-  color: var(--faint);
-  font-size: 11px;
-  text-align: center;
-}
-
-.composer-hint kbd {
-  font-family: inherit;
-  font-size: 10.5px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--fill);
-  color: var(--muted);
-}
-
-#btn-send .ui-icon {
-  width: 16px;
-  height: 16px;
-  stroke-width: 2;
-}
-
-.live-status:empty {
-  display: none;
-}
-
-.live-text:empty {
-  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

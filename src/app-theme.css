@@ -75,26 +75,3 @@
 .titlebar-btn.btn-close:hover { background: #e81123; color: #fff; }
 .titlebar-btn:active { opacity: .75; }
 .titlebar-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
-
-/* Tokens used by the Codex-style chat layout, expressed in the shared palette. */
-:root {
-  --surface-hover: var(--fill);
-  --surface-active: var(--fill-strong);
-  --muted-soft: var(--faint);
-  --line-subtle: var(--line);
-  --accent-hover: var(--accent-strong);
-  --warning: var(--warn-ink);
-  --warning-soft: var(--warn-soft);
-  --success: var(--ok);
-  --success-soft: #eef8f3;
-  --radius-xs: 6px;
-  --radius-sm: var(--radius-s);
-  --radius-md: var(--radius-m);
-  --radius-lg: var(--radius-l);
-  --radius-pill: 999px;
-  --shadow-md: var(--shadow-pop);
-  --shadow-lg: var(--shadow-dialog);
-  --titlebar-h: 38px;
-  --header-h: 48px;
-  --content-max-w: 780px;
-}
