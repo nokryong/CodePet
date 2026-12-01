@@ -1,30 +1,26 @@
 // 채팅방 에이전트 구성 유틸.
 // CLI 탐지/검증은 src/providers/provider-capabilities.js 한 곳에서만 수행하고,
-// 이 모듈은 탐지 결과(capability record)와 세션별 설정을 방 참가자로 합칩니다.
+// 이 모듈은 탐지 결과, CLI별 기본값, 세션별 설정을 방 참가자로 합칩니다.
 
-const { GROUP_ALIASES } = require("./chat-agent-identity");
+const { GROUP_ALIASES, aliasKey } = require("./chat-agent-identity");
 const { selectionError } = require("../providers/provider-model-catalog");
+const { inheritedModelSelection, requestedModelSelection, resolveModelSelection } = require("./chat-model-defaults");
 
 function concreteModelOptions(record) {
   return (record.modelOptions || []).filter((option) => option.id && option.id !== "default");
 }
 
-function resolvedModel(record, configured) {
-  return configured || "default";
-}
-
-function resolvedEffort(record, model, configured) {
-  return configured || "default";
-}
-
 // capability record + 세션 설정 → 채팅방 참가자.
 // commandPath/needsShell 같은 실행 정보는 여기서 제거되어 방/renderer로 가지 않습니다.
-function roomAgentFromCapability(record, config = {}, permissionMode = "chat") {
-  const model = resolvedModel(record, config.model);
-  const effort = resolvedEffort(record, model, config.effort);
+function roomAgentFromCapability(record, config = {}, permissionMode = "chat", modelDefaults) {
+  const inherited = inheritedModelSelection(record, modelDefaults);
+  const { model, effort } = resolveModelSelection(record, config, inherited);
+  const requested = requestedModelSelection(config, modelDefaults);
+  const unavailableSelection = requested.model !== model || requested.effort !== effort ? requested : null;
   const invalidSelection = selectionError(record, model, effort);
   const permission = record.permissions?.[permissionMode];
   const modeSupported = permission?.supported !== false;
+  const available = record.status === "cli" && modeSupported && !invalidSelection;
   return {
     id: record.id,
     providerId: record.providerId || record.id,
@@ -33,8 +29,8 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat") {
     mention: config.mention || record.id,
     color: record.color,
     aliases: [...new Set([config.mention || record.id, record.id, ...(record.aliases || [])])],
-    available: record.status === "cli" && modeSupported && !invalidSelection,
-    enabled: config.enabled !== false,
+    available,
+    enabled: config.enabled ?? available,
     reason: modeSupported
       ? record.reason || invalidSelection
       : permissionMode === "chat"
@@ -43,23 +39,41 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat") {
     version: record.version || "",
     model,
     effort,
+    defaultModel: inherited.model,
+    defaultEffort: inherited.effort,
+    unavailableSelection,
     autoApprove: (record.providerId || record.id) === "grok" && permissionMode === "workspace-write"
       ? false
       : Boolean(config.autoApprove),
   };
 }
 
-function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat") {
-  return (records || []).map((record) =>
-    roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode)
+function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat", defaults = {}, modelDefaults = {}) {
+  const agents = (records || []).map((record) =>
+    roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode, modelDefaults[record.providerId || record.id])
   );
+  const claimed = new Map(agents.flatMap((agent) => agent.aliases.map((alias) => [aliasKey(alias), agent.id])));
+  for (const agent of agents) {
+    if (agent.id !== agent.providerId) continue;
+    const fallback = defaults[agent.id];
+    if (!fallback) continue;
+    const override = sessionAgents[agent.id];
+    if (!override?.name && fallback.name) agent.name = fallback.name;
+    if (!override?.mention && fallback.mention) {
+      const key = aliasKey(fallback.mention);
+      const owner = claimed.get(key);
+      if (owner && owner !== agent.id) continue;
+      claimed.set(key, agent.id);
+      agent.mention = fallback.mention;
+      agent.aliases = [...new Set([agent.mention, ...agent.aliases])];
+    }
+  }
+  return agents;
 }
 
 module.exports = {
   GROUP_ALIASES,
   concreteModelOptions,
-  resolvedModel,
-  resolvedEffort,
   roomAgentFromCapability,
   roomAgentsFromCapabilities,
 };

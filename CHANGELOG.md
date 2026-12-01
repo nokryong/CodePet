@@ -1,5 +1,93 @@
 # Release notes / 릴리즈 노트
 
+## 1.3.6 — 2026-12-01
+
+### 한국어
+
+- 채팅의 로컬 파일·폴더 링크를 기본 앱으로 열거나, 우클릭으로 폴더에서 보고 경로를 복사할 수 있습니다. 실행 파일과 스크립트는 직접 열지 않습니다. 연결 프로그램 선택은 Windows와 macOS에서 지원합니다.
+- 설정에서 CLI별 기본 모델과 추론 단계를 지정하고, 채팅방에서 개별 값을 설정할 수 있습니다. 저장한 모델이나 추론 단계를 일시적으로 사용할 수 없을 때 기존 CLI 대화 연결을 자동으로 덮어쓰지 않습니다.
+- [@Rockbell7777](https://github.com/Rockbell7777)님의 [PR #35](https://github.com/nokryong/CodePet/pull/35)와 [PR #36](https://github.com/nokryong/CodePet/pull/36)을 반영했습니다. 기여해 주셔서 감사합니다!
+
+### English
+
+- Open local file and folder links in chat, or use the context menu to reveal them in a folder or copy their path. Executables and scripts cannot be opened directly. The app chooser is supported on Windows and macOS.
+- Set the default model and reasoning effort per CLI, with overrides per chat room. If a saved model or effort becomes temporarily unavailable, CodePet no longer automatically replaces the existing CLI conversation link.
+- Thanks to [@Rockbell7777](https://github.com/Rockbell7777) for [PR #35](https://github.com/nokryong/CodePet/pull/35) and [PR #36](https://github.com/nokryong/CodePet/pull/36)!
+
+## 1.3.5 — 2026-11-29
+
+### 한국어
+
+- 설정의 **CLI별 채팅 기본값**에서 표시 이름, `@호출명`, 채팅용 펫을 각각 지정할 수 있어요. 채팅방에서 직접 정한 이름과 호출명은 우선하며, 데스크톱 펫과 채팅용 펫은 별도로 설정할 수 있습니다.
+- 이 기능은 [@Rockbell7777](https://github.com/Rockbell7777)님이 보내주신 [PR #34](https://github.com/nokryong/CodePet/pull/34)를 반영했습니다. 기여해 주셔서 감사합니다!
+
+### English
+
+- Set a display name, `@mention`, and chat pet per CLI in Settings. Room-specific identities take precedence, and the desktop pet remains a separate setting.
+- This feature was contributed by [@Rockbell7777](https://github.com/Rockbell7777) in [PR #34](https://github.com/nokryong/CodePet/pull/34). Thank you!
+
+## 1.3.4 — 2026-11-27
+
+### 한국어
+
+- 채팅, 설정, 사용량 팝업, Live 창을 간결한 단색 디자인으로 개편했습니다.
+- Ctrl+N으로 새 채팅을 시작하고 Ctrl+K로 세션을 검색할 수 있습니다. 위로 스크롤한 뒤에는 ‘최신 메시지’ 버튼으로 돌아갈 수 있습니다.
+- 메시지에는 확인된 모델과 추론 강도만 표시합니다. 말풍선 색상 미리보기에는 설정을 불러오기 전에도 기본 색상을 표시합니다.
+
+### English
+
+- Redesigned the chat, settings, usage popup, and Live windows with a minimal monochrome style.
+- Press Ctrl+N to start a chat or Ctrl+K to search sessions. Use the latest-message button to return to the bottom.
+- Chat labels show the model and reasoning effort only when known. Bubble color previews show their defaults before appearance settings load.
+
+## 1.3.3 — 2026-11-26
+
+### 한국어
+
+- Antigravity 자동 한도 조회 중 로그인이 필요하면 브라우저를 열지 않고 사용량 칸에만 `조회 실패`를 표시합니다.
+- 인증 실패 후에는 자동 재시도를 멈춥니다. 로그인 후 새로고침하거나 계정을 전환하면 한도를 다시 확인합니다.
+
+### English
+
+- Antigravity quota checks now report failures inline without opening a browser or interrupting your work.
+- Automatic checks pause after authentication fails. Refresh after signing in or switch accounts to retry.
+
+## 1.3.2 — 2026-11-25
+
+### English
+
+- Claude can use its configured MCP servers in workspace-write mode. Chat and read-only sessions keep their tool restrictions.
+- On Windows, background Antigravity CLI calls skip the automatic update check that could briefly open a console.
+
+### 한국어
+
+- Claude가 작업공간 쓰기 모드에서 설정된 MCP 서버를 사용할 수 있습니다. 대화 및 읽기 모드의 도구 제한은 유지됩니다.
+- Windows에서 CodePet이 실행하는 Antigravity CLI의 자동 업데이트 확인으로 콘솔 창이 잠깐 뜨던 문제를 수정했습니다.
+
+## 1.3.1 — 2026-11-20
+
+### English
+
+- Read Antigravity usage via the installed AGY CLI’s `/usage` command and cache results for five minutes.
+- Remove direct internal API calls, OAuth client secret extraction, and direct token refresh from Antigravity usage checks.
+
+### 한국어
+
+- 설치된 AGY CLI의 `/usage` 명령으로 Antigravity 사용량을 조회하고 5분간 캐시합니다.
+- Antigravity 사용량을 조회하던 내부 API 호출과 OAuth 앱 시크릿 추출 및 직접 토큰 갱신 코드를 제거했습니다.
+
+## 1.3.0 — 2026-11-20
+
+### English
+
+- Release the hidden pet window after 30 seconds to reduce idle memory usage. Reopen it from the tray; provider log watchers keep running.
+- Add an opt-in Windows native pet when launching from Node with `node bin/code-pet.js --native-pet`. Chat, Settings, Usage, and Live open in Electron on demand. The standard mode still provides automatic movement, activity bubbles, the taskbar quota widget, and local Codex proxy management.
+
+### 한국어
+
+- 트레이로 숨긴 펫 창을 30초 뒤 닫아 메모리 사용량을 줄입니다. 트레이에서 다시 열 수 있으며, 제공자 로그 감시는 계속됩니다.
+- Windows에서 Node로 실행할 때 선택할 수 있는 네이티브 펫 모드(`node bin/code-pet.js --native-pet`)를 추가했습니다. 채팅·설정·사용량·Live는 필요할 때만 Electron에서 열립니다. 자동 이동·활동 말풍선·작업 표시줄 사용량 위젯·Codex 로컬 프록시 관리는 기존 모드에서 제공됩니다.
+
 ## 1.2.2 — 2026-10-29
 
 ### English

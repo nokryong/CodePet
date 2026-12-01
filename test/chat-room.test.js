@@ -463,6 +463,25 @@ test("설치되지 않은 에이전트를 부르면 이유가 담긴 시스템 �
   assert.match(systemMessages[0].text, /설치되어 있지 않습니다/);
 });
 
+test("모두 멘션은 참여 중인 에이전트만 호출하고 직접 멘션한 미설치 CLI는 안내한다", async () => {
+  const agents = makeAgents();
+  agents[1].enabled = false;
+  const calls = [];
+  const room = new ChatRoom({ agents, runAgent: fakeRunner({}, calls) });
+
+  room.sendUserMessage("@모두 응답해");
+  await settle(room);
+  assert.deepEqual(calls.map(({ agentId }) => agentId), ["claude"]);
+  assert.equal(room.messages.filter(({ authorType }) => authorType === "system").length, 0);
+
+  room.sendUserMessage("@agy @모두 응답해");
+  await settle(room);
+  assert.deepEqual(calls.map(({ agentId }) => agentId), ["claude", "claude"]);
+  const notices = room.messages.filter(({ authorType }) => authorType === "system");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].text, /설치되어 있지 않습니다/);
+});
+
 test("세션에서 비활성화된 에이전트는 멘션해도 실행되지 않는다", async () => {
   const agents = makeAgents();
   agents[1].enabled = false;

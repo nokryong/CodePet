@@ -30,7 +30,7 @@
     <div class="app">
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-head">
-          <button class="sidebar-primary-btn" id="btn-new-session" type="button" title="새 스레드 시작">
+          <button class="sidebar-primary-btn" id="btn-new-session" type="button" title="새 스레드 (Ctrl+N)">
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M8 3.25v9.5M3.25 8h9.5" />
             </svg>
@@ -59,7 +59,7 @@
             id="session-search-input"
             type="search"
             aria-label="세션 메시지 검색"
-            placeholder="스레드 검색"
+            placeholder="스레드 검색  (Ctrl+K)"
             autocomplete="off"
             spellcheck="false"
           />
@@ -127,8 +127,8 @@
           </nav>
 
           <div class="sidebar-foot">
-            <button class="text-button" id="btn-doctor" type="button">환경 진단</button>
-            <button class="text-button" id="btn-refresh-providers" type="button" title="설치된 CLI를 다시 탐지합니다">CLI 다시 탐지</button>
+            <button class="text-button" id="btn-doctor" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2-5 4 10 2-5h5"/></svg><span>환경 진단</span></button>
+            <button class="text-button" id="btn-refresh-providers" type="button" title="설치된 CLI를 다시 탐지합니다"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span>CLI 다시 탐지</span></button>
           </div>
         </div>
       </aside>
@@ -220,6 +220,7 @@
           <ol class="message-list" id="message-list" aria-live="polite"></ol>
           <div class="typing-row" id="typing-row" hidden></div>
         </main>
+        <button type="button" class="jump-latest" id="btn-jump-latest" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg><span>최신 메시지</span></button>
 
         <footer class="composer">
           <div class="mention-popup" id="mention-popup" role="listbox" hidden></div>
@@ -248,7 +249,7 @@
               <textarea
                 id="composer-input"
                 rows="1"
-                placeholder="참여 중인 에이전트에게 메시지…  (@로 대상 지정 · Enter 전송)"
+                placeholder="메시지 보내기  ·  @로 에이전트 지정"
                 autocomplete="off"
               ></textarea>
             </div>
@@ -277,7 +278,7 @@
                   </select>
                 </label>
               </div>
-              <button class="button button-primary composer-send-btn" id="btn-send" type="button" aria-label="전송">
+              <button class="button button-primary composer-send-btn" id="btn-send" type="button" aria-label="전송" title="전송 (Enter)">
                 <svg viewBox="0 0 16 16" aria-hidden="true">
                   <path d="M8 12.5V3.75M4.25 7.25 8 3.5l3.75 3.75" />
                 </svg>
@@ -288,6 +289,7 @@
 
           <div class="composer-meta-row">
             <span class="enforcement-hint" id="enforcement-hint"></span>
+            <p class="composer-hint"><kbd>Enter</kbd> 보내기 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 줄바꿈 · <kbd>Ctrl</kbd>+<kbd>N</kbd> 새 스레드 · <kbd>Ctrl</kbd>+<kbd>K</kbd> 검색</p>
           </div>
         </footer>
       </div>
@@ -332,8 +334,11 @@
       </section>
     </div>
 
+    <script src="./chat-local-path.js"></script>
     <script src="./chat-markdown.js"></script>
     <script src="./chat-clipboard.js"></script>
+    <script src="./sprite-layout.js"></script>
+    <script src="./chat-model-labels.js"></script>
     <script src="./chat.js"></script>
   </body>
 </html>
