@@ -112,3 +112,24 @@ Every change must keep this budget. Reviews reject anything that breaks it.
 - Claude: `chat-workspace-git.js` now diffs against git's empty tree when the repo has no first commit (was failing on `HEAD`). Test added.
 - Gemini: side panel CSS done; fixing the 560px layout (permission pill overlaps the open panel).
 - Remaining before push: commit Gemini's phase 1 + side panel CSS (`chat.html`, `chat.css`, `app-theme.css`) after the 560px fix, then push the branch.
+
+## Session 2 (2026-12-01 22:10~, no time limit)
+
+### Merge of origin/main (`bef0df0`, local)
+
+main moved 26 commits ahead (v1.3.0 → v1.3.6), including the app-wide minimal redesign (#33), per-CLI pets (#34), local file links, default models and Antigravity image attachments (#38).
+
+- Visual language: **main's shared tokens (`app-theme.css`) are the source of truth** for every window. Chat-only layout tokens (`--radius-sm`, `--shadow-md`, `--titlebar-h`, …) are aliased onto them at the end of `app-theme.css`.
+- Structure: Codex-style layout from phases 1–3 is kept.
+- `chat.css` is provisional: our layout + main's feature styles appended at the end (`/* --- Merged from main ... */`). Needs visual harmonization.
+- The old uncommitted Antigravity-auth WIP was stashed (`git stash list`), not dropped; main already deleted those files, but the stash still differs from main in `main.js` / `provider-usage.js`. Owner to decide. `main.js` is now clean, so phase 4 is unblocked.
+- Tests: 758 pass, 0 fail, 1 skipped.
+
+### Assignments
+
+- Gemini (design): harmonize `chat.css` into main's visual language; remove rules that the appended main block or the aliases make redundant; verify 900px / 560px with the side panel open and closed, empty thread, jump-to-latest, pet avatars. Do not change token values in `app-theme.css` without checking `settings.css`, `usage.css`, `live.css`.
+- Codex (feature), phase 3:
+  1. `#sidebar-usage-mini` from real usage-monitor data, one row per available provider (Grok included, Antigravity labeled correctly). Replace the static rows in `chat.html` with an empty container; keep the `usage-mini-*` classes. Push updates only on change, no polling in the renderer.
+  2. `#btn-sidebar-accounts`: open the accounts settings section (temporary until phase 4).
+  3. Empty-thread home: centered composer + project picker (`프로젝트 없음` / projects / `+ 프로젝트 추가`). `Ctrl+N` creates the thread in the current project.
+  4. Then phase 4.
