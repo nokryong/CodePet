@@ -133,3 +133,13 @@ main moved 26 commits ahead (v1.3.0 → v1.3.6), including the app-wide minimal 
   2. `#btn-sidebar-accounts`: open the accounts settings section (temporary until phase 4).
   3. Empty-thread home: centered composer + project picker (`프로젝트 없음` / projects / `+ 프로젝트 추가`). `Ctrl+N` creates the thread in the current project.
   4. Then phase 4.
+
+### Session 2 result
+
+- `d73e054` Gemini: chat.css harmonized with the shared minimal design; temporary token aliases removed.
+- `974e37a` Codex: phases 3–4. Sidebar quotas for all four providers (event-driven), project picker on empty threads, `Ctrl+N` in the current project, settings/accounts/usage as a lazily loaded page inside the main window (shadow DOM, loaded on first open), separate settings window removed. Idle renderer private memory (224 threads, settings not opened): 49.0 → 47.2 MiB.
+- Tests: 759 pass, 0 fail, 1 skipped.
+- All five phases are in. Open items:
+  1. Real-use checks: account switching from the embedded settings page, native pet click → main window.
+  2. `974e37a` rewrote `src/settings.js` line endings (≈1.7k lines of churn for ~50 real changes). Normalize via `.gitattributes` if it recurs.
+  3. Stashed Antigravity-auth WIP: owner decision.
