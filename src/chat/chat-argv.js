@@ -242,9 +242,7 @@ function buildDeliveries({ providerId, permissionMode, attachments }) {
       return { id: attachment.id, method: "path" };
     }
     if (providerId === "agy") {
-      // 이미지 전달 플래그가 없어 이미지는 전달 불가. 파일은 add-dir가 있는
-      // workspace 모드에서만 경로로 전달할 수 있습니다.
-      if (kind === "image") return { id: attachment.id, method: "unsupported" };
+      // 채팅 전용 모드에서는 작은 텍스트만 인라인하고, workspace에서는 첨부 경로를 전달합니다.
       if (permissionMode === "chat") {
         if (canInline(attachment)) return { id: attachment.id, method: "inline" };
         return { id: attachment.id, method: "unsupported" };

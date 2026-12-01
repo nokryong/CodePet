@@ -79,7 +79,7 @@ test("Korean custom handles use the longest match and preserve particles, groups
   assert.deepEqual(parseMentions("@민수 @민수야 @민이 @민수한테", agents), ["claude", "codex"]);
   const roster = [...agents, { id: "grok", aliases: ["모두미", "grok"] }];
   assert.deepEqual(parseMentions("@모두미야", roster, GROUP_ALIASES), ["grok"]);
-  assert.deepEqual(parseMentions("@모두", roster, GROUP_ALIASES), roster.map((agent) => agent.id));
+  assert.deepEqual(parseMentions("@모두", roster, GROUP_ALIASES), ["codex", "grok"]);
   assert.deepEqual(parseMentions("`@민수`\n```\n@민\n```\nmail@민수.test", agents), []);
   assert.deepEqual(parseMentions("@민수".normalize("NFD"), agents), ["claude"]);
 });

@@ -74,7 +74,7 @@ Tool auto-approval is optional, configured per agent, and available only in work
 
 Use **＋**, drag and drop, or paste a screenshot. Limits are **20 MiB per file** and **200 MiB per session**.
 
-Attachments are copied into the session. Images can be delivered to Codex and, with read permission, Claude. AGY and Grok image delivery is not supported; undelivered attachments are marked on the response. Executable files are rejected.
+Attachments are copied into the session. Images can be delivered to Codex, and to Claude and AGY in workspace read or write mode. Grok image delivery is not supported. Undelivered attachments are marked on the response. Executable files are rejected.
 
 ## Live voice conversation
 
