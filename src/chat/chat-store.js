@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const path = require("node:path");
 const { readMessagePage, repairAppendBoundary } = require("./chat-history");
@@ -72,6 +73,15 @@ function sanitizeTitle(title) {
   return text.slice(0, 80);
 }
 
+function workspaceKey(workspace) {
+  const normalized = path.resolve(workspace);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function workspaceName(workspace) {
+  return path.basename(path.resolve(workspace)) || workspace;
+}
+
 function autoTitleFrom(text) {
   const compact = String(text || "").replace(/\s+/g, " ").trim();
   if (!compact) return "";
@@ -103,7 +113,8 @@ class ChatStore {
       ? options.trashRetentionMs
       : TRASH_RETENTION_MS;
     this.readOnly = false;
-    this.index = { schemaVersion: STORE_SCHEMA_VERSION, sessions: [] };
+    this.index = { schemaVersion: STORE_SCHEMA_VERSION, projects: [], sessions: [] };
+    this.projectsById = new Map();
     this.config = { schemaVersion: STORE_SCHEMA_VERSION };
     this.initialized = false;
   }
@@ -198,22 +209,20 @@ class ChatStore {
   loadIndex() {
     const index = readJsonSafe(this.indexPath());
     if (Number(index?.schemaVersion) > STORE_SCHEMA_VERSION) this.readOnly = true;
-    if (
-      index &&
-      typeof index === "object" &&
-      Array.isArray(index.sessions) &&
-      Number(index.schemaVersion) <= STORE_SCHEMA_VERSION
-    ) {
-      this.index = index;
-      this.rebuildIndex();
-      return;
-    }
-    this.rebuildIndex();
+    const savedProjects = this.config.projects ?? index?.projects;
+    const projects = Array.isArray(savedProjects) ? savedProjects.filter((project) => (
+      typeof project?.id === "string" && project.id && typeof project.path === "string" && project.path
+    )) : [];
+    this.rebuildIndex(projects);
   }
 
-  // index.json은 캐시일 뿐이라, 없거나 깨졌으면 메타 파일에서 다시 만듭니다.
-  rebuildIndex() {
+  // 프로젝트 목록은 config에서, 스레드 목록은 세션 메타에서 인덱스로 복구합니다.
+  rebuildIndex(projects) {
+    this.setProjects(projects, false);
     const sessions = [];
+    const migrationEdits = [];
+    const byWorkspace = new Map(projects.map((project) => [workspaceKey(project.path), project]));
+    let catalogChanged = !Array.isArray(this.config.projects) && projects.length > 0;
     let ids = [];
     try {
       ids = fs.readdirSync(this.sessionsRoot());
@@ -224,9 +233,96 @@ class ChatStore {
       if (fs.existsSync(path.join(this.sessionDir(id), "trash.json"))) continue;
       const meta = readJsonSafe(this.metaPath(id));
       if (!meta || meta.id !== id) continue;
-      sessions.push(this.indexEntryFrom(meta));
+      const writable = !this.readOnly && !(Number(meta.schemaVersion) > STORE_SCHEMA_VERSION);
+      let next = meta;
+      if (writable && !Object.hasOwn(meta, "projectId") && typeof meta.workspace === "string" && meta.workspace) {
+        const key = workspaceKey(meta.workspace);
+        let project = byWorkspace.get(key);
+        if (!project) {
+          project = this.newProject(meta.workspace, meta.createdAt);
+          projects.push(project);
+          this.projectsById.set(project.id, project);
+          byWorkspace.set(key, project);
+          catalogChanged = true;
+        }
+        next = { ...meta, projectId: project.id };
+      }
+      const resolved = this.withProject(next);
+      if (writable && (resolved.projectId !== meta.projectId || resolved.workspace !== meta.workspace)) {
+        migrationEdits.push(resolved);
+      }
+      sessions.push(this.indexEntryFrom(resolved));
     }
-    this.index = { schemaVersion: STORE_SCHEMA_VERSION, sessions };
+
+    // Save the catalog first so an interrupted migration can reuse the same project IDs.
+    if (catalogChanged && !this.readOnly) this.setProjects(projects, true);
+    for (const meta of migrationEdits) writeJsonAtomic(this.metaPath(meta.id), meta);
+    this.index.sessions = sessions;
+    this.persistIndex();
+  }
+
+  newProject(workspace, createdAt = this.now()) {
+    return { id: randomUUID(), name: workspaceName(workspace), path: workspace, createdAt, collapsed: false };
+  }
+
+  setProjects(projects, persist) {
+    if (persist) {
+      const config = { ...this.config, projects };
+      writeJsonAtomic(this.configPath(), config);
+      this.config = config;
+    }
+    this.index.projects = projects;
+    this.projectsById = new Map(projects.map((project) => [project.id, project]));
+  }
+
+  withProject(meta) {
+    const project = this.projectsById.get(meta.projectId);
+    const projectId = project?.id ?? null;
+    const workspace = project?.path ?? meta.workspace ?? null;
+    return projectId === meta.projectId && workspace === meta.workspace ? meta : { ...meta, projectId, workspace };
+  }
+
+  listProjects() {
+    return this.index.projects;
+  }
+
+  createProject(workspace) {
+    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    if (typeof workspace !== "string" || !workspace) throw new Error("프로젝트 폴더를 선택해 주세요.");
+    const key = workspaceKey(workspace);
+    const existing = this.index.projects.find((project) => workspaceKey(project.path) === key);
+    if (existing) return existing;
+    const project = this.newProject(workspace);
+    this.setProjects([...this.index.projects, project], true);
+    this.persistIndex();
+    return project;
+  }
+
+  updateProject(id, patch) {
+    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    const project = this.projectsById.get(id);
+    if (!project) throw new Error("프로젝트를 찾을 수 없습니다.");
+    const next = { ...project };
+    if (Object.hasOwn(patch, "name")) {
+      next.name = typeof patch.name === "string" ? sanitizeTitle(patch.name) : "";
+      if (!next.name) throw new Error("프로젝트 이름을 입력해 주세요.");
+    }
+    if (typeof patch.collapsed === "boolean") next.collapsed = patch.collapsed;
+    if (next.name === project.name && next.collapsed === project.collapsed) return project;
+    this.setProjects(this.index.projects.map((entry) => entry.id === id ? next : entry), true);
+    this.persistIndex();
+    return next;
+  }
+
+  deleteProject(id) {
+    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    if (!this.projectsById.has(id)) return;
+    this.setProjects(this.index.projects.filter((project) => project.id !== id), true);
+    // Clearing membership through the catalog detaches every thread in one write.
+    // Keep its workspace and transcript, including when a thread returns from the trash.
+    this.index.sessions = this.index.sessions.map((entry) => (
+      entry.projectId === id ? { ...entry, projectId: null } : entry
+    ));
     this.persistIndex();
   }
 
@@ -238,6 +334,7 @@ class ChatStore {
       updatedAt: meta.updatedAt || 0,
       preview: meta.preview || "",
       workspace: meta.workspace || null,
+      projectId: meta.projectId ?? null,
       permissionMode: meta.permissionMode || "chat",
       status: meta.status || "idle",
     };
@@ -302,6 +399,8 @@ class ChatStore {
 
   createSession(input = {}) {
     if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    const project = this.projectsById.get(input.projectId);
+    if (input.projectId != null && !project) throw new Error("프로젝트를 찾을 수 없습니다.");
     const now = this.now();
     const id = newSessionId(now);
     const meta = {
@@ -312,7 +411,8 @@ class ChatStore {
       createdAt: now,
       updatedAt: now,
       preview: "",
-      workspace: input.workspace || null,
+      workspace: project?.path ?? (input.workspace || null),
+      projectId: project?.id ?? null,
       permissionMode: input.permissionMode || "chat",
       agents: input.agents || {},
       discussion: { ...(input.discussion || {}) },
@@ -328,17 +428,18 @@ class ChatStore {
   readMeta(id) {
     const meta = readJsonSafe(this.metaPath(id));
     if (!meta || meta.id !== id) return null;
+    const resolved = this.withProject(meta);
     if (Number(meta.schemaVersion) > STORE_SCHEMA_VERSION) {
-      return { ...meta, readOnly: true };
+      return { ...resolved, readOnly: true };
     }
-    return meta;
+    return resolved;
   }
 
   updateMeta(id, patch) {
     const meta = this.readMeta(id);
     if (!meta) return null;
     if (this.readOnly || meta.readOnly) return meta;
-    const next = { ...meta, ...patch, id, updatedAt: this.now() };
+    const next = this.withProject({ ...meta, ...patch, id, updatedAt: this.now() });
     writeJsonAtomic(this.metaPath(id), next);
     const entryIndex = this.index.sessions.findIndex((entry) => entry.id === id);
     if (entryIndex >= 0) this.index.sessions[entryIndex] = this.indexEntryFrom(next);
@@ -485,6 +586,7 @@ class ChatStore {
     fs.rmSync(path.join(target, "trash.json"), { force: true });
     const meta = this.readMeta(id);
     if (!meta) return null;
+    writeJsonAtomic(this.metaPath(id), meta);
     this.index.sessions.push(this.indexEntryFrom(meta));
     this.persistIndex();
     return meta;

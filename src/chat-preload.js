@@ -11,6 +11,10 @@ const INVOKE = Object.freeze({
   SESSIONS_SEARCH: "chat:sessions:search",
   SESSIONS_RENAME: "chat:sessions:rename",
   SESSIONS_DELETE: "chat:sessions:delete",
+  PROJECTS_CREATE: "chat:projects:create",
+  PROJECTS_RENAME: "chat:projects:rename",
+  PROJECTS_SET_COLLAPSED: "chat:projects:set-collapsed",
+  PROJECTS_DELETE: "chat:projects:delete",
   SESSION_EXPORT: "chat:session:export",
   SEND: "chat:send",
   STOP: "chat:stop",
@@ -47,12 +51,16 @@ contextBridge.exposeInMainWorld("chatApi", {
   providersRefresh: () => ipcRenderer.invoke(INVOKE.PROVIDERS_REFRESH),
   openExternal: (url) => ipcRenderer.invoke(INVOKE.OPEN_EXTERNAL, { url }),
 
-  sessionsCreate: () => ipcRenderer.invoke(INVOKE.SESSIONS_CREATE),
+  sessionsCreate: (projectId = null) => ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId }),
   sessionsSelect: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_SELECT, { sessionId }),
   sessionsSearch: (query) => ipcRenderer.invoke(INVOKE.SESSIONS_SEARCH, { query }),
   sessionsRename: (sessionId, title) =>
     ipcRenderer.invoke(INVOKE.SESSIONS_RENAME, { sessionId, title }),
   sessionsDelete: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_DELETE, { sessionId }),
+  projectsCreate: () => ipcRenderer.invoke(INVOKE.PROJECTS_CREATE),
+  projectsRename: (projectId, name) => ipcRenderer.invoke(INVOKE.PROJECTS_RENAME, { projectId, name }),
+  projectsSetCollapsed: (projectId, collapsed) => ipcRenderer.invoke(INVOKE.PROJECTS_SET_COLLAPSED, { projectId, collapsed }),
+  projectsDelete: (projectId) => ipcRenderer.invoke(INVOKE.PROJECTS_DELETE, { projectId }),
   sessionExport: (sessionId) => ipcRenderer.invoke(INVOKE.SESSION_EXPORT, { sessionId }),
 
   send: (sessionId, text, attachmentIds, replyTo) =>
