@@ -106,6 +106,8 @@ test("메시지 추가가 미리보기/자동 제목/updatedAt을 갱신한다",
   let clock = 1000;
   const store = makeStore({ now: () => (clock += 1) });
   const meta = store.createSession({});
+  assert.equal(meta.title, "새 스레드");
+  assert.equal(meta.autoTitle, true);
   store.appendEvent(meta.id, {
     kind: "message",
     message: { id: "m1", ts: 1, authorType: "user", author: "user", text: "안녕하세요 오늘 코드 리뷰 부탁해요" },
@@ -116,6 +118,23 @@ test("메시지 추가가 미리보기/자동 제목/updatedAt을 갱신한다",
   assert.equal(session.meta.autoTitle, false);
   assert.ok(session.meta.preview.includes("코드 리뷰"));
   assert.ok(session.meta.updatedAt > meta.updatedAt);
+});
+
+test("기존 새 채팅 제목과 저장된 자동 제목 설정을 유지한다", (t) => {
+  const store = makeStore();
+  const fixed = store.createSession({ title: "새 채팅" });
+  const automatic = store.createSession();
+  store.updateMeta(automatic.id, { title: "새 채팅" });
+  store.close();
+
+  const reopened = makeStore({ root: store.root });
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.listSessions().map((session) => session.title), ["새 채팅", "새 채팅"]);
+  const firstMessage = { kind: "message", message: { authorType: "user", text: "첫 메시지" } };
+  reopened.appendEvent(fixed.id, firstMessage);
+  reopened.appendEvent(automatic.id, firstMessage);
+  assert.equal(reopened.readMeta(fixed.id).title, "새 채팅");
+  assert.equal(reopened.readMeta(automatic.id).title, "첫 메시지");
 });
 
 test("원자적 쓰기: 임시 파일이 남아도 원본 메타는 유효하다", () => {
