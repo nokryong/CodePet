@@ -1,5 +1,25 @@
 # Release notes / 릴리즈 노트
 
+## 1.3.7 — 2026-12-01
+
+### 한국어
+
+- 채팅 창을 에이전트 데스크톱 앱 형태의 메인 창으로 바꿨습니다. 프로젝트(폴더)별로 스레드를 묶고, 프로젝트 없이 쓰는 스레드는 `채팅`에 모입니다. 빈 스레드에서 프로젝트를 고를 수 있고 `Ctrl+N`은 현재 프로젝트에 새 스레드를 만듭니다.
+- 설정·계정·사용량을 별도 창 대신 메인 창 안의 페이지로 엽니다. 페이지는 처음 열 때만 불러옵니다.
+- 사이드바에서 서비스별 남은 한도를 바로 확인할 수 있습니다.
+- 헤더의 작업 패널에서 현재 스레드 작업 폴더의 변경 파일과 diff를 볼 수 있습니다. Git은 읽기 전용으로만 호출합니다.
+- 토론·내보내기·계정 추가는 헤더의 `⋯` 메뉴로, 참가자와 권한 모드는 입력창 아래로 옮겼습니다. 좁은 창에서 작업 패널을 열면 사이드바가 자동으로 접힙니다.
+- [@Rockbell7777](https://github.com/Rockbell7777)님의 [PR #38](https://github.com/nokryong/CodePet/pull/38)을 반영했습니다. Antigravity에도 이미지 첨부가 전달되고, 사용할 수 없는 에이전트는 기본 참가자에서 빠집니다. 기여해 주셔서 감사합니다!
+
+### English
+
+- The chat window is now an agent-desktop-style main window. Threads are grouped by project (folder); threads without a project live under Chats. Pick a project from an empty thread, and `Ctrl+N` creates a thread in the current project.
+- Settings, accounts and usage open as pages inside the main window instead of separate windows, loaded only on first open.
+- Remaining quotas per service are shown in the sidebar.
+- The work panel shows changed files and diffs for the current thread's workspace, using read-only Git calls.
+- Discussion, export and add-account moved to the header `⋯` menu; participants and permission mode sit under the composer. On narrow windows the sidebar collapses while the work panel is open.
+- Thanks to [@Rockbell7777](https://github.com/Rockbell7777) for [PR #38](https://github.com/nokryong/CodePet/pull/38): image attachments now reach Antigravity, and unavailable agents are left out of default participation!
+
 ## 1.3.6 — 2026-12-01
 
 ### 한국어
