@@ -20,6 +20,7 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
   const invalidSelection = selectionError(record, model, effort);
   const permission = record.permissions?.[permissionMode];
   const modeSupported = permission?.supported !== false;
+  const available = record.status === "cli" && modeSupported && !invalidSelection;
   return {
     id: record.id,
     providerId: record.providerId || record.id,
@@ -28,8 +29,8 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
     mention: config.mention || record.id,
     color: record.color,
     aliases: [...new Set([config.mention || record.id, record.id, ...(record.aliases || [])])],
-    available: record.status === "cli" && modeSupported && !invalidSelection,
-    enabled: config.enabled !== false,
+    available,
+    enabled: config.enabled ?? available,
     reason: modeSupported
       ? record.reason || invalidSelection
       : permissionMode === "chat"
