@@ -163,6 +163,8 @@ function createChatFeature(options) {
   let providerRefresh = null;
   const accountServices = new Map();
   const accountProviders = ["codex", "claude", "grok"];
+  let usageMini = [];
+  let usageMiniKey = "[]";
   function accountService(providerId = "codex") {
     if (!accountProviders.includes(providerId)) return null;
     if (accountServices.has(providerId)) return accountServices.get(providerId);
@@ -278,6 +280,19 @@ function createChatFeature(options) {
     if (chatWindow && !chatWindow.isDestroyed()) {
       chatWindow.webContents.send(channel, payload);
     }
+  }
+
+  function updateUsageMini(snapshot) {
+    const rows = snapshot.providers.map(({ id, label, gauges, stale }) => {
+      const used = gauges.map((gauge) => gauge.usedPercent).filter(Number.isFinite);
+      const remaining = used.length ? Math.round(100 - Math.max(0, Math.min(100, Math.max(...used)))) : null;
+      return { id, label: id === "agy" ? "Antigravity" : label, remaining, stale: Boolean(stale) };
+    });
+    const key = JSON.stringify(rows);
+    if (key === usageMiniKey) return;
+    usageMini = rows;
+    usageMiniKey = key;
+    broadcast("chat:usage-mini", rows);
   }
 
   function sessionsPayload() {
@@ -715,6 +730,7 @@ function createChatFeature(options) {
       // 저장소 문제는 하드 실패가 아니라 경고 배너로 전달합니다.
       error: storeError || null,
       appearance: options.getChatAppearance?.() ?? options.getAppearance?.(),
+      usageMini,
       providers: toPublicProviders(records),
       providersLoading: Boolean(providerRefresh),
       diagnostics: toDiagnostics(records),
@@ -838,15 +854,34 @@ function createChatFeature(options) {
 
     ipcMain.handle(
       "chat:sessions:create",
-      wrap(async ({ projectId = null }) => {
+      wrap(async ({ projectId = null, inheritProject = false }) => {
         requireWritableStore();
-        if (projectId != null) store.updateProject(projectId, { collapsed: false });
-        const meta = store.createSession({ projectId });
+        const activeId = inheritProject === true ? getActiveSessionId() : null;
+        const targetProject = inheritProject === true ? (activeId && store.readMeta(activeId)?.projectId) || null : projectId;
+        if (targetProject != null) store.updateProject(targetProject, { collapsed: false });
+        const meta = store.createSession({ projectId: targetProject });
         setActiveSessionId(meta.id);
         refreshProvidersInBackground();
         return { ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id) };
       })
     );
+
+    ipcMain.handle("chat:sessions:set-project", wrap(({ sessionId, projectId = null }) => {
+      requireWritableStore();
+      requireSession(sessionId);
+      const meta = store.readMeta(sessionId);
+      if (!meta || meta.readOnly || sessionId !== getActiveSessionId()) throw new Error("현재 스레드를 변경할 수 없습니다.");
+      if (meta.projectId === projectId) return { meta: publicMeta(meta), ...sessionsPayload() };
+      const queue = rooms.get(sessionId)?.turnState();
+      if (queue?.current || queue?.queue.length || queue?.deferred.length || store.readMessagesPage(sessionId, { limit: 1 }).messages.length) {
+        throw new Error("아직 메시지를 보내지 않은 스레드에서 프로젝트를 선택할 수 있습니다.");
+      }
+      if (projectId !== null) store.updateProject(projectId, { collapsed: false });
+      const next = store.updateMeta(sessionId, { projectId, workspace: null, permissionMode: "chat" });
+      grokDockerRuntime.discardSessionChanges(sessionId);
+      refreshRoomAgents(sessionId);
+      return { meta: publicMeta(next), ...sessionsPayload() };
+    }));
 
     ipcMain.handle("chat:projects:create", wrap(async () => {
       requireWritableStore();
@@ -1252,8 +1287,8 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.on("chat:open-settings", () => {
-      if (typeof openSettings === "function") openSettings();
+    ipcMain.on("chat:open-settings", (_event, section) => {
+      if (typeof openSettings === "function") openSettings(section === "accounts" || section === "usage" ? section : undefined);
     });
     ipcMain.on("chat:open-pet-settings", () => options.openChatPetSettings?.());
     ipcMain.on("chat:minimize", () => {
@@ -1377,7 +1412,7 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, loadModelCatalog, validateModelDefaults, refreshAgents, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, shutdown };
 }
 
 module.exports = {

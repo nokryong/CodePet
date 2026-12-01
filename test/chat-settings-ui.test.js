@@ -9,24 +9,24 @@ function source(relativePath) {
   return fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
 }
 
-test("채팅 제목 표시줄의 설정 버튼이 안전한 preload API에 연결된다", () => {
+test("채팅의 설정, 계정, 한도 버튼이 안전한 preload API에 연결된다", () => {
   const html = source("src/chat.html");
-  const css = source("src/chat.css");
   const preload = source("src/chat-preload.js");
   const renderer = source("src/chat.js");
 
   assert.match(html, /id="btn-settings"[^>]*aria-label="설정 열기"[^>]*title="설정"/);
-  assert.match(css, /\.titlebar-btn\.btn-settings\s*\{[^}]*width:\s*40px[^}]*border-right:/s);
   assert.match(preload, /openSettings: \(\) => ipcRenderer\.send\("chat:open-settings"\)/);
+  assert.match(preload, /openAccountSettings: \(\) => ipcRenderer\.send\("chat:open-settings", "accounts"\)/);
+  assert.match(preload, /openUsage: \(\) => ipcRenderer\.send\("chat:open-settings", "usage"\)/);
   assert.match(
     renderer,
     /getElementById\("btn-settings"\)\.addEventListener\("click", \(\) => window\.chatApi\.openSettings\(\)\)/
   );
 });
 
-test("채팅 설정 IPC는 본체의 기존 설정창 열기 콜백만 호출한다", () => {
+test("채팅의 설정 IPC는 메인 창의 설정, 계정, 한도 경로만 전달한다", () => {
   const listeners = new Map();
-  let openCount = 0;
+  const opened = [];
   const feature = createChatFeature({
     electron: {
       ipcMain: {
@@ -39,14 +39,14 @@ test("채팅 설정 IPC는 본체의 기존 설정창 열기 콜백만 호출한
       BrowserWindow: class {},
       shell: {},
     },
-    openSettings: () => {
-      openCount += 1;
-    },
+    openSettings: (section) => opened.push(section),
   });
 
   feature.registerIpcHandlers();
   assert.equal(typeof listeners.get("chat:open-settings"), "function");
-  listeners.get("chat:open-settings")();
-  assert.equal(openCount, 1);
-  assert.match(source("src/main.js"), /openSettings: \(\) => openSettingsWindow\(\)/);
+  const open = listeners.get("chat:open-settings");
+  for (const section of [undefined, "accounts", "usage", "invalid"]) open({}, section);
+  assert.deepEqual(opened, [undefined, "accounts", "usage", undefined]);
+  assert.match(source("src/main.js"), /openSettings: openSettingsWindow/);
+  assert.match(source("src/main.js"), /contents\.send\("chat:open-page", page\)/);
 });

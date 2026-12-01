@@ -1,4 +1,5 @@
 const path = require("node:path");
+const { releaseHiddenWindow } = require("../idle-window-release");
 
 // 채팅 창 생성. 설정창과 같은 프레임리스 패턴을 따릅니다.
 function createChatWindow({ BrowserWindow, onReady, onClosed }) {
@@ -19,6 +20,10 @@ function createChatWindow({ BrowserWindow, onReady, onClosed }) {
       sandbox: false,
     },
   });
+
+  win.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
+  win.webContents.on?.("will-navigate", (event) => event.preventDefault());
+  releaseHiddenWindow(win);
 
   win.on("maximize", () => {
     win.webContents.send("chat:maximized-state", true);

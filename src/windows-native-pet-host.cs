@@ -56,7 +56,10 @@ internal sealed class NativePet : Window
 
         MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
             if (e.ClickCount == 2) { Send("chat"); return; }
+            var start = new Point(Left, Top);
             DragMove();
+            if (Math.Abs(Left - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(Top - start.Y) < SystemParameters.MinimumVerticalDragDistance) Send("chat");
         };
         MouseRightButtonUp += delegate { var p = Forms.Cursor.Position; menu.Show(p); };
         Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) {

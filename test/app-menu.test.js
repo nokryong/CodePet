@@ -11,18 +11,19 @@ function declaration(name) {
   return source.slice(start, source.indexOf("\n}", start) + 2);
 }
 function setup({ petVisible, taskbarVisible }) {
-  const calls = { popup: 0, toggle: 0, live: 0, petMenus: [] };
+  const calls = { settings: [], toggle: 0, live: 0, petMenus: [] };
   const context = {
     Menu: { buildFromTemplate: (items) => ({ items, popup: (options) => calls.petMenus.push({ items, options }) }) },
     petWindow: { isDestroyed: () => false, isVisible: () => petVisible },
     tray: { getBounds: () => ({ x: 10, y: 20, width: 24, height: 24 }), setToolTip() {}, setContextMenu: (menu) => { calls.trayMenu = menu; } },
-    usageWindows: { togglePopup: () => calls.popup++, toggleBar: () => calls.toggle++ },
+    usageWindows: { toggleBar: () => calls.toggle++ },
+    openSettingsWindow: (section) => calls.settings.push(section),
     readSettings: () => ({ taskbarUsageVisible: taskbarVisible }),
     runtime: { manualPaused: false },
     liveFeature: { openWindow: () => calls.live++ },
     isCodexProxyModeEnabled: () => false, isAutoLaunchEnabled: () => false,
   };
-  for (const name of ["openSettingsWindow", "openChatWindow", "showPetWindowFromTray", "hidePetWindowToTray", "setCodexProxyMode", "toggleManualPause", "toggleAutoLaunch", "quitApp"]) context[name] = () => {};
+  for (const name of ["openChatWindow", "showPetWindowFromTray", "hidePetWindowToTray", "setCodexProxyMode", "toggleManualPause", "toggleAutoLaunch", "quitApp"]) context[name] = () => {};
   for (const name of ["buildProviderAccountSubmenu", "buildPetSelectionSubmenu", "buildManualMotionSubmenu"]) context[name] = () => [];
   vm.createContext(context);
   vm.runInContext(["buildAppMenu", "refreshTrayMenu", "showContextMenu"].map(declaration).join("\n"), context);
@@ -49,7 +50,7 @@ for (const petVisible of [true, false]) {
         assert.ok(items.some((item) => item.label === "로그인 시 자동 실행"));
         assert.ok(!items.some((item) => item.label === "마우스 따라가기"));
       }
-      assert.equal(calls.popup, 2);
+      assert.deepEqual(calls.settings, ["usage", "usage"]);
       assert.equal(calls.toggle, 2);
       assert.equal(calls.live, 2);
     });

@@ -450,18 +450,19 @@ function handleClickCandidate() {
     clickTimer = null;
     lastClickAt = 0;
 
-    // 더블클릭 시 펫이 점프하면서 설정의 사용량 화면을 엽니다.
+    // 더블클릭 시 펫이 점프하면서 사용량 말풍선을 표시합니다.
     window.petApi.requestReaction("jumping");
     window.petApi.showCodexStatus();
     return;
   }
 
-  // 단일 클릭은 더블클릭 대기 시간이 지난 뒤에 waving으로 처리합니다.
+  // 단일 클릭은 더블클릭과 구분한 뒤 작업 창을 엽니다.
   lastClickAt = now;
   clearTimeout(clickTimer);
   clickTimer = setTimeout(() => {
     clickTimer = null;
     window.petApi.requestReaction("waving");
+    window.petApi.openWorkspace();
   }, POINTER_CONFIG.doubleClickMs);
 }
 

@@ -6,6 +6,7 @@
     <title>CodePet</title>
     <link rel="stylesheet" href="./chat.css" />
     <link rel="stylesheet" href="./app-theme.css" />
+    <link rel="stylesheet" href="./workspace-pages.css" />
   </head>
   <body>
     <div class="titlebar">
@@ -27,10 +28,10 @@
       </div>
     </div>
 
-    <div class="app">
+    <div class="app" id="chat-workspace">
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-head">
-          <button class="sidebar-primary-btn" id="btn-new-session" type="button" title="새 스레드 (Ctrl+N)">
+          <button class="sidebar-primary-btn" id="btn-new-session" type="button" title="프로젝트 없이 새 스레드">
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M8 3.25v9.5M3.25 8h9.5" />
             </svg>
@@ -71,28 +72,9 @@
           <section class="sidebar-usage" id="sidebar-usage-mini" aria-label="서비스 한도 요약">
             <div class="sidebar-usage-head">
               <span class="sidebar-usage-title">한도</span>
-              <span class="sidebar-usage-note">요약</span>
+              <button class="sidebar-usage-note" id="btn-workspace-usage" type="button">자세히</button>
             </div>
-            <div class="sidebar-usage-bars">
-              <div class="usage-mini-row" data-provider="claude">
-                <span class="usage-mini-dot" style="--provider-color: #d97757;" aria-hidden="true"></span>
-                <span class="usage-mini-name">Claude</span>
-                <span class="usage-mini-track" aria-hidden="true"><i style="width: 0%;"></i></span>
-                <span class="usage-mini-val">—</span>
-              </div>
-              <div class="usage-mini-row" data-provider="codex">
-                <span class="usage-mini-dot" style="--provider-color: #10a37f;" aria-hidden="true"></span>
-                <span class="usage-mini-name">Codex</span>
-                <span class="usage-mini-track" aria-hidden="true"><i style="width: 0%;"></i></span>
-                <span class="usage-mini-val">—</span>
-              </div>
-              <div class="usage-mini-row" data-provider="agy">
-                <span class="usage-mini-dot" style="--provider-color: #3b82f6;" aria-hidden="true"></span>
-                <span class="usage-mini-name">Gemini</span>
-                <span class="usage-mini-track" aria-hidden="true"><i style="width: 0%;"></i></span>
-                <span class="usage-mini-val">—</span>
-              </div>
-            </div>
+            <div class="sidebar-usage-bars"></div>
           </section>
 
           <nav class="sidebar-nav-row" aria-label="앱 메뉴">
@@ -287,6 +269,10 @@
             </div>
           </div>
 
+          <div class="empty-thread-home" id="empty-thread-home" hidden>
+            <label class="empty-thread-project" for="empty-thread-project">프로젝트</label>
+            <select class="empty-thread-project-select" id="empty-thread-project"></select>
+          </div>
           <div class="composer-meta-row">
             <span class="enforcement-hint" id="enforcement-hint"></span>
             <p class="composer-hint"><kbd>Enter</kbd> 보내기 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 줄바꿈 · <kbd>Ctrl</kbd>+<kbd>N</kbd> 새 스레드 · <kbd>Ctrl</kbd>+<kbd>K</kbd> 검색</p>
@@ -301,6 +287,14 @@
         <div class="side-panel-body" id="side-panel-body"></div>
       </aside>
     </div>
+
+    <section class="workspace-page" id="workspace-page" aria-label="CodePet 설정" hidden>
+      <header class="workspace-page-header">
+        <button class="text-button" id="btn-workspace-back" type="button">← 채팅으로</button>
+      </header>
+      <p class="workspace-page-notice" id="workspace-page-notice" role="status" hidden></p>
+      <div class="workspace-settings-host" id="workspace-settings-host"></div>
+    </section>
 
     <div class="popover-backdrop" id="popover-backdrop" hidden></div>
     <div class="popover" id="popover" hidden></div>
@@ -339,6 +333,7 @@
     <script src="./chat-clipboard.js"></script>
     <script src="./sprite-layout.js"></script>
     <script src="./chat-model-labels.js"></script>
+    <script src="./workspace-pages.js"></script>
     <script src="./chat.js"></script>
   </body>
 </html>

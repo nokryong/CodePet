@@ -14,6 +14,7 @@ const IPC_CHANNELS = Object.freeze({
   RESIZE_WINDOW: "pet:resize-window",
   RESIZE_END: "pet:resize-end",
   SHOW_CODEX_STATUS: "pet:show-codex-status",
+  OPEN_WORKSPACE: "pet:open-workspace",
   SET_SPRITE: "pet:set-sprite",
 });
 
@@ -85,5 +86,6 @@ contextBridge.exposeInMainWorld("petApi", {
   },
   showCodexStatus: () => {
     ipcRenderer.send(IPC_CHANNELS.SHOW_CODEX_STATUS);
-  }
+  },
+  openWorkspace: () => ipcRenderer.send(IPC_CHANNELS.OPEN_WORKSPACE),
 });
