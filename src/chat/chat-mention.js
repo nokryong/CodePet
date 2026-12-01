@@ -52,7 +52,9 @@ function parseMentions(text, agents, groupAliases = []) {
     const target = aliases.find(({ alias }) => token.toLowerCase() === alias.toLowerCase())
       || aliases.find(({ alias }) => tokenMatchesAlias(token, alias));
     if (target?.group) {
-      for (const agent of agents) add(agent);
+      for (const agent of agents) {
+        if (agent.available !== false && agent.enabled !== false) add(agent);
+      }
       continue;
     }
     if (target?.agent) add(target.agent);
