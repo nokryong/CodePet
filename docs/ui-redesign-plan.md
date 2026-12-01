@@ -1,0 +1,114 @@
+# CodePet UI Redesign Plan
+
+Status: phases 1–2 done, paused 2026-12-01 17:35 (see "Next tasks")
+Owner: Claude (lead) · Feature implementation: Codex · Design: Gemini (Antigravity)
+
+## Goal
+
+Turn the chat window into a single main window that looks and works like a dedicated agent desktop app (Codex-style), while staying light.
+
+- Projects (folder) → threads, plus threads without a project.
+- Settings and usage move into the main window as pages.
+- Pet and speech bubble remain separate always-on-top windows. Clicking the pet opens the main window.
+
+## Hard constraint: stay light
+
+Every change must keep this budget. Reviews reject anything that breaks it.
+
+- No new runtime dependencies. No UI framework, no icon/font packages. Vanilla JS + CSS, inline SVG icons.
+- One main renderer. Settings/usage pages are built only when first opened, not at startup.
+- Keep `releaseHiddenWindow` behavior: a hidden main window still releases its renderer.
+- No `backdrop-filter`, large `box-shadow` stacks, or infinite CSS animations. Animate only `opacity`/`transform`.
+- Sidebar renders only visible project groups (collapsed groups render no thread rows).
+- Measure before/after: idle main-window renderer memory (`process.getProcessMemoryInfo()` / Task Manager). Target: no increase over the current chat window.
+
+## Target layout
+
+```
+┌ titlebar ───────────────────────────────────────────────┐
+├ sidebar ───────┬ thread ───────────────────┬ side panel ┤ (side panel collapsible, phase 5)
+│ [+ 새 스레드]   │ header: title · project ⋯ │ changes /  │
+│ search         │                            │ agents /   │
+│ 프로젝트        │ messages                   │ traces     │
+│  ▾ desktop-pet │                            │            │
+│     thread …   │                            │            │
+│  ▸ other-proj  │                            │            │
+│ 채팅            │ composer                   │            │
+│   thread …     │ [agents] [permission] [send]│           │
+│ ─────────────  │                            │            │
+│ usage mini bars│                            │            │
+│ 계정 · 설정     │                            │            │
+└────────────────┴────────────────────────────┴────────────┘
+```
+
+- Empty thread: centered large composer with a `프로젝트 선택 / 프로젝트 없음` picker.
+- Header keeps only title + project path. `토론`, `내보내기`, `계정 추가` move into a `⋯` menu.
+- Agents and permission mode move to small pills under the composer.
+
+## Data model
+
+- `index.json` gains `projects: [{ id, name, path, createdAt, collapsed }]`.
+- Session meta/index entry gains `projectId` (`null` = no project).
+- Migration on load: sessions with a `workspace` and no `projectId` are grouped by normalized path into projects (name = folder basename). Idempotent.
+- A thread's workspace = its project path. Threads without a project keep the existing per-session workspace chip behavior.
+
+## Phases
+
+| # | Work | Owner | Files |
+|---|------|-------|-------|
+| 1 | Design tokens + main-window shell, sidebar/header/composer visual | Gemini | `src/app-theme.css`, `src/chat.css`, `src/chat.html` |
+| 2 | Projects data model, migration, IPC, grouped sidebar rendering | Codex | `src/chat/chat-store.js`, `src/chat/chat-ipc.js`, `src/chat-preload.js`, `src/chat.js`, tests |
+| 3 | Header `⋯` menu, composer pills, empty-thread home | Codex (logic) + Gemini (visual) | `src/chat.js` / `src/chat.html`, `src/chat.css` |
+| 4 | Settings and usage as lazy pages in the main window; pet click opens main window | Codex | `src/main.js`, `src/settings*.js`, `src/usage*.js` |
+| 5 | Side panel: changed files / diff, agent status, traces | TBD | new module |
+
+### File ownership contract (phases 1–2)
+
+- Gemini owns markup and CSS: `chat.html`, `chat.css`, `app-theme.css`. Keep every existing element `id` so `chat.js` keeps working; move elements, don't rename them.
+- Codex owns logic: `chat.js`, `src/chat/*`, `chat-preload.js`, tests.
+- Shared class names for the grouped sidebar (Codex renders, Gemini styles), all inside `#session-list`:
+  - `li.sidebar-section` > `.sidebar-section-title` (`프로젝트`, `채팅`)
+  - `li.project-group` (`.is-collapsed`, `.is-active`) > `.project-head` (`.project-toggle`, `.project-name`, `.project-new-thread`) + `ul.project-threads` > existing `li.session-item`
+  - `#btn-new-project` button in `.sidebar-head`
+
+### Phase 4 caution
+
+`src/main.js` and `src/provider-usage.js` currently have uncommitted changes from other work (Antigravity auth removal). Do not start phase 4 until those are committed or their owner confirms.
+
+## Progress log
+
+- 17:20 Plan written. Phase 1 → Gemini, phase 2 → Codex started.
+- 17:23 Claude: phase 5 backend done in parallel. `src/chat/chat-workspace-git.js` (`listChanges(cwd)` → branch + changed files with +/- counts, `fileDiff(cwd, file)` → unified diff capped at 256 KiB; read-only git, 5 s timeout, no deps). Tests: `test/chat-workspace-git.test.js` (4 pass). Not wired to IPC/UI yet — wiring goes into `chat-ipc.js` after phase 2 lands.
+- 17:30 Codex: phase 2 committed (`e4789f0`). Projects catalog in `index.json`, `projectId` on sessions, idempotent workspace→project migration (catalog saved before session edits), project create/rename/remove/collapse IPC, grouped sidebar rendering. Tests: `test/chat-projects.test.js`.
+- 17:30 Gemini: phase 1 done, uncommitted (`src/app-theme.css`, `src/chat.css`, `src/chat.html`). Codex-style tokens, new sidebar head/bottom, header `⋯` menu (`<details>`), composer pills, `#side-panel` shell. All previous ids kept; no blur, no infinite animations.
+- 17:32 Claude review: class contract between phase 1 CSS and phase 2 rendering matches. Full `node --test`: 1401 pass, 1 fail — the failure is in `artifacts/update-helper-fix/` (separate old worktree picked up by the runner), not in this branch.
+
+## Next tasks (in order)
+
+1. **Commit phase 1** (Gemini's three files) after a visual check in the running app (`npm start`).
+2. **Phase 3 wiring in `chat.js`** (Codex):
+   - `#header-menu`: close on item click, outside click and `Escape`.
+   - `#btn-sidebar-accounts`: open the account popover/page.
+   - `#sidebar-usage-mini`: render from usage-monitor data. Rows must be data-driven (currently hardcoded Claude/Codex/Gemini placeholders; Grok is missing and Antigravity is labeled "Gemini").
+   - Empty-thread home: centered composer + project picker (`프로젝트 선택 / 프로젝트 없음`).
+   - Gemini styles the home screen (`chat.css`).
+3. **Phase 4: settings and usage inside the main window** (Codex). Blocked until the uncommitted Antigravity auth work in `src/main.js` / `src/provider-usage.js` is committed or its owner confirms. Pages are built lazily on first open; keep `releaseHiddenWindow`.
+4. **Phase 5: side panel**. Backend `src/chat/chat-workspace-git.js` is ready (uncommitted). Remaining: IPC `chat:workspace:changes` / `chat:workspace:diff` in `chat-ipc.js` (path must be the active thread's project/workspace, never renderer-supplied), enable `#btn-side-panel`, render file list + diff (plain `<pre>` with line classes, no highlighter library), refresh only on run end, not on a timer.
+5. **Memory measurement**: Codex measured phase 2 on Windows Electron (900px window, 224 threads, idle renderer private memory) **48.6 → 45.0 MiB**. Still to do: re-measure after phase 1 CSS is committed and after phase 3, same method.
+6. Codex's temporary verification files were left in `tmp/` (cleanup was blocked by the auto-approval policy). Review and delete manually.
+7. Test runner hygiene: exclude `artifacts/**` from `node --test` so stale worktrees don't produce false failures.
+
+## Extension sprint (17:4x, 10 min)
+
+- Codex: `#header-menu` close (item click / outside click / `Escape`); phase 5 wiring.
+  - IPC `chat:workspace:changes({ sessionId })` → `listChanges(workspace)`, `chat:workspace:diff({ sessionId, path })` → `fileDiff(workspace, path)`. Workspace is resolved in main from the session/project, never taken from the renderer.
+  - Enable `#btn-side-panel` to toggle `#side-panel[hidden]`. Load changes when the panel opens and when a run ends; no polling.
+  - DOM inside `#side-panel-body`: `.changes-summary` (branch, file count) · `ul.changes-list` > `li.change-item[data-status]` > `.change-path` + `.change-stat` (`.stat-add`, `.stat-del`) · clicking an item renders `pre.diff-view` with one `span.diff-line` per line plus `.is-add` / `.is-del` / `.is-hunk` / `.is-meta`. Empty/non-repo: `.changes-empty`.
+- Gemini: style the side panel contract above in `chat.css` (no syntax highlighter, monospace token, long diffs scroll inside `pre.diff-view`).
+
+### Extension sprint result (17:48)
+
+- Codex: header menu close + side panel wiring committed locally (`160b794`), tests in `test/chat-workspace-panel.test.js`.
+- Claude: `chat-workspace-git.js` now diffs against git's empty tree when the repo has no first commit (was failing on `HEAD`). Test added.
+- Gemini: side panel CSS done; fixing the 560px layout (permission pill overlaps the open panel).
+- Remaining before push: commit Gemini's phase 1 + side panel CSS (`chat.html`, `chat.css`, `app-theme.css`) after the 560px fix, then push the branch.
