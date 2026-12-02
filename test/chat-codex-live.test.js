@@ -100,7 +100,7 @@ test("initialization failures do not retry a possibly-started turn", async () =>
 
 test("messages sent during startup wait for the active turn", async () => {
   const fake = startServer((message, send) => {
-    if (message.method === "turn/steer") send({ id: message.id, result: {} });
+    if (message.method === "turn/steer") send({ id: message.id, result: { turnId: message.params.expectedTurnId } });
   });
   const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
   assert.equal(run.canSteer, true);
@@ -123,6 +123,16 @@ test("lost acknowledgment stays ambiguous instead of retrying", async () => {
     run.cancel();
     await run.promise;
   }
+});
+
+test("an acknowledgment for a different native turn cannot confirm delivery", async () => {
+  const fake = startServer((message, send) => {
+    if (message.method === "turn/steer") send({ id: message.id, result: { turnId: "other-turn" } });
+  });
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  await assert.rejects(run.steer("my correction"), { code: "STEER_DELIVERY_UNKNOWN" });
+  run.cancel();
+  await run.promise;
 });
 
 test("only a confirmed unsupported protocol before turn start permits exec fallback", async () => {

@@ -93,6 +93,26 @@ test("a rejected receipt releases queued work after active completion", async ()
   await room.waitForIdle();
 });
 
+test("an earlier queued turn waits until the same recipient's out-of-order receipt settles", async () => {
+  const receipt = deferred();
+  const { room, calls } = harness({ accept: () => receipt.promise });
+  room.sendUserMessage("@codex ongoing");
+  const first = room.sendUserMessage("@codex after completion");
+  const correction = room.sendUserMessage("@codex send now");
+  const sending = room.sendQueuedNow(correction.id);
+  const inFlight = room.turnState().queue.find(turn => turn.messageId === correction.id);
+  assert.equal(room.cancelTurn(inFlight.turnId), false);
+  calls[0].completion.resolve({ ok: true, text: "done" });
+  await tick();
+  assert.equal(calls.length, 1);
+  receipt.resolve(true);
+  await sending;
+  assert.equal(calls[1].promptContext.userMessageId, first.id);
+  calls[1].completion.resolve({ ok: true, text: "next done" });
+  await room.waitForIdle();
+  assert.equal(calls.length, 2);
+});
+
 test("stopping during a receipt cannot revive a dropped turn", async () => {
   const receipt = deferred();
   const { room, calls } = harness({ accept: () => receipt.promise });

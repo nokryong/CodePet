@@ -3356,6 +3356,7 @@ function renderTurnQueue() {
     cancel.type = "button";
     cancel.className = "turn-cancel";
     cancel.textContent = "×";
+    cancel.disabled = Boolean(turn.sendingNow);
     cancel.title = `${agentLabel} 턴 취소`;
     cancel.setAttribute("aria-label", `${agentLabel} 대기 턴 취소`);
     cancel.addEventListener("click", async () => {
