@@ -3469,7 +3469,27 @@ button.sidebar-usage-note:hover {
 }
 
 .message-image-grid.is-single img { max-height: min(520px, 67vh); }
+.message-image-tile.is-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 14px 12px;
+  border-style: dashed;
+  cursor: default;
+  text-align: center;
+}
 .message-image-status { padding: 8px; font-size: 12px; color: var(--muted); }
+.message-image-tile.is-missing .message-image-status { padding: 0; }
+.message-image-missing-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--faint);
+}
 
 .message-image-viewer {
   width: min(920px, calc(100vw - 32px));

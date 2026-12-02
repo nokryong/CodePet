@@ -25,13 +25,15 @@ const chatImages = (() => {
 
   async function loadImage(image, sessionId, attachment, isCurrent) {
     const reply = await window.chatApi.attachmentImage(sessionId, attachment.id).catch(() => null);
-    if (!reply?.ok || !isCurrent()) return false;
+    if (!reply?.ok || !isCurrent()) {
+      return { ok: false, error: reply?.error || "" };
+    }
     const url = URL.createObjectURL(new Blob([reply.bytes], { type: reply.mime }));
     image.src = url;
     try {
       await image.decode();
-      return isCurrent();
-    } catch { return false; }
+      return { ok: isCurrent(), error: "" };
+    } catch { return { ok: false, error: "" }; }
     finally { URL.revokeObjectURL(url); }
   }
 
@@ -63,8 +65,9 @@ const chatImages = (() => {
       const status = element("p", "message-image-status", "이미지 불러오는 중…");
       frame.replaceChildren(status);
       const current = () => viewer === dialog && dialog.open && request === seq;
-      if (await loadImage(image, sessionId, attachment, current)) frame.replaceChildren(image);
-      else if (current()) status.textContent = "이미지를 불러오지 못했어요.";
+      const loaded = await loadImage(image, sessionId, attachment, current);
+      if (loaded.ok) frame.replaceChildren(image);
+      else if (current()) status.textContent = loaded.error || "이미지를 불러오지 못했어요.";
     }
 
     function step(delta) {
@@ -102,20 +105,40 @@ const chatImages = (() => {
     grid.setAttribute("role", "group");
     grid.setAttribute("aria-label", `응답 이미지 ${images.length}장`);
     if (images.length === 1) grid.classList.add("is-single");
-    images.forEach((attachment, index) => {
+    const viewable = images.filter((attachment) => !attachment.missing);
+    images.forEach((attachment) => {
       const label = attachment.alt || attachment.name;
+      if (attachment.missing) {
+        const tile = element("div", "message-image-tile is-missing");
+        tile.setAttribute("role", "status");
+        tile.title = label;
+        const status = element("span", "message-image-status", "원본 이미지가 삭제되었어요.");
+        const name = element("span", "message-image-missing-name", label);
+        tile.append(status, name);
+        grid.append(tile);
+        return;
+      }
+      const viewIndex = viewable.indexOf(attachment);
       const tile = element("button", "message-image-tile");
       tile.type = "button";
       tile.title = label;
       tile.setAttribute("aria-label", `${label} 크게 보기`);
       const status = element("span", "message-image-status", "이미지 불러오는 중…");
       tile.append(status);
-      tile.addEventListener("click", () => open(sessionId, images, index, tile));
+      tile.addEventListener("click", () => open(sessionId, viewable, Math.max(0, viewIndex), tile));
       tile.loadImage = async () => {
         const image = element("img");
         image.alt = label;
-        if (await loadImage(image, sessionId, attachment, () => tile.isConnected)) tile.replaceChildren(image);
-        else if (tile.isConnected) status.textContent = "이미지를 불러오지 못했어요.";
+        const loaded = await loadImage(image, sessionId, attachment, () => tile.isConnected);
+        if (loaded.ok) tile.replaceChildren(image);
+        else if (tile.isConnected) {
+          tile.classList.add("is-missing");
+          tile.disabled = true;
+          status.textContent = loaded.error || "이미지를 불러오지 못했어요.";
+          if (label && !tile.querySelector(".message-image-missing-name")) {
+            tile.append(element("span", "message-image-missing-name", label));
+          }
+        }
       };
       grid.append(tile);
       observer.observe(tile);
