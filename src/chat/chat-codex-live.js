@@ -302,8 +302,20 @@ function runCodexLive(options) {
     (async () => {
       await request("initialize", { clientInfo: { name: "code-pet", version: require("../../package.json").version }, capabilities: { experimentalApi: true } });
       child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);
+      const approvalOverrides = {};
+      if (invocation.resumeId && invocation.thread.sandbox === "workspace-write") {
+        // App Server otherwise restores the approval settings saved in the rollout.
+        const loaded = await request("config/read", { cwd: invocation.thread.cwd, includeLayers: false }).catch(error => {
+          if (error.rpcCode !== -32601) throw error;
+          return null;
+        });
+        const config = loaded?.config;
+        if (config?.approval_policy != null) approvalOverrides.approvalPolicy = config.approval_policy;
+        if (config?.approvals_reviewer != null) approvalOverrides.approvalsReviewer = config.approvals_reviewer;
+      }
       const response = await request(invocation.resumeId ? "thread/resume" : "thread/start", {
-        ...invocation.thread, ...(invocation.resumeId ? { threadId: invocation.resumeId, excludeTurns: true } : {}),
+        ...invocation.thread, ...approvalOverrides,
+        ...(invocation.resumeId ? { threadId: invocation.resumeId, excludeTurns: true } : {}),
       });
       threadId = response.thread?.id;
       if (!threadId) throw new Error(uiText("Codex 대화 식별자가 없습니다."));
