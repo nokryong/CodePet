@@ -875,7 +875,15 @@ function startSidebarPreview(drag) {
   const top = bounds.top - sessionListEl.scrollTop;
   drag.slots = Array.from(sessionListEl.querySelectorAll(drag.selector), (row) => {
     const rect = row.getBoundingClientRect();
-    return { row, id: row.dataset.sidebarOrderId, top: rect.top - top, height: rect.height };
+    const anchor = row.querySelector(".project-head") || row;
+    const anchorRect = anchor === row ? rect : anchor.getBoundingClientRect();
+    return {
+      row,
+      id: row.dataset.sidebarOrderId,
+      top: rect.top - top,
+      height: rect.height,
+      midpoint: anchorRect.top - top + anchorRect.height / 2,
+    };
   });
   drag.sourceIndex = drag.slots.findIndex(({ row }) => row === drag.row);
   if (drag.sourceIndex < 0) return false;
@@ -937,7 +945,7 @@ function renderSidebarPreview(drag, bounds) {
     && drag.y >= bounds.top && drag.y <= bounds.bottom && y >= slots[0].top && y <= last.top + last.height;
   let index = sourceIndex;
   if (inside && siblings.length) {
-    index = siblings.findIndex(({ top, height }) => y < top + height / 2);
+    index = siblings.findIndex(({ midpoint }) => y < midpoint);
     if (index < 0) index = siblings.length;
   }
   const offset = index < sourceIndex ? slots[index].top - slots[sourceIndex].top
