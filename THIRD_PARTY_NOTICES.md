@@ -1,11 +1,18 @@
 # Third-party notices
 
+The interactive terminal bundles these components, all licensed under the MIT License reproduced below:
+
+- [xterm.js and @xterm/addon-fit](https://github.com/xtermjs/xterm.js): Copyright (c) 2017-2019, The xterm.js authors; Copyright (c) 2014-2016, SourceLair Private Company; Copyright (c) 2012-2013, Christopher Jeffrey
+- [node-pty](https://github.com/microsoft/node-pty): Copyright (c) 2012-2015, Christopher Jeffrey; Copyright (c) 2016, Daniel Imms; Copyright (c) 2018 - present Microsoft Corporation
+- [winpty](https://github.com/rprichard/winpty) (bundled by node-pty on Windows): Copyright (c) 2011-2016 Ryan Prichard
+- [Windows Console (conpty.dll, OpenConsole.exe)](https://github.com/microsoft/terminal) (bundled by node-pty on Windows): Copyright (c) Microsoft Corporation
+
 The Windows taskbar renderer adapts the layered-window rendering approach from:
 
 - [RHPLUSSEUNG/codex-usage-monitor](https://github.com/RHPLUSSEUNG/codex-usage-monitor): Copyright (c) 2026 RHPLUSSEUNG
 - [upstream-ray/codex-usage-monitor](https://github.com/upstream-ray/codex-usage-monitor): Copyright (c) 2025 Craig Constable
 
-Both projects are licensed under the MIT License:
+These projects are licensed under the MIT License:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
