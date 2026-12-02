@@ -16,8 +16,10 @@ function isInside(root, file) {
 }
 
 function createWorkspaceFiles(workspace) {
-  const root = fs.realpathSync(workspace);
-  if (path.relative(workspace, root)) throw new Error("작업 폴더가 변경되었습니다. 다시 선택해 주세요.");
+  // The JS realpath keeps 8.3 short names but resolves links, so it detects a swapped workspace.
+  if (path.relative(workspace, fs.realpathSync(workspace))) throw new Error("작업 폴더가 변경되었습니다. 다시 선택해 주세요.");
+  // Entries are compared with fs.promises.realpath (native), which expands 8.3 short names.
+  const root = fs.realpathSync.native(workspace);
   const handles = new Map();
   const ids = new Map();
 
