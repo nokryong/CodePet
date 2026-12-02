@@ -1,0 +1,169 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const { PassThrough, Writable } = require("node:stream");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { runCodexLive, liveInvocation, execItem } = require("../src/chat/chat-codex-live");
+const { createLineParser } = require("../src/chat/chat-events");
+
+function server(onRequest) {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.exitCode = null;
+  child.pid = null;
+  const requests = [];
+  const send = message => child.stdout.write(`${JSON.stringify(message)}\n`);
+  child.stdin = new Writable({ write(chunk, encoding, callback) {
+    const message = JSON.parse(chunk.toString());
+    requests.push(message);
+    if (message.id != null) queueMicrotask(() => onRequest(message, send));
+    callback();
+  } });
+  return { child, requests, send };
+}
+function startServer(extra = () => {}) {
+  return server((message, send) => {
+    const { id, method } = message;
+    if (method === "initialize") send({ id, result: {} });
+    if (["thread/start", "thread/resume"].includes(method)) send({ id, result: { thread: { id: "01911111-1111-7111-8111-111111111111" } } });
+    if (method === "turn/start") send({ id, result: { turn: { id: "turn-one" } } });
+    extra(message, send);
+  });
+}
+async function ready(run) {
+  await new Promise(resolve => setImmediate(resolve));
+  for (let index = 0; index < 30 && !run.canSteer; index += 1) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run.canSteer, true);
+}
+
+test("live invocation preserves runtime overrides, model, sandbox and images", () => {
+  const args = liveInvocation(["exec", "--json", "--skip-git-repo-check", "--color", "never", "-o", "ignored",
+    "--model", "gpt-test", "-c", "model_reasoning_effort=medium", "-c", 'service_tier="fast"',
+    "--sandbox", "workspace-write", "--cd", "/project", "--image", "/picture.png", "resume", "session", "-"], "/chat");
+  assert.deepEqual(args.thread, { cwd: "/project", model: "gpt-test", sandbox: "workspace-write", approvalPolicy: "never" });
+  assert.equal(args.resumeId, "session");
+  assert.deepEqual(args.input, [{ type: "localImage", path: "/picture.png" }]);
+  assert.deepEqual(args.serverArgv, ["app-server", "--stdio", "-c", "model_reasoning_effort=medium", "-c", 'service_tier="fast"']);
+  assert.throws(() => liveInvocation(["exec", "--unknown"], "/chat"), /지원하지 않는 인자/);
+});
+
+test("steering requires provider acknowledgment and preserves native sessions and tool traces", async () => {
+  let steerResponse;
+  const fake = startServer((message, send) => {
+    if (message.method === "turn/steer") steerResponse = () => send({ id: message.id, result: { turnId: "turn-one" } });
+  });
+  const sessions = [], traces = [];
+  const run = runCodexLive({ commandPath: "codex", argv: ["exec", "-", "--sandbox", "read-only"], cwd: "/chat", prompt: "initial",
+    spawnProcess: () => fake.child, parseLine: createLineParser("codex", trace => traces.push(trace), id => sessions.push(id)) });
+  await ready(run);
+  let accepted = false;
+  const steering = run.steer("new instruction", { imagePaths: ["/new.png"] }).then(value => { accepted = value; return value; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(accepted, false);
+  steerResponse();
+  assert.equal(await steering, true);
+  const request = fake.requests.find(message => message.method === "turn/steer");
+  assert.equal(request.params.expectedTurnId, "turn-one");
+  assert.deepEqual(request.params.input, [{ type: "text", text: "new instruction", text_elements: [] }, { type: "localImage", path: "/new.png" }]);
+  fake.send({ method: "item/completed", params: { item: { type: "commandExecution", id: "tool", command: "echo test", aggregatedOutput: "test", exitCode: 0 } } });
+  fake.send({ method: "item/completed", params: { item: { type: "agentMessage", text: "changed answer" } } });
+  fake.send({ method: "turn/completed", params: { turn: { status: "completed" } } });
+  const result = await run.promise;
+  assert.equal(result.ok, true);
+  assert.equal(result.text, "changed answer");
+  assert.equal(sessions.length, 1);
+  assert.equal(traces[0].command, "echo test");
+  assert.equal(run.canSteer, false);
+});
+
+test("a provider-rejected steering message stays undelivered", async () => {
+  const fake = startServer((message, send) => {
+    if (message.method === "turn/steer") send({ id: message.id, error: { code: -32600, message: "turn does not match" } });
+  });
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  await ready(run);
+  assert.equal(await run.steer("late"), false);
+  run.cancel();
+  assert.equal((await run.promise).cancelled, true);
+});
+
+test("initialization failures do not retry a possibly-started turn", async () => {
+  const fake = server((message, send) => send({ id: message.id, error: { code: -1, message: "initialization failed" } }));
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  assert.equal((await run.promise).ok, false);
+  assert.equal(fake.requests.filter(message => message.method === "turn/start").length, 0);
+});
+
+test("messages sent during startup wait for the active turn", async () => {
+  const fake = startServer((message, send) => {
+    if (message.method === "turn/steer") send({ id: message.id, result: {} });
+  });
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  assert.equal(run.canSteer, true);
+  assert.equal(await run.steer("sent immediately"), true);
+  assert.equal(fake.requests.at(-1).method, "turn/steer");
+  run.cancel();
+  await run.promise;
+});
+
+test("lost acknowledgment stays ambiguous instead of retrying", async () => {
+  const fake = startServer();
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child, requestTimeoutMs: 15 });
+  await ready(run);
+  const keepAlive = setTimeout(() => {}, 100);
+  try {
+    await assert.rejects(run.steer("possibly delivered"), { code: "STEER_DELIVERY_UNKNOWN" });
+    assert.equal(fake.requests.filter(message => message.method === "turn/steer").length, 1);
+  } finally {
+    clearTimeout(keepAlive);
+    run.cancel();
+    await run.promise;
+  }
+});
+
+test("only a confirmed unsupported protocol before turn start permits exec fallback", async () => {
+  const fake = server((message, send) => send({ id: message.id, error: { code: -32601, message: "Method not found" } }));
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  assert.equal((await run.promise).liveUnavailable, true);
+  assert.equal(await run.steer("not started"), false);
+  assert.equal(fake.requests.some(message => message.method === "turn/start"), false);
+});
+
+test("native file changes preserve exec trace fields without introducing diff contents", () => {
+  assert.deepEqual(execItem({ type: "fileChange", id: "patch", status: "completed", changes: [
+    { path: "/project/file.js", kind: { type: "update", move_path: null }, diff: "private source" },
+  ] }), { type: "file_change", id: "patch", status: "completed", changes: [{ path: "/project/file.js", kind: "update" }] });
+});
+
+test("successful completion closes stdin and allows rollout flushing before exit", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-live-close-"));
+  const marker = path.join(directory, "flushed.txt");
+  const script = `
+    const fs = require('node:fs');
+    const readline = require('node:readline');
+    const send = value => console.log(JSON.stringify(value));
+    const lines = readline.createInterface({ input: process.stdin });
+    lines.on('line', line => {
+      const m = JSON.parse(line);
+      if (m.method === 'initialize') send({ id: m.id, result: {} });
+      if (m.method === 'thread/start') send({ id: m.id, result: { thread: { id: 'thread' } } });
+      if (m.method === 'turn/start') {
+        send({ id: m.id, result: { turn: { id: 'turn' } } });
+        send({ method: 'item/completed', params: { item: { type: 'agentMessage', phase: 'commentary', text: 'progress' } } });
+        send({ method: 'item/completed', params: { item: { type: 'agentMessage', phase: 'final_answer', text: 'answer' } } });
+        send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+      }
+    });
+    lines.on('close', () => { fs.writeFileSync(process.argv[1], 'flushed'); });
+  `;
+  try {
+    const run = runCodexLive({ commandPath: "codex", parseLine: createLineParser("codex"),
+      spawnProcess: (_command, _args, options) => spawn(process.execPath, ["-e", script, marker], options) });
+    assert.equal((await run.promise).text, "answer");
+    assert.equal(fs.readFileSync(marker, "utf8"), "flushed");
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});

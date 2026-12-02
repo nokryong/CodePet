@@ -160,7 +160,25 @@ function groupRunning(pid, platform) {
 //   제한된 AGY 호환 argv 경로 중 하나로 전달합니다.
 // - parseLine이 있으면 stdout을 줄 단위로 정규화 이벤트로 바꿔 onEvent로 알립니다.
 // - 최종 답변 우선순위: outputFile(codex -o) → parser final → delta → fallback → stdout.
-function runAgentProcess({
+function runAgentProcess(input) {
+  if (!input.liveCodex) return runCliProcess(input);
+  const { runCodexLive } = require("./chat-codex-live");
+  let active = runCodexLive({ ...input, timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS });
+  let cancelled = false;
+  const promise = active.promise.then(result => {
+    if (!result.liveUnavailable || cancelled) return result;
+    active = runCliProcess(input);
+    return active.promise;
+  });
+  return {
+    promise,
+    cancel() { cancelled = true; active.cancel(); },
+    get canSteer() { return !cancelled && typeof active.steer === "function" && active.canSteer !== false; },
+    steer: (...args) => active.steer?.(...args) ?? false,
+  };
+}
+
+function runCliProcess({
   commandPath,
   needsShell = false,
   argv = [],

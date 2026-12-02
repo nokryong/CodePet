@@ -3,7 +3,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { GROUP_ALIASES } = require("./chat-agents");
 const { agentMention } = require("./chat-agent-identity");
 const { parseMentions } = require("./chat-mention");
-const { buildAgentPrompt } = require("./chat-prompt");
+const { buildAgentPrompt, DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
 const { localCharacter } = require("../chat-artwork");
 
@@ -82,6 +82,10 @@ class ChatRoom extends EventEmitter {
     this.runAgent = options.runAgent;
     this.prepareAgent = options.prepareAgent;
     this.getLocalCharacter = options.getLocalCharacter;
+    this.busyMessageMode = options.busyMessageMode;
+    this.canSteerAgent = options.canSteerAgent;
+    this.steerRuns = new Map();
+    this.steeredMessages = new Map();
     // Quota-based hand-off: delegation() => { enabled, threshold }, quotaRemaining(agent) => 0..100 | null.
     this.delegation = typeof options.delegation === "function" ? options.delegation : null;
     this.quotaRemaining = typeof options.quotaRemaining === "function" ? options.quotaRemaining : null;
@@ -231,14 +235,20 @@ class ChatRoom extends EventEmitter {
       order.forEach((agent, index) => {
         this.scheduleResponse(agent, {
           attachments,
+          userMessage: entry,
           invocationSource: { kind: "user", messageId: entry.id, author: "user", name: "나" },
           turnRootId: entry.id,
           parallelBatch: order.length > 1 ? entry.id : null,
           ...(order.length > 1
             ? { broadcast: { position: index + 1, total: order.length, parallel: true } }
             : {}),
-        }, { ...(hasMentions ? { priorityIndex: index } : {}), deferPump: true });
+        }, { deferPump: true });
       });
+      for (const agent of order) {
+        if (this.busyMessageMode?.(agent.id) === "steer") {
+          void this.sendQueuedNow(entry.id, [agent.id]);
+        }
+      }
       this.pumpTurnQueue();
     }
     return entry;
@@ -337,13 +347,112 @@ class ChatRoom extends EventEmitter {
       turnId: item.turnId,
       agentId: item.agent.id,
       discussion: Boolean(item.context.discussion),
+      ...(item.context.userMessage ? { messageId: item.context.userMessage.id, sendingNow: Boolean(item.sendingNow || item.sendNowRequested) } : {}),
     });
+    const queued = new Map();
+    for (const item of [...this.turnQueue, ...this.deferredTurnQueue]) {
+      const messageId = item.context.userMessage?.id;
+      if (!messageId) continue;
+      if (!queued.has(messageId)) queued.set(messageId, { messageId, agentIds: [], steerableAgentIds: [], sendingNow: false });
+      const message = queued.get(messageId);
+      message.agentIds.push(item.agent.id);
+      const active = this.steerRuns.get(item.agent.id);
+      const steerable = active
+        ? !active.retiring && typeof active.run.steer === "function" && active.run.canSteer !== false
+        : this.canSteerAgent?.(item.agent.id);
+      if (steerable) message.steerableAgentIds.push(item.agent.id);
+      message.sendingNow ||= Boolean(item.sendingNow || item.sendNowRequested);
+    }
     return {
       current: this.currentTurn ? this.currentTurn.agent.id : null,
       currentAgents: this.currentTurns.map((item) => item.agent.id),
       queue: this.turnQueue.map(view),
       deferred: this.deferredTurnQueue.map(view),
+      queuedUserMessages: [...queued.values()],
     };
+  }
+
+  async sendQueuedNow(messageId, agentIds = null) {
+    const wanted = agentIds ? new Set(agentIds) : null;
+    const items = [...this.turnQueue, ...this.deferredTurnQueue].filter(item =>
+      item.context.userMessage?.id === messageId && (!wanted || wanted.has(item.agent.id)));
+    const delivered = [];
+    const uncertain = [];
+    const requested = [];
+    await Promise.all(items.map(async item => {
+      if (item.steerPromise) {
+        const outcome = await item.steerPromise;
+        if (outcome === "delivered") delivered.push(item.agent.id);
+        if (outcome === "uncertain") uncertain.push(item.agent.id);
+        return;
+      }
+      const active = this.steerRuns.get(item.agent.id);
+      if (!active && this.canSteerAgent?.(item.agent.id)
+        && this.currentTurns.some(turn => turn.agent.id === item.agent.id)) {
+        item.sendNowRequested = true;
+        requested.push(item.agent.id);
+        this.emitTurnState();
+      }
+      if (active && item.sendNowRequested) {
+        item.sendNowRequested = false;
+        this.emitTurnState();
+      }
+      if (!active?.run?.steer || active.retiring || active.run.canSteer === false || item.generation !== this.generation) return;
+      item.sendingNow = true;
+      this.emitTurnState();
+      item.steerPromise = (async () => {
+        let accepted = false;
+        let unknown = false;
+        try {
+          accepted = await active.run.steer(item.context.userMessage) === true;
+        } catch (error) {
+          unknown = error?.code === "STEER_DELIVERY_UNKNOWN";
+        }
+        if (unknown && item.generation === this.generation) {
+          this.cancelTurn(item.turnId);
+          const excerpt = String(item.context.userMessage.text || "첨부 메시지").replace(/\s+/gu, " ").slice(0, 100);
+          this.appendSystem(`@${agentMention(item.agent)}에게 보낸 메시지의 전달 확인이 끊겼어요. 중복 실행을 막기 위해 자동으로 다시 보내지 않았어요. 원하면 메시지를 확인한 뒤 다시 보내 주세요. (${excerpt})`);
+          return "uncertain";
+        }
+        if (accepted && !active.retiring && item.generation === this.generation) {
+          active.promptContext.steeredMessageIds.add(messageId);
+          if (!this.steeredMessages.has(item.agent.id)) this.steeredMessages.set(item.agent.id, new Map());
+          this.steeredMessages.get(item.agent.id).set(messageId, item.context.userMessage);
+          this.cancelTurn(item.turnId);
+          this.pruneSteeredMessages();
+          return "delivered";
+        }
+        return "queued";
+      })();
+      try {
+        const outcome = await item.steerPromise;
+        if (outcome === "delivered") delivered.push(item.agent.id);
+        if (outcome === "uncertain") uncertain.push(item.agent.id);
+      } finally {
+        item.sendingNow = false;
+        item.steerPromise = null;
+        this.emitTurnState();
+        this.pumpTurnQueue();
+      }
+    }));
+    const queued = [...this.turnQueue, ...this.deferredTurnQueue]
+      .filter(item => item.context.userMessage?.id === messageId && (!wanted || wanted.has(item.agent.id)))
+      .map(item => item.agent.id);
+    return { ok: delivered.length > 0, delivered, queued, uncertain, ...(requested.length ? { requested } : {}) };
+  }
+
+  pruneSteeredMessages() {
+    const pending = [...this.currentTurns, ...this.turnQueue, ...this.deferredTurnQueue];
+    for (const [agentId, delivered] of this.steeredMessages) {
+      const roots = pending.filter(item => item.agent.id === agentId && item.context.userMessage)
+        .map(item => item.context.userMessage);
+      for (const [id, message] of delivered) {
+        const afterPending = roots.some(root => root.ts < message.ts
+          || (root.ts === message.ts && Number(root.id.split("-").at(-1)) < Number(message.id.split("-").at(-1))));
+        if (!afterPending) delivered.delete(id);
+      }
+      if (!delivered.size) this.steeredMessages.delete(agentId);
+    }
   }
 
   emitTurnState() {
@@ -393,7 +502,7 @@ class ChatRoom extends EventEmitter {
       const ready = [];
       for (let index = 0; index < this.turnQueue.length;) {
         const item = this.turnQueue[index];
-        if (busy.has(item.agent.id)) { index += 1; continue; }
+        if (busy.has(item.agent.id) || item.sendingNow) { index += 1; continue; }
         this.turnQueue.splice(index, 1);
         busy.add(item.agent.id);
         const batchId = item.context.parallelBatch;
@@ -433,6 +542,7 @@ class ChatRoom extends EventEmitter {
         this.currentTurns = this.currentTurns.filter((current) => current !== item);
         this.currentTurn = this.currentTurns[0] || null;
         this.turnActive = this.currentTurns.length > 0;
+        this.pruneSteeredMessages();
         const remaining = [...this.currentTurns, ...this.turnQueue, ...this.deferredTurnQueue];
         if (!remaining.some((turn) => turn.context.parallelBatch === item.context.parallelBatch)) {
           this.batchSnapshots.delete(item.context.parallelBatch);
@@ -567,11 +677,33 @@ class ChatRoom extends EventEmitter {
     const promptAgents = this.enabledAgents();
     const providerId = agent.providerId || agent.id;
     const characterId = providerId === "local" ? localCharacter(this.getLocalCharacter?.()) : providerId;
+    const recentMessages = context.promptMessages || this.promptMessages();
+    const messages = context.userMessage && !recentMessages.some(message => message.id === context.userMessage.id)
+      ? [context.userMessage, ...recentMessages] : recentMessages;
+    const withheldMessageIds = new Set([...this.turnQueue, ...this.deferredTurnQueue]
+      .filter(item => item.agent.id === agent.id && item.context.userMessage)
+      .map(item => item.context.userMessage.id));
+    const rootIndex = messages.findIndex(message => message.id === context.userMessage?.id);
+    if (rootIndex >= 0) {
+      for (const message of messages.slice(rootIndex + 1)) {
+        if (this.steeredMessages.get(agent.id)?.has(message.id)) withheldMessageIds.add(message.id);
+      }
+    }
+    let visibleMessages = messages.filter(message => !withheldMessageIds.has(message.id));
+    const limit = this.maxPromptMessages || DEFAULT_MAX_MESSAGES;
+    if (context.userMessage && !visibleMessages.slice(-limit).some(message => message.id === context.userMessage.id)) {
+      const historyCount = Math.max(0, limit - 1);
+      const history = visibleMessages.filter(message => message.id !== context.userMessage.id);
+      visibleMessages = [...(historyCount ? history.slice(-historyCount) : []), context.userMessage];
+    }
     const promptContext = {
       agent,
       agents: promptAgents,
       characterId,
-      messages: context.promptMessages || this.promptMessages(),
+      messages: visibleMessages,
+      historyWindow: messages,
+      withheldMessageIds,
+      userMessageId: context.userMessage?.id || null,
       maxMessages: this.maxPromptMessages,
       permissionMode: this.meta.permissionMode,
       workMode: Boolean(this.meta.workMode),
@@ -579,6 +711,7 @@ class ChatRoom extends EventEmitter {
       broadcast,
       activeAgentIds: this.currentTurns.map((item) => item.agent.id),
       mentionsEnabled: !context.discussion,
+      steeredMessageIds: new Set(),
     };
     const delegatedAgent = context.delegatedFrom ? this.findAgent(context.delegatedFrom) : null;
     if (delegatedAgent) {
@@ -627,6 +760,8 @@ class ChatRoom extends EventEmitter {
         const next = this.delegationTarget(agent, context, "running");
         if (!next) return;
         pendingHandoff = next;
+        const activeSteer = this.steerRuns.get(agent.id);
+        if (activeSteer?.run === run) activeSteer.retiring = true;
         this.delegatesInFlight.add(next.key);
         run.cancel();
       };
@@ -645,6 +780,15 @@ class ChatRoom extends EventEmitter {
           autoApprove: agent.autoApprove || approvedRetry,
         });
         this.cancels.add(run.cancel);
+        const activeSteer = { run, promptContext };
+        this.steerRuns.set(agent.id, activeSteer);
+        this.emitTurnState();
+        for (const item of [...this.turnQueue, ...this.deferredTurnQueue]) {
+          if (item.agent.id === agent.id && item.context.userMessage
+            && (item.sendNowRequested || this.busyMessageMode?.(agent.id) === "steer")) {
+            void this.sendQueuedNow(item.context.userMessage.id, [agent.id]);
+          }
+        }
         if (run.canCancelForHandoff !== false && !context.delegatedFrom && this.delegationPolicy()) {
           this.quotaWatchers.add(checkQuota);
           checkQuota();
@@ -658,6 +802,7 @@ class ChatRoom extends EventEmitter {
         this.quotaWatchers.delete(checkQuota);
         if (pendingHandoff) this.delegatesInFlight.delete(pendingHandoff.key);
         if (run) this.cancels.delete(run.cancel);
+        if (this.steerRuns.get(agent.id)?.run === run) this.steerRuns.delete(agent.id);
         if (generation === this.generation) {
           this.setTyping(agent.id, false);
           this.trackRunEnd();
@@ -894,6 +1039,7 @@ class ChatRoom extends EventEmitter {
   clear() {
     this.stopAllSilently();
     this.messages = [];
+    this.steeredMessages.clear();
     this.emit("reset");
   }
 
@@ -909,6 +1055,8 @@ class ChatRoom extends EventEmitter {
     this.turnQueue = [];
     this.deferredTurnQueue = [];
     this.pendingTurns.clear();
+    this.steerRuns.clear();
+    this.steeredMessages.clear();
     this.broadcastPositions.clear();
     this.batchSnapshots.clear();
     this.mentionsMuted = false;

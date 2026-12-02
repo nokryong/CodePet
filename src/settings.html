@@ -692,6 +692,25 @@
           </fieldset>
 
           <fieldset class="setting-section">
+            <legend>작업 중 메시지</legend>
+            <p class="section-help">대기열에 추가하면 현재 응답이 끝난 뒤 전달해요. 스티어링은 실행 중인 작업에 전달하며, 전달할 수 없으면 대기열에 남겨요.</p>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="row-copy" for="busy-message-codex"><strong>Codex</strong></label>
+                <div class="row-control"><select id="busy-message-codex" class="compact-select" data-busy-message-mode="codex"><option value="queue">대기열에 추가</option><option value="steer">스티어링으로 보내기</option></select></div>
+              </div>
+              <div class="settings-row">
+                <label class="row-copy" for="busy-message-claude"><strong>Claude</strong></label>
+                <div class="row-control"><select id="busy-message-claude" class="compact-select" data-busy-message-mode="claude"><option value="queue">대기열에 추가</option><option value="steer">스티어링으로 보내기</option></select></div>
+              </div>
+              <div class="settings-row">
+                <label class="row-copy" for="busy-message-agy"><strong>Gemini / Antigravity</strong></label>
+                <div class="row-control"><select id="busy-message-agy" class="compact-select" data-busy-message-mode="agy"><option value="queue">대기열에 추가</option><option value="steer">스티어링으로 보내기</option></select></div>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-section">
             <legend>로컬 모델</legend>
             <p class="section-help">Ollama·LM Studio 등에서 실행 중인 모델을 등록한 뒤, 채팅방의 에이전트 추가에서 불러오세요. 로컬 모델은 대화 전용입니다.</p>
             <div class="settings-row">

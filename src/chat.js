@@ -107,6 +107,7 @@ let liveTimer = null;
 let mentionState = null;
 let noticeTimer = null;
 let turnState = { current: null, queue: [], deferred: [] };
+const sendingQueuedMessages = new Set();
 let pendingReplyTo = null;
 let sessionSearchQuery = "";
 let sessionSearchResults = [];
@@ -3008,6 +3009,7 @@ function renderMessage(message) {
   }
 
   body.append(meta, bubble);
+  if (isUser) renderQueuedMessageAction(item, body);
 
   if (!isUser) {
     const source = window.ChatInvocations.provenance(message.invocation, activeSessionId);
@@ -3250,7 +3252,64 @@ function normalizeTurnState(value) {
     currentAgents: Array.isArray(value?.currentAgents) ? value.currentAgents.filter((id) => typeof id === "string") : [],
     queue: normalizeQueue(value?.queue),
     deferred: normalizeQueue(value?.deferred),
+    queuedUserMessages: Array.isArray(value?.queuedUserMessages)
+      ? value.queuedUserMessages.filter((message) => message && typeof message.messageId === "string")
+      : [],
   };
+}
+
+function renderQueuedMessageAction(item, body = item.querySelector(".body")) {
+  const messageId = item.dataset.messageId;
+  const queued = turnState.queuedUserMessages?.find((message) => message.messageId === messageId);
+  item.querySelector(".queued-message-action")?.remove();
+  if (!queued || !body || !queued.agentIds?.length) return;
+
+  const action = document.createElement("div");
+  action.className = "queued-message-action";
+  const status = document.createElement("span");
+  const labels = queued.agentIds.map((id) => agentById(id)?.name || id).join(", ");
+  status.textContent = `${labels} 전달 대기`;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "queued-message-send-now";
+  const requestKey = `${activeSessionId}:${messageId}`;
+  const sending = Boolean(queued.sendingNow || sendingQueuedMessages.has(requestKey));
+  const supported = Boolean(queued.steerableAgentIds?.length);
+  button.textContent = sending ? "보내는 중…" : "지금 보내기";
+  button.disabled = sending || !supported || storeReadOnly || Boolean(sessionMeta?.readOnly);
+  button.title = supported ? "실행 중인 작업에 이 메시지 전달" : "현재 실행은 작업 중 전달을 지원하지 않아 응답 후 전달해요";
+  button.setAttribute("aria-label", `${labels}에게 지금 보내기`);
+  button.addEventListener("click", async () => {
+    const sessionId = activeSessionId;
+    sendingQueuedMessages.add(requestKey);
+    renderQueuedMessageActions();
+    try {
+      const result = await window.chatApi.turnSendNow(sessionId, messageId);
+      if (sessionId === activeSessionId && (result?.delivered?.length || result?.uncertain?.length)) {
+        const consumed = new Set([...(result.delivered || []), ...(result.uncertain || [])]);
+        turnState.queuedUserMessages = turnState.queuedUserMessages.map((message) => message.messageId === messageId
+          ? { ...message, agentIds: message.agentIds.filter((id) => !consumed.has(id)),
+            steerableAgentIds: message.steerableAgentIds.filter((id) => !consumed.has(id)) }
+          : message).filter((message) => message.agentIds.length);
+      }
+      if (sessionId === activeSessionId && !result?.ok && !result?.uncertain?.length && !result?.requested?.length) {
+        flashNotice(result?.error || "지금 전달하지 못해 대기열에 남겼어요.", Boolean(result?.error));
+      }
+    } catch (error) {
+      if (sessionId === activeSessionId) flashNotice(error?.message || "메시지를 전달하지 못했어요.");
+    } finally {
+      sendingQueuedMessages.delete(requestKey);
+      if (sessionId === activeSessionId) renderQueuedMessageActions();
+    }
+  });
+  action.append(status, button);
+  body.append(action);
+}
+
+function renderQueuedMessageActions() {
+  for (const item of messageList.querySelectorAll(".message.is-user[data-message-id]")) {
+    renderQueuedMessageAction(item);
+  }
 }
 
 function makeTurnAgentDot(agent) {
@@ -3262,6 +3321,7 @@ function makeTurnAgentDot(agent) {
 }
 
 function renderTurnQueue() {
+  renderQueuedMessageActions();
   const currentAgent = turnState.current ? agentById(turnState.current) : null;
   const waiting = [
     ...turnState.queue.map((turn) => ({ ...turn, deferred: false })),

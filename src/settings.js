@@ -26,9 +26,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
     autoUpdate: true,
     notifyOnComplete: true,
     sendKey: "enter",
+    busyMessageMode: { codex: "queue", claude: "queue", agy: "queue" },
     defaultPermissionMode: "chat",
     defaultWorkspaceMode: "local",
   };
+  const busyMessageModeDraft = new Map();
   let themeAutoSaveTimer = null;
   let toastTimer = null;
   let instructionsLoaded = false;
@@ -541,6 +543,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
     $("#auto-update").checked = generalDraft.autoUpdate !== false;
     $("#notify-on-complete").checked = generalDraft.notifyOnComplete !== false;
     setSegmentedValue("[data-send-key]", "sendKey", generalDraft.sendKey);
+    for (const select of $$("[data-busy-message-mode]")) {
+      const providerId = select.dataset.busyMessageMode;
+      select.value = busyMessageModeDraft.get(providerId) || generalDraft.busyMessageMode?.[providerId] || "queue";
+    }
     $("#default-permission-mode").value = generalDraft.defaultPermissionMode;
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
 
@@ -1025,6 +1031,9 @@ function mountSettings(root = document, { embedded = false } = {}) {
         if (model.value === model.dataset.savedValue && effort.value === effort.dataset.savedValue && fastMode === (fast?.defaultChecked === true)) return [];
         return [[group.dataset.chatProvider, { model: model.value, effort: effort.value, fastMode }]];
       });
+      const submittedBusyMessageMode = Object.fromEntries($$("[data-busy-message-mode]").map((select) => [
+        select.dataset.busyMessageMode, select.value,
+      ]));
       const response = await api.save({
         ...themeDraft,
         fontFamily: selectedFont || null,
@@ -1050,12 +1059,16 @@ function mountSettings(root = document, { embedded = false } = {}) {
         autoUpdate: $("#auto-update").checked,
         notifyOnComplete: $("#notify-on-complete").checked,
         sendKey: generalDraft.sendKey,
+        busyMessageMode: submittedBusyMessageMode,
         defaultPermissionMode: $("#default-permission-mode").value,
         defaultWorkspaceMode: generalDraft.defaultWorkspaceMode,
         bubbleBgColor: $("#bubble-bg-color").value.trim() || null,
         bubbleTextColor: $("#bubble-text-color").value.trim() || null,
       });
       if (!response?.ok) throw new Error(responseError(response, "설정을 적용하지 못했습니다."));
+      for (const [providerId, mode] of busyMessageModeDraft) {
+        if (mode === submittedBusyMessageMode[providerId]) busyMessageModeDraft.delete(providerId);
+      }
       hideError();
       state = response.data;
       renderAll({ resetAppearance: true });
@@ -1184,6 +1197,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
     for (const saveButton of $$("[data-save-settings]")) {
       saveButton.addEventListener("click", (event) => {
         void saveAllSettings(event.currentTarget);
+      });
+    }
+    for (const select of $$("[data-busy-message-mode]")) {
+      select.addEventListener("change", () => {
+        busyMessageModeDraft.set(select.dataset.busyMessageMode, select.value);
       });
     }
   }

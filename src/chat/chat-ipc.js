@@ -26,7 +26,7 @@ const { runAgentProcess } = require("./chat-agent-runner");
 const { withRealPwshPath } = require("./windows-pwsh-path");
 const { ChatTraceStore } = require("./chat-traces");
 const { runWithTraceAccess } = require("./chat-trace-access");
-const { DEFAULT_MAX_MESSAGES, buildAgentPrompt, localChatMessages } = require("./chat-prompt");
+const { DEFAULT_MAX_MESSAGES, buildAgentPrompt, localChatMessages, steeringPrompt } = require("./chat-prompt");
 const { NativeSessionLink } = require("./chat-native-sessions");
 const { readMessageRange, reverseEvents } = require("./chat-history");
 const { localModelRecord, runLocalModel } = require("./local-models");
@@ -497,7 +497,8 @@ function createChatFeature(options) {
       const nativeImages = new Set();
       let native = null;
       let cancelled = false;
-      const throughId = promptContext?.messages?.at(-1)?.id || null;
+      const historyWindow = promptContext?.historyWindow || promptContext?.messages || [];
+      const throughId = historyWindow.at(-1)?.id || null;
       const run = runWithTraceAccess({
         traceStore,
         sessionId,
@@ -532,15 +533,20 @@ function createChatFeature(options) {
             if (providerId === "codex" && native.cliSessionId) codexRooms.set(native.cliSessionId, sessionId);
           }
           let processPrompt = nextPrompt;
+          let delivery;
           if (continuationPrompt && native.cliSessionId) {
             processPrompt = continuationPrompt;
-          } else if (!continuationPrompt && native.cliSessionId && native.lastMessageId && promptContext) {
-            const messages = readMessageRange(store.transcriptPath(sessionId), {
-              afterId: native.lastMessageId, throughId, agentId: agent.id,
-            });
-            if (messages === null) throw new Error("CLI 세션의 대화 연결 위치를 찾지 못했습니다.");
-            processPrompt = [buildAgentPrompt({ ...promptContext, messages, maxMessages: Infinity, continued: true }),
-              promptContext.delegationNote, ...extraLines, traceContext].filter(Boolean).join("\n");
+          } else if (!continuationPrompt && promptContext) {
+            const continued = Boolean(native.cliSessionId && (native.lastMessageId || native.deliveredAhead.size));
+            const history = native.lastMessageId ? readMessageRange(store.transcriptPath(sessionId), {
+              afterId: native.lastMessageId, throughId, agentId: agent.id, allowEarlierSnapshot: true,
+            }) : historyWindow;
+            if (history === null) throw new Error("CLI 세션의 대화 연결 위치를 찾지 못했습니다.");
+            delivery = native.planDelivery(history, promptContext.withheldMessageIds);
+            if (continued) {
+              processPrompt = [buildAgentPrompt({ ...promptContext, messages: delivery.messages, maxMessages: Infinity, continued: true }),
+                promptContext.delegationNote, ...extraLines, traceContext].filter(Boolean).join("\n");
+            }
           }
           const continuedInvocation = buildAgentInvocation({ ...invocationInput, cliSessionId: native.cliSessionId });
           if (!continuedInvocation.ok) throw new Error(continuedInvocation.error);
@@ -551,6 +557,7 @@ function createChatFeature(options) {
           let performedWork = false;
           const processRun = runAgentProcess({
             commandPath: record.commandPath,
+            liveCodex: providerId === "codex",
             needsShell: record.needsShell,
             argv: runtime ? [...continuedInvocation.argv, ...(account ? FILE_AUTH_ARGS : []), ...runtime.argv] : continuedInvocation.argv,
             env: runtime?.env || (providerId === "claude" ? withRealPwshPath(env) : account?.env),
@@ -560,7 +567,7 @@ function createChatFeature(options) {
             outputFile,
             parseLine: createLineParser(providerId, (event) => {
               performedWork = true;
-              if (!cancelled) native.delivered(throughId);
+              if (!cancelled) delivery?.confirm();
               return onTrace(event);
             }, (cliSessionId) => {
               if (cancelled) return;
@@ -577,7 +584,7 @@ function createChatFeature(options) {
               });
             }),
             onEvent: (event) => {
-              if (!cancelled && ["delta", "final"].includes(event?.kind)) native.delivered(throughId);
+              if (!cancelled && ["delta", "final"].includes(event?.kind)) delivery?.confirm();
               onEvent(event);
             },
             timeoutMs: options.timeoutMs,
@@ -595,7 +602,7 @@ function createChatFeature(options) {
               }
             }
             if (linkError) return { ...result, ok: false, error: linkError.message };
-            if (result.ok && !result.cancelled && !cancelled) native.delivered(throughId);
+            if (result.ok && !result.cancelled && !cancelled) delivery?.confirm();
             return result;
           }).finally(async () => {
             try { await runtime?.finish(); }
@@ -603,7 +610,11 @@ function createChatFeature(options) {
           });
           pendingProcesses.add(completion);
           completion.then(() => pendingProcesses.delete(completion), () => pendingProcesses.delete(completion));
-          return { ...processRun, promise: completion };
+          return {
+            promise: completion, cancel: processRun.cancel,
+            get canSteer() { return typeof processRun.steer === "function" && processRun.canSteer !== false; },
+            steer: (...args) => processRun.steer?.(...args) ?? false,
+          };
         },
       });
       return {
@@ -632,6 +643,32 @@ function createChatFeature(options) {
           };
         }),
         cancel: () => { cancelled = true; run.cancel(); },
+        get canSteer() { return run.canSteer; },
+        async steer(message) {
+          if (cancelled || message?.authorType !== "user") return false;
+          const files = (message.attachments || []).map(file => ({ ...file, path: path.join(attachmentsDir, file.fileName) }));
+          const deliveries = buildDeliveries({ providerId, permissionMode, attachments: files });
+          // A workspace CLI can read an attachment directory only when that
+          // directory was granted on startup. Keep the intact input queued otherwise.
+          if (providerId !== "codex" && deliveries.some(item => item.method === "path") &&
+              !invocation.deliveries.some(item => item.method === "path")) return false;
+          const lines = attachmentContextLines({ attachments: files, deliveries, attachmentsDir });
+          if (deliveries.some(item => item.method === "unsupported")) return false;
+          const imagePaths = files.filter((_, index) => deliveries[index].method === "native-image").map(file => file.path);
+          let excludeFromReplay = false;
+          try {
+            excludeFromReplay = await run.steer(steeringPrompt(message, promptContext.agents, lines), { imagePaths });
+            return excludeFromReplay;
+          } catch (error) {
+            excludeFromReplay = error?.code === "STEER_DELIVERY_UNKNOWN";
+            throw error;
+          } finally {
+            if (excludeFromReplay) {
+              try { native?.deliveredSeparately(message.id); }
+              catch { emitEvent({ kind: "status", label: "전달한 메시지의 대화 기록 저장 실패" }); }
+            }
+          }
+        },
       };
     };
   }
@@ -667,6 +704,8 @@ function createChatFeature(options) {
         filter: (message) => message.authorType !== "system" && !message.error,
       }).messages,
       runAgent: makeRunAgent(sessionId),
+      busyMessageMode: id => generalSettings().busyMessageMode[room.findAgent(id)?.providerId || id] || "queue",
+      canSteerAgent: id => ["codex", "claude", "agy"].includes(room.findAgent(id)?.providerId || id),
       delegation: () => options.getAutoDelegate?.() || null,
       prepareQuota: (agents) => prepareSavedQuotas(sessionId, agents),
       quotaIdentity: (agent) => quotaAccount(sessionId, agent).key,
@@ -1550,6 +1589,18 @@ function createChatFeature(options) {
         requireSession(sessionId);
         getRoom(sessionId)?.stopAll();
         return {};
+      })
+    );
+
+    ipcMain.handle(
+      "chat:turn:send-now",
+      wrap(async ({ sessionId, messageId }) => {
+        requireSession(sessionId);
+        requireStableWorkspace(sessionId);
+        requireWritableStore();
+        if (store.readMeta(sessionId)?.readOnly) throw new Error("읽기 전용 세션입니다.");
+        if (typeof messageId !== "string" || !messageId || messageId.length > 160) throw new Error("대기 메시지를 찾지 못했습니다.");
+        return getRoom(sessionId).sendQueuedNow(messageId);
       })
     );
 

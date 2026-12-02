@@ -43,6 +43,14 @@ function permissionRule(permissionMode) {
   return "- 도구 실행이나 파일 수정 없이 대화로만 답하세요.";
 }
 
+function steeringPrompt(message, agents, attachmentLines = []) {
+  const agentsById = new Map(agents.map(agent => [agent.id, agent]));
+  return [
+    `[User] ${replyPrefix(message, agentsById)}${message.text || ""}${attachmentSuffix(message)}`,
+    ...attachmentLines,
+  ].join("\n");
+}
+
 function groupInstructions({
   agent,
   agents,
@@ -152,4 +160,4 @@ function localChatMessages(context, attachmentLines) {
   return result;
 }
 
-module.exports = { buildAgentPrompt, localChatMessages, DEFAULT_MAX_MESSAGES };
+module.exports = { buildAgentPrompt, localChatMessages, steeringPrompt, DEFAULT_MAX_MESSAGES };

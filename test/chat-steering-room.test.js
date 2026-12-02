@@ -1,0 +1,222 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { ChatRoom } = require("../src/chat/chat-room");
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const deferred = () => {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+};
+
+function harness(options = {}) {
+  const calls = [];
+  const room = new ChatRoom({
+    agents: ["codex", "claude"].map(id => ({ id, name: id, aliases: [id], available: true })),
+    ...options,
+    runAgent: ({ agent, promptContext }) => {
+      const completion = deferred();
+      const call = { agent, promptContext, completion, received: [] };
+      calls.push(call);
+      return {
+        ...(options.canSteer === false ? { canSteer: false } : {}),
+        promise: completion.promise,
+        cancel: () => completion.resolve({ cancelled: true }),
+        steer: async message => {
+          call.received.push(message);
+          return options.accept ? options.accept(call, message) : true;
+        },
+      };
+    },
+  });
+  return { room, calls };
+}
+
+test("manual steering consumes only the selected queued recipient once", async () => {
+  const { room, calls } = harness();
+  room.sendUserMessage("@codex first");
+  const message = room.sendUserMessage("@codex correction");
+  const other = room.sendUserMessage("@codex later");
+  assert.equal(room.turnState().queuedUserMessages.some(entry => entry.messageId === message.id), true);
+  const result = await room.sendQueuedNow(message.id);
+  assert.deepEqual(result, { ok: true, delivered: ["codex"], queued: [], uncertain: [] });
+  assert.deepEqual(calls[0].received.map(entry => entry.id), [message.id]);
+  assert.equal(calls[0].promptContext.steeredMessageIds.has(message.id), true);
+  assert.deepEqual(room.turnState().queuedUserMessages.map(entry => entry.messageId), [other.id]);
+  await room.sendQueuedNow(message.id);
+  assert.equal(calls[0].received.length, 1);
+  room.stopAll();
+  await room.waitForIdle();
+});
+
+test("default steering is selective and unsupported delivery stays queued", async () => {
+  const { room, calls } = harness({ busyMessageMode: id => id === "codex" ? "steer" : "queue", accept: () => false });
+  room.sendUserMessage("@codex @claude first");
+  room.sendUserMessage("@codex @claude next");
+  await tick();
+  assert.equal(calls.find(call => call.agent.id === "codex").received.length, 1);
+  assert.equal(calls.find(call => call.agent.id === "claude").received.length, 0);
+  assert.equal(room.turnState().queue.length, 2);
+  room.stopAll();
+});
+
+test("finishing active work cannot launch a queued turn before its steering receipt", async () => {
+  const receipt = deferred();
+  const { room, calls } = harness({ accept: () => receipt.promise });
+  room.sendUserMessage("@codex first");
+  const message = room.sendUserMessage("@codex next");
+  const sending = room.sendQueuedNow(message.id);
+  const duplicate = room.sendQueuedNow(message.id);
+  calls[0].completion.resolve({ ok: true, text: "done" });
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].received.length, 1);
+  receipt.resolve(true);
+  await Promise.all([sending, duplicate]);
+  await room.waitForIdle();
+  assert.equal(calls.length, 1);
+});
+
+test("a rejected receipt releases queued work after active completion", async () => {
+  const receipt = deferred();
+  const { room, calls } = harness({ accept: () => receipt.promise });
+  room.sendUserMessage("@codex first");
+  const message = room.sendUserMessage("@codex next");
+  const sending = room.sendQueuedNow(message.id);
+  calls[0].completion.resolve({ ok: true, text: "done" });
+  await tick();
+  receipt.resolve(false);
+  const result = await sending;
+  assert.equal(result.ok, false);
+  assert.equal(calls.length, 2);
+  calls[1].completion.resolve({ ok: true, text: "next done" });
+  await room.waitForIdle();
+});
+
+test("stopping during a receipt cannot revive a dropped turn", async () => {
+  const receipt = deferred();
+  const { room, calls } = harness({ accept: () => receipt.promise });
+  room.sendUserMessage("@codex first");
+  const message = room.sendUserMessage("@codex next");
+  const sending = room.sendQueuedNow(message.id);
+  room.stopAll();
+  receipt.resolve(true);
+  await sending;
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.equal(room.turnState().queuedUserMessages.length, 0);
+  assert.equal(calls[0].promptContext.steeredMessageIds.size, 0);
+});
+
+test("out-of-order steering preserves queued user FIFO and withholds future input", async () => {
+  const { room, calls } = harness();
+  room.sendUserMessage("@codex A");
+  const b = room.sendUserMessage("@codex B");
+  const c = room.sendUserMessage("@codex C");
+  const d = room.sendUserMessage("@codex D");
+  await room.sendQueuedNow(c.id);
+  calls[0].completion.resolve({ ok: true, text: "A and C handled" });
+  await tick();
+  const next = calls[1].promptContext;
+  assert.equal(next.userMessageId, b.id);
+  assert.equal(next.messages.some(message => message.id === b.id), true);
+  assert.equal(next.messages.some(message => message.id === c.id), false);
+  assert.equal(next.messages.some(message => message.id === d.id), false);
+  assert.equal(next.messages.some(message => message.text === "A and C handled"), true);
+  assert.equal(next.withheldMessageIds.has(c.id), true);
+  calls[1].completion.resolve({ ok: true, text: "B handled" });
+  await tick();
+  assert.equal(calls[2].promptContext.userMessageId, d.id);
+  assert.equal(calls[2].promptContext.messages.some(message => message.id === c.id), true);
+  calls[2].completion.resolve({ ok: true, text: "D handled" });
+  await room.waitForIdle();
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[0].received.map(message => message.id), [c.id]);
+  assert.equal(room.steeredMessages.size, 0);
+});
+
+test("a queued request survives falling outside the recent history window", async () => {
+  const { room, calls } = harness({ maxPromptMessages: 40 });
+  room.loadPromptMessages = () => room.messages.slice(-40);
+  room.sendUserMessage("@codex first");
+  const original = room.sendUserMessage("@codex original queued request");
+  for (let index = 0; index < 60; index += 1) {
+    room.appendMessage({ authorType: "agent", author: "claude", text: `peer report ${index}` });
+  }
+  calls[0].completion.resolve({ ok: true, text: "done" });
+  await tick();
+  const context = calls[1].promptContext;
+  assert.equal(context.userMessageId, original.id);
+  assert.equal(context.messages.at(-1).id, original.id);
+  assert.equal(context.messages.length, 40);
+  assert.equal(context.historyWindow.some(message => message.id === original.id), true);
+  const { buildAgentPrompt, localChatMessages } = require("../src/chat/chat-prompt");
+  assert.match(buildAgentPrompt(context), /original queued request/);
+  assert.match(localChatMessages(context, []).at(-1).content, /original queued request/);
+  calls[1].completion.resolve({ ok: true, text: "original handled" });
+  await room.waitForIdle();
+});
+
+test("actual disabled steering overrides predicted provider capability", async () => {
+  const { room, calls } = harness({ canSteerAgent: () => true, canSteer: false });
+  room.sendUserMessage("@codex first");
+  const message = room.sendUserMessage("@codex next");
+  assert.deepEqual(room.turnState().queuedUserMessages[0].steerableAgentIds, []);
+  const result = await room.sendQueuedNow(message.id);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.queued, ["codex"]);
+  assert.equal(calls[0].received.length, 0);
+  room.stopAll();
+});
+
+test("a manual send during preparation is applied when the real handle becomes available", async () => {
+  const preparation = deferred();
+  const { room, calls } = harness({ canSteerAgent: () => true, prepareAgent: () => preparation.promise });
+  room.sendUserMessage("@codex first");
+  const message = room.sendUserMessage("@codex next");
+  const beforeReady = await room.sendQueuedNow(message.id);
+  assert.deepEqual(beforeReady.queued, ["codex"]);
+  assert.deepEqual(beforeReady.requested, ["codex"]);
+  assert.equal(room.turnState().queuedUserMessages[0].sendingNow, true);
+  assert.equal(calls.length, 0);
+  preparation.resolve();
+  await tick();
+  assert.deepEqual(calls[0].received.map(entry => entry.id), [message.id]);
+  assert.equal(room.turnState().queuedUserMessages.length, 0);
+  calls[0].completion.resolve({ ok: true, text: "done" });
+  await room.waitForIdle();
+});
+
+test("a deferred manual request clears its sending indicator after a definite rejection", async () => {
+  const preparation = deferred();
+  const { room, calls } = harness({ canSteerAgent: () => true, prepareAgent: () => preparation.promise, accept: () => false });
+  room.sendUserMessage("@codex first");
+  const message = room.sendUserMessage("@codex next");
+  const beforeReady = await room.sendQueuedNow(message.id);
+  assert.deepEqual(beforeReady.requested, ["codex"]);
+  preparation.resolve();
+  await tick();
+  assert.equal(calls[0].received.length, 1);
+  assert.equal(room.turnState().queuedUserMessages[0].sendingNow, false);
+  room.stopAll();
+});
+
+test("an uncertain receipt is visible once and cannot automatically execute twice", async () => {
+  const receipt = deferred();
+  const { room, calls } = harness({ accept: () => receipt.promise });
+  room.sendUserMessage("@codex first");
+  const message = room.sendUserMessage("@codex correction");
+  const first = room.sendQueuedNow(message.id);
+  const duplicate = room.sendQueuedNow(message.id);
+  const error = new Error("connection lost after send");
+  error.code = "STEER_DELIVERY_UNKNOWN";
+  receipt.resolve(Promise.reject(error));
+  const results = await Promise.all([first, duplicate]);
+  for (const result of results) assert.deepEqual(result.uncertain, ["codex"]);
+  assert.equal(room.messages.filter(entry => entry.authorType === "system" && entry.text.includes("전달 확인이 끊겼어요")).length, 1);
+  assert.equal(room.messages.some(entry => entry.id === message.id), true);
+  calls[0].completion.resolve({ ok: true, text: "done" });
+  await room.waitForIdle();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].received.length, 1);
+});

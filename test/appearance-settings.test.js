@@ -89,9 +89,18 @@ test("theme and general settings normalize safely with defaults", () => {
     autoUpdate: false,
     notifyOnComplete: false,
     sendKey: "ctrl-enter",
+    busyMessageMode: { codex: "queue", claude: "queue", agy: "queue" },
     defaultPermissionMode: "workspace-write",
     defaultWorkspaceMode: "worktree",
   });
+});
+
+test("busy message modes preserve supported providers and default invalid or missing values to queue", () => {
+  const settings = normalizeGeneralSettings({ busyMessageMode: { codex: "steer", claude: "steer", agy: "invalid", local: "steer" } });
+  assert.deepEqual(settings.busyMessageMode, { codex: "steer", claude: "steer", agy: "queue" });
+  settings.busyMessageMode.codex = "queue";
+  assert.equal(DEFAULT_GENERAL_SETTINGS.busyMessageMode.codex, "queue");
+  assert.deepEqual(normalizeGeneralSettings({ busyMessageMode: null }).busyMessageMode, { codex: "queue", claude: "queue", agy: "queue" });
 });
 
 test("resolveThemeTokens and resolveTerminalTheme compute light, dark, and preset palettes", () => {

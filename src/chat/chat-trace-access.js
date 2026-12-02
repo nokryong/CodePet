@@ -72,8 +72,11 @@ function recentActivity(collector) {
 function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, startRun, emitEvent = () => {} }) {
   let active = null;
   let cancelled = false;
+  let finished = false;
+  let wake;
+  let nextProcess = new Promise(resolve => { wake = resolve; });
   let collector = new TraceCollector();
-  const cancel = () => { cancelled = true; active?.cancel(); };
+  const cancel = () => { cancelled = true; wake(null); active?.cancel(); };
   const promise = (async () => {
     let result;
     let traceError = null;
@@ -92,8 +95,10 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
           onTrace: (event) => collector.add(event),
           onEvent: traceEventFilter(emitEvent),
         });
+        wake(active);
         result = await active.promise;
         active = null;
+        nextProcess = new Promise(resolve => { wake = resolve; });
         if (cancelled || result.cancelled) return { ...result, ok: false, cancelled: true };
         if (!result.ok) {
           collector.add({ kind: "error", message: result.error, diagnostics: result.diagnostics });
@@ -126,6 +131,9 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
       collector.add({ kind: "error", message: error.message });
       throw error;
     } finally {
+      finished = true;
+      active = null;
+      wake(null);
       try {
         await traceStore?.save({ sessionId, agentId, runId, collector, status: cancelled || result?.cancelled ? "cancelled" : result?.ok ? "completed" : "failed" });
       } catch (error) { traceError = error; }
@@ -133,7 +141,19 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
     }
     return result;
   })();
-  return { promise, cancel };
+  return {
+    promise,
+    cancel,
+    get canSteer() {
+      return !cancelled && !finished && (!active || (typeof active.steer === "function" && active.canSteer !== false));
+    },
+    async steer(...args) {
+      if (cancelled || finished) return false;
+      const target = active || await nextProcess;
+      if (!target || target !== active || cancelled || target.canSteer === false) return false;
+      return typeof target.steer === "function" && await target.steer(...args) === true;
+    },
+  };
 }
 
 module.exports = { runWithTraceAccess, parseTraceRequest, traceInstructions, traceEventFilter, MAX_READS };

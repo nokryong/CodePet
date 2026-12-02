@@ -1,0 +1,285 @@
+const { spawn } = require("node:child_process");
+const { StringDecoder } = require("node:string_decoder");
+const { killTree, quoteForShell, quoteArgForShell, matchApprovalHint } = require("./chat-agent-runner");
+const { buildRunDiagnostics, redactSensitiveText } = require("./chat-run-diagnostics");
+
+// Keep accepting the validated exec invocation so account/runtime configuration
+// has a single owner. Only the transport changes to the native app-server API.
+function liveInvocation(argv, cwd) {
+  const serverArgv = ["app-server", "--stdio"];
+  const thread = { cwd, approvalPolicy: "never" };
+  const input = [];
+  let resumeId = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (["exec", "-", "--skip-git-repo-check", "--json"].includes(arg)) continue;
+    if (["--color", "-o", "--output-last-message"].includes(arg)) { index += 1; continue; }
+    if (arg === "resume") { resumeId = argv[++index]; continue; }
+    if (["-c", "--config"].includes(arg)) {
+      serverArgv.push(arg, argv[++index]);
+      continue;
+    }
+    if (["--model", "-m"].includes(arg)) { thread.model = argv[++index]; continue; }
+    if (["--cd", "-C"].includes(arg)) { thread.cwd = argv[++index]; continue; }
+    if (["--sandbox", "-s"].includes(arg)) { thread.sandbox = argv[++index]; continue; }
+    if (arg === "--image") { input.push({ type: "localImage", path: argv[++index] }); continue; }
+    if (arg === "--dangerously-bypass-approvals-and-sandbox") {
+      thread.sandbox = "danger-full-access";
+      continue;
+    }
+    throw new Error(`Codex 실시간 전달에서 지원하지 않는 인자입니다: ${arg}`);
+  }
+  return { serverArgv, thread, input, resumeId };
+}
+
+function execItem(item) {
+  if (!item) return null;
+  const common = { id: item.id, status: item.status };
+  switch (item.type) {
+    case "agentMessage": return { ...common, type: "agent_message", text: item.text };
+    case "reasoning": return { ...common, type: "reasoning" };
+    case "commandExecution": return { ...common, type: "command_execution", command: item.command,
+      aggregated_output: item.aggregatedOutput, exit_code: item.exitCode };
+    case "fileChange": return { ...common, type: "file_change", changes: (item.changes || []).map(change => ({
+      path: change.path, kind: typeof change.kind === "object" ? change.kind.type : change.kind,
+    })) };
+    case "mcpToolCall": return { ...common, type: "mcp_tool_call", server: item.server, tool: item.tool,
+      arguments: item.arguments, result: item.result, error: item.error };
+    case "webSearch": return { ...common, type: "web_search", query: item.query || item.action?.query };
+    default: return null;
+  }
+}
+
+function runCodexLive(options) {
+  const { commandPath, needsShell = false, argv = [], cwd, env, prompt = "", parseLine,
+    onEvent, platform = process.platform, timeoutMs, runId = "", onCancel,
+    spawnProcess = spawn, requestTimeoutMs = 30000 } = options;
+  let child;
+  let settled = false;
+  let cancelled = false;
+  let threadId = null;
+  let turnId = null;
+  let sequence = 0;
+  let stderr = "";
+  let finalText = "";
+  let deltaText = "";
+  let lastError = "";
+  let timer;
+  let finishing = null;
+  let resolveResult;
+  const pending = new Map();
+  const promise = new Promise(resolve => { resolveResult = resolve; });
+  const decoder = new StringDecoder("utf8");
+  const stderrDecoder = new StringDecoder("utf8");
+  let buffer = "";
+  let closeResolve;
+  const closed = new Promise(resolve => { closeResolve = resolve; });
+  let readyResolve;
+  const ready = new Promise(resolve => { readyResolve = resolve; });
+  let turnRequested = false;
+
+  function emit(event) {
+    if (!event || settled || cancelled) return;
+    if (event.kind === "final") finalText = String(event.text || "");
+    if (event.kind === "delta") deltaText = (deltaText + event.text).slice(-2 * 1024 * 1024);
+    if (event.kind === "error") lastError = event.message;
+    try { onEvent?.(event); } catch {}
+  }
+  function synthetic(event) {
+    if (!parseLine) {
+      if (event.item?.type === "agent_message" && event.type === "item.completed") emit({ kind: "final", text: event.item.text });
+      return;
+    }
+    emit(parseLine(JSON.stringify(event)));
+  }
+  function rejectPending() {
+    for (const request of pending.values()) {
+      clearTimeout(request.timer);
+      request.reject(new Error("Codex 연결이 종료되었습니다."));
+    }
+    pending.clear();
+  }
+  function request(method, params) {
+    if (settled || finishing || cancelled || !child?.stdin?.writable) return Promise.reject(new Error("Codex 연결이 종료되었습니다."));
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+      const requestTimer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`Codex ${method} 응답 시간이 초과되었습니다.`));
+      }, requestTimeoutMs);
+      requestTimer.unref?.();
+      pending.set(id, { resolve, reject, timer: requestTimer });
+      child.stdin.write(`${JSON.stringify({ id, method, params })}\n`, error => {
+        if (!error || !pending.has(id)) return;
+        clearTimeout(requestTimer);
+        pending.delete(id);
+        reject(error);
+      });
+    });
+  }
+  function finish(result) {
+    if (finishing) return finishing;
+    clearTimeout(timer);
+    readyResolve(false);
+    rejectPending();
+    finishing = (async () => {
+      if (result.ok && child?.pid && child.exitCode === null && child.signalCode == null) {
+        // EOF lets the server flush its rollout and shut down using its normal
+        // lifecycle. A bounded fallback still handles an unresponsive server.
+        child.stdin.end();
+        let gracefulTimer;
+        await Promise.race([closed, new Promise(resolve => { gracefulTimer = setTimeout(resolve, 2000); })]);
+        clearTimeout(gracefulTimer);
+      }
+      if (child?.pid && child.exitCode === null && child.signalCode == null) {
+        if (platform === "win32") {
+          if (!(await killTree(child, platform))) throw new Error("Codex 프로세스 트리 종료를 확인하지 못했습니다.");
+        } else {
+          const signalGroup = signal => {
+            try { process.kill(-child.pid, signal); }
+            catch (error) { if (error.code !== "ESRCH") throw error; }
+          };
+          signalGroup("SIGTERM");
+          await new Promise(resolve => setTimeout(resolve, 100));
+          signalGroup("SIGKILL");
+        }
+        await closed;
+      }
+      if (cancelled) {
+        try { await onCancel?.(); } catch (error) { result = { ...result, terminationFailed: true, error: error.message }; }
+      }
+      settled = true;
+      resolveResult({ status: result.ok ? "completed" : result.text ? "partial" : "failed", ...result,
+        ...(cancelled ? { ok: false, cancelled: true, status: "cancelled" } : {}) });
+    })().catch(error => {
+      settled = true;
+      resolveResult({ ok: false, cancelled, terminationFailed: true, status: cancelled ? "cancelled" : "failed",
+        error: redactSensitiveText(error.message) });
+    });
+    return finishing;
+  }
+  function failure(error) {
+    const message = redactSensitiveText(String(error?.message || error || lastError || "Codex 실행 실패"));
+    const hint = matchApprovalHint(`${message}\n${stderr.slice(-4000)}`);
+    const liveUnavailable = !turnRequested && (error?.rpcCode === -32601
+      || /(?:unrecognized|unknown|unexpected).{0,40}app-server|app-server.{0,40}(?:unrecognized|unknown|unexpected)/i.test(`${message}\n${stderr}`));
+    finish({ ok: false, error: message, text: finalText || deltaText,
+      ...(liveUnavailable ? { liveUnavailable: true } : {}),
+      ...(hint ? { approvalRequired: true, approval: { kind: "approval-required", ...hint, detail: message } } : {}),
+      diagnostics: buildRunDiagnostics({ provider: "codex", runId, lastError: message, stderr }) });
+  }
+  function notification(message) {
+    const params = message.params || {};
+    if (params.threadId && threadId && params.threadId !== threadId) return;
+    if (message.method === "turn/started") turnId = params.turn?.id || turnId;
+    if (message.method === "item/started" || message.method === "item/completed") {
+      const item = execItem(params.item);
+      if (item) synthetic({ type: message.method.replace("/", "."), item });
+    }
+    if (message.method === "item/agentMessage/delta") emit({ kind: "delta", text: String(params.delta || "") });
+    if (message.method === "error") {
+      lastError = params.error?.message || params.message || "Codex 실행 오류";
+      synthetic({ type: "error", message: lastError });
+    }
+    if (message.method === "turn/completed") {
+      turnId = null;
+      const turn = params.turn;
+      if (turn?.status === "completed") {
+        finish({ ok: true, exitCode: 0, text: finalText || deltaText });
+      } else failure(turn?.error?.message || (turn?.status === "interrupted" ? "중지됨" : lastError || "Codex 실행 실패"));
+    }
+  }
+  function receive(message) {
+    if (message.id != null && !message.method) {
+      const entry = pending.get(message.id);
+      if (!entry) return;
+      pending.delete(message.id);
+      clearTimeout(entry.timer);
+      if (message.error) {
+        const error = new Error(message.error.message || "Codex 요청 실패");
+        error.providerRejected = true;
+        error.rpcCode = message.error.code;
+        entry.reject(error);
+      }
+      else entry.resolve(message.result);
+      return;
+    }
+    if (message.id != null && message.method) {
+      // Headless exec uses approval_policy=never. Keep that boundary when a
+      // server nevertheless requests an interactive answer.
+      child.stdin.write(`${JSON.stringify({ id: message.id, error: { code: -32601, message: "Interactive requests are unavailable in CodePet headless execution." } })}\n`);
+      return;
+    }
+    notification(message);
+  }
+  let invocation;
+  try {
+    invocation = liveInvocation(argv, cwd);
+    child = spawnProcess(needsShell ? quoteForShell(commandPath) : commandPath,
+      needsShell ? invocation.serverArgv.map(quoteArgForShell) : invocation.serverArgv,
+      { cwd, env, shell: Boolean(needsShell), windowsHide: true, detached: platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
+    child.stdin.on("error", error => { if (!finishing) failure(error); });
+    child.stdout.on("data", chunk => {
+      if (settled || finishing) return;
+      buffer += decoder.write(chunk);
+      let index;
+      try {
+        while ((index = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (Buffer.byteLength(line) > 8 * 1024 * 1024) throw new Error("Codex 실행 이벤트가 너무 큽니다.");
+          if (line) receive(JSON.parse(line));
+        }
+        if (Buffer.byteLength(buffer) > 8 * 1024 * 1024) throw new Error("Codex 실행 이벤트가 너무 큽니다.");
+        const traceWrites = parseLine?.flushTraces?.();
+        if (traceWrites) {
+          child.stdout.pause();
+          traceWrites.catch(() => {}).finally(() => { if (!settled) child.stdout.resume(); });
+        }
+      } catch (error) { failure(error); }
+    });
+    child.stderr.on("data", chunk => { stderr = (stderr + stderrDecoder.write(chunk)).slice(-256 * 1024); });
+    child.on("error", error => { if (!child.pid) closeResolve(); failure(error); });
+    child.on("close", () => { closeResolve(); if (!finishing) failure(lastError || stderr.trim().split(/\r?\n/).slice(-3).join(" ") || "Codex 연결이 종료되었습니다."); });
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      timer = setTimeout(() => failure(`시간 초과 (${Math.round(timeoutMs / 1000)}초)`), timeoutMs);
+      timer.unref?.();
+    }
+    (async () => {
+      await request("initialize", { clientInfo: { name: "code-pet", version: require("../../package.json").version }, capabilities: { experimentalApi: true } });
+      child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);
+      const response = await request(invocation.resumeId ? "thread/resume" : "thread/start", {
+        ...invocation.thread, ...(invocation.resumeId ? { threadId: invocation.resumeId, excludeTurns: true } : {}),
+      });
+      threadId = response.thread?.id;
+      if (!threadId) throw new Error("Codex 대화 식별자가 없습니다.");
+      synthetic({ type: "thread.started", thread_id: threadId });
+      turnRequested = true;
+      const responseTurn = await request("turn/start", { threadId, input: [{ type: "text", text: String(prompt), text_elements: [] }, ...invocation.input] });
+      turnId = responseTurn.turn?.id || turnId;
+      readyResolve(Boolean(turnId && !finishing && !cancelled));
+    })().catch(error => { if (!finishing) failure(error); });
+  } catch (error) { failure(error); }
+
+  return {
+    promise,
+    cancel() { if (settled || finishing) return; cancelled = true; finish({ ok: false, error: "중지됨", text: finalText || deltaText }); },
+    get canSteer() { return !settled && !finishing && !cancelled; },
+    async steer(text, { imagePaths = [] } = {}) {
+      if (settled || finishing || cancelled || !String(text || "").trim()) return false;
+      if (!(await ready) || !threadId || !turnId || settled || finishing || cancelled) return false;
+      try {
+        await request("turn/steer", { threadId, expectedTurnId: turnId, input: [{ type: "text", text: String(text), text_elements: [] },
+          ...imagePaths.map(path => ({ type: "localImage", path }))] });
+        return true;
+      } catch (error) {
+        if (error.providerRejected) return false;
+        const uncertain = new Error("Codex에 메시지가 전달되었는지 확인하지 못했습니다. 중복 전송을 막기 위해 자동 재전송하지 않았습니다.");
+        uncertain.code = "STEER_DELIVERY_UNKNOWN";
+        throw uncertain;
+      }
+    },
+  };
+}
+
+module.exports = { runCodexLive, liveInvocation, execItem };
