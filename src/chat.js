@@ -2923,6 +2923,12 @@ function renderMessage(message) {
   const timeEl = document.createElement("span");
   timeEl.textContent = formatTime(message.ts);
   meta.append(nameEl, timeEl);
+  if (!isUser && Number.isFinite(message.durationMs)) {
+    const worked = document.createElement("span");
+    worked.className = "work-time";
+    worked.textContent = `${formatWorkTime(message.durationMs)} 작업`;
+    meta.append(worked);
+  }
 
   const actions = document.createElement("span");
   actions.className = "message-actions";
@@ -3178,7 +3184,11 @@ function handleRunEvent(payload) {
     const liveMessage = { author: agentId, agentMeta: { providerId: agent?.providerId, model: agent?.model, effort: agent?.effort } };
     messageLabelData.set(nameEl, { message: liveMessage, live: true });
     renderMessageLabel(nameEl, liveMessage, true);
-    meta.append(nameEl);
+    const workEl = document.createElement("span");
+    workEl.className = "work-time is-running";
+    workEl.setAttribute("aria-hidden", "true");
+    workEl.dataset.startedAt = String(Number.isFinite(payload.startedAt) ? payload.startedAt : Date.now());
+    meta.append(nameEl, workEl);
     const bubble = document.createElement("div");
     bubble.className = "bubble is-live-bubble";
     const statusEl = document.createElement("div");
@@ -3193,6 +3203,7 @@ function handleRunEvent(payload) {
     item.append(avatar, body);
     messageList.append(item);
     liveRuns.set(runId, { item, statusEl, textEl, textNode, text: "", renderedLength: 0 });
+    updateWorkTimes();
     if (stick) scrollToBottom(true);
     return;
   }
@@ -3211,6 +3222,7 @@ function handleRunEvent(payload) {
     live.dirty = true;
     scheduleLiveUpdate();
   } else if (kind === "run-end") {
+    live.item.querySelector(".work-time")?.remove();
     // 정식 메시지가 곧 도착하므로 초안은 짧게 유지하되, 실패 시 즉시 제거합니다.
     if (!payload.ok) {
       live.item.remove();
@@ -3239,6 +3251,33 @@ function renderTyping() {
 }
 
 // --- 발언 큐 표시와 제어 ---
+// --- 작업 시간 ---
+function formatWorkTime(ms) {
+  const seconds = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours) return `${hours}시간 ${minutes}분`;
+  return minutes ? `${minutes}분 ${seconds % 60}초` : `${seconds}초`;
+}
+
+let workTimer = null;
+
+// 실행 중인 표시가 있을 때만 1초마다 갱신하고, 없거나 창이 가려지면 멈춥니다.
+function updateWorkTimes() {
+  clearTimeout(workTimer);
+  workTimer = null;
+  const running = document.querySelectorAll(".work-time.is-running");
+  if (!running.length || document.hidden) return;
+  const now = Date.now();
+  for (const element of running) {
+    const text = formatWorkTime(now - Number(element.dataset.startedAt));
+    element.textContent = element.classList.contains("is-compact") ? text : `${text}째 작업 중`;
+  }
+  workTimer = setTimeout(updateWorkTimes, 1000);
+}
+
+document.addEventListener("visibilitychange", updateWorkTimes);
+
 function normalizeTurnState(value) {
   const normalizeQueue = (queue) => Array.isArray(queue)
     ? queue.filter((turn) =>
@@ -3250,6 +3289,9 @@ function normalizeTurnState(value) {
   return {
     current: typeof value?.current === "string" ? value.current : null,
     currentAgents: Array.isArray(value?.currentAgents) ? value.currentAgents.filter((id) => typeof id === "string") : [],
+    runs: Array.isArray(value?.runs)
+      ? value.runs.filter((run) => run && typeof run.agentId === "string" && Number.isFinite(run.startedAt))
+      : [],
     queue: normalizeQueue(value?.queue),
     deferred: normalizeQueue(value?.deferred),
     queuedUserMessages: Array.isArray(value?.queuedUserMessages)
@@ -3332,10 +3374,22 @@ function renderTurnQueue() {
   turnCurrent.hidden = !turnState.current;
   if (turnState.current) {
     const currentIds = turnState.currentAgents.length ? turnState.currentAgents : [turnState.current];
-    const label = currentIds.map((id) => agentById(id)?.name || `@${id}`).join(", ");
     const avatars = currentIds.map(agentById).filter(Boolean).map(makeStatusAgentAvatar);
     turnCurrent.style.setProperty("--turn-agent-color", currentAgent?.color || "#52525b");
-    turnCurrent.append(...avatars, makeTurnAgentDot(currentAgent), document.createTextNode(`${label} 작업 중`));
+    turnCurrent.append(...avatars, makeTurnAgentDot(currentAgent));
+    currentIds.forEach((id, index) => {
+      if (index) turnCurrent.append(document.createTextNode(", "));
+      turnCurrent.append(document.createTextNode(agentById(id)?.name || `@${id}`));
+      const run = turnState.runs.find((candidate) => candidate.agentId === id);
+      if (!run) return;
+      const workEl = document.createElement("span");
+      workEl.className = "work-time is-running is-compact";
+      workEl.setAttribute("aria-hidden", "true");
+      workEl.dataset.startedAt = String(run.startedAt);
+      turnCurrent.append(workEl);
+    });
+    turnCurrent.append(document.createTextNode(" 작업 중"));
+    updateWorkTimes();
   }
 
   turnQueueList.textContent = "";

@@ -124,6 +124,7 @@ class ChatRoom extends EventEmitter {
     this.discussionRequested = false;
     this.cancels = new Set();
     this.typingCounts = new Map();
+    this.activeRunTimes = new Map(); // runId → { agentId, startedAt, generation }
     this.activeRuns = 0;
     this.approvalSeq = 0;
     this.pendingApprovals = new Map();
@@ -366,6 +367,9 @@ class ChatRoom extends EventEmitter {
     return {
       current: this.currentTurn ? this.currentTurn.agent.id : null,
       currentAgents: this.currentTurns.map((item) => item.agent.id),
+      runs: [...this.activeRunTimes]
+        .filter(([, run]) => run.generation === this.generation)
+        .map(([runId, { agentId, startedAt }]) => ({ runId, agentId, startedAt })),
       queue: this.turnQueue.map(view),
       deferred: this.deferredTurnQueue.map(view),
       queuedUserMessages: [...queued.values()],
@@ -736,6 +740,8 @@ class ChatRoom extends EventEmitter {
     let runId;
     let invocationId;
     let approvedRetry = false;
+    // 승인 대기 시간은 빼고, 실제로 실행한 시간만 더합니다.
+    let durationMs = 0;
     const source = context.delegatedFrom
       ? { kind: "delegation", author: context.delegatedFrom, name: delegatedAgent?.name || context.delegatedFrom, messageId: context.invocationSource?.messageId || context.turnRootId || null }
       : context.invocationSource || { kind: context.discussion ? "discussion" : "unknown", messageId: context.turnRootId || null };
@@ -763,7 +769,10 @@ class ChatRoom extends EventEmitter {
       };
       this.setTyping(agent.id, true);
       this.trackRunStart();
-      emitEvent({ kind: "run-start" });
+      const startedAt = Date.now();
+      this.activeRunTimes.set(runId, { agentId: agent.id, startedAt, generation });
+      emitEvent({ kind: "run-start", startedAt });
+      this.emitTurnState();
       let run;
       const checkQuota = () => {
         if (generation !== this.generation || pendingHandoff || !run || this.quotaIdentity(agent) !== sourceQuotaIdentity) return;
@@ -810,6 +819,9 @@ class ChatRoom extends EventEmitter {
       } finally {
         this.emit("invocation", { action: "end", id: invocationId, status: generation !== this.generation || result?.cancelled ? "cancelled" : result?.ok ? "completed" : "failed" });
         this.quotaWatchers.delete(checkQuota);
+        durationMs += Math.max(0, Date.now() - startedAt);
+        this.activeRunTimes.delete(runId);
+        if (generation === this.generation) this.emitTurnState();
         if (pendingHandoff) this.delegatesInFlight.delete(pendingHandoff.key);
         if (run) this.cancels.delete(run.cancel);
         if (this.steerRuns.get(agent.id)?.run === run) this.steerRuns.delete(agent.id);
@@ -821,7 +833,7 @@ class ChatRoom extends EventEmitter {
       if (generation !== this.generation) return;
       if (pendingHandoff && result?.cancelled) {
         emitEvent({ kind: "run-end", ok: false });
-        if (partial.trim()) this.appendMessage({ authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId, invocation: { ...source, id: invocationId } });
+        if (partial.trim()) this.appendMessage({ authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId, durationMs, invocation: { ...source, id: invocationId } });
         if (result.terminationFailed) {
           this.appendSystem("기존 실행의 종료를 확인하지 못해 자동 위임을 중단했어요.");
           return { ok: false };
@@ -865,6 +877,7 @@ class ChatRoom extends EventEmitter {
         exitCode: result?.exitCode,
         error: true,
         runId,
+        durationMs,
         invocation: { ...source, id: invocationId },
         ...(result?.attachments?.length ? { attachments: result.attachments } : {}),
         ...(result?.skippedImages ? { skippedImages: result.skippedImages } : {}),
@@ -904,6 +917,7 @@ class ChatRoom extends EventEmitter {
       author: agent.id,
       text,
       runId,
+      durationMs,
       invocation: { ...source, id: invocationId },
       agentMeta: {
         providerId: agent.providerId || agent.id,

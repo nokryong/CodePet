@@ -3392,6 +3392,17 @@ button.sidebar-usage-note:hover {
   color: var(--muted);
 }
 
+.work-time {
+  flex: none;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.work-time.is-compact {
+  margin-left: 4px;
+}
+
 .live-status {
   font-size: 11px;
   color: var(--faint);
