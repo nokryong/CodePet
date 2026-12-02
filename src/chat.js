@@ -85,6 +85,7 @@ let projects = [];
 const sidebarOrdering = globalThis.chatSidebarLayout;
 let sidebarLayout = sidebarOrdering.normalizeLayout();
 let sidebarDrag = null;
+let sidebarRenderPending = false;
 let storeReadOnly = false;
 let activeSessionId = null;
 let sessionMeta = null;
@@ -806,8 +807,12 @@ function renderSessionSearchResults() {
 }
 
 function renderSessions() {
-  // Session activity may arrive during a drag. Keep the rows alive until it ends.
-  if (sidebarDrag) return;
+  // Session activity may arrive during an active drag. Keep the rows alive until it ends.
+  if (sidebarDrag?.active) {
+    sidebarRenderPending = true;
+    return;
+  }
+  sidebarRenderPending = false;
   sessionListEl.textContent = "";
   if (sessionSearchQuery) {
     renderSessionSearchResults();
@@ -854,14 +859,25 @@ function clearSidebarDropMarker() {
   if (sidebarDrag) sidebarDrag.target = null;
 }
 
+function suppressNextSidebarClick() {
+  const cancelClick = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("click", cancelClick, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", cancelClick, { capture: true }), 0);
+}
+
 function finishSidebarDrag() {
   if (!sidebarDrag) return;
+  const wasActive = Boolean(sidebarDrag.active);
   sidebarDrag.events.abort();
   if (sidebarDrag.frame) cancelAnimationFrame(sidebarDrag.frame);
   clearSidebarDropMarker();
   sidebarDrag.source.classList.remove("is-sidebar-dragging");
+  document.body?.classList?.remove("is-sidebar-reordering");
   sidebarDrag = null;
-  renderSessions();
+  if (wasActive && sidebarRenderPending) renderSessions();
 }
 
 function updateSidebarDrop(scroll = true) {
@@ -888,52 +904,69 @@ function updateSidebarDrop(scroll = true) {
   target.dataset.sidebarDrop = drag.before ? "before" : "after";
 }
 
-function makeSidebarGrip(row, target, type, group, id) {
-  const grip = document.createElement("span");
-  grip.className = "sidebar-grip";
-  grip.title = "끌어서 순서 바꾸기";
-  grip.textContent = "⠿";
+function bindSidebarReorder(row, target, type, group, id) {
   row.dataset.sidebarOrderGroup = group;
   row.dataset.sidebarOrderId = id;
   const dropGroup = `${type}:${group}`;
   target.dataset.sidebarDropGroup = dropGroup;
   target.dataset.sidebarDropId = id;
-  grip.addEventListener("pointerdown", (event) => {
+  target.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || sidebarDrag || storeReadOnly) return;
-    event.preventDefault();
+    if (event.target?.closest?.("button, input, textarea, select, a, .project-actions, .session-actions, .session-rename-input")) return;
     const events = new AbortController();
     const options = { signal: events.signal };
-    sidebarDrag = { source: target, group: dropGroup, id, pointerId: event.pointerId, events,
-      startX: event.clientX, startY: event.clientY, target: null };
+    sidebarDrag = {
+      source: target,
+      group: dropGroup,
+      id,
+      pointerId: event.pointerId,
+      events,
+      startX: event.clientX,
+      startY: event.clientY,
+      target: null,
+      active: false,
+    };
     window.addEventListener("pointermove", (move) => {
-      if (sidebarDrag.pointerId !== move.pointerId) return;
+      if (!sidebarDrag || sidebarDrag.pointerId !== move.pointerId) return;
       if (!(move.buttons & 1)) return finishSidebarDrag();
       const drag = sidebarDrag;
       if (!drag.active && Math.hypot(move.clientX - drag.startX, move.clientY - drag.startY) < 5) return;
-      drag.active = true;
+      if (!drag.active) {
+        drag.active = true;
+        target.classList.add("is-sidebar-dragging");
+        document.body?.classList?.add("is-sidebar-reordering");
+        window.getSelection?.()?.removeAllRanges?.();
+      }
       drag.x = move.clientX;
       drag.y = move.clientY;
-      target.classList.add("is-sidebar-dragging");
       updateSidebarDrop();
     }, options);
     window.addEventListener("pointerup", (up) => {
-      if (sidebarDrag.pointerId !== up.pointerId || up.button !== 0) return;
+      if (!sidebarDrag || sidebarDrag.pointerId !== up.pointerId || up.button !== 0) return;
       const drag = sidebarDrag;
-      if (drag.active) {
+      const wasActive = Boolean(drag.active);
+      if (wasActive) {
         drag.x = up.clientX;
         drag.y = up.clientY;
         updateSidebarDrop(false);
+        suppressNextSidebarClick();
       }
       const targetId = drag.target?.dataset.sidebarDropId;
+      const before = drag.before;
       finishSidebarDrag();
-      if (targetId) void updateSidebar({ type, id, targetId, before: drag.before });
+      if (wasActive && targetId) void updateSidebar({ type, id, targetId, before });
     }, options);
     window.addEventListener("pointercancel", (cancel) => {
-      if (sidebarDrag.pointerId === cancel.pointerId) finishSidebarDrag();
+      if (sidebarDrag?.pointerId === cancel.pointerId) finishSidebarDrag();
+    }, options);
+    window.addEventListener("keydown", (keyEvent) => {
+      if (keyEvent.key === "Escape" && sidebarDrag?.active) {
+        keyEvent.preventDefault();
+        finishSidebarDrag();
+      }
     }, options);
     window.addEventListener("blur", finishSidebarDrag, options);
   });
-  return grip;
 }
 
 function makeSidebarSection(title) {
@@ -1017,7 +1050,7 @@ function makeProjectGroup(project, threads) {
   const actions = document.createElement("span");
   actions.className = "project-actions";
   actions.append(newThread, menu);
-  if (!storeReadOnly) head.append(makeSidebarGrip(item, head, "projects", "projects", project.id));
+  if (!storeReadOnly) bindSidebarReorder(item, head, "projects", "projects", project.id);
   head.append(toggle, name, actions);
   item.append(head, list);
   return item;
@@ -1196,21 +1229,26 @@ function makeSessionItem(entry, group, project = null) {
   pinBtn.setAttribute("aria-pressed", String(pinned));
   pinBtn.append(document.getElementById("session-pin-icon").content.cloneNode(true));
   pinBtn.disabled = storeReadOnly;
-  pinBtn.addEventListener("click", () => updateSidebar({ type: "pin", id: entry.id, pinned: !pinned }));
+  pinBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    updateSidebar({ type: "pin", id: entry.id, pinned: !pinned });
+  });
   const renameBtn = document.createElement("button");
   renameBtn.type = "button";
-  renameBtn.className = "session-action";
+  renameBtn.className = "session-action session-rename-action";
   renameBtn.title = "이름 바꾸기";
-  renameBtn.textContent = "✎";
+  renameBtn.setAttribute("aria-label", "이름 바꾸기");
+  renameBtn.append(document.getElementById("session-rename-icon").content.cloneNode(true));
   renameBtn.addEventListener("click", (event) => {
     event.stopPropagation();
     startInlineRename(titleText, entry.id);
   });
   const deleteBtn = document.createElement("button");
   deleteBtn.type = "button";
-  deleteBtn.className = "session-action";
+  deleteBtn.className = "session-action session-delete-action";
   deleteBtn.title = "휴지통으로 이동 (30일 후 정리)";
-  deleteBtn.textContent = "🗑";
+  deleteBtn.setAttribute("aria-label", "휴지통으로 이동");
+  deleteBtn.append(document.getElementById("session-delete-icon").content.cloneNode(true));
   deleteBtn.addEventListener("click", async (event) => {
     event.stopPropagation();
     const yes = window.confirm(
@@ -1226,7 +1264,7 @@ function makeSessionItem(entry, group, project = null) {
   });
   actions.append(pinBtn, renameBtn, deleteBtn);
 
-  if (!storeReadOnly) item.append(makeSidebarGrip(item, item, pinned ? "pinned" : "threads", group, entry.id));
+  if (!storeReadOnly) bindSidebarReorder(item, item, pinned ? "pinned" : "threads", group, entry.id);
   item.append(main, actions);
   return item;
 }
