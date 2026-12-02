@@ -1,3 +1,4 @@
+require("./host-environment").dropCodexDesktopEnvironment();
 const { app, BrowserWindow, Menu, Notification, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor, clipboard } = require("electron");
 const { spawn, spawnSync, execFile } = require("node:child_process");
 const fs = require("node:fs");
