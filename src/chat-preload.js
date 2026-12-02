@@ -165,6 +165,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   onUsageMini: (handler) => subscribe("chat:usage-mini", handler),
   onOpenPage: (handler) => subscribe("chat:open-page", handler),
   onApprovalRequest: (handler) => subscribe("chat:approval-request", handler),
+  onApprovalResolved: (handler) => subscribe("chat:approval-resolved", handler),
   onAppearance: (handler) => subscribe("appearance:update", handler),
   onMaximizedState: (handler) => subscribe("chat:maximized-state", handler),
 

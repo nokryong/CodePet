@@ -44,11 +44,77 @@ test("live invocation preserves runtime overrides, model, sandbox and images", (
   const args = liveInvocation(["exec", "--json", "--skip-git-repo-check", "--color", "never", "-o", "ignored",
     "--model", "gpt-test", "-c", "model_reasoning_effort=medium", "-c", 'service_tier="fast"',
     "--sandbox", "workspace-write", "--cd", "/project", "--image", "/picture.png", "resume", "session", "-"], "/chat");
-  assert.deepEqual(args.thread, { cwd: "/project", model: "gpt-test", sandbox: "workspace-write", approvalPolicy: "never" });
+  assert.deepEqual(args.thread, { cwd: "/project", model: "gpt-test", sandbox: "workspace-write" });
+  assert.equal(liveInvocation(["exec", "--sandbox", "read-only"], "/chat").thread.approvalPolicy, "never");
+  assert.equal(liveInvocation(["exec", "--dangerously-bypass-approvals-and-sandbox"], "/chat").thread.approvalPolicy, "never");
   assert.equal(args.resumeId, "session");
   assert.deepEqual(args.input, [{ type: "localImage", path: "/picture.png" }]);
   assert.deepEqual(args.serverArgv, ["app-server", "--stdio", "-c", "model_reasoning_effort=medium", "-c", 'service_tier="fast"']);
   assert.throws(() => liveInvocation(["exec", "--unknown"], "/chat"), /지원하지 않는 인자/);
+});
+
+const commandRequest = (id, params = {}) => ({ id, method: "item/commandExecution/requestApproval", params: {
+  threadId: "01911111-1111-7111-8111-111111111111", turnId: "turn-one", itemId: "command",
+  command: "node scripts/capture.mjs", cwd: "/project", reason: "Capture a screenshot",
+  availableDecisions: ["accept", "decline"], ...params,
+} });
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test("manual decisions answer each native command without restarting the turn", async () => {
+  const fake = startServer((message, send) => {
+    if (message.method === "turn/start") send(commandRequest(40));
+  });
+  const presented = [];
+  const run = runCodexLive({ commandPath: "codex", argv: ["exec", "--sandbox", "workspace-write"],
+    spawnProcess: () => fake.child,
+    onCommandApproval: (approval) => new Promise(resolve => presented.push({ approval, resolve })) });
+  await flush();
+  assert.equal(presented.length, 1);
+  assert.equal(presented[0].approval.retryScope, "command");
+  assert.match(presented[0].approval.detail, /node scripts\/capture\.mjs[\s\S]*\/project[\s\S]*Capture a screenshot/);
+  assert.equal(fake.requests.some(message => message.id === 40), false);
+  presented[0].resolve(true);
+  await flush();
+  assert.deepEqual(fake.requests.find(message => message.id === 40), { id: 40, result: { decision: "accept" } });
+  fake.send(commandRequest(41));
+  await flush();
+  presented[1].resolve(false);
+  await flush();
+  assert.deepEqual(fake.requests.find(message => message.id === 41), { id: 41, result: { decision: "decline" } });
+  assert.equal(fake.requests.filter(message => message.method === "turn/start").length, 1);
+  assert.equal(Object.hasOwn(fake.requests.find(message => message.method === "thread/start").params, "approvalPolicy"), false);
+  fake.send({ method: "turn/completed", params: { turn: { status: "failed", error: { message: "permission request was denied" } } } });
+  assert.equal((await run.promise).approvalRequired, undefined);
+});
+
+test("foreign, unsupported and cancelled approval requests never acquire permission", async () => {
+  const fake = startServer();
+  let unresolved;
+  let signal;
+  const run = runCodexLive({ commandPath: "codex", argv: ["exec", "--sandbox", "workspace-write"],
+    spawnProcess: () => fake.child,
+    onCommandApproval: (_approval, nextSignal) => new Promise(resolve => { unresolved = resolve; signal = nextSignal; }) });
+  await ready(run);
+  fake.send(commandRequest(45, { turnId: "another-turn" }));
+  fake.send(commandRequest(46, { networkApprovalContext: { host: "example.test" } }));
+  fake.send(commandRequest(47, { command: undefined }));
+  await flush();
+  assert.equal(signal, undefined);
+  for (const id of [45, 46, 47]) assert.deepEqual(fake.requests.find(message => message.id === id), { id, result: { decision: "decline" } });
+  fake.send(commandRequest(48));
+  await flush();
+  fake.send({ method: "serverRequest/resolved", params: { requestId: 48 } });
+  assert.equal(signal.aborted, true);
+  unresolved(true);
+  await flush();
+  assert.equal(fake.requests.some(message => message.id === 48), false);
+  fake.send(commandRequest(49));
+  await flush();
+  run.cancel();
+  assert.equal(signal.aborted, true);
+  unresolved(true);
+  assert.equal((await run.promise).cancelled, true);
+  assert.equal(fake.requests.some(message => message.id === 49), false);
 });
 
 test("steering requires provider acknowledgment and preserves native sessions and tool traces", async () => {
