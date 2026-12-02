@@ -353,11 +353,11 @@ const ENFORCEMENT_LABEL = {
   unavailable: "미지원",
 };
 
-const AGENT_VISUALS = Object.freeze({
-  claude: { src: "./chat-assets/claude.png", background: "#f7d9c8" },
-  codex: { src: "./chat-assets/gpt.png", background: "#d8f3ea" },
-  agy: { src: "./chat-assets/gemini.png", background: "#dceaff" },
-  grok: { src: "./chat-assets/grok.png", background: "#f7e2c6" },
+const AGENT_AVATAR_BACKGROUNDS = Object.freeze({
+  claude: "#f7d9c8",
+  codex: "#d8f3ea",
+  agy: "#dceaff",
+  grok: "#f7e2c6",
 });
 
 const chatArtwork = globalThis.codepetChatArtwork;
@@ -450,15 +450,16 @@ function applyAppearance(appearance) {
   const sprites = currentAppearance.chatPetSprites || {};
   const spritesChanged = JSON.stringify(sprites) !== JSON.stringify(chatPetSprites);
   const characterChanged = old?.localCharacter !== currentAppearance.localCharacter;
+  const packChanged = old?.emoticonPack !== currentAppearance.emoticonPack;
   if (spritesChanged) {
     chatPetSprites = sprites;
     petAvatarImages.clear();
   }
-  if (spritesChanged || characterChanged) {
-    const selector = spritesChanged ? "[data-pet-provider]" : '[data-pet-provider="local"]';
+  if (spritesChanged || packChanged || characterChanged) {
+    const selector = spritesChanged || packChanged ? "[data-pet-provider]" : '[data-pet-provider="local"]';
     for (const avatar of document.querySelectorAll(selector)) updateAgentAvatarPet(avatar);
   }
-  if (characterChanged || old?.emoticonPack !== currentAppearance.emoticonPack) {
+  if (characterChanged || packChanged) {
     for (const image of messageList.querySelectorAll(".message-emoticon")) updateMessageEmoticon(image);
   }
   terminalView?.applyTheme?.(currentAppearance);
@@ -634,11 +635,12 @@ async function extractPetAvatar({ url, spriteVersionNumber }) {
   return data.some((value, index) => index % 4 === 3 && value > 0) ? canvas.toDataURL() : null;
 }
 
-function setAgentAvatarImage(avatar, src) {
+function setAgentAvatarImage(avatar, src, crop = "") {
   avatar.replaceChildren();
   if (src) {
     const image = document.createElement("img");
     image.src = src;
+    image.style.objectViewBox = crop;
     image.alt = `${avatar.dataset.profileName} 프로필`;
     image.draggable = false;
     avatar.append(image);
@@ -650,10 +652,11 @@ function setAgentAvatarImage(avatar, src) {
 function updateAgentAvatarPet(avatar) {
   const providerId = avatar.dataset.petProvider;
   const character = chatArtwork.characterFor(providerId, currentAppearance?.localCharacter);
-  const visual = Object.hasOwn(AGENT_VISUALS, character) ? AGENT_VISUALS[character] : null;
-  avatar.style.setProperty("--agent-bg", visual?.background || avatar.style.getPropertyValue("--agent-color"));
+  const artwork = chatArtwork.avatarArtwork(character, currentAppearance?.emoticonPack);
+  const background = Object.hasOwn(AGENT_AVATAR_BACKGROUNDS, character) ? AGENT_AVATAR_BACKGROUNDS[character] : null;
+  avatar.style.setProperty("--agent-bg", background || avatar.style.getPropertyValue("--agent-color"));
   avatar.classList.remove("has-pet-avatar");
-  setAgentAvatarImage(avatar, visual?.src);
+  setAgentAvatarImage(avatar, artwork?.src, artwork?.crop);
   const sprite = chatPetSprites[providerId];
   if (!sprite?.url) return;
   if (!petAvatarImages.has(sprite.url)) {
