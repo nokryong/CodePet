@@ -2501,7 +2501,6 @@ function renderInlineTokens(container, tokens) {
 const WIDGET_LANGS = new Set(["widget", "html-widget", "codepet-widget"]);
 const WIDGET_MAX_LIVE = 8;
 const WIDGET_MAX_BYTES = 200 * 1024;
-let liveWidgets = 0;
 const widgetObserver = typeof IntersectionObserver === "function"
   ? new IntersectionObserver((entries) => {
     for (const entry of entries) {
@@ -2608,13 +2607,13 @@ function renderWidgetBlock(container, block) {
 
   let frame = null;
   const start = (force = false) => {
-    if (frame) return;
+    if (!card.isConnected || frame) return;
     if (new Blob([block.code]).size > WIDGET_MAX_BYTES) {
       stage.textContent = "위젯 코드가 너무 커서 실행하지 않았어요. 코드 보기에서 확인할 수 있어요.";
       stage.classList.add("is-note");
       return;
     }
-    if (liveWidgets >= WIDGET_MAX_LIVE && !force) {
+    if (!force && messageList.querySelectorAll("iframe.chat-widget-frame").length >= WIDGET_MAX_LIVE) {
       // Many widgets in one view stay idle until asked, to keep memory flat.
       const run = document.createElement("button");
       run.type = "button";
@@ -2624,7 +2623,6 @@ function renderWidgetBlock(container, block) {
       stage.replaceChildren(run);
       return;
     }
-    liveWidgets += 1;
     frame = document.createElement("iframe");
     frame.className = "chat-widget-frame";
     frame.setAttribute("sandbox", "allow-scripts");
@@ -2644,7 +2642,7 @@ function renderWidgetBlock(container, block) {
     frame.srcdoc = widgetDocument(block.code);
   });
   if (widgetObserver) widgetObserver.observe(card);
-  else start();
+  else queueMicrotask(() => start());
 }
 
 function renderTableBlock(container, block) {
@@ -3117,6 +3115,7 @@ function renderAllMessages(messages, history = {}) {
   updateHistoryButton();
   cancelLiveUpdate();
   chatImages.release(messageList);
+  widgetObserver?.disconnect();
   messageList.textContent = "";
   liveRuns.clear();
   displayedMessageIds.clear();
