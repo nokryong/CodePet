@@ -912,10 +912,18 @@ function makeProjectGroup(project, threads) {
 function applyProjectState(result) {
   projects = result.projects || projects;
   sessions = result.sessions || sessions;
-  const entry = activeSessionEntry();
-  if (entry && sessionMeta && entry.projectId !== sessionMeta.projectId) {
-    sessionMeta = { ...sessionMeta, projectId: entry.projectId };
+  const prevWorkspace = sessionMeta?.workspace || null;
+  if (result.meta && sessionMeta && result.meta.id === sessionMeta.id) {
+    sessionMeta = result.meta;
+    if (prevWorkspace !== (sessionMeta.workspace || null)) setSidePanelOpen(false);
     renderHeader();
+  } else {
+    const entry = activeSessionEntry();
+    if (entry && sessionMeta && (entry.projectId !== sessionMeta.projectId || entry.workspace !== sessionMeta.workspace)) {
+      sessionMeta = { ...sessionMeta, projectId: entry.projectId, workspace: entry.workspace };
+      if (prevWorkspace !== (sessionMeta.workspace || null)) setSidePanelOpen(false);
+      renderHeader();
+    }
   }
   renderSessions();
   renderEmptyThread();
@@ -924,17 +932,31 @@ function applyProjectState(result) {
 function openProjectMenu(anchor, project) {
   let input;
   openPopover(anchor, (root) => {
+    root.classList.add("project-popover");
+
+    const head = document.createElement("div");
+    head.className = "popover-head";
+    const heading = document.createElement("strong");
+    heading.textContent = "프로젝트 관리";
+    head.append(heading);
+
     const form = document.createElement("form");
+    form.className = "project-menu-form";
     input = document.createElement("input");
     input.type = "text";
     input.maxLength = 80;
     input.required = true;
     input.value = project.name;
+    const nameField = makeField("프로젝트 이름", input);
+    nameField.classList.add("is-stacked");
     const save = document.createElement("button");
     save.type = "submit";
-    save.className = "button popover-submit";
+    save.className = "button button-primary popover-submit";
     save.textContent = "이름 저장";
-    form.append(makeField("프로젝트 이름", input), save);
+    form.append(nameField, save);
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.isComposing) event.preventDefault();
+    });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       save.disabled = true;
@@ -945,9 +967,42 @@ function openProjectMenu(anchor, project) {
       applyProjectState(result);
     });
 
+    const folderDivider = document.createElement("hr");
+    folderDivider.className = "popover-divider";
+
+    const folderSection = document.createElement("div");
+    folderSection.className = "project-folder-section";
+    const folderLabel = document.createElement("span");
+    folderLabel.className = "project-section-label";
+    folderLabel.textContent = "프로젝트 폴더";
+    const folderPath = document.createElement("div");
+    folderPath.className = "project-folder-path";
+    folderPath.textContent = project.path || "";
+    folderPath.title = project.path || "";
+    const changeFolder = document.createElement("button");
+    changeFolder.type = "button";
+    changeFolder.className = "button popover-submit";
+    changeFolder.textContent = "폴더 변경";
+    changeFolder.addEventListener("click", async () => {
+      changeFolder.disabled = true;
+      const result = await call(window.chatApi.projectsChooseFolder(project.id));
+      changeFolder.disabled = false;
+      if (!result || result.canceled) return;
+      if (popover.contains(folderSection)) closePopover();
+      applyProjectState(result);
+      flashNotice("프로젝트 폴더를 변경했습니다.");
+    });
+    const folderHint = document.createElement("p");
+    folderHint.className = "popover-hint";
+    folderHint.textContent = "이 프로젝트의 일반 스레드 작업 폴더도 함께 바뀝니다.";
+    folderSection.append(folderLabel, folderPath, changeFolder, folderHint);
+
+    const removeDivider = document.createElement("hr");
+    removeDivider.className = "popover-divider";
+
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "button popover-submit";
+    remove.className = "button button-danger popover-submit";
     remove.textContent = "프로젝트 제거";
     remove.addEventListener("click", async () => {
       if (!window.confirm(`‘${project.name}’ 프로젝트를 제거할까요? 스레드는 채팅으로 이동하고 작업 폴더는 유지됩니다.`)) return;
@@ -958,7 +1013,7 @@ function openProjectMenu(anchor, project) {
       if (popover.contains(form)) closePopover();
       applyProjectState(result);
     });
-    root.append(form, remove);
+    root.append(head, form, folderDivider, folderSection, removeDivider, remove);
   });
   input.focus();
   input.select();
@@ -1182,10 +1237,10 @@ function renderHeader() {
   const workspace = sessionMeta?.workspace || null;
   const worktree = sessionMeta?.worktree;
   workspaceLabel.textContent = worktree ? "Worktree" : workspace ? baseName(workspace) : "워크스페이스 없음";
-  const projectWorkspace = Boolean(sessionMeta?.projectId || worktree);
-  workspaceButton.setAttribute("aria-disabled", String(projectWorkspace));
+  const projectWorkspace = Boolean(sessionMeta?.projectId && !worktree);
+  workspaceButton.setAttribute("aria-disabled", String(Boolean(worktree || (projectWorkspace && storeReadOnly))));
   if (worktree) workspaceButton.title = `${workspace}\n${worktree.branch}`;
-  else if (projectWorkspace) workspaceButton.title = `${workspace}\n프로젝트 폴더`;
+  else if (projectWorkspace) workspaceButton.title = `${workspace}\n프로젝트 폴더 · 클릭해 변경`;
   else workspaceButton.title = workspace
     ? `${workspace}\n클릭해 변경 · 우클릭으로 해제`
     : "세션에서 사용할 폴더를 선택합니다";
@@ -1949,12 +2004,13 @@ function renderAgents() {
 function closePopover() {
   popover.hidden = true;
   popover.textContent = "";
+  popover.classList.remove("invocation-popover", "project-popover");
   popoverBackdrop.hidden = true;
 }
 
 function openPopover(anchor, build) {
   popover.textContent = "";
-  popover.classList.remove("invocation-popover");
+  popover.classList.remove("invocation-popover", "project-popover");
   build(popover);
   popover.hidden = false;
   popoverBackdrop.hidden = false;
@@ -2338,7 +2394,13 @@ discussionButton.addEventListener("click", () => {
 
 // --- 워크스페이스 / 권한 ---
 workspaceButton.addEventListener("click", async () => {
-  if (!activeSessionId || sessionMeta?.projectId || sessionMeta?.worktree) return;
+  if (!activeSessionId || sessionMeta?.worktree) return;
+  if (sessionMeta?.projectId) {
+    if (storeReadOnly) return;
+    const project = projects.find((entry) => entry.id === sessionMeta.projectId);
+    if (project) openProjectMenu(workspaceButton, project);
+    return;
+  }
   const sessionId = activeSessionId;
   const result = await call(window.chatApi.workspaceChoose(sessionId));
   if (result?.meta && sessionId === activeSessionId) {

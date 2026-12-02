@@ -1059,12 +1059,34 @@ function createChatFeature(options) {
     if (meta?.projectId || meta?.worktree) throw new Error("이 스레드는 프로젝트나 Worktree 폴더를 사용합니다.");
   }
 
-  async function chooseWorkspaceFolder(title) {
+  function requireStableProject(projectId) {
+    for (const id of workspaceJobs) {
+      if (store.readMeta(id)?.projectId === projectId) requireStableWorkspace(id);
+    }
+    for (const entry of store.listSessions()) {
+      if (entry.projectId !== projectId) continue;
+      const meta = store.readMeta(entry.id);
+      if (meta?.worktree) continue;
+      if (rooms.get(entry.id)?.turnState().current) {
+        throw new Error("진행 중인 작업을 마친 뒤 프로젝트 폴더를 변경해 주세요.");
+      }
+      if (workspaceTools?.sessionId === entry.id && workspaceTools.terminal) {
+        throw new Error("터미널 명령을 중지한 뒤 프로젝트 폴더를 변경해 주세요.");
+      }
+    }
+  }
+
+  async function chooseWorkspaceFolder(title, defaultPath = null) {
     // Workspace paths come from the native folder picker.
-    const options = { properties: ["openDirectory"], title };
+    const dialogOptions = { properties: ["openDirectory"], title };
+    if (typeof defaultPath === "string" && defaultPath) {
+      try {
+        if (fs.statSync(defaultPath).isDirectory()) dialogOptions.defaultPath = defaultPath;
+      } catch {}
+    }
     const result = chatWindow && !chatWindow.isDestroyed()
-      ? await dialog.showOpenDialog(chatWindow, options)
-      : await dialog.showOpenDialog(options);
+      ? await dialog.showOpenDialog(chatWindow, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions);
     if (result.canceled || !result.filePaths?.[0]) return null;
     try {
       const workspace = fs.realpathSync(result.filePaths[0]);
@@ -1454,6 +1476,35 @@ function createChatFeature(options) {
       requireWritableStore();
       const project = store.updateProject(projectId, { name });
       return { ...sessionsPayload(), project };
+    }));
+
+    ipcMain.handle("chat:projects:choose-folder", wrap(async ({ projectId }) => {
+      requireWritableStore();
+      const current = requireProject(projectId);
+      requireStableProject(projectId);
+      const workspace = await chooseWorkspaceFolder("프로젝트 폴더 변경", current.path);
+      if (!workspace) return { canceled: true };
+      requireWritableStore();
+      const latest = requireProject(projectId);
+      requireStableProject(projectId);
+      const project = store.updateProject(projectId, { path: workspace });
+      if (project.path !== latest.path) {
+        for (const entry of store.listSessions()) {
+          if (entry.projectId !== projectId) continue;
+          const meta = store.readMeta(entry.id);
+          if (meta?.worktree) continue;
+          if (workspaceTools?.sessionId === entry.id) closeWorkspaceTools();
+          if (changeListing?.sessionId === entry.id) changeListing = null;
+          if (rooms.has(entry.id)) refreshRoomAgents(entry.id);
+        }
+      }
+      const activeId = getActiveSessionId();
+      const activeMeta = activeId ? store.readMeta(activeId) : null;
+      return {
+        ...sessionsPayload(),
+        project,
+        ...(activeMeta ? { meta: publicMeta(activeMeta) } : {}),
+      };
     }));
 
     ipcMain.handle("chat:projects:set-collapsed", wrap(({ projectId, collapsed }) => {

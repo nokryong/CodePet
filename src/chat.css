@@ -3737,6 +3737,64 @@ button.sidebar-usage-note:hover {
   padding: 7px 0;
 }
 
+.popover.project-popover {
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  gap: 12px;
+}
+
+.project-menu-form {
+  display: grid;
+  gap: 10px;
+}
+
+.popover-field.is-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.popover-field.is-stacked > span,
+.project-section-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.popover-field.is-stacked input[type="text"] {
+  max-width: none;
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+}
+
+.popover-divider {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+
+.project-folder-section {
+  display: grid;
+  gap: 8px;
+}
+
+.project-folder-path {
+  padding: 7px 10px;
+  border-radius: var(--radius-s);
+  background: var(--fill);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* --- 모달 (진단 · 승인) --- */
 .approval-backdrop[hidden] {
   display: none;
