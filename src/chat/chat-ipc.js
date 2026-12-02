@@ -556,6 +556,7 @@ function createChatFeature(options) {
             env: runtime?.env || (providerId === "claude" ? withRealPwshPath(env) : account?.env),
             prompt: processPrompt,
             promptTransport: continuedInvocation.promptTransport,
+            createInputSession: continuedInvocation.createInputSession,
             cwd: continuedInvocation.cwd,
             outputFile,
             parseLine: createLineParser(providerId, (event) => {

@@ -6,6 +6,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { StringDecoder } = require("node:string_decoder");
 const { buildRunDiagnostics, redactSensitiveText } = require("./chat-run-diagnostics");
+const { createLineParser } = require("./chat-events");
 
 // 에이전트 작업은 며칠간 이어질 수도 있으므로 기본 실행 시간 제한을 두지 않습니다.
 // timeoutMs는 테스트나 명시적인 호출자가 양수를 전달한 경우에만 적용됩니다.
@@ -175,6 +176,7 @@ function runAgentProcess({
   maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
   maxLineBytes = MAX_LINE_BYTES,
   promptTransport = "stdin",
+  createInputSession = null,
   promptFileFlag = "--prompt-file",
   promptFileDirectory = os.tmpdir(),
   provider = "",
@@ -182,6 +184,7 @@ function runAgentProcess({
   onCancel = null,
   cancelGraceMs = 500,
 }) {
+  if (promptTransport === "protocol" && !parseLine) parseLine = createLineParser(provider);
   let child = null;
   let settled = false;
   let cancelled = false;
@@ -190,6 +193,7 @@ function runAgentProcess({
   let promptFile = null;
   let cancelCleanupStarted = false;
   let cancellation = null;
+  let inputSession = null;
   let cancelCleanup = Promise.resolve();
   let closing;
   const closed = new Promise((resolve) => { closing = resolve; });
@@ -254,6 +258,7 @@ function runAgentProcess({
     const finish = async (result) => {
       if (settled) return;
       settled = true;
+      inputSession?.close();
       result = { status: result.ok ? "completed" : result.text ? "partial" : "failed", ...result };
       if (userCancelled) result = { ...result, ok: false, cancelled: true, status: "cancelled" };
       try { await cancellation; }
@@ -265,7 +270,8 @@ function runAgentProcess({
       resolve(result);
     };
 
-    if (!["stdin", "argv", "file"].includes(promptTransport)) {
+    if (!["stdin", "argv", "file", "protocol"].includes(promptTransport)
+      || (promptTransport === "protocol" && typeof createInputSession !== "function")) {
       finish({ ok: false, error: `알 수 없는 프롬프트 전달 방식: ${promptTransport}` });
       return;
     }
@@ -312,6 +318,7 @@ function runAgentProcess({
     let lineBytes = 0;
     let parsedFinal = null;
     let parsedError = null;
+    let protocolResultFailed = false;
     let parsedApproval = null;
     let parsedWorkspaceChangeManifest = null;
     let deltaText = "";
@@ -325,10 +332,16 @@ function runAgentProcess({
         parsedWorkspaceChangeManifest = event.manifest;
         return;
       }
-      if (event.kind === "final") parsedFinal = event.text;
+      if (event.kind === "final") {
+        parsedFinal = event.text;
+        protocolResultFailed = false;
+      }
       // 재연결 과정에서는 여러 오류가 연속으로 옵니다. 첫 경고보다 마지막
       // turn.failed 원인이 사용자에게 더 유용하므로 최신 오류를 보존합니다.
-      if (event.kind === "error") parsedError = event.message;
+      if (event.kind === "error") {
+        parsedError = event.message;
+        if (inputSession) protocolResultFailed = true;
+      }
       if (event.kind === "approval-required" && !parsedApproval) parsedApproval = event;
       if (event.kind === "delta") deltaText = textTail(deltaText, event.text);
       if (event.kind === "fallback") {
@@ -343,7 +356,7 @@ function runAgentProcess({
     };
 
     const handleLines = (chunk, flush = false) => {
-      if (!parseLine || settled) return;
+      if ((!parseLine && !inputSession) || settled) return;
       let start = 0;
       while (start < chunk.length || (flush && lineParts.length)) {
         const end = chunk.indexOf("\n", start);
@@ -361,7 +374,11 @@ function runAgentProcess({
         lineParts = [];
         lineBytes = 0;
         try {
-          emit(parseLine(line));
+          if (inputSession) {
+            if (line.trimStart().startsWith("{")) inputSession.receive(JSON.parse(line));
+          } else {
+            emit(parseLine(line));
+          }
         } catch (error) {
           cancelled = true;
           terminate();
@@ -383,7 +400,7 @@ function runAgentProcess({
         finish({ ok: false, error: "출력이 너무 길어 실행을 중단했습니다." });
         return;
       }
-      if (!parseLine) stdout = textTail(stdout, text);
+      if (!parseLine && !inputSession) stdout = textTail(stdout, text);
       handleLines(text);
       if (cancelled || settled) return;
       const traceWrites = parseLine?.flushTraces?.();
@@ -412,7 +429,7 @@ function runAgentProcess({
       const stdoutTail = stdoutDecoder.end();
       const stderrTail = stderrDecoder.end();
       if (stdoutTail) {
-        if (!parseLine) stdout = textTail(stdout, stdoutTail);
+        if (!parseLine && !inputSession) stdout = textTail(stdout, stdoutTail);
         handleLines(stdoutTail);
       }
       if (stderrTail) stderr = textTail(stderr, stderrTail, MAX_STDERR_BYTES);
@@ -430,7 +447,7 @@ function runAgentProcess({
       if (!String(text || "").trim() && parsedFinal) text = parsedFinal;
       if (!String(text || "").trim() && deltaText) text = deltaText;
       if (!String(text || "").trim() && fallbackText) text = fallbackText;
-      if (!String(text || "").trim() && !parseLine) text = stdout;
+      if (!String(text || "").trim() && !parseLine && !inputSession) text = stdout;
       text = String(text || "").trim();
 
       // 실패 결과에는 항상 정제된 진단 기록을 붙여 transcript만으로 원인을
@@ -461,7 +478,7 @@ function runAgentProcess({
       // 2) 정상 종료 + 최종 답변이면 stderr 내용과 무관하게 성공입니다.
       //    Codex는 실패한 도구 실행의 출력 전체를 stderr에 에코하므로, stderr
       //    문자열 검사로 성공한 실행을 승인 요청으로 승격하면 안 됩니다.
-      if (code === 0 && text) {
+      if (code === 0 && text && !protocolResultFailed) {
         finish({
           ok: true,
           status: "completed",
@@ -494,8 +511,32 @@ function runAgentProcess({
       failWith({ ok: false, error: detail || (code !== 0 ? `종료 코드 ${code}` : "빈 응답") });
     });
 
-    child.stdin.on("error", () => {});
-    child.stdin.end(promptTransport === "stdin" ? prompt : "", "utf8");
+    if (promptTransport === "protocol") {
+      const failInput = (message) => {
+        if (settled || cancelled) return;
+        cancelled = true;
+        terminate();
+        finish({ ok: false, error: redactSensitiveText(String(message)) });
+      };
+      child.stdin.on("error", () => inputSession?.close());
+      try {
+        inputSession = createInputSession({
+          write(value) {
+            if (cancelled || settled || child.stdin.destroyed || child.stdin.writableEnded) {
+              throw new Error("CLI 입력 연결이 닫혔습니다.");
+            }
+            child.stdin.write(JSON.stringify(value) + "\n", "utf8");
+          },
+          end: () => { if (!child.stdin.writableEnded) child.stdin.end(); },
+          emit: value => emit(parseLine?.(JSON.stringify(value))),
+          fail: failInput,
+        });
+        Promise.resolve(inputSession.start(prompt)).catch(error => failInput(error.message));
+      } catch (error) { failInput(error.message); }
+    } else {
+      child.stdin.on("error", () => {});
+      child.stdin.end(promptTransport === "stdin" ? prompt : "", "utf8");
+    }
 
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
       timer = setTimeout(() => {
@@ -511,10 +552,16 @@ function runAgentProcess({
     if (settled || cancelled) return;
     userCancelled = true;
     cancelled = true;
+    inputSession?.close();
     terminate();
   };
 
-  return { promise, cancel };
+  const canSteer = () => Boolean(inputSession && !cancelled && !settled && inputSession.canSteer !== false);
+  return {
+    promise, cancel,
+    get canSteer() { return canSteer(); },
+    steer(text) { return canSteer() ? inputSession.steer(text) : false; },
+  };
 }
 
 module.exports = {
