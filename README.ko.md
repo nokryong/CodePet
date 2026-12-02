@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어**
 
-[v1.4.0](https://github.com/nokryong/CodePet/releases/tag/v1.4.0) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.4.1](https://github.com/nokryong/CodePet/releases/tag/v1.4.1) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 대화할 수 있습니다.
 
@@ -45,9 +45,9 @@ Windows, Linux, macOS를 지원합니다.
 
 </details>
 
-## 1.4.0 업데이트
+## 1.4.1 업데이트
 
-새 그림 팩에서는 GPT·Claude·Gemini의 채팅 프로필과 설정의 로컬 모델 캐릭터 미리보기에 새 캐릭터 얼굴이 표시됩니다. 클래식 팩과 이전 Grok 프로필은 그대로 유지됩니다.
+한도에 따른 Codex 계정 간 자동 위임을 차단했습니다. 수동 계정 전환과 다른 에이전트로의 위임은 유지됩니다. 채팅을 지운 뒤 위젯 자동 실행 자리가 비워지지 않던 문제도 고쳤습니다.
 
 ## 시작하기
 

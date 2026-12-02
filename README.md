@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
-[v1.4.0](https://github.com/nokryong/CodePet/releases/tag/v1.4.0) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.4.1](https://github.com/nokryong/CodePet/releases/tag/v1.4.1) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and talk to installed agents in a shared chat room.
 
@@ -45,9 +45,9 @@ Supports Windows, Linux, and macOS.
 
 </details>
 
-## What’s new in 1.4.0
+## What’s new in 1.4.1
 
-The new artwork pack uses cropped faces for GPT, Claude, and Gemini chat profiles and the local model character preview. The classic pack and older Grok profiles are unchanged.
+CodePet no longer automatically hands off quota-limited Codex turns to another Codex account. Manual switching and cross-provider handoffs are unchanged. Removing chat messages now frees widget auto-run capacity.
 
 ## Getting started
 

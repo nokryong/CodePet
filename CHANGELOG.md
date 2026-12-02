@@ -1,5 +1,17 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.1 — 2026-12-02
+
+### 한국어
+
+- 한도가 낮거나 소진된 Codex 작업을 다른 Codex 계정으로 자동 위임하지 않습니다. 수동 계정 전환, 직접 호출, 다른 서비스로의 자동 위임은 그대로입니다.
+- 채팅 메시지를 지우거나 대화를 바꾼 뒤에도 위젯 자동 실행 자리가 다시 확보되도록 수정했습니다.
+
+### English
+
+- CodePet no longer automatically hands off a low-quota or quota-exhausted Codex turn to another Codex account. Manual account switching, direct mentions, and cross-provider handoffs are unchanged.
+- Fixed chat widgets not regaining auto-run capacity after removing messages or switching conversations.
+
 ## 1.4.0 — 2026-12-02
 
 ### 한국어
