@@ -966,10 +966,12 @@ function renderHeader() {
   sessionTitleEl.textContent = sessionMeta?.title || entry?.title || "세션";
 
   const workspace = sessionMeta?.workspace || null;
-  workspaceLabel.textContent = workspace ? baseName(workspace) : "워크스페이스 없음";
-  const projectWorkspace = Boolean(sessionMeta?.projectId);
+  const worktree = sessionMeta?.worktree;
+  workspaceLabel.textContent = worktree ? "Worktree" : workspace ? baseName(workspace) : "워크스페이스 없음";
+  const projectWorkspace = Boolean(sessionMeta?.projectId || worktree);
   workspaceButton.setAttribute("aria-disabled", String(projectWorkspace));
-  if (projectWorkspace) workspaceButton.title = `${workspace}\n프로젝트 폴더`;
+  if (worktree) workspaceButton.title = `${workspace}\n${worktree.branch}`;
+  else if (projectWorkspace) workspaceButton.title = `${workspace}\n프로젝트 폴더`;
   else workspaceButton.title = workspace
     ? `${workspace}\n클릭해 변경 · 우클릭으로 해제`
     : "세션에서 사용할 폴더를 선택합니다";
@@ -1200,7 +1202,7 @@ if (sidePanelBody && sidePanelButton && sidePanel) {
   sidePanelButton.addEventListener("click", () => setSidePanelOpen(sidePanel.hidden));
 }
 
-async function refreshWorkspaceChanges() {
+async function refreshWorkspaceChanges(selectedPath) {
   if (!sidePanelBody || sidePanel?.hidden || sideTab !== "changes") return;
   const sessionId = activeSessionId;
   const request = ++changesRequest;
@@ -1262,9 +1264,8 @@ async function refreshWorkspaceChanges() {
 
   let selected = null;
   let detail = null;
-  list.addEventListener("click", (event) => {
-    const button = event.target.closest(".change-item")?.querySelector(".change-path");
-    if (!button) return;
+  const select = (button) => {
+    if (!button || detail?.getAttribute("aria-busy") === "true") return;
     selected?.setAttribute("aria-pressed", "false");
     selected?.parentElement.classList.remove("is-selected");
     selected = button;
@@ -1276,8 +1277,12 @@ async function refreshWorkspaceChanges() {
       list.after(detail);
     }
     void showFileDiff(sessionId, button.title, detail);
-  });
+  };
+  list.addEventListener("click", (event) => select(event.target.closest(".change-item")?.querySelector(".change-path")));
   sidePanelBody.replaceChildren(summary, list);
+  if (typeof selectedPath === "string") {
+    select([...list.querySelectorAll(".change-path")].find((button) => button.title === selectedPath));
+  }
 }
 
 function workspaceControl(tag, className, label) {
@@ -1494,30 +1499,82 @@ async function showFileDiff(sessionId, path, detail) {
   pre.className = "diff-view";
   pre.tabIndex = 0;
   pre.setAttribute("aria-label", `${path} 변경 내용`);
-  const lines = result.diff.split("\n", MAX_DIFF_LINES + 1);
-  if (lines.at(-1) === "") lines.pop();
-  let inHunk = false;
-  for (const line of lines.slice(0, MAX_DIFF_LINES)) {
-    const row = document.createElement("span");
-    row.className = "diff-line";
-    if (line.startsWith("diff --")) inHunk = false;
-    if (line.startsWith("@@")) {
-      inHunk = true;
-      row.classList.add("is-hunk");
-    } else if (!inHunk || line.startsWith("\\")) {
-      row.classList.add("is-meta");
-    } else if (line.startsWith("+")) {
-      row.classList.add("is-add");
-    } else if (line.startsWith("-")) {
-      row.classList.add("is-del");
+  const heading = workspaceControl("div", "diff-heading", result.kind === "staged" ? "스테이징됨" : "작업 트리");
+  const status = workspaceControl("div", "diff-status");
+  status.setAttribute("role", "status");
+  status.hidden = true;
+  let selector;
+  const applyHunk = async (hunk, action) => {
+    if (request !== diffRequest || detail.getAttribute("aria-busy") === "true") return;
+    if (action === "revert" && !window.confirm(`‘${path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`)) return;
+    const controls = [...pre.querySelectorAll("button"), ...(selector ? [selector] : [])];
+    for (const button of controls) button.disabled = true;
+    detail.setAttribute("aria-busy", "true");
+    const applied = await call(window.chatApi.applyWorkspaceHunk(sessionId, path, result.review.token, hunk, action));
+    if (request !== diffRequest) return;
+    detail.removeAttribute("aria-busy");
+    if (applied?.changed) {
+      await refreshWorkspaceChanges(path);
+      return;
     }
-    row.textContent = `${line}\n`;
-    pre.append(row);
+    if (applied?.stale) {
+      const reload = workspaceControl("button", "diff-action", "다시 불러오기");
+      reload.type = "button";
+      reload.addEventListener("click", () => refreshWorkspaceChanges(path));
+      status.replaceChildren("재확인 필요 · 변경 내용이 바뀌었어요.", reload);
+      status.hidden = false;
+      reload.focus();
+      return;
+    }
+    for (const button of controls) button.disabled = false;
+  };
+  const render = (showStaged = false) => {
+    const diff = showStaged ? result.stagedDiff : result.diff;
+    const lines = diff.split("\n", MAX_DIFF_LINES + 1);
+    if (lines.at(-1) === "") lines.pop();
+    const truncated = (showStaged ? result.stagedTruncated : result.truncated) || lines.length > MAX_DIFF_LINES;
+    const positions = !showStaged && !truncated && !storeReadOnly && !sessionMeta?.readOnly ? result.review?.positions : null;
+    const hunks = new Map((positions || []).map((line, hunk) => [line, hunk]));
+    let inHunk = false;
+    const rows = document.createDocumentFragment();
+    for (const [index, line] of lines.slice(0, MAX_DIFF_LINES).entries()) {
+      if (hunks.has(index)) {
+        const hunk = hunks.get(index);
+        const controls = workspaceControl("span", "diff-hunk-actions");
+        for (const [action, label] of [["stage", "스테이징"], ["revert", "되돌리기"]]) {
+          const button = workspaceControl("button", "diff-action", label);
+          button.type = "button";
+          button.dataset.hunkAction = action;
+          button.setAttribute("aria-label", `변경 묶음 ${hunk + 1} ${label}`);
+          button.addEventListener("click", () => applyHunk(hunk, action));
+          controls.append(button);
+        }
+        rows.append(controls);
+      }
+      const row = document.createElement("span");
+      row.className = "diff-line";
+      if (line.startsWith("diff --")) inHunk = false;
+      if (line.startsWith("@@")) {
+        inHunk = true;
+        row.classList.add("is-hunk");
+      } else if (!inHunk || line.startsWith("\\")) row.classList.add("is-meta");
+      else if (line.startsWith("+")) row.classList.add("is-add");
+      else if (line.startsWith("-")) row.classList.add("is-del");
+      row.textContent = `${line}\n`;
+      rows.append(row);
+    }
+    pre.replaceChildren(rows);
+    detail.replaceChildren(heading, status, pre);
+    if (truncated) detail.append(changesNotice("변경 내용이 길어 일부만 표시했어요."));
+  };
+  if (result.stagedDiff) {
+    selector = workspaceControl("select", "diff-action");
+    selector.setAttribute("aria-label", "Git 변경 범위");
+    selector.append(new Option("작업 트리", "working"), new Option("스테이징됨", "staged"));
+    selector.addEventListener("change", () => render(selector.value === "staged"));
+    heading.replaceChildren(selector);
   }
-  detail.replaceChildren(pre);
-  if (result.truncated || lines.length > MAX_DIFF_LINES) {
-    detail.append(changesNotice("변경 내용이 길어 일부만 표시했어요."));
-  }
+  render();
 }
 
 // --- 에이전트 칩 + 팝오버 ---
@@ -1932,7 +1989,7 @@ discussionButton.addEventListener("click", () => {
 
 // --- 워크스페이스 / 권한 ---
 workspaceButton.addEventListener("click", async () => {
-  if (!activeSessionId || sessionMeta?.projectId) return;
+  if (!activeSessionId || sessionMeta?.projectId || sessionMeta?.worktree) return;
   const sessionId = activeSessionId;
   const result = await call(window.chatApi.workspaceChoose(sessionId));
   if (result?.meta && sessionId === activeSessionId) {
@@ -1946,7 +2003,7 @@ workspaceButton.addEventListener("click", async () => {
 
 workspaceButton.addEventListener("contextmenu", async (event) => {
   event.preventDefault();
-  if (!sessionMeta?.workspace || sessionMeta.projectId) return;
+  if (!sessionMeta?.workspace || sessionMeta.projectId || sessionMeta.worktree) return;
   const sessionId = activeSessionId;
   const result = await call(window.chatApi.workspaceClear(sessionId));
   if (result?.meta && sessionId === activeSessionId) {

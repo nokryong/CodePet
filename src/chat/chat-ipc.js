@@ -1,7 +1,6 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFile } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
 const { ChatStore, readJsonlTolerant } = require("./chat-store");
 const {
@@ -36,19 +35,9 @@ const {
 } = require("./chat-attachments");
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
-const { listChanges, fileDiff } = require("./chat-workspace-git");
+const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
 const { createLocalLinkActions } = require("./chat-local-links");
-
-const workspaceGitOptions = {
-  execFileImpl(command, args, options, callback) {
-    // Previewing a folder must not execute repository-configured helpers.
-    const gitArgs = ["--literal-pathspecs", "-c", "core.fsmonitor=false", ...args];
-    const index = gitArgs.indexOf("diff");
-    if (index !== -1) gitArgs.splice(index + 1, 0, "--no-ext-diff", "--no-textconv");
-    return execFile(command, gitArgs, options, callback);
-  },
-};
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
@@ -156,7 +145,7 @@ function createChatFeature(options) {
 
   let store = null;
   let workspaceTools = null;
-  const worktreeJobs = new Set();
+  const workspaceJobs = new Set();
   const pendingProcesses = new Set();
   let codexRuntime = null;
   const codexRooms = new Map();
@@ -765,13 +754,21 @@ function createChatFeature(options) {
     return store.readMeta(sessionId)?.workspace || null;
   }
 
+  function listedWorkspace(sessionId, file) {
+    const workspace = activeWorkspace(sessionId);
+    if (!workspace || changeListing?.sessionId !== sessionId || changeListing.workspace !== workspace || !changeListing.files.has(file)) {
+      throw new Error("변경 목록에서 파일을 선택해 주세요.");
+    }
+    return workspace;
+  }
+
   function requireWritableStore() {
     if (!ensureStore()) throw new Error(storeError || "저장소를 사용할 수 없습니다.");
     if (store.readOnly) throw new Error("읽기 전용 저장소입니다.");
   }
 
   function requireStableWorkspace(sessionId) {
-    if (worktreeJobs.has(sessionId)) throw new Error("Worktree를 정리하는 중입니다. 잠시 후 다시 시도해 주세요.");
+    if (workspaceJobs.has(sessionId)) throw new Error("작업 폴더에 변경을 반영하는 중입니다. 잠시 후 다시 시도해 주세요.");
   }
 
   function requireEmptyThread(sessionId) {
@@ -887,19 +884,30 @@ function createChatFeature(options) {
       const workspace = activeWorkspace(sessionId);
       const request = ++changeListingRequest;
       changeListing = null;
-      const { isRepo, branch, files, truncated } = await listChanges(workspace, workspaceGitOptions);
+      const { isRepo, branch, files, truncated } = await listChanges(workspace);
       if (request === changeListingRequest && sessionId === getActiveSessionId() && workspace === store.readMeta(sessionId)?.workspace) {
         changeListing = { sessionId, workspace, files: new Set(files.map((file) => file.path)) };
       }
       return { isRepo, branch, files, truncated };
     }));
 
-    ipcMain.handle("chat:workspace:diff", wrap(async ({ sessionId, path: file }) => {
-      const workspace = activeWorkspace(sessionId);
-      if (!workspace || changeListing?.sessionId !== sessionId || changeListing.workspace !== workspace || !changeListing.files.has(file)) {
-        throw new Error("변경 목록에서 파일을 선택해 주세요.");
+    ipcMain.handle("chat:workspace:diff", wrap(({ sessionId, path: file }) =>
+      fileDiff(listedWorkspace(sessionId, file), file)));
+
+    ipcMain.handle("chat:workspace:hunk", wrap(async ({ sessionId, path: file, token, hunk, action }, event) => {
+      requireLocalLinkWindow(event);
+      requireWritableStore();
+      const workspace = listedWorkspace(sessionId, file);
+      requireStableWorkspace(sessionId);
+      if (store.readMeta(sessionId)?.readOnly) throw new Error("읽기 전용 세션입니다.");
+      workspaceJobs.add(sessionId);
+      try {
+        return await applyFileHunk(workspace, file, { token, hunk, action }, () => {
+          if (listedWorkspace(sessionId, file) !== workspace) throw new Error("작업 폴더가 변경되었습니다.");
+        });
+      } finally {
+        workspaceJobs.delete(sessionId);
       }
-      return fileDiff(workspace, file, workspaceGitOptions);
     }));
 
     ipcMain.handle("chat:tools:activate", wrap(activateWorkspaceTool));
@@ -1024,7 +1032,7 @@ function createChatFeature(options) {
       if (meta.readOnly || !["local", "worktree"].includes(mode)) throw new Error("작업 환경을 바꿀 수 없습니다.");
       if (Boolean(meta.worktree) === (mode === "worktree")) return { meta: publicMeta(meta), ...sessionsPayload() };
       if (workspaceTools?.sessionId === sessionId && workspaceTools.terminal) throw new Error("터미널 명령을 중지한 뒤 작업 환경을 바꿔 주세요.");
-      worktreeJobs.add(sessionId);
+      workspaceJobs.add(sessionId);
       try {
         if (mode === "local") {
           if (!await removeThreadWorktree(store.root, sessionId, meta.worktree)) {
@@ -1042,7 +1050,7 @@ function createChatFeature(options) {
           throw error;
         }
       } finally {
-        worktreeJobs.delete(sessionId);
+        workspaceJobs.delete(sessionId);
       }
     }));
 
@@ -1084,7 +1092,7 @@ function createChatFeature(options) {
 
     ipcMain.handle("chat:projects:delete", wrap(({ projectId }) => {
       requireWritableStore();
-      for (const id of worktreeJobs) {
+      for (const id of workspaceJobs) {
         if (store.readMeta(id)?.projectId === projectId) requireStableWorkspace(id);
       }
       store.deleteProject(projectId);
@@ -1138,7 +1146,7 @@ function createChatFeature(options) {
         grokDockerRuntime.discardSessionChanges(sessionId);
         if (tools) closeWorkspaceTools();
         let worktreeNotice;
-        worktreeJobs.add(sessionId);
+        workspaceJobs.add(sessionId);
         try {
           if (meta?.worktree) {
             if (!wasInUse && await removeThreadWorktree(store.root, sessionId, meta.worktree)) {
@@ -1149,7 +1157,7 @@ function createChatFeature(options) {
           }
           store.deleteSession(sessionId);
         } finally {
-          worktreeJobs.delete(sessionId);
+          workspaceJobs.delete(sessionId);
         }
         await traceStore?.discard(sessionId).catch(() => {});
         let nextId = getActiveSessionId();

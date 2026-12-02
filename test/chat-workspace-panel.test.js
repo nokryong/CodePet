@@ -51,6 +51,9 @@ test("changed files and diff IPC resolve the current project and allow only list
   assert.equal(diff.ok, true);
   assert.match(diff.diff, /\+Edited file\[1\]\.txt/);
   assert.doesNotMatch(diff.diff, /\+Edited file1\.txt/);
+  const rejected = await invoke("hunk", { sessionId: session.id, path: "file[1].txt", token: diff.review.token, hunk: 0, action: "revert" });
+  assert.equal(rejected.ok, false);
+  assert.equal(fs.readFileSync(path.join(projectFolder, "file[1].txt"), "utf8"), "Edited file[1].txt\n");
   for (const file of ["../other/other.txt", path.join(otherFolder, "other.txt"), "other.txt", "missing.txt"]) {
     assert.equal((await invoke("diff", { sessionId: session.id, path: file })).ok, false);
   }
