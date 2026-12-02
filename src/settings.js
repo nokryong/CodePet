@@ -20,6 +20,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
   let selectedFont = "";
   let selectedFontSize = 12;
   let toastTimer = null;
+  let instructionsLoaded = false;
   const chatModelCatalog = new Map();
 
   function $(selector) {
@@ -613,6 +614,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     }
     $("#section-label").textContent = button.dataset.label;
     if (embedded && sectionId === "usage" && state) renderUsage();
+    if (sectionId === "instructions" && !instructionsLoaded) void loadInstructions();
     if (focus) button.focus();
     if (scroll) $(".workspace").scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -846,6 +848,71 @@ function mountSettings(root = document, { embedded = false } = {}) {
     }
   }
 
+  function renderInstruction(item) {
+    const card = createElement("article", "instruction-card");
+    card.dataset.agent = item.id;
+    const head = createElement("div", "instruction-head");
+    const title = createElement("h3", "", item.label);
+    const file = createElement("code", "instruction-path", item.file);
+    file.title = item.file;
+    head.append(title, file);
+    const editor = document.createElement("textarea");
+    editor.className = "instruction-editor";
+    editor.spellcheck = false;
+    editor.value = item.text || "";
+    editor.setAttribute("aria-label", `${item.label} 전역 지침`);
+    editor.placeholder = item.exists ? "" : "아직 파일이 없어요. 내용을 적고 저장하면 새로 만들어요.";
+    const foot = createElement("div", "instruction-foot");
+    const status = createElement("span", "instruction-status", item.error || (item.exists ? "" : "파일 없음"));
+    const save = createElement("button", "button button-primary", "저장");
+    save.type = "button";
+    save.disabled = Boolean(item.error);
+    let mtimeMs = item.mtimeMs || 0;
+    let saved = editor.value;
+    const sync = () => {
+      const dirty = editor.value !== saved;
+      card.classList.toggle("is-dirty", dirty);
+      if (dirty) status.textContent = "저장하지 않은 변경 사항";
+    };
+    editor.addEventListener("input", sync);
+    save.addEventListener("click", async () => {
+      setButtonBusy(save, true, "저장 중…");
+      try {
+        const response = await api.saveInstruction({ id: item.id, text: editor.value, mtimeMs });
+        if (!response?.ok) throw new Error(responseError(response, "지침을 저장하지 못했습니다."));
+        mtimeMs = response.data.mtimeMs;
+        saved = editor.value = response.data.text;
+        card.classList.remove("is-dirty");
+        status.textContent = "저장했어요";
+      } catch (error) {
+        showError(error.message || String(error));
+      } finally {
+        setButtonBusy(save, false);
+      }
+    });
+    foot.append(status, save);
+    card.append(head, editor, foot);
+    return card;
+  }
+
+  async function loadInstructions() {
+    const list = $("#instruction-list");
+    const button = $("#refresh-instructions");
+    const dirty = list.querySelector(".instruction-card.is-dirty");
+    if (dirty && !window.confirm("저장하지 않은 지침이 있어요. 다시 불러오면 사라집니다. 계속할까요?")) return;
+    setButtonBusy(button, true, "불러오는 중…");
+    try {
+      const response = await api.instructions();
+      if (!response?.ok) throw new Error(responseError(response, "지침을 불러오지 못했습니다."));
+      list.replaceChildren(...response.data.map(renderInstruction));
+      instructionsLoaded = true;
+    } catch (error) {
+      showError(error.message || String(error));
+    } finally {
+      setButtonBusy(button, false);
+    }
+  }
+
   async function initialize() {
     if (!embedded) registerTitlebarControls();
     registerColorPickerControls();
@@ -855,6 +922,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     registerAppearanceUpdates();
     registerUpdateControls();
 
+    $("#refresh-instructions").addEventListener("click", () => void loadInstructions());
     void loadFonts();
     $("#refresh-chat-models").addEventListener("click", () => void loadChatModels(true));
     void loadChatModels();

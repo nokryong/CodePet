@@ -77,6 +77,20 @@
             <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m6 10V4m6 16v-7m4 7H3"/></svg>
             <span>사용량</span>
           </button>
+          <button
+            class="nav-item"
+            id="nav-instructions"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="instructions"
+            data-section="instructions"
+            data-label="에이전트 지침"
+            tabindex="-1"
+          >
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></svg>
+            <span>에이전트 지침</span>
+          </button>
         </nav>
 
         <div class="sidebar-foot">
@@ -260,6 +274,28 @@
               <button class="text-button" id="refresh-usage" type="button">새로고침</button>
             </div>
             <div class="usage-grid" id="usage-cards"></div>
+          </section>
+        </section>
+
+        <section
+          class="panel"
+          id="instructions"
+          role="tabpanel"
+          aria-labelledby="nav-instructions"
+          tabindex="0"
+          hidden
+        >
+          <header class="panel-heading">
+            <h1>에이전트 지침</h1>
+            <p>각 CLI가 모든 작업에서 읽는 전역 지침 파일을 불러와 고치고 저장해요. CodePet 채팅에도 그대로 적용돼요.</p>
+          </header>
+
+          <section class="setting-section" aria-labelledby="instructions-list-title">
+            <div class="section-title-row">
+              <h2 id="instructions-list-title">전역 지침 파일</h2>
+              <button class="text-button" id="refresh-instructions" type="button">다시 불러오기</button>
+            </div>
+            <div class="instruction-list" id="instruction-list"></div>
           </section>
         </section>
       </main>
