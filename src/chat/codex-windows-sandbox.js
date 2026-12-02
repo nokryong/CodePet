@@ -54,24 +54,25 @@ class CodexWindowsSandboxState {
     this.cache = new Map();
   }
 
-  async verify(home, record, cwd, profile, env) {
+  async verify(home, record, cwd, profile, env, { force = false, timeoutMs = 120000 } = {}) {
     const stamp = name => fs.statSync(path.join(home, name), { throwIfNoEntry: false })?.mtimeMs || 0;
     const key = JSON.stringify([home, record.commandPath, record.version, cwd, profile,
       env.CODEX_WINDOWS_REGISTERED_CORE, env.CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY,
       stamp("config.toml"), stamp("requirements.toml"), ...STATE_FILES.map(stamp)]);
     const now = Date.now();
     for (const [id, expires] of this.nativeReady) if (expires <= now) this.nativeReady.delete(id);
-    if (this.nativeReady.has(key)) return;
+    if (!force && this.nativeReady.has(key)) return;
     if (this.starting.has(key)) return this.starting.get(key);
     const run = this.bootstrap({ commandPath: record.commandPath, needsShell: record.needsShell,
       argv: ["sandbox", "--include-managed-config", "--permission-profile", profile, "--", "cmd.exe", "/d", "/c", "echo", "CODEPET_SANDBOX_READY"],
-      cwd, env: { ...env, CODEX_HOME: home }, prompt: "", provider: "codex", timeoutMs: 120000 });
+      cwd, env: { ...env, CODEX_HOME: home }, prompt: "", provider: "codex", timeoutMs });
     const check = run.promise.then(result => {
       if (result.ok && result.text?.trim() === "CODEPET_SANDBOX_READY") {
         this.nativeReady.set(key, Date.now() + 60_000);
         return;
       }
-      const detail = result.error || "샌드박스에서 확인 명령을 실행하지 못했습니다.";
+      const detail = result.error || result.diagnostics?.stderrTail || result.diagnostics?.lastError
+        || "샌드박스에서 확인 명령을 실행하지 못했습니다.";
       if (/app runtime provisioning service is unavailable|protected Core registration/i.test(detail)) {
         throw new Error("Codex가 Windows 샌드박스 서비스에 연결하지 못했습니다. 이 계정의 Codex 샌드박스 설정을 확인해 주세요. " + detail);
       }

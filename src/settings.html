@@ -573,6 +573,19 @@
               </div>
 
               <div class="settings-row">
+                <label for="emoticon-pack" class="row-copy">
+                  <strong>채팅 이모티콘 팩</strong>
+                </label>
+                <div class="row-control artwork-control">
+                  <span id="emoticon-pack-preview" class="artwork-preview" aria-hidden="true"></span>
+                  <select id="emoticon-pack" class="compact-select">
+                    <option value="new">새 이모티콘 (기본)</option>
+                    <option value="classic">기존 이모티콘</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="settings-row">
                 <div class="row-copy">
                   <strong>활동 말풍선</strong>
                   <small>에이전트 작업 중 펫 위에 띄울 말풍선 표시 수준</small>
@@ -681,6 +694,20 @@
           <fieldset class="setting-section">
             <legend>로컬 모델</legend>
             <p class="section-help">Ollama·LM Studio 등에서 실행 중인 모델을 등록한 뒤, 채팅방의 에이전트 추가에서 불러오세요. 로컬 모델은 대화 전용입니다.</p>
+            <div class="settings-row">
+              <label for="local-character" class="row-copy">
+                <strong>로컬 모델 기본 캐릭터</strong>
+                <small>채팅 프로필과 이모티콘에 사용할 캐릭터를 고르세요</small>
+              </label>
+              <div class="row-control artwork-control">
+                <img id="local-character-preview" class="character-preview" alt="" />
+                <select id="local-character" class="compact-select">
+                  <option value="codex">GPT</option>
+                  <option value="claude">Claude</option>
+                  <option value="agy">Gemini</option>
+                </select>
+              </div>
+            </div>
             <ul id="local-model-list" class="local-model-list"></ul>
             <form id="local-model-form" class="local-model-form">
               <label>서버 주소<input name="baseUrl" type="url" value="http://localhost:11434/v1" placeholder="http://localhost:1234/v1" required /></label>
@@ -797,6 +824,7 @@
     </div>
 
     <script src="./chat-model-labels.js"></script>
+    <script src="./chat-artwork.js"></script>
     <script src="./appearance-settings.js"></script>
     <script src="./settings.js"></script>
   </body>

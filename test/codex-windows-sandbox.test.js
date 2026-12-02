@@ -66,6 +66,34 @@ test("non-Windows hosts skip sandbox synchronization", async () => {
   await state.ensure("missing", "missing", null, null);
 });
 
+test("manual diagnostics rerun a cached check and bound subprocess time", async t => {
+  const f = fixture(t);
+  const calls = [];
+  const state = new CodexWindowsSandboxState({ platform: "win32", bootstrap: input => {
+    calls.push(input);
+    return { promise: Promise.resolve({ ok: true, text: "CODEPET_SANDBOX_READY" }) };
+  } });
+  const args = [f.home, { commandPath: "codex" }, "workspace", ":workspace", {}];
+  await state.verify(...args);
+  await state.verify(...args);
+  assert.equal(calls.length, 1);
+  await state.verify(...args, { force: true, timeoutMs: 15000 });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].timeoutMs, 15000);
+  assert.deepEqual(calls[1].argv, ["sandbox", "--include-managed-config", "--permission-profile", ":workspace", "--", "cmd.exe", "/d", "/c", "echo", "CODEPET_SANDBOX_READY"]);
+});
+
+test("shell diagnostics retain the actual Windows service failure reported on stderr", async t => {
+  const f = fixture(t);
+  const state = new CodexWindowsSandboxState({ platform: "win32", bootstrap: () => ({
+    promise: Promise.resolve({ ok: false, diagnostics: {
+      stderrTail: "windows sandbox failed: app runtime provisioning service is unavailable; refusing helper fallback",
+    } }),
+  }) });
+  await assert.rejects(state.verify(f.home, { commandPath: "codex" }, "workspace", ":read-only", {}),
+    /서비스에 연결하지 못했습니다.*app runtime provisioning service is unavailable/);
+});
+
 test("a working native sandbox without legacy machine credentials needs no state copying", async t => {
   const f = fixture(t); let calls = 0;
   const state = new CodexWindowsSandboxState({ platform: "win32", run: () => { throw new Error("must not copy"); }, bootstrap: () => {

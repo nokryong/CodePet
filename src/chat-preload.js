@@ -52,8 +52,10 @@ function subscribe(channel, handler) {
 
 contextBridge.exposeInMainWorld("chatApi", {
   state: (input) => ipcRenderer.invoke(INVOKE.STATE, input),
+  invocations: (input) => ipcRenderer.invoke("chat:invocations", input),
   messagesHistory: (sessionId, before) => ipcRenderer.invoke(INVOKE.MESSAGES_HISTORY, { sessionId, before }),
   providersRefresh: () => ipcRenderer.invoke(INVOKE.PROVIDERS_REFRESH),
+  diagnosticProbe: (sessionId, agentId) => ipcRenderer.invoke("chat:diagnostics:probe", { sessionId, agentId }),
   openExternal: (url) => ipcRenderer.invoke(INVOKE.OPEN_EXTERNAL, { url }),
   openLocalLink: (path) => ipcRenderer.invoke(INVOKE.LOCAL_LINK_OPEN, { path }),
   showLocalLinkMenu: (path) => ipcRenderer.invoke(INVOKE.LOCAL_LINK_MENU, { path }),

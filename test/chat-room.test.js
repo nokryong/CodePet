@@ -92,6 +92,25 @@ test("회사 모드는 캐릭터 말투와 이모티콘을 요청하거나 저�
   assert.equal(room.messages.at(-1).text, "검토 완료");
 });
 
+test("로컬 모델은 대화 신원을 유지하고 설정한 캐릭터의 이모티콘을 사용한다", async () => {
+  const agent = { id: "local-2", providerId: "local", name: "작은 모델", aliases: ["local-2"], available: true, enabled: true };
+  const calls = [];
+  let selected;
+  const response = { ok: true, text: "확인했어요. [[CODEPET_EMOTE:검토완료]]" };
+  const room = new ChatRoom({ agents: [agent], getLocalCharacter: () => selected,
+    runAgent: fakeRunner({ "local-2": [response, response, response] }, calls) });
+  for (const [character, folder] of [[undefined, "gpt"], ["claude", "claude"], ["agy", "gemini"]]) {
+    selected = character;
+    room.sendUserMessage("@local-2 확인해");
+    await settle(room);
+    assert.match(calls.at(-1).prompt, /CODEPET_EMOTE/);
+    const answer = room.messages.at(-1);
+    assert.equal(answer.author, "local-2");
+    assert.equal(answer.agentMeta.providerId, "local");
+    assert.equal(answer.contentParts.at(-1).folder, folder);
+  }
+});
+
 test("멘션된 에이전트만 응답한다", async () => {
   const calls = [];
   const room = new ChatRoom({

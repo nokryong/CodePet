@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const manifest = require("../src/chat-icon/emoticons/manifest.json");
+const artwork = require("../src/chat-artwork");
 const chatCss = fs.readFileSync(path.join(__dirname, "..", "src", "chat.css"), "utf8");
 const {
   EMOTICON_KEYS,
@@ -55,6 +56,33 @@ test("캐릭터별로 사용 가능한 이모티콘을 정사각형 RGBA PNG로 
       assert.equal(png[25], 6, `${folder}/${file}은 RGBA PNG가 아닙니다.`);
     }
   }
+});
+
+test("새 팩과 기존 팩의 모든 캐릭터 그림과 이전 대화의 공용 그림을 찾는다", () => {
+  for (const character of ["codex", "claude", "agy"]) {
+    const folder = artwork.emoticonFolder(character);
+    let replacements = 0;
+    for (const file of Object.values(manifest)) {
+      const url = artwork.emoticonUrl(folder, file);
+      const classic = artwork.emoticonUrl(folder, file, "classic");
+      for (const source of [url, classic]) {
+        assert.ok(fs.existsSync(path.join(__dirname, "../src", decodeURIComponent(source))), source);
+      }
+      if (url === classic) continue;
+      replacements++;
+      const bytes = fs.readFileSync(path.join(__dirname, "../src", decodeURIComponent(url)));
+      assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+      assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
+    }
+    assert.equal(replacements, 7);
+    assert.equal(artwork.characterFor("local", character), character);
+  }
+  assert.equal(artwork.characterFor("local", "grok"), "codex");
+  assert.equal(artwork.characterFor("agy", "claude"), "agy");
+  assert.equal(artwork.emoticonUrl("default", "25-reviewed.png"), "./chat-icon/emoticons/default/25-reviewed.png");
+  assert.equal(artwork.emoticonUrl("grok", "검토완료.png"), artwork.emoticonUrl("grok", "검토완료.png", "classic"));
+  assert.equal(artwork.emoticonUrl("../gpt", "검토완료.png"), null);
+  assert.equal(artwork.emoticonUrl("gpt", "../주인님.png"), null);
 });
 
 test("투명 이모티콘은 흰 사각 배경 없이 contain으로 표시한다", () => {

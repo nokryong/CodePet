@@ -73,6 +73,7 @@ const {
 const { updateChatPetKeys, chatPetSprites } = require("./chat/chat-pets");
 const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
 const { changeLocalModels } = require("./chat/local-models");
+const { localCharacter } = require("./chat-artwork");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { createLiveFeature } = require("./live/live-feature");
 const { buildWindowsCodexLaunchScript } = require("./codex-desktop-launch");
@@ -3419,6 +3420,8 @@ function registerIpcHandlers() {
 
     const previousSettings = readSettings();
     if (["new", "classic"].includes(next.liveCharacter)) patch.liveCharacter = next.liveCharacter;
+    if (["new", "classic"].includes(next.emoticonPack)) patch.emoticonPack = next.emoticonPack;
+    if (["codex", "claude", "agy"].includes(next.localCharacter)) patch.localCharacter = next.localCharacter;
     if (typeof next.workMode === "boolean") {
       patch.workMode = next.workMode;
       if (next.workMode && !previousSettings.workMode) {
@@ -3666,6 +3669,8 @@ function getAppearancePayload() {
   return {
     ...normalizeThemeSettings(settings),
     liveCharacter: settings.liveCharacter === "classic" ? "classic" : "new",
+    emoticonPack: settings.emoticonPack === "classic" ? "classic" : "new",
+    localCharacter: localCharacter(settings.localCharacter),
     workMode: Boolean(settings.workMode),
     fontFamily: settings.fontFamily || "",
     fontSize: normalizeFontSize(settings.fontSize),

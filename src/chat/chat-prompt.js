@@ -46,6 +46,7 @@ function permissionRule(permissionMode) {
 function groupInstructions({
   agent,
   agents,
+  characterId = agent.providerId || agent.id,
   permissionMode = "chat",
   workMode = false,
   discussion = null,
@@ -92,7 +93,7 @@ function groupInstructions({
   lines.push("- 채팅에 어울리게 간결히 답하세요.");
   lines.push("- 표는 마크다운 표로 쓰세요. 그래프·도식·조작 가능한 예시가 설명에 실제로 도움이 될 때만 ```widget 코드 블록에 HTML·CSS·JS를 한 파일로 넣으세요. CodePet이 네트워크가 막힌 샌드박스에서 바로 실행하므로 외부 라이브러리와 요청 없이 SVG나 canvas로 직접 그리고, 첫 줄에 <!-- title: 제목 -->을 넣으세요.");
   lines.push("- 대화에서 쓰인 언어로 답하세요.");
-  if (!workMode) lines.push(...emoticonPromptRules(agent.providerId || agent.id));
+  if (!workMode) lines.push(...emoticonPromptRules(characterId));
   if (broadcast?.parallel) {
     lines.push("- 같은 사용자 메시지를 다른 참가자들도 동시에 받았습니다. 다른 답변을 기다리지 말고 독립적으로 작업하고 답하세요.");
   } else if (broadcast && broadcast.position > 1) {

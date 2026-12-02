@@ -518,6 +518,16 @@ input:disabled {
   flex-wrap: wrap;
 }
 
+.artwork-control,
+.artwork-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.artwork-preview { gap: 3px; }
+.artwork-preview img,
+.character-preview { width: 32px; height: 32px; object-fit: contain; }
+
 .compact-select {
   width: auto;
   min-width: 132px;

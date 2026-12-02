@@ -3779,9 +3779,14 @@ button.sidebar-usage-note:hover {
 
 .doctor-item-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-size: 13px;
+}
+
+.doctor-item-title strong {
+  overflow-wrap: anywhere;
 }
 
 .doctor-badge {
@@ -3799,6 +3804,8 @@ button.sidebar-usage-note:hover {
 
 .doctor-item-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: flex-end;
 }
 
@@ -4257,6 +4264,34 @@ button.sidebar-usage-note:hover {
   font-family: var(--font-mono);
   font-size: var(--code-font-size, 12px);
 }
+
+.message-invocation {
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  text-align: left;
+}
+
+button.message-invocation { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.message.is-invocation-target .bubble { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.popover.invocation-popover {
+  width: min(540px, calc(100vw - 24px));
+  max-height: min(640px, calc(100vh - 32px));
+  overflow-y: auto;
+}
+
+.invocation-popover h3 { margin: 0 0 8px; }
+.invocation-popover p { color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+.invocation-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.invocation-filters select { min-width: 0; max-width: 100%; flex: 1 1 135px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.invocation-list { list-style: none; padding: 0; margin: 0 0 12px; }
+.invocation-list li { display: flex; flex-direction: column; gap: 5px; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.invocation-list li > span { font-size: 11px; color: var(--ink-soft); }
+.invocation-list li > button { align-self: flex-start; padding: 4px 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
+.invocation-list li > button:disabled { color: var(--ink-soft); cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
   *,
