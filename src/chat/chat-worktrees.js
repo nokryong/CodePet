@@ -32,10 +32,10 @@ async function worktreeAvailability(workspace) {
   }
 }
 
-async function createThreadWorktree(home, sessionId, workspace) {
+async function createThreadWorktree(home, sessionId, workspace, availability) {
   const canonicalHome = await canonicalPath(home);
   const target = targetFor(canonicalHome, sessionId);
-  const { canCreate, root, head } = await worktreeAvailability(workspace);
+  const { canCreate, root, head } = availability ?? await worktreeAvailability(workspace);
   if (!canCreate) throw new Error("첫 커밋이 있는 Git 프로젝트에서 Worktree를 만들 수 있습니다.");
   const parent = path.dirname(target.path);
   await fs.mkdir(parent, { recursive: true });

@@ -1273,6 +1273,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
         renderProgress(result?.update);
         let statusText = result?.status === "available" ? `새 버전 ${result.latestVersion}을 사용할 수 있습니다.`
           : result?.status === "up-to-date" ? "최신 버전입니다."
+            : result?.status === "manual-only" ? "자동 업데이트 확인이 꺼져 있습니다."
             : "업데이트를 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.";
         if (result?.retryAfterMs) statusText += ` ${Math.ceil(result.retryAfterMs / 1000)}초 후 다시 확인할 수 있습니다.`;
         syncFeedback(statusText);

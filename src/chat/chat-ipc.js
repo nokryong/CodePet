@@ -38,6 +38,7 @@ const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
 const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
+const { normalizeGeneralSettings } = require("../appearance-settings");
 const { createLocalLinkActions } = require("./chat-local-links");
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
@@ -807,9 +808,13 @@ function createChatFeature(options) {
     if (workspaceJobs.has(sessionId)) throw new Error("작업 폴더에 변경을 반영하는 중입니다. 잠시 후 다시 시도해 주세요.");
   }
 
-  function requireEmptyThread(sessionId) {
+  function isEmptyThread(sessionId) {
     const queue = rooms.get(sessionId)?.turnState();
-    if (queue?.current || queue?.queue.length || queue?.deferred.length || store.readMessagesPage(sessionId, { limit: 1 }).messages.length) {
+    return !(queue?.current || queue?.queue.length || queue?.deferred.length || store.readMessagesPage(sessionId, { limit: 1 }).messages.length);
+  }
+
+  function requireEmptyThread(sessionId) {
+    if (!isEmptyThread(sessionId)) {
       throw new Error("메시지를 보내기 전 빈 스레드에서만 작업 환경을 바꿀 수 있습니다.");
     }
   }
@@ -820,6 +825,51 @@ function createChatFeature(options) {
     grokDockerRuntime.discardSessionChanges(sessionId);
     refreshRoomAgents(sessionId);
     return { meta: publicMeta(meta), ...sessionsPayload() };
+  }
+
+  function generalSettings() {
+    return normalizeGeneralSettings(options.getGeneralSettings?.());
+  }
+
+  function requireProject(projectId) {
+    const project = store.listProjects().find(({ id }) => id === projectId);
+    if (!project) throw new Error("프로젝트를 찾을 수 없습니다.");
+    return project;
+  }
+
+  async function useProjectWorktree(sessionId, project, patch = {}, availability) {
+    const worktree = await createThreadWorktree(store.root, sessionId, project.path, availability);
+    try {
+      requireProject(project.id);
+      return updateThreadWorkspace(sessionId, { ...patch, worktree, workspace: worktree.path });
+    } catch (error) {
+      if (!store.readMeta(sessionId)?.worktree) await removeThreadWorktree(store.root, sessionId, worktree);
+      throw error;
+    }
+  }
+
+  async function setInitialProjectWorkspace(sessionId, projectId) {
+    const defaults = generalSettings();
+    const patch = { projectId, workspace: null, permissionMode: projectId ? defaults.defaultPermissionMode : "chat" };
+    if (!projectId || defaults.defaultWorkspaceMode === "local") return updateThreadWorkspace(sessionId, patch);
+    const project = requireProject(projectId);
+    workspaceJobs.add(sessionId);
+    try {
+      const availability = await worktreeAvailability(project.path);
+      requireProject(projectId);
+      if (!availability.isRepo) return updateThreadWorkspace(sessionId, patch);
+      try {
+        return await useProjectWorktree(sessionId, project, patch, availability);
+      } catch (error) {
+        requireProject(projectId);
+        return {
+          ...updateThreadWorkspace(sessionId, { ...patch, permissionMode: "chat" }),
+          worktreeNotice: `기본 Worktree를 준비하지 못해 대화만 모드로 열었습니다. ${error.message}`,
+        };
+      }
+    } finally {
+      workspaceJobs.delete(sessionId);
+    }
   }
 
   function requireIndependentWorkspace(sessionId) {
@@ -1044,9 +1094,13 @@ function createChatFeature(options) {
         const targetProject = inheritProject === true ? (activeId && store.readMeta(activeId)?.projectId) || null : projectId;
         if (targetProject != null) store.updateProject(targetProject, { collapsed: false });
         const meta = store.createSession({ projectId: targetProject });
+        const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject) : null;
         setActiveSessionId(meta.id);
         refreshProvidersInBackground();
-        return { ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id) };
+        return {
+          ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id),
+          worktreeNotice: initial?.worktreeNotice,
+        };
       })
     );
 
@@ -1078,6 +1132,7 @@ function createChatFeature(options) {
       requireEmptyThread(sessionId);
       if (meta.worktree) throw new Error("작업 환경을 로컬로 바꾼 뒤 프로젝트를 선택해 주세요.");
       if (projectId !== null) store.updateProject(projectId, { collapsed: false });
+      if (projectId && !meta.workspace) return setInitialProjectWorkspace(sessionId, projectId);
       return updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" });
     }));
 
@@ -1110,13 +1165,7 @@ function createChatFeature(options) {
         }
         const project = store.listProjects().find(({ id }) => id === meta.projectId);
         if (!project) throw new Error("Git 프로젝트를 먼저 선택해 주세요.");
-        const worktree = await createThreadWorktree(store.root, sessionId, project.path);
-        try {
-          return updateThreadWorkspace(sessionId, { worktree, workspace: worktree.path });
-        } catch (error) {
-          if (!store.readMeta(sessionId)?.worktree) await removeThreadWorktree(store.root, sessionId, worktree);
-          throw error;
-        }
+        return await useProjectWorktree(sessionId, project);
       } finally {
         workspaceJobs.delete(sessionId);
       }
@@ -1351,11 +1400,11 @@ function createChatFeature(options) {
         const workspace = await chooseWorkspaceFolder("세션 워크스페이스 선택");
         if (!workspace) return { canceled: true };
         requireIndependentWorkspace(sessionId);
-        if (workspaceTools?.sessionId === sessionId && workspaceTools.workspace !== workspace) closeWorkspaceTools();
-        grokDockerRuntime.discardSessionChanges(sessionId);
-        store.updateMeta(sessionId, { workspace });
-        refreshRoomAgents(sessionId);
-        return { meta: publicMeta(store.readMeta(sessionId)), ...sessionsPayload() };
+        const firstWorkspace = !store.readMeta(sessionId).workspace && isEmptyThread(sessionId);
+        return updateThreadWorkspace(sessionId, {
+          workspace,
+          ...(firstWorkspace ? { permissionMode: generalSettings().defaultPermissionMode } : {}),
+        });
       })
     );
 
@@ -1581,8 +1630,9 @@ function createChatFeature(options) {
         else chatWindow.maximize();
       }
     });
-    ipcMain.on("chat:close", () => {
-      if (chatWindow && !chatWindow.isDestroyed()) chatWindow.close();
+    ipcMain.on("chat:close", (event) => {
+      const win = getWindow();
+      if (win && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame) win.close();
     });
   }
 
@@ -1668,6 +1718,7 @@ function createChatFeature(options) {
     });
     chatWindow.on("hide", closeWorkspaceTools);
     chatWindow.on("minimize", closeWorkspaceTools);
+    chatWindow.on("close", (event) => options.onWindowClose?.(event, chatWindow));
     chatWindow.webContents.on?.("render-process-gone", closeWorkspaceTools);
     chatWindow.webContents.on?.("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
       if (isMainFrame && !isSameDocument) closeWorkspaceTools();

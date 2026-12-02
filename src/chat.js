@@ -3267,6 +3267,9 @@ composerInput.addEventListener("input", () => {
 composerInput.addEventListener("click", updateMentionPopup);
 
 composerInput.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  const ctrlEnter = currentAppearance?.sendKey === "ctrl-enter";
+  const enterToSend = event.key === "Enter" && event.ctrlKey === ctrlEnter && !event.shiftKey && !event.altKey && !event.metaKey;
   if (mentionState && !mentionPopup.hidden) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -3278,7 +3281,7 @@ composerInput.addEventListener("keydown", (event) => {
       moveMentionSelection(-1);
       return;
     }
-    if (event.key === "Tab" || event.key === "Enter") {
+    if (event.key === "Tab" || (event.key === "Enter" && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey)) {
       event.preventDefault();
       acceptMention(mentionState.index);
       return;
@@ -3289,7 +3292,7 @@ composerInput.addEventListener("keydown", (event) => {
       return;
     }
   }
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+  if (enterToSend) {
     event.preventDefault();
     sendCurrentMessage();
   }
@@ -3331,7 +3334,10 @@ async function createThread(projectId, button, inheritProject = false) {
   button.disabled = true;
   try {
     const result = await call(window.chatApi.sessionsCreate(projectId, inheritProject));
-    if (result) applyFullState(result);
+    if (result) {
+      applyFullState(result);
+      if (result.worktreeNotice) flashNotice(result.worktreeNotice, true);
+    }
   } finally {
     creatingThread = false;
     button.disabled = storeReadOnly;
@@ -3369,6 +3375,7 @@ emptyThreadProject?.addEventListener("change", async () => {
       sessionMeta = result.meta;
       applyProjectState(result);
       renderHeader();
+      if (result.worktreeNotice) flashNotice(result.worktreeNotice, true);
     }
   } finally {
     changingProject = false;
