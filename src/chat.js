@@ -2159,6 +2159,152 @@ function renderInlineTokens(container, tokens) {
   }
 }
 
+// Interactive widgets: ```widget blocks run as self-contained HTML in a sandboxed,
+// network-less iframe (opaque origin, no preload). They load only when scrolled into view.
+const WIDGET_LANGS = new Set(["widget", "html-widget", "codepet-widget"]);
+const WIDGET_MAX_LIVE = 8;
+const WIDGET_MAX_BYTES = 200 * 1024;
+let liveWidgets = 0;
+const widgetObserver = typeof IntersectionObserver === "function"
+  ? new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      widgetObserver.unobserve(entry.target);
+      entry.target.codepetStart?.();
+    }
+  }, { rootMargin: "300px 0px" })
+  : null;
+
+function widgetTitle(code) {
+  const comment = /^\s*<!--\s*title:\s*([^\n]{1,80}?)\s*-->/i.exec(code)?.[1];
+  const tag = /<title>([^<]{1,80})<\/title>/i.exec(code)?.[1];
+  return (comment || tag || "인터랙티브 위젯").trim();
+}
+
+function widgetDocument(code) {
+  const style = getComputedStyle(document.documentElement);
+  const token = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
+  const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:";
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<style>:root{color-scheme:light;--ink:${token("--ink", "#171717")};--muted:${token("--muted", "#6b6b6b")};--page:${token("--page", "#fff")};--surface:${token("--surface", "#fff")};--fill:${token("--fill", "#f1f1f0")};--line:${token("--line", "#efefee")};--accent:${token("--accent", "#171717")}}
+html,body{margin:0;background:transparent;color:var(--ink);font:13px/1.5 ${token("--font-body", "system-ui, sans-serif")}}body{padding:14px 16px}</style>
+<script>(()=>{const post=()=>parent.postMessage({type:"codepet-widget-size",height:Math.ceil(document.documentElement.scrollHeight)},"*");addEventListener("load",post);new ResizeObserver(post).observe(document.documentElement);})();</script>
+</head><body>${code}</body></html>`;
+}
+
+window.addEventListener("message", (event) => {
+  if (event.data?.type !== "codepet-widget-size") return;
+  for (const frame of document.querySelectorAll("iframe.chat-widget-frame")) {
+    if (frame.contentWindow !== event.source) continue;
+    const height = Math.max(60, Math.min(1200, Number(event.data.height) || 0));
+    frame.style.height = `${height}px`;
+    return;
+  }
+});
+
+function renderWidgetBlock(container, block) {
+  const card = document.createElement("div");
+  card.className = "chat-widget";
+  const bar = document.createElement("div");
+  bar.className = "chat-widget-bar";
+  const title = document.createElement("strong");
+  title.className = "chat-widget-title";
+  title.textContent = widgetTitle(block.code);
+  const badge = document.createElement("span");
+  badge.className = "chat-widget-badge";
+  badge.textContent = "실시간 렌더링";
+  const codeToggle = document.createElement("button");
+  codeToggle.type = "button";
+  codeToggle.className = "chat-widget-action";
+  codeToggle.textContent = "코드";
+  const rerun = document.createElement("button");
+  rerun.type = "button";
+  rerun.className = "chat-widget-action";
+  rerun.textContent = "다시 실행";
+  bar.append(title, badge, codeToggle, rerun);
+  const stage = document.createElement("div");
+  stage.className = "chat-widget-stage";
+  const pre = document.createElement("pre");
+  pre.className = "chat-widget-code";
+  pre.hidden = true;
+  const code = document.createElement("code");
+  code.textContent = block.code;
+  pre.append(code);
+  card.append(bar, stage, pre);
+  container.append(card);
+
+  let frame = null;
+  const start = (force = false) => {
+    if (frame) return;
+    if (new Blob([block.code]).size > WIDGET_MAX_BYTES) {
+      stage.textContent = "위젯 코드가 너무 커서 실행하지 않았어요. 코드 보기에서 확인할 수 있어요.";
+      stage.classList.add("is-note");
+      return;
+    }
+    if (liveWidgets >= WIDGET_MAX_LIVE && !force) {
+      // Many widgets in one view stay idle until asked, to keep memory flat.
+      const run = document.createElement("button");
+      run.type = "button";
+      run.className = "chat-widget-run";
+      run.textContent = "위젯 실행";
+      run.addEventListener("click", () => start(true), { once: true });
+      stage.replaceChildren(run);
+      return;
+    }
+    liveWidgets += 1;
+    frame = document.createElement("iframe");
+    frame.className = "chat-widget-frame";
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    frame.setAttribute("title", title.textContent);
+    frame.loading = "lazy";
+    frame.srcdoc = widgetDocument(block.code);
+    stage.replaceChildren(frame);
+  };
+  card.codepetStart = start;
+  codeToggle.addEventListener("click", () => {
+    pre.hidden = !pre.hidden;
+    codeToggle.textContent = pre.hidden ? "코드" : "코드 숨기기";
+  });
+  rerun.addEventListener("click", () => {
+    if (!frame) return start(true);
+    frame.srcdoc = widgetDocument(block.code);
+  });
+  if (widgetObserver) widgetObserver.observe(card);
+  else start();
+}
+
+function renderTableBlock(container, block) {
+  const wrap = document.createElement("div");
+  wrap.className = "md-table-wrap";
+  const table = document.createElement("table");
+  table.className = "md-table";
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  block.header.forEach((tokens, column) => {
+    const cell = document.createElement("th");
+    if (block.align[column]) cell.style.textAlign = block.align[column];
+    renderInlineTokens(cell, tokens);
+    headRow.append(cell);
+  });
+  head.append(headRow);
+  const body = document.createElement("tbody");
+  for (const row of block.rows) {
+    const tr = document.createElement("tr");
+    row.forEach((tokens, column) => {
+      const cell = document.createElement("td");
+      if (block.align[column]) cell.style.textAlign = block.align[column];
+      renderInlineTokens(cell, tokens);
+      tr.append(cell);
+    });
+    body.append(tr);
+  }
+  table.append(head, body);
+  wrap.append(table);
+  container.append(wrap);
+}
+
 function renderRichText(container, text) {
   const blocks = chatMarkdown.tokenizeBlocks(text);
   if (blocks.length === 0) {
@@ -2166,7 +2312,11 @@ function renderRichText(container, text) {
     return;
   }
   for (const block of blocks) {
-    if (block.type === "fence") {
+    if (block.type === "fence" && WIDGET_LANGS.has(String(block.lang || "").toLowerCase()) && block.code.trim()) {
+      renderWidgetBlock(container, block);
+    } else if (block.type === "table") {
+      renderTableBlock(container, block);
+    } else if (block.type === "fence") {
       const wrap = document.createElement("div");
       wrap.className = "code-block";
       const bar = document.createElement("div");

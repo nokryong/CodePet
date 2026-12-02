@@ -190,3 +190,17 @@ test("빈 입력은 빈 블록 배열", () => {
   assert.deepEqual(tokenizeBlocks(""), []);
   assert.deepEqual(tokenizeInline(""), []);
 });
+
+test("GFM tables parse alignment, escaped pipes and pipes inside inline code", () => {
+  const backslash = String.fromCharCode(92);
+  const blocks = tokenizeBlocks(["앞", "| 이름 | 값 |", "|:--|--:|", "| a | `x|y` |", `| b ${backslash}| c | 2 |`, "뒤"].join("\n"));
+  assert.deepEqual(blocks.map((block) => block.type), ["paragraph", "table", "paragraph"]);
+  const table = blocks[1];
+  assert.deepEqual(table.align, ["left", "right"]);
+  assert.deepEqual(table.rows[0][1], [{ type: "code", text: "x|y" }]);
+  assert.deepEqual(table.rows[1][0], [{ type: "text", text: "b | c" }]);
+});
+
+test("a pipe line without a divider row stays a paragraph", () => {
+  assert.deepEqual(tokenizeBlocks("a | b\nc | d").map((block) => block.type), ["paragraph"]);
+});
