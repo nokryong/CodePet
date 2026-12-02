@@ -85,6 +85,17 @@ test("새 팩과 기존 팩의 모든 캐릭터 그림과 이전 대화의 공�
   assert.equal(artwork.emoticonUrl("gpt", "../주인님.png"), null);
 });
 
+test("새 팩의 프로필은 새 캐릭터 얼굴을 사용하고 기존 팩은 이전 프로필을 유지한다", () => {
+  for (const [character, folder] of [["codex", "gpt"], ["claude", "claude"], ["agy", "gemini"]]) {
+    const avatar = artwork.avatarArtwork(character);
+    assert.equal(avatar.src, artwork.emoticonUrl(folder, manifest["검토완료"]));
+    assert.match(avatar.crop, /^inset\(/);
+    assert.deepEqual(artwork.avatarArtwork(character, "classic"), { src: `./chat-assets/${folder}.png`, crop: "" });
+  }
+  assert.deepEqual(artwork.avatarArtwork("grok"), { src: "./chat-assets/grok.png", crop: "" });
+  assert.equal(artwork.avatarArtwork("unknown"), null);
+});
+
 test("투명 이모티콘은 흰 사각 배경 없이 contain으로 표시한다", () => {
   const rule = chatCss.match(/\.message-emoticon\s*\{[^}]+\}/s)?.[0] || "";
   assert.match(rule, /object-fit:\s*contain/);

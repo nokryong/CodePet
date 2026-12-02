@@ -521,7 +521,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
     });
     $("#emoticon-pack-preview").replaceChildren(...previews);
     const character = artwork.localCharacter($("#local-character").value);
-    $("#local-character-preview").src = `./chat-assets/${artwork.emoticonFolder(character)}.png`;
+    const avatar = artwork.avatarArtwork(character, pack);
+    const preview = $("#local-character-preview");
+    preview.src = avatar.src;
+    preview.style.objectViewBox = avatar.crop;
   }
 
   function renderGeneral({ resetAppearance = false } = {}) {
