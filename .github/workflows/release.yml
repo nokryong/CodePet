@@ -2,6 +2,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Build and smoke-test native packages without publishing
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -31,9 +36,14 @@ jobs:
       - id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERIFY_ONLY: ${{ inputs.verify_only == true }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "${VERIFY_ONLY:-false}" == true ]]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           tag="v$(node -p 'require("./package.json").version')"
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$tag" ]]; then
             echo "Tag and package version do not match" >&2
@@ -61,7 +71,7 @@ jobs:
 
   build:
     needs: metadata
-    if: needs.metadata.outputs.publish == 'true'
+    if: inputs.verify_only == true || needs.metadata.outputs.publish == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -108,6 +118,7 @@ jobs:
           if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
             exit "$status"
           fi
+          xvfb-run -a node scripts/smoke-package.js artifacts/linux-unpacked/code-pet
       - name: Remove the Linux smoke-test package
         if: always() && runner.os == 'Linux'
         run: node scripts/build-artifacts.js --clean-linux
@@ -150,6 +161,7 @@ jobs:
           printf 'AppImage update information: %s\n' "$update_info"
           test "$update_info" = 'gh-releases-zsync|nokryong|CodePet|latest|CodePet-*-x86_64.AppImage.zsync'
       - name: Preserve the native package
+        if: inputs.verify_only != true
         uses: actions/upload-artifact@v4
         with:
           name: CodePet-native-${{ runner.os }}-${{ github.sha }}
