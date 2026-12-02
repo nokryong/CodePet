@@ -22,7 +22,7 @@ async function fixture() {
   }
   const elements = new Map(), host = new Element(), peers = [], textGate = deferred();
   const get = id => { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); };
-  let trackStops = 0, peerCloses = 0, onEvent;
+  let trackStops = 0, peerCloses = 0, onEvent, onAppearance;
   const track = { stop() { trackStops++; }, addEventListener() {} }, stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const audioNode = () => ({ connect() {}, gain: {}, fftSize: 256, getByteTimeDomainData: data => data.fill(128) });
   let historyLists = 0, key = 0;
@@ -32,7 +32,7 @@ async function fixture() {
     historySelect: async () => ({ ok: true, data: { cwd: '/other', messages: [{ role: 'assistant', text: 'Other conversation content' }] } }),
     start: async () => ({ ok: true, data: { threadId: 'fixture-thread' } }),
     stop: async () => ({ ok: true }), text: () => textGate.promise,
-    onEvent(handler) { onEvent = handler; }, onAppearance() {}, onMaximized() {},
+    onEvent(handler) { onEvent = handler; }, onAppearance(handler) { onAppearance = handler; }, onMaximized() {},
   };
   class Peer {
     constructor() { this.iceGatheringState = 'complete'; peers.push(this); }
@@ -61,13 +61,26 @@ async function fixture() {
     assert.equal(get('message').disabled, false);
   };
   await start();
-  return { get, start, textGate, liveApi, emit: event => onEvent(event),
+  return { get, start, textGate, liveApi, host, appearance: data => onAppearance(data), emit: event => onEvent(event),
     mediaCleanup: () => ({ trackStops, peerCloses }), historyLists: () => historyLists,
     send: text => { get('message').value = text; return get('message-form').dispatch('submit'); },
     selectOther: async () => { get('history-list').children[0].children[0].dispatch('click'); await tick(); },
     messages: () => get('history-messages').children.map(child => child.dataset.text),
   };
 }
+
+test('Live changes character during a call and restores the choice after office mode', async () => {
+  const f = await fixture();
+  assert.equal(f.host.dataset.character, 'new');
+  f.appearance({ liveCharacter: 'classic', workMode: true });
+  assert.equal(f.host.dataset.mode, 'office');
+  f.appearance({ liveCharacter: 'classic', workMode: false });
+  assert.equal(f.host.dataset.mode, 'character');
+  assert.equal(f.host.dataset.character, 'classic');
+  f.appearance({ liveCharacter: 'new' });
+  assert.equal(f.host.dataset.character, 'new');
+  assert.deepEqual(f.mediaCleanup(), { trackStops: 0, peerCloses: 0 });
+});
 
 test('late text success cannot append to another conversation or clear its input', async () => {
   const f = await fixture(), sending = f.send('same text');

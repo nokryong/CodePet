@@ -115,7 +115,7 @@ Linux AGY account storage requires Secret Service and `secret-tool` (`libsecret-
 
 ## Pets
 
-Choose **Change pet** from the context menu. CodePet includes a default pet and detects pets in `~/.codex/pets`.
+Choose the desktop pet and Live character independently in **Settings → Pet**. Both default to the new artwork. Select the classic option for either character to use its original artwork. The **Change pet** context menu also lists the bundled desktop pets and pets in `~/.codex/pets`.
 
 For a custom pet, place `spritesheet.webp` in a `pet/` folder beside the executable. Supported layouts use 192×208 cells in eight columns:
 

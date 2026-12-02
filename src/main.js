@@ -213,14 +213,6 @@ const STATE_TIMING = Object.freeze({
   lookRow10: { frames: 8, fps: 4 },
 });
 
-// 내장 기본 스프라이트입니다. 아래 우선순위에서 마지막 fallback으로만 사용합니다.
-const SPRITE_ASSET = Object.freeze({
-  fileName: "spritesheet.webp",
-  filePath: path.join(__dirname, "default-pet", "spritesheet.webp"),
-  mimeType: "image/webp",
-  spriteVersionNumber: 2,
-});
-
 // Codex CLI가 설치한 펫 에셋 폴더입니다. 폴더마다 pet.json + spritesheet.webp가 들어 있고,
 // renderer가 실제 이미지 비율로 v1(8x9)과 v2(8x11)를 자동 판별합니다.
 const CODEX_PETS_DIR = path.join(os.homedir(), ".codex", "pets");
@@ -350,12 +342,8 @@ function buildActivityBubbleModeSubmenu() {
   ];
 }
 
-// 사용할 수 있는 펫 목록을 우선순위 순서로 모읍니다.
-//  1. exe(또는 프로젝트) 옆 pet/spritesheet.webp — 목록에 없는 커스텀 스프라이트용
-//  2. ~/.codex/pets/* — Codex가 설치한 펫들 (pet.json의 displayName을 메뉴 이름으로 사용)
-//  3. 내장 기본 스프라이트
 function listAvailablePets() {
-  return listPetAssets({ baseDir: getBaseDir(), codexPetsDir: CODEX_PETS_DIR, builtin: SPRITE_ASSET });
+  return listPetAssets({ baseDir: getBaseDir(), codexPetsDir: CODEX_PETS_DIR });
 }
 
 // 저장된 선택이 유효하면 그 펫을, 아니면(첫 실행, 펫 삭제됨 등) 목록의 첫 번째를 사용합니다.
@@ -398,7 +386,7 @@ function createSpritePayload(pet) {
 
   try {
     const spriteBuffer = fs.readFileSync(pet.spritePath);
-    const spriteUrl = `data:${SPRITE_ASSET.mimeType};base64,${spriteBuffer.toString("base64")}`;
+    const spriteUrl = `data:image/webp;base64,${spriteBuffer.toString("base64")}`;
 
     return {
       spriteUrl,
@@ -2217,7 +2205,7 @@ function getRendererConfig() {
 
   if (!pet) {
     console.error(
-      `[desktop-pet] No pet sprite found. Checked: pet/, ${CODEX_PETS_DIR}, ${SPRITE_ASSET.filePath}`
+      `[desktop-pet] No pet sprite found. Checked: pet/, ${CODEX_PETS_DIR}, default-pet/`
     );
   }
 
@@ -3430,6 +3418,7 @@ function registerIpcHandlers() {
     const patch = {};
 
     const previousSettings = readSettings();
+    if (["new", "classic"].includes(next.liveCharacter)) patch.liveCharacter = next.liveCharacter;
     if (typeof next.workMode === "boolean") {
       patch.workMode = next.workMode;
       if (next.workMode && !previousSettings.workMode) {
@@ -3676,6 +3665,7 @@ function getAppearancePayload() {
   const settings = readSettings();
   return {
     ...normalizeThemeSettings(settings),
+    liveCharacter: settings.liveCharacter === "classic" ? "classic" : "new",
     workMode: Boolean(settings.workMode),
     fontFamily: settings.fontFamily || "",
     fontSize: normalizeFontSize(settings.fontSize),

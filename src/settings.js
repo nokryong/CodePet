@@ -535,6 +535,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
       state.pets.map((pet) => new Option(pet.label, pet.key)),
       state.petKey
     );
+    $("#live-character").value = state.appearance.liveCharacter || "new";
     $("#bubble-mode").value = state.activityBubbleMode;
     $("#work-mode").checked = Boolean(state.appearance.workMode);
 
@@ -859,6 +860,8 @@ function mountSettings(root = document, { embedded = false } = {}) {
         fontSize: selectedFontSize,
         workMode: $("#work-mode").checked,
         ...(petKey !== state.petKey ? { petKey } : {}),
+        ...($("#live-character").value !== (state.appearance.liveCharacter || "new")
+          ? { liveCharacter: $("#live-character").value } : {}),
         ...(chatPetChanges.length ? { chatPetKeys: Object.fromEntries(chatPetChanges) } : {}),
         ...(identityChanges.length ? { chatAgentDefaults: Object.fromEntries(identityChanges) } : {}),
         ...(modelChanges.length ? { chatModelDefaults: Object.fromEntries(modelChanges) } : {}),

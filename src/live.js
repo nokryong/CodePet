@@ -61,6 +61,7 @@
   function appearance(data) {
     latestAppearance = data || {};
     host.dataset.mode = data?.workMode ? 'office' : 'character';
+    host.dataset.character = data?.liveCharacter === 'classic' ? 'classic' : 'new';
     if (typeof globalThis.codepetTheme?.applyThemeToDocument === 'function') {
       globalThis.codepetTheme.applyThemeToDocument(document.documentElement, data);
       return;
