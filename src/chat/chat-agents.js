@@ -3,7 +3,7 @@
 // 이 모듈은 탐지 결과, CLI별 기본값, 세션별 설정을 방 참가자로 합칩니다.
 
 const { GROUP_ALIASES, aliasKey } = require("./chat-agent-identity");
-const { selectionError } = require("../providers/provider-model-catalog");
+const { selectionError, fastModeOption } = require("../providers/provider-model-catalog");
 const { inheritedModelSelection, requestedModelSelection, resolveModelSelection } = require("./chat-model-defaults");
 
 function concreteModelOptions(record) {
@@ -12,7 +12,7 @@ function concreteModelOptions(record) {
 
 // capability record + 세션 설정 → 채팅방 참가자.
 // commandPath/needsShell 같은 실행 정보는 여기서 제거되어 방/renderer로 가지 않습니다.
-function roomAgentFromCapability(record, config = {}, permissionMode = "chat", modelDefaults) {
+function roomAgentFromCapability(record, config = {}, permissionMode = "chat", modelDefaults, threadFastMode) {
   const inherited = inheritedModelSelection(record, modelDefaults);
   const { model, effort } = resolveModelSelection(record, config, inherited);
   const requested = requestedModelSelection(config, modelDefaults);
@@ -21,6 +21,7 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
   const permission = record.permissions?.[permissionMode];
   const modeSupported = permission?.supported !== false;
   const available = record.status === "cli" && modeSupported && !invalidSelection;
+  const fastModeSupported = available && Boolean(fastModeOption(record, model));
   return {
     id: record.id,
     providerId: record.providerId || record.id,
@@ -41,6 +42,7 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
     effort,
     defaultModel: inherited.model,
     defaultEffort: inherited.effort,
+    ...(fastModeSupported ? { fastModeSupported, fastMode: threadFastMode ?? (modelDefaults?.fastMode === true) } : {}),
     unavailableSelection,
     autoApprove: (record.providerId || record.id) === "grok" && permissionMode === "workspace-write"
       ? false
@@ -48,9 +50,9 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
   };
 }
 
-function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat", defaults = {}, modelDefaults = {}) {
+function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat", defaults = {}, modelDefaults = {}, threadFastMode) {
   const agents = (records || []).map((record) =>
-    roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode, modelDefaults[record.providerId || record.id])
+    roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode, modelDefaults[record.providerId || record.id], threadFastMode)
   );
   const claimed = new Map(agents.flatMap((agent) => agent.aliases.map((alias) => [aliasKey(alias), agent.id])));
   for (const agent of agents) {

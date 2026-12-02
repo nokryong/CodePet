@@ -1,0 +1,118 @@
+function webUrl(value) {
+  if (typeof value !== "string" || value.length > 4096 || !/^https?:\/\//i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function inputUrl(value) {
+  if (typeof value !== "string") return null;
+  const input = value.trim();
+  if (!input) return null;
+  if (/^(localhost|127\.0\.0\.1|\[::1\])([:/?#]|$)/i.test(input)) return webUrl(`http://${input}`);
+  if (/^[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:[/?#]|$)/.test(input) || /^[\w-]+(?:[/?#]|$)/.test(input)) {
+    return webUrl(`https://${input}`);
+  }
+  return webUrl(input);
+}
+
+function createWorkspaceBrowser(win, onEvent, View = require("electron").WebContentsView) {
+  if (!View || !win.contentView) throw new Error("이 환경에서는 내장 브라우저를 열 수 없습니다.");
+  const view = new View({
+    webPreferences: {
+      partition: "codepet-workspace-browser",
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      navigateOnDragDrop: false,
+    },
+  });
+  const contents = view.webContents;
+  const browserSession = contents.session;
+  let closed = false;
+  let error = "";
+  const denyDownload = (event) => event.preventDefault();
+  browserSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+  browserSession.setPermissionCheckHandler(() => false);
+  browserSession.on("will-download", denyDownload);
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const guardNavigation = (event, oldUrl) => {
+    const url = event.url || oldUrl;
+    if (url !== "about:blank" && !webUrl(url)) event.preventDefault();
+  };
+  contents.on("will-frame-navigate", guardNavigation);
+  contents.on("will-redirect", guardNavigation);
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.on("will-prevent-unload", (event) => event.preventDefault());
+
+  const publish = () => {
+    if (closed || contents.isDestroyed()) return;
+    onEvent({
+      url: webUrl(contents.getURL()) || "",
+      back: contents.navigationHistory.canGoBack(),
+      forward: contents.navigationHistory.canGoForward(),
+      loading: contents.isLoading(),
+      error,
+    });
+  };
+  contents.on("did-start-loading", () => { error = ""; publish(); });
+  contents.on("did-navigate", publish);
+  contents.on("did-stop-loading", publish);
+  contents.on("did-navigate-in-page", publish);
+  contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
+    if (isMainFrame && code !== -3) {
+      error = description;
+      publish();
+    }
+  });
+
+  win.contentView.addChildView(view);
+  view.setVisible(false);
+
+  return {
+    async navigate(input) {
+      const url = inputUrl(input);
+      if (!url) throw new Error("올바른 HTTP 또는 HTTPS 주소를 입력하세요.");
+      try {
+        await contents.loadURL(url);
+      } catch (failure) {
+        if (!closed && failure.code !== "ERR_ABORTED") throw new Error("페이지를 열 수 없습니다.");
+      }
+    },
+    action(action) {
+      const history = contents.navigationHistory;
+      if (action === "back" && history.canGoBack()) history.goBack();
+      else if (action === "forward" && history.canGoForward()) history.goForward();
+      else if (action === "reload") contents.reload();
+    },
+    bounds(bounds) {
+      if (!bounds || !["x", "y", "width", "height"].every((key) => Number.isFinite(bounds[key]))) {
+        view.setVisible(false);
+        return;
+      }
+      const zoom = win.webContents.getZoomFactor();
+      const content = win.getContentBounds();
+      const x = Math.max(0, Math.round(bounds.x * zoom));
+      const y = Math.max(0, Math.round(bounds.y * zoom));
+      const width = Math.min(content.width - x, Math.floor(bounds.width * zoom));
+      const height = Math.min(content.height - y, Math.floor(bounds.height * zoom));
+      if (width <= 0 || height <= 0) {
+        view.setVisible(false);
+        return;
+      }
+      view.setBounds({ x, y, width, height });
+      view.setVisible(true);
+    },
+    close() {
+      closed = true;
+      browserSession.off("will-download", denyDownload);
+      if (!win.isDestroyed()) win.contentView.removeChildView(view);
+      if (!contents.isDestroyed()) contents.close();
+    },
+  };
+}
+
+module.exports = { createWorkspaceBrowser, inputUrl };

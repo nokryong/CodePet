@@ -5,7 +5,7 @@
 // - 모델/노력 문자열은 허용 문자만 통과시켜 .cmd 셸 경유 시 주입을 차단합니다.
 
 const PERMISSION_MODES = Object.freeze(["chat", "workspace-read", "workspace-write"]);
-const { selectionError } = require("../providers/provider-model-catalog");
+const { selectionError, fastModeOption } = require("../providers/provider-model-catalog");
 const INLINE_TEXT_LIMIT = 16 * 1024;
 
 const SAFE_OPTION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
@@ -43,7 +43,7 @@ function canInline(attachment) {
   return attachmentKind(attachment) === "text" && Number(attachment.size) <= INLINE_TEXT_LIMIT;
 }
 
-function claudeArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove }) {
+function claudeArgv({ permissionMode, workspace, model, effort, fastMode, attachmentsDir, hasPathDeliveries, autoApprove }) {
   const argv = [
     "-p",
     "--output-format",
@@ -53,6 +53,7 @@ function claudeArgv({ permissionMode, workspace, model, effort, attachmentsDir, 
   ];
   if (model) argv.push("--model", model);
   if (effort) argv.push("--effort", effort);
+  if (fastMode !== undefined) argv.push("--settings", JSON.stringify({ fastMode }));
 
   if (permissionMode === "chat") {
     // 도구 전면 차단: 파일/셸 접근이 불가능한 순수 대화 모드.
@@ -74,12 +75,13 @@ function claudeArgv({ permissionMode, workspace, model, effort, attachmentsDir, 
   return argv;
 }
 
-function codexArgv({ permissionMode, workspace, model, effort, outputFile, imagePaths, autoApprove, cliSessionId }) {
+function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile, imagePaths, autoApprove, cliSessionId }) {
   // exec-only options must precede the resume subcommand (notably sandbox/cd/color).
   const argv = ["exec", ...(cliSessionId ? [] : ["-"]), "--skip-git-repo-check", "--color", "never", "--json"];
   if (outputFile) argv.push("-o", outputFile);
   if (model) argv.push("--model", model);
   if (effort) argv.push("-c", `model_reasoning_effort=${effort}`);
+  if (tier) argv.push("-c", `service_tier=${JSON.stringify(tier)}`);
   for (const imagePath of imagePaths) argv.push("--image", imagePath);
 
   if (permissionMode === "chat") {
@@ -266,6 +268,7 @@ function buildAgentInvocation(input = {}) {
     workspace = null,
     model,
     effort,
+    fastMode,
     attachments = [],
     chatCwd,
     attachmentsDir = null,
@@ -307,6 +310,7 @@ function buildAgentInvocation(input = {}) {
   if (normalizedEffort === undefined) return { ok: false, error: "추론 값 형식이 올바르지 않습니다." };
   const invalidSelection = selectionError(provider, normalizedModel, normalizedEffort);
   if (invalidSelection) return { ok: false, error: invalidSelection };
+  const fastOption = fastModeOption(provider, normalizedModel);
 
   const deliveries = buildDeliveries({
     providerId: provider.id,
@@ -326,6 +330,7 @@ function buildAgentInvocation(input = {}) {
       workspace,
       model: normalizedModel,
       effort: normalizedEffort,
+      fastMode: fastOption && typeof fastMode === "boolean" ? fastMode : undefined,
       attachmentsDir,
       hasPathDeliveries,
       autoApprove,
@@ -336,6 +341,8 @@ function buildAgentInvocation(input = {}) {
       workspace,
       model: normalizedModel,
       effort: normalizedEffort,
+      // The catalog reports the API tier priority, while CLI config names it fast.
+      tier: fastOption && typeof fastMode === "boolean" ? (fastMode ? "fast" : "default") : null,
       outputFile,
       imagePaths,
       autoApprove,
@@ -374,6 +381,7 @@ function buildAgentInvocation(input = {}) {
         : "stdin",
     promptFileFlag: provider.id === "grok" && permissionMode === "chat" ? "--prompt-file" : null,
     deliveries,
+    ...(fastOption && fastMode === true ? { fastMode: true } : {}),
     enforcement: permissionInfo.enforcement,
   };
 }

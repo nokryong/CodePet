@@ -10,6 +10,7 @@ const INVOKE = Object.freeze({
   LOCAL_LINK_MENU: "chat:local-link:menu",
   SESSIONS_CREATE: "chat:sessions:create",
   SESSIONS_SET_PROJECT: "chat:sessions:set-project",
+  SESSIONS_FAST_MODE: "chat:sessions:fast-mode",
   SESSIONS_SELECT: "chat:sessions:select",
   SESSIONS_SEARCH: "chat:sessions:search",
   SESSIONS_RENAME: "chat:sessions:rename",
@@ -62,6 +63,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   sessionsCreate: (projectId = null, inheritProject = false) =>
     ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId, inheritProject }),
   sessionSetProject: (sessionId, projectId) => ipcRenderer.invoke(INVOKE.SESSIONS_SET_PROJECT, { sessionId, projectId }),
+  setFastMode: (sessionId, enabled) => ipcRenderer.invoke(INVOKE.SESSIONS_FAST_MODE, { sessionId, enabled }),
   sessionsSelect: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_SELECT, { sessionId }),
   sessionsSearch: (query) => ipcRenderer.invoke(INVOKE.SESSIONS_SEARCH, { query }),
   sessionsRename: (sessionId, title) =>
@@ -92,6 +94,17 @@ contextBridge.exposeInMainWorld("chatApi", {
   workspaceClear: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CLEAR, { sessionId }),
   workspaceChanges: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CHANGES, { sessionId }),
   workspaceDiff: (sessionId, path) => ipcRenderer.invoke(INVOKE.WORKSPACE_DIFF, { sessionId, path }),
+  activateWorkspaceTool: (sessionId, tab) => ipcRenderer.invoke("chat:tools:activate", { sessionId, tab }),
+  workspaceFiles: (sessionId, id) => ipcRenderer.invoke("chat:tools:files", { sessionId, id }),
+  workspaceFilePreview: (sessionId, id) => ipcRenderer.invoke("chat:tools:preview", { sessionId, id }),
+  openWorkspaceFile: (sessionId, id) => ipcRenderer.invoke("chat:tools:open-file", { sessionId, id }),
+  runWorkspaceCommand: (sessionId, command) => ipcRenderer.invoke("chat:tools:terminal", { sessionId, command }),
+  stopWorkspaceCommand: (sessionId) => ipcRenderer.invoke("chat:tools:terminal-stop", { sessionId }),
+  workspaceBrowser: (sessionId, action, value) => ipcRenderer.invoke("chat:tools:browser", {
+    sessionId, action, ...(action === "navigate" ? { url: value } : { bounds: value }),
+  }),
+  onWorkspaceTerminal: (handler) => subscribe("chat:tools:terminal-event", handler),
+  onWorkspaceBrowser: (handler) => subscribe("chat:tools:browser-event", handler),
   permissionSet: (sessionId, mode) =>
     ipcRenderer.invoke(INVOKE.PERMISSION_SET, { sessionId, mode }),
   agentConfigure: (sessionId, agentId, patch) =>

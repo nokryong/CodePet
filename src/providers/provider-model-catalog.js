@@ -18,9 +18,14 @@ function normalizeCatalog(rows) {
     seen.add(id);
     const efforts = [...new Set((Array.isArray(row.efforts) ? row.efforts : [])
       .filter((value) => typeof value === "string" && value !== "default" && EFFORT_ID.test(value)))];
+    const serviceTiers = [...new Set((Array.isArray(row.serviceTiers) ? row.serviceTiers : [])
+      .map((value) => typeof value === "string" ? value : value?.id)
+      .filter((value) => value === "fast" || value === "priority"))];
     return [{ id, label: cleanText(row.label || id).slice(0, 160), efforts,
       ...(row.isDefault === true ? { isDefault: true } : {}),
       ...(efforts.includes(row.defaultEffort) ? { defaultEffort: row.defaultEffort } : {}),
+      ...(serviceTiers.length ? { serviceTiers } : {}),
+      ...(typeof row.supportsFastMode === "boolean" ? { supportsFastMode: row.supportsFastMode } : {}),
     }];
   });
 }
@@ -32,6 +37,7 @@ function parseClaudeModels(rows) {
     isDefault: row?.isDefault,
     efforts: row?.supportsEffort === false ? [] : row?.supportedEffortLevels,
     defaultEffort: row?.defaultEffort,
+    supportsFastMode: row?.supportsFastMode,
   })));
 }
 
@@ -120,5 +126,28 @@ function selectionError(provider, model = "default", effort = "default") {
   return "";
 }
 
+function fastModeOption(provider, model) {
+  if (provider.status !== "cli" || provider.catalogStatus !== "ready" || !model || model === "default") return null;
+  const option = provider.modelOptions?.find((item) => item.id === model);
+  if (!option) return null;
+  const id = provider.providerId || provider.id;
+  if (id === "codex") {
+    return ["fast", "priority"].find((tier) => option.serviceTiers?.includes(tier)) || null;
+  }
+  if (id !== "claude" || option.supportsFastMode === false) return null;
+  const modelName = `${option.id} ${option.label}`;
+  if (/\bopus[ -]4[.-][78]\b/i.test(modelName)) return null;
+  const version = String(provider.version || "").match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!version) return null;
+  const [, major, minor, patch] = version.map(Number);
+  const meets = (minimum) => major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= minimum)));
+  if (option.supportsFastMode === true) return meets(205) ? "claude" : null;
+  // Older catalogs do not advertise this field. Use only documented models.
+  if (/\bfable[ -]5[.-]2\b/i.test(modelName)) return meets(321) ? "claude" : null;
+  if (/\bopus[ -]5[.-]5\b/i.test(modelName)) return meets(280) ? "claude" : null;
+  if (/\bopus[ -]5(?![.-]\d)\b/i.test(modelName)) return meets(219) ? "claude" : null;
+  return null;
+}
+
 module.exports = { CATALOG_ERROR, normalizeCatalog, parseClaudeModels, parseAgyModels,
-  parseGrokCatalog, probeClaudeModelCatalog, selectionError };
+  parseGrokCatalog, probeClaudeModelCatalog, selectionError, fastModeOption };
