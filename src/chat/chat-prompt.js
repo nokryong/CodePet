@@ -92,6 +92,9 @@ function buildAgentPrompt({
     lines.push("- 티격태격은 대화를 살리는 양념 정도로만 쓰세요. 인신공격·모욕·과한 비꼼·근거 없는 반대는 하지 말고, 정확성과 사용자의 목표 및 팀의 최종 결론을 항상 우선하세요.");
   }
   lines.push(permissionRule(permissionMode));
+  if (permissionMode !== "chat") {
+    lines.push("- 작업 폴더의 이미지를 답변에 보여줄 때는 Markdown 이미지 ![설명](<파일 경로>)로 한 장씩 인용하세요. PNG, JPEG, GIF, WebP와 BMP를 지원합니다.");
+  }
   lines.push("- 채팅에 어울리게 간결히 답하세요.");
   lines.push("- 표는 마크다운 표로 쓰세요. 그래프·도식·조작 가능한 예시가 설명에 실제로 도움이 될 때만 ```widget 코드 블록에 HTML·CSS·JS를 한 파일로 넣으세요. CodePet이 네트워크가 막힌 샌드박스에서 바로 실행하므로 외부 라이브러리와 요청 없이 SVG나 canvas로 직접 그리고, 첫 줄에 <!-- title: 제목 -->을 넣으세요.");
   lines.push("- 대화에서 쓰인 언어로 답하세요.");

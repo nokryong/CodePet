@@ -15,6 +15,7 @@
   const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
   const MAX_TABLE_COLUMNS = 20;
   const INLINE_CODE = /(?<!`)(?<ticks>`+)(?!`)(?<code>[^\r\n]+?)(?<!`)\k<ticks>(?!`)/g;
+  const IMAGE_REFERENCE = new RegExp(`${INLINE_CODE.source}|(?<!\\\\)!\\[(?<alt>[^\\]\\r\\n]*)\\]\\(`, "g");
   const INLINE_FORMATS =
     /\[(?<webLabel>[^\]\n]+)\]\((?<webTarget>https?:\/\/[^\s<>"'`()\]]+)\)|\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:|\/(?![/\\]))[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<webUrl>https?:\/\/[^\s<>"'`)\]]+)|(?<mention>@[\p{L}\p{N}_-]+)/u;
   const BARE_PATH = /(?<![^\s(["'“‘])(?<barePath>(?:[a-z]:[\\/]|\/(?![/\\]))[^\s<>"'`\[\]*]+)/u;
@@ -51,6 +52,31 @@
     }
     const close = closingParenthesis(source, start);
     return close < 0 ? null : { target: source.slice(start, close), end: close + 1 };
+  }
+
+  function markdownImages(text) {
+    const images = [];
+    let offset = 0;
+    let fence = "";
+    for (const line of String(text || "").split("\n")) {
+      const opening = fence ? null : openFence(line);
+      if (opening) fence = opening[1];
+      else if (fence && closesFence(line, fence)) fence = "";
+      else if (!fence) {
+        const matcher = new RegExp(IMAGE_REFERENCE);
+        let item;
+        while ((item = matcher.exec(line)) && images.length < 20) {
+          if (item.groups.alt === undefined) continue;
+          const destination = localDestination(line, matcher.lastIndex);
+          if (!destination) continue;
+          images.push({ from: offset + item.index, to: offset + destination.end,
+            target: destination.target.trim(), alt: item.groups.alt });
+          matcher.lastIndex = destination.end;
+        }
+      }
+      offset += line.length + 1;
+    }
+    return images;
   }
 
   function barePathTarget(source, offset, token) {
@@ -288,7 +314,7 @@
     return blocks;
   }
 
-  const api = { tokenizeBlocks, tokenizeInline, tokenizePlain, maskInlineCode, maskLocalLinks, openFence, closesFence };
+  const api = { tokenizeBlocks, tokenizeInline, tokenizePlain, maskInlineCode, maskLocalLinks, openFence, closesFence, markdownImages };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   } else {
