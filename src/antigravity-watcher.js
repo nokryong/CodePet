@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const os = require("node:os");
@@ -22,11 +23,11 @@ function extractCwd(value) {
 
 function toolLabel(type, content) {
   const value = text(content);
-  if (type === "VIEW_FILE") return value || "파일 확인";
-  if (type === "GREP_SEARCH") return value || "코드 검색";
-  if (type === "LIST_DIRECTORY") return value || "폴더 확인";
-  if (type === "CODE_ACTION") return value || "파일 수정";
-  return value || "명령 실행";
+  if (type === "VIEW_FILE") return value || uiText("파일 확인");
+  if (type === "GREP_SEARCH") return value || uiText("코드 검색");
+  if (type === "LIST_DIRECTORY") return value || uiText("폴더 확인");
+  if (type === "CODE_ACTION") return value || uiText("파일 수정");
+  return value || uiText("명령 실행");
 }
 
 function parseAntigravityRow(row, file) {

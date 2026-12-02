@@ -1,4 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
+const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
+contextBridge.exposeInMainWorld("codepetSystemLocale", systemLocale?.split("=")[1] || "ko");
 contextBridge.exposeInMainWorld("usageApi", {
   get: () => ipcRenderer.invoke("usage-monitor:get"),
   refresh: () => ipcRenderer.invoke("usage-monitor:refresh"),

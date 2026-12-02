@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
@@ -105,7 +106,7 @@ function enableProxyInConfig(port, configPath = defaultConfigPath()) {
   const result = injectBaseUrl(content, port);
   if (result.keptUserBaseUrl) {
     throw new Error(
-      "config.toml에 사용자가 설정한 openai_base_url이 이미 있습니다. 프록시 모드를 켜려면 그 줄을 먼저 정리해 주세요."
+      uiText("config.toml에 사용자가 설정한 openai_base_url이 이미 있습니다. 프록시 모드를 켜려면 그 줄을 먼저 정리해 주세요.")
     );
   }
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
@@ -280,7 +281,7 @@ class CodexProxy {
         if (error.code !== "EADDRINUSE") throw error;
       }
     }
-    throw new Error("Codex 프록시 포트를 확보하지 못했습니다.");
+    throw new Error(uiText("Codex 프록시 포트를 확보하지 못했습니다."));
   }
 
   stop() {
@@ -318,7 +319,7 @@ class CodexProxy {
       request.on("data", (chunk) => {
         total += chunk.length;
         if (total > MAX_BUFFERED_BODY_BYTES) {
-          reject(new Error("요청 본문이 프록시 버퍼 한도를 넘었습니다."));
+          reject(new Error(uiText("요청 본문이 프록시 버퍼 한도를 넘었습니다.")));
           request.destroy();
           return;
         }
@@ -701,7 +702,7 @@ class CodexProxy {
 
     response.writeHead(503, { "content-type": "application/json" });
     response.end(JSON.stringify({
-      error: { message: "codepet proxy: 사용할 수 있는 Codex 계정이 없습니다. (전부 한도 초과 또는 로그인 만료)" },
+      error: { message: uiText("codepet proxy: 사용할 수 있는 Codex 계정이 없습니다. (전부 한도 초과 또는 로그인 만료)") },
     }));
   }
 }

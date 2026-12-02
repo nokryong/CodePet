@@ -20,7 +20,8 @@ function render(gauges, row = { label: "Codex", connected: true, account: "test@
     getElementById(id) { if (!elements.has(id)) elements.set(id, new Element("div")); return elements.get(id); },
     addEventListener() {},
   };
-  const context = vm.createContext({ document, window: {}, data: { providers: [
+  const codepetI18n = require("../src/ui-i18n");
+  const context = vm.createContext({ document, window: {}, codepetI18n, uiText: codepetI18n.t, data: { providers: [
     { ...row, gauges },
   ] } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "src", "usage-renderer.js"), "utf8"), context);

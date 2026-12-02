@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const os = require("node:os");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -43,7 +44,7 @@ class ClaudeAccountSwitcher {
   snapshotCurrent(meta = {}) {
     const live = this.current();
     if (!ClaudeAccountSwitcher.hasClaudeToken(live)) {
-      throw new Error("Claude 로그인 정보를 찾지 못했습니다.");
+      throw new Error(uiText("Claude 로그인 정보를 찾지 못했습니다."));
     }
     const localMeta = readClaudeAccountMetadata(this.home);
     const credentialMeta = normalizeClaudeAccountMetadata(live.claudeAiOauth);
@@ -57,8 +58,8 @@ class ClaudeAccountSwitcher {
 
   deleteProfile(key) {
     const profile = this.listProfiles().find((item) => item.key === key);
-    if (!profile) throw new Error("저장된 Claude 계정을 찾지 못했습니다.");
-    if (profile.active) throw new Error("현재 사용 중인 계정은 삭제할 수 없습니다.");
+    if (!profile) throw new Error(uiText("저장된 Claude 계정을 찾지 못했습니다."));
+    if (profile.active) throw new Error(uiText("현재 사용 중인 계정은 삭제할 수 없습니다."));
     const configDir = path.join(this.store.root, "chat", profile.key);
     if (fs.existsSync(configDir)) createClaudeLiveStore({ home: this.home, configDir }).remove();
     return this.store.delete(key);
@@ -78,11 +79,11 @@ class ClaudeAccountSwitcher {
   async switchToProfile(key) {
     const profile = this.store.get(key);
     if (!ClaudeAccountSwitcher.hasClaudeToken(profile?.secret)) {
-      throw new Error("저장된 Claude 계정을 찾지 못했습니다.");
+      throw new Error(uiText("저장된 Claude 계정을 찾지 못했습니다."));
     }
     if (!ClaudeAccountSwitcher.isProfileUsable(profile.secret)) {
       throw new Error(
-        "이 계정의 저장된 로그인 정보가 만료됐습니다. 해당 계정으로 다시 로그인한 뒤 전환해 주세요."
+        uiText("이 계정의 저장된 로그인 정보가 만료됐습니다. 해당 계정으로 다시 로그인한 뒤 전환해 주세요.")
       );
     }
     const liveNow = this.current();

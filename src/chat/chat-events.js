@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 // 프로바이더 CLI의 구조화 출력(JSONL)을 공통 이벤트로 정규화합니다.
 //   { kind: "delta", text }   — 실시간 본문 조각 (claude stream-json)
 //   { kind: "status", label } — 도구 실행/사고 등 상태 표시
@@ -26,8 +27,8 @@ function parseClaudeLine(line, event = parseJsonLine(line)) {
   if (!event || typeof event !== "object") return null;
 
   if (event.type === "control_request" && event.request?.subtype === "can_use_tool") {
-    const tool = truncateLabel(event.request.tool_name || "도구");
-    return { kind: "approval-required", summary: `${tool} 실행 승인이 필요합니다.`, detail: tool };
+    const tool = truncateLabel(event.request.tool_name || uiText("도구"));
+    return { kind: "approval-required", summary: uiText`${tool} 실행 승인이 필요합니다.`, detail: tool };
   }
 
   if (event.type === "stream_event" && event.event) {
@@ -36,7 +37,7 @@ function parseClaudeLine(line, event = parseJsonLine(line)) {
       return { kind: "delta", text: String(inner.delta.text || "") };
     }
     if (inner.type === "content_block_start" && inner.content_block?.type === "tool_use") {
-      return { kind: "status", label: `도구: ${truncateLabel(inner.content_block.name)}` };
+      return { kind: "status", label: uiText`도구: ${truncateLabel(inner.content_block.name)}` };
     }
     return null;
   }
@@ -44,7 +45,7 @@ function parseClaudeLine(line, event = parseJsonLine(line)) {
   if (event.type === "assistant" && Array.isArray(event.message?.content)) {
     for (const block of event.message.content) {
       if (block?.type === "tool_use" && block.name) {
-        return { kind: "status", label: `도구: ${truncateLabel(block.name)}` };
+        return { kind: "status", label: uiText`도구: ${truncateLabel(block.name)}` };
       }
     }
     return null;
@@ -55,7 +56,7 @@ function parseClaudeLine(line, event = parseJsonLine(line)) {
       return { kind: "final", text: event.result };
     }
     if (event.is_error || (event.subtype && event.subtype !== "success")) {
-      return { kind: "error", message: truncateLabel(event.result || event.subtype || "실행 오류", 200) };
+      return { kind: "error", message: truncateLabel(event.result || event.subtype || uiText("실행 오류"), 200) };
     }
     return null;
   }
@@ -75,18 +76,18 @@ function parseCodexLine(line, event = parseJsonLine(line)) {
     }
     if (item.type === "command_execution" && item.command) {
       return event.type === "item.started"
-        ? { kind: "status", label: `실행: ${truncateLabel(item.command)}` }
+        ? { kind: "status", label: uiText`실행: ${truncateLabel(item.command)}` }
         : null;
     }
     if (item.type === "reasoning") {
-      return event.type === "item.started" ? { kind: "status", label: "생각 중" } : null;
+      return event.type === "item.started" ? { kind: "status", label: uiText("생각 중") } : null;
     }
     if (item.type === "error") {
       const message = String(item.message || "");
       // Codex가 매 턴 시작에 error 아이템으로 보내는 스킬 컨텍스트 예산 경고는
       // 실행 오류가 아니므로 진단 기록을 오염시키지 않게 무시합니다.
       if (/skill descriptions were shortened/i.test(message)) return null;
-      return { kind: "error", message: truncateLabel(message || "실행 오류", 200) };
+      return { kind: "error", message: truncateLabel(message || uiText("실행 오류"), 200) };
     }
     return null;
   }
@@ -105,9 +106,9 @@ function parseCodexLine(line, event = parseJsonLine(line)) {
     if (msg.type === "agent_message" && msg.message) {
       return { kind: "final", text: String(msg.message) };
     }
-    if (msg.type === "agent_reasoning") return { kind: "status", label: "생각 중" };
+    if (msg.type === "agent_reasoning") return { kind: "status", label: uiText("생각 중") };
     if (msg.type === "exec_command_begin" && Array.isArray(msg.command)) {
-      return { kind: "status", label: `실행: ${truncateLabel(msg.command.join(" "))}` };
+      return { kind: "status", label: uiText`실행: ${truncateLabel(msg.command.join(" "))}` };
     }
     if (msg.type === "error" && msg.message) {
       return { kind: "error", message: truncateLabel(msg.message, 200) };
@@ -130,11 +131,11 @@ function parseAgyLine(line, event = parseJsonLine(line)) {
     if (step.state === "ERROR" && /permission|approval|권한|승인/i.test(error)) {
       return {
         kind: "approval-required",
-        summary: tool ? `도구 권한: ${tool}` : "도구 실행 권한",
+        summary: tool ? uiText`도구 권한: ${tool}` : uiText("도구 실행 권한"),
         detail: String(error),
       };
     }
-    if (tool) return { kind: "status", label: `도구: ${truncateLabel(tool)}` };
+    if (tool) return { kind: "status", label: uiText`도구: ${truncateLabel(tool)}` };
   }
   if (event.event === "result") {
     const result = event.result || {};

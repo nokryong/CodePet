@@ -3,6 +3,7 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   root.codepetTheme = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function createAppearanceSettings() {
+  const uiText = typeof module === "object" && module.exports ? require("./ui-i18n").t : globalThis.uiText;
   const COLOR_MODES = Object.freeze(["system", "light", "dark"]);
   const REDUCED_MOTION_MODES = Object.freeze(["system", "on", "off"]);
   const SEND_KEY_MODES = Object.freeze(["enter", "ctrl-enter"]);
@@ -13,7 +14,7 @@
   const THEME_PRESETS = Object.freeze([
     Object.freeze({
       id: "codepet",
-      label: "CodePet 기본",
+      label: uiText("CodePet 기본"),
       swatch: "#171717",
       light: Object.freeze({
         page: "#ffffff",
@@ -329,15 +330,15 @@
   ]);
 
   const ACCENT_PRESETS = Object.freeze([
-    Object.freeze({ id: "default", label: "기본", light: "", dark: "" }),
-    Object.freeze({ id: "blue", label: "파란색", light: "#2563eb", dark: "#60a5fa" }),
-    Object.freeze({ id: "green", label: "초록색", light: "#15803d", dark: "#4ade80" }),
-    Object.freeze({ id: "yellow", label: "노란색", light: "#ca8a04", dark: "#facc15" }),
-    Object.freeze({ id: "pink", label: "분홍색", light: "#db2777", dark: "#f472b6" }),
-    Object.freeze({ id: "orange", label: "주황색", light: "#ea580c", dark: "#fb923c" }),
-    Object.freeze({ id: "purple", label: "보라색", light: "#7c3aed", dark: "#a78bfa" }),
-    Object.freeze({ id: "black", label: "검은색", light: "#171717", dark: "#f1f1ef" }),
-    Object.freeze({ id: "custom", label: "사용자 지정", light: "", dark: "" }),
+    Object.freeze({ id: "default", label: uiText("기본"), light: "", dark: "" }),
+    Object.freeze({ id: "blue", label: uiText("파란색"), light: "#2563eb", dark: "#60a5fa" }),
+    Object.freeze({ id: "green", label: uiText("초록색"), light: "#15803d", dark: "#4ade80" }),
+    Object.freeze({ id: "yellow", label: uiText("노란색"), light: "#ca8a04", dark: "#facc15" }),
+    Object.freeze({ id: "pink", label: uiText("분홍색"), light: "#db2777", dark: "#f472b6" }),
+    Object.freeze({ id: "orange", label: uiText("주황색"), light: "#ea580c", dark: "#fb923c" }),
+    Object.freeze({ id: "purple", label: uiText("보라색"), light: "#7c3aed", dark: "#a78bfa" }),
+    Object.freeze({ id: "black", label: uiText("검은색"), light: "#171717", dark: "#f1f1ef" }),
+    Object.freeze({ id: "custom", label: uiText("사용자 지정"), light: "", dark: "" }),
   ]);
 
   const TERMINAL_ANSI_LIGHT = Object.freeze({

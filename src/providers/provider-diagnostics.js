@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 // 프로바이더 진단 결과를 합의된 공용 인터페이스로 변환하는 모듈입니다.
 // GUI 진단 화면과 `code-pet doctor`가 같은 결과 객체를 공유합니다.
 //
@@ -70,7 +71,7 @@ function toDiagnostic(record) {
     diagnostic.loggedIn = true;
     if (record.catalogStatus !== "ready") {
       diagnostic.errorCode = ERROR_CODES.MODEL_CATALOG_UNAVAILABLE;
-      diagnostic.message = record.catalogReason || "CLI에서 모델 목록을 확인하지 못했습니다.";
+      diagnostic.message = record.catalogReason || uiText("CLI에서 모델 목록을 확인하지 못했습니다.");
     }
   } else if (record.authStatus === "unauthenticated") {
     diagnostic.loggedIn = false;

@@ -19,7 +19,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .history-button { background: transparent; color: var(--muted); padding: 4px 8px; border-radius: 8px; font-size: 12px; }
 .history-button:hover { background: var(--fill); color: var(--ink); }
 .history-list { display: flex; flex-direction: column; gap: 1px; margin: 10px 0; overflow: auto; }
-.history-list:empty::after { content: "지난 대화가 여기에 쌓여요."; padding: 20px 8px; color: var(--faint); font-size: 12px; text-align: center; }
+.history-list:empty::after { content: var(--ui-live-history-empty); padding: 20px 8px; color: var(--faint); font-size: 12px; text-align: center; }
 .history-item { text-align: left; padding: 7px 10px; border-radius: 8px; background: transparent; overflow-wrap: anywhere; font-size: 13px; }
 .history-item:hover { background: var(--fill); }
 .history-item[aria-current=true] { background: var(--fill-strong); font-weight: 600; }

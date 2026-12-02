@@ -17,7 +17,7 @@
         script.addEventListener("load", resolve, { once: true });
         script.addEventListener("error", () => {
           script.remove();
-          reject(new Error("설정 화면을 불러오지 못했습니다."));
+          reject(new Error(uiText("설정 화면을 불러오지 못했습니다.")));
         }, { once: true });
         document.head.append(script);
       }),
@@ -39,14 +39,15 @@
       return;
     }
     notice.hidden = false;
-    notice.textContent = "설정을 불러오는 중…";
+    notice.textContent = uiText("설정을 불러오는 중…");
     try {
       const [markup] = await (assets ||= loadSettings());
       if (page.hidden || section !== next) return;
       if (!settings) {
         const parsed = new DOMParser().parseFromString(markup, "text/html");
         const shell = parsed.querySelector(".app-shell");
-        if (!shell) throw new Error("설정 화면을 불러오지 못했습니다.");
+        if (!shell) throw new Error(uiText("설정 화면을 불러오지 못했습니다."));
+        globalThis.codepetI18n.translateMarkup(shell);
         const root = host.shadowRoot || host.attachShadow({ mode: "open" });
         const style = document.createElement("link");
         style.rel = "stylesheet";
@@ -58,7 +59,7 @@
       notice.hidden = true;
     } catch {
       assets = null;
-      if (section === next) notice.textContent = "설정을 불러오지 못했습니다. 채팅으로 돌아간 뒤 다시 열어 주세요.";
+      if (section === next) notice.textContent = uiText("설정을 불러오지 못했습니다. 채팅으로 돌아간 뒤 다시 열어 주세요.");
     }
   }
 

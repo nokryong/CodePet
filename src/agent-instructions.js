@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -17,7 +18,7 @@ function instructionTargets({ env = process.env, home = os.homedir() } = {}) {
 
 function targetById(id, options) {
   const target = instructionTargets(options).find((item) => item.id === id);
-  if (!target) throw new Error("알 수 없는 에이전트입니다.");
+  if (!target) throw new Error(uiText("알 수 없는 에이전트입니다."));
   return target;
 }
 
@@ -29,8 +30,8 @@ function readTarget(target) {
     if (error.code === "ENOENT") return { ...target, exists: false, text: "", mtimeMs: 0, eol: "\n" };
     throw error;
   }
-  if (!stat.isFile()) throw new Error(`${target.label} 지침 경로가 파일이 아닙니다.`);
-  if (stat.size > MAX_BYTES) throw new Error(`${target.label} 지침 파일이 너무 큽니다.`);
+  if (!stat.isFile()) throw new Error(uiText`${target.label} 지침 경로가 파일이 아닙니다.`);
+  if (stat.size > MAX_BYTES) throw new Error(uiText`${target.label} 지침 파일이 너무 큽니다.`);
   const raw = fs.readFileSync(target.file, "utf8").replace(/^﻿/, "");
   const crlf = (raw.match(/\r\n/g) || []).length;
   const lf = (raw.match(/\n/g) || []).length - crlf;
@@ -50,11 +51,11 @@ function readInstructions(options) {
 
 // Saves only when the file is unchanged since it was loaded, keeping its line endings.
 function saveInstruction({ id, text, mtimeMs }, options) {
-  if (typeof text !== "string") throw new Error("지침 내용이 올바르지 않습니다.");
-  if (Buffer.byteLength(text, "utf8") > MAX_BYTES) throw new Error("지침이 너무 깁니다.");
+  if (typeof text !== "string") throw new Error(uiText("지침 내용이 올바르지 않습니다."));
+  if (Buffer.byteLength(text, "utf8") > MAX_BYTES) throw new Error(uiText("지침이 너무 깁니다."));
   const current = readTarget(targetById(id, options));
   if ((current.mtimeMs || 0) !== (Number(mtimeMs) || 0)) {
-    throw new Error(`${current.label} 지침 파일이 다른 곳에서 바뀌었습니다. 다시 불러온 뒤 저장해 주세요.`);
+    throw new Error(uiText`${current.label} 지침 파일이 다른 곳에서 바뀌었습니다. 다시 불러온 뒤 저장해 주세요.`);
   }
   const content = text.replace(/\r\n/g, "\n").replace(/\n/g, current.eol);
   fs.mkdirSync(path.dirname(current.file), { recursive: true });

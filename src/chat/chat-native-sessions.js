@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
@@ -22,12 +23,12 @@ class NativeSessionLink {
     const previous = this.read()[agentId];
     if (previous && (typeof previous !== "object" || typeof previous.scope !== "string" ||
         (previous.cliSessionId !== null && !UUID.test(previous.cliSessionId)))) {
-      throw new Error("CLI 세션 연결 정보가 손상되었습니다.");
+      throw new Error(uiText("CLI 세션 연결 정보가 손상되었습니다."));
     }
     // A temporary catalog fallback is not a user-requested scope change.
     if (UUID.test(previous?.cliSessionId) && previous.scope !== this.scope &&
         protectedScopes.some((candidate) => previous.scope === scopeKey(candidate))) {
-      throw new Error("지정한 모델 또는 추론 단계를 지금 사용할 수 없어 기존 CLI 대화 연결을 유지했습니다. 모델 목록을 새로고침하거나 이 채팅방의 모델·추론 설정을 직접 변경해 주세요.");
+      throw new Error(uiText("지정한 모델 또는 추론 단계를 지금 사용할 수 없어 기존 CLI 대화 연결을 유지했습니다. 모델 목록을 새로고침하거나 이 채팅방의 모델·추론 설정을 직접 변경해 주세요."));
     }
     const legacyHash = legacyScope && scopeKey(legacyScope);
     const migrating = previous?.scope === legacyHash && UUID.test(previous?.cliSessionId) && typeof migrate === "function";
@@ -45,7 +46,7 @@ class NativeSessionLink {
       if (value && typeof value === "object" && !Array.isArray(value)) return value;
       throw new Error("Invalid native session index");
     } catch (error) {
-      if (error.code !== "ENOENT") throw new Error("CLI 세션 연결 정보를 읽지 못했습니다.");
+      if (error.code !== "ENOENT") throw new Error(uiText("CLI 세션 연결 정보를 읽지 못했습니다."));
     }
     return {};
   }
@@ -64,9 +65,9 @@ class NativeSessionLink {
   }
 
   observe(id) {
-    if (!UUID.test(id)) throw new Error("CLI 세션 ID가 올바르지 않습니다.");
+    if (!UUID.test(id)) throw new Error(uiText("CLI 세션 ID가 올바르지 않습니다."));
     if (this.cliSessionId && this.cliSessionId !== id) {
-      throw new Error("CLI가 기존 세션을 이어받지 못했습니다. 세션 기록을 확인해 주세요.");
+      throw new Error(uiText("CLI가 기존 세션을 이어받지 못했습니다. 세션 기록을 확인해 주세요."));
     }
     this.cliSessionId = id;
     this.write();

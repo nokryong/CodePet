@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const path = require("node:path");
 
 const OUTPUT_INTERVAL = 16;
@@ -6,7 +7,7 @@ const OUTPUT_HIGH_WATER = 64 * 1024;
 function validateTerminalSize(cols, rows) {
   if (!Number.isInteger(cols) || cols < 2 || cols > 1000
     || !Number.isInteger(rows) || rows < 1 || rows > 1000) {
-    throw new Error("터미널 크기가 올바르지 않습니다.");
+    throw new Error(uiText("터미널 크기가 올바르지 않습니다."));
   }
 }
 
@@ -77,7 +78,7 @@ function startWorkspaceTerminal(workspace, { cols, rows }, onEvent, loadPty = ()
 
   return {
     write(text) {
-      if (typeof text !== "string" || text.length > 32 * 1024) throw new Error("터미널 입력이 너무 깁니다.");
+      if (typeof text !== "string" || text.length > 32 * 1024) throw new Error(uiText("터미널 입력이 너무 깁니다."));
       if (!stopped && !exit && text) pty.write(text);
     },
     resize(cols, rows) {

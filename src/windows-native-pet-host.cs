@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -19,6 +20,7 @@ internal sealed class NativePet : Window
     private readonly Dictionary<int, BitmapSource[]> frames = new Dictionary<int, BitmapSource[]>();
     private readonly Forms.NotifyIcon tray;
     private readonly Forms.ToolStripMenuItem visibility;
+    private readonly string[] menuLabels = GetMenuLabels();
     private BitmapSource sheet;
     private string spritePath;
     private int spriteRows;
@@ -43,15 +45,15 @@ internal sealed class NativePet : Window
         Content = image;
 
         var menu = new Forms.ContextMenuStrip();
-        AddCommand(menu, "에이전트 채팅방…", "chat");
-        AddCommand(menu, "설정…", "settings");
-        AddCommand(menu, "남은 한도 보기…", "usage");
-        AddCommand(menu, "Live 음성 대화…", "live");
-        visibility = new Forms.ToolStripMenuItem("펫 숨기기");
+        AddCommand(menu, menuLabels[0], "chat");
+        AddCommand(menu, menuLabels[1], "settings");
+        AddCommand(menu, menuLabels[2], "usage");
+        AddCommand(menu, menuLabels[3], "live");
+        visibility = new Forms.ToolStripMenuItem(menuLabels[4]);
         visibility.Click += delegate { hidden = !hidden; UpdateVisibility(); };
         menu.Items.Add(visibility);
-        menu.Items.Add("종료", null, delegate { Application.Current.Shutdown(); });
-        tray = new Forms.NotifyIcon { Icon = icon, Text = "CodePet (네이티브 실험 모드)", ContextMenuStrip = menu, Visible = true };
+        menu.Items.Add(menuLabels[6], null, delegate { Application.Current.Shutdown(); });
+        tray = new Forms.NotifyIcon { Icon = icon, Text = "CodePet", ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += delegate { Send("chat"); };
 
         MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
@@ -81,6 +83,25 @@ internal sealed class NativePet : Window
         menu.Items.Add(label, null, delegate { Send(command); });
     }
 
+    private static string[] GetMenuLabels()
+    {
+        var culture = CultureInfo.CurrentUICulture;
+        switch (culture.TwoLetterISOLanguageName) {
+            case "ko":
+                return new[] { "에이전트 채팅방…", "설정…", "남은 한도 보기…", "Live 음성 대화…", "펫 숨기기", "펫 보이기", "종료" };
+            case "ja":
+                return new[] { "エージェントチャット…", "設定…", "残りの利用枠…", "Live 音声チャット…", "ペットを隠す", "ペットを表示", "終了" };
+            case "zh":
+                string locale = culture.Name.ToLowerInvariant();
+                if (locale.Contains("-hant") || locale.EndsWith("-tw") || locale.EndsWith("-hk") || locale.EndsWith("-mo")) {
+                    return new[] { "代理程式聊天…", "設定…", "查看剩餘額度…", "Live 語音聊天…", "隱藏寵物", "顯示寵物", "結束" };
+                }
+                return new[] { "智能体聊天…", "设置…", "查看剩余额度…", "Live 语音聊天…", "隐藏宠物", "显示宠物", "退出" };
+            default:
+                return new[] { "Agent chat…", "Settings…", "View remaining quota…", "Live voice chat…", "Hide pet", "Show pet", "Quit" };
+        }
+    }
+
     public void DisposeTray()
     {
         timer.Stop();
@@ -91,7 +112,7 @@ internal sealed class NativePet : Window
     private void UpdateVisibility()
     {
         visibility.Enabled = !workMode;
-        visibility.Text = hidden ? "펫 보이기" : "펫 숨기기";
+        visibility.Text = menuLabels[hidden ? 5 : 4];
         if (workMode || hidden || sheet == null) {
             timer.Stop();
             Hide();

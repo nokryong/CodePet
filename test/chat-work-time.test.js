@@ -56,6 +56,6 @@ test("failed replies keep the work time and stopped runs disappear from the turn
 test("work time is formatted in seconds, minutes and hours", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
   const body = source.match(/function formatWorkTime\(ms\) \{[\s\S]*?\r?\n\}/)[0];
-  const format = vm.runInNewContext(`(${body})`);
+  const format = vm.runInNewContext(`(${body})`, { uiText: require("../src/ui-i18n").t });
   assert.deepEqual([0, 9_400, 192_000, 3_600_000 + 5 * 60_000].map((ms) => format(ms)), ["0초", "9초", "3분 12초", "1시간 5분"]);
 });

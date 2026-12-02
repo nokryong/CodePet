@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -134,7 +135,7 @@ const PROVIDER_DEFS = Object.freeze([
     color: "#d97757",
     aliases: Object.freeze(["claude"]),
     command: "claude",
-    installHint: "Claude Code CLI가 필요합니다. https://claude.com/claude-code 참고",
+    installHint: uiText("Claude Code CLI가 필요합니다. https://claude.com/claude-code 참고"),
     installUrl: "https://claude.com/claude-code",
     authProbeArgs: Object.freeze(["auth", "status"]),
     loginCommand: "claude auth login",
@@ -155,7 +156,7 @@ const PROVIDER_DEFS = Object.freeze([
     color: "#10a37f",
     aliases: Object.freeze(["codex"]),
     command: "codex",
-    installHint: "Codex CLI가 필요합니다. npm i -g @openai/codex 참고",
+    installHint: uiText("Codex CLI가 필요합니다. npm i -g @openai/codex 참고"),
     installUrl: "https://developers.openai.com/codex/cli",
     authProbeArgs: Object.freeze(["login", "status"]),
     loginCommand: "codex login",
@@ -177,10 +178,10 @@ const PROVIDER_DEFS = Object.freeze([
     color: "#4285f4",
     aliases: Object.freeze(["agy", "antigravity"]),
     command: "agy",
-    installHint: "agy CLI가 설치되어 있지 않습니다. https://antigravity.google/docs/cli/install 참고",
+    installHint: uiText("agy CLI가 설치되어 있지 않습니다. https://antigravity.google/docs/cli/install 참고"),
     installUrl: "https://antigravity.google/docs/cli/install",
     guiOnlyHint:
-      "Antigravity IDE는 설치되어 있지만 agy CLI가 없습니다. https://antigravity.google/docs/cli/install 참고",
+      uiText("Antigravity IDE는 설치되어 있지만 agy CLI가 없습니다. https://antigravity.google/docs/cli/install 참고"),
     models: Object.freeze([]),
     efforts: Object.freeze([]),
     allowCustomModel: false,
@@ -333,7 +334,7 @@ function createCapabilityService(options = {}) {
     if (!def.authProbeArgs) {
       return {
         authStatus: "unknown",
-        authReason: "이 CLI는 비대화형 로그인 상태 확인을 지원하지 않습니다.",
+        authReason: uiText("이 CLI는 비대화형 로그인 상태 확인을 지원하지 않습니다."),
       };
     }
     const result = await runCommand(commandPath, [...def.authProbeArgs], {
@@ -344,7 +345,7 @@ function createCapabilityService(options = {}) {
     if (!result.ok) {
       return {
         authStatus: "unauthenticated",
-        authReason: `${def.name} 로그인이 필요합니다.`,
+        authReason: uiText`${def.name} 로그인이 필요합니다.`,
       };
     }
     if (def.id === "claude") {
@@ -353,7 +354,7 @@ function createCapabilityService(options = {}) {
         if (parsed.loggedIn === false) {
           return {
             authStatus: "unauthenticated",
-            authReason: `${def.name} 로그인이 필요합니다.`,
+            authReason: uiText`${def.name} 로그인이 필요합니다.`,
           };
         }
       } catch {}
@@ -402,7 +403,7 @@ function createCapabilityService(options = {}) {
       permissions: { ...def.permissions },
       guiInstalled: false,
       authStatus: "unavailable",
-      authReason: "CLI를 먼저 설치해야 합니다.",
+      authReason: uiText("CLI를 먼저 설치해야 합니다."),
       installUrl: def.installUrl,
       loginCommand: def.loginCommand || null,
     };
@@ -434,7 +435,7 @@ function createCapabilityService(options = {}) {
     const version = cachedVersion || await probeVersion(def, commandPath, record.needsShell);
     if (!version) {
       record.status = "error";
-      record.reason = `${def.name} CLI를 찾았지만 실행 확인(--version)에 실패했습니다.`;
+      record.reason = uiText`${def.name} CLI를 찾았지만 실행 확인(--version)에 실패했습니다.`;
       return record;
     }
     record.version = version;
@@ -450,7 +451,7 @@ function createCapabilityService(options = {}) {
       }
       if (def.id === "agy" && result?.authenticationRequired) {
         record.authStatus = "unauthenticated";
-        record.authReason = "AGY CLI 로그인이 필요합니다. 터미널에서 agy를 실행해 로그인해 주세요.";
+        record.authReason = uiText("AGY CLI 로그인이 필요합니다. 터미널에서 agy를 실행해 로그인해 주세요.");
         record.catalogReason = record.authReason;
       }
     }

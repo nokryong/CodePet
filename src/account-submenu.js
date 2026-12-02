@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 function buildAccountSubmenu({ profiles = [], formatLabel, onSwitch, onLogin }) {
   const savedProfiles = Array.isArray(profiles) ? profiles : [];
   const labelFor = typeof formatLabel === "function" ? formatLabel : (profile) => profile.label;
@@ -11,9 +12,9 @@ function buildAccountSubmenu({ profiles = [], formatLabel, onSwitch, onLogin }) 
           enabled: profile.hasAuth !== false,
           click: () => onSwitch(profile.key),
         }))
-      : [{ label: "저장된 계정 없음", enabled: false }]),
+      : [{ label: uiText("저장된 계정 없음"), enabled: false }]),
     { type: "separator" },
-    { label: "로그인 / 계정 추가", click: onLogin },
+    { label: uiText("로그인 / 계정 추가"), click: onLogin },
   ];
 }
 

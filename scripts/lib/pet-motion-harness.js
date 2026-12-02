@@ -13,6 +13,7 @@ function createPetMotionHarness({ manualPaused = true, send = () => {}, claudeWa
   const timers = new Map();
   let timerId = 0;
   const context = vm.createContext({
+    uiText: require("../../src/ui-i18n").t,
     ...movement,
     runtime: {
       width: 192, height: 208, x: 100, y: 100, direction: 1,

@@ -71,7 +71,7 @@ function renderActions(container, actions) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "action-button";
-    button.textContent = action.label || "실행";
+    button.textContent = action.label || uiText("실행");
     button.disabled = Boolean(action.disabled);
 
     button.addEventListener("click", (event) => {
@@ -101,7 +101,7 @@ function renderUsage(data) {
     label.textContent = gaugeData.label;
     const pct = document.createElement("span");
     pct.className = "pct";
-    pct.textContent = `${Math.round(100 - gaugeData.usedPercent)}% 남음`;
+    pct.textContent = uiText`${Math.round(100 - gaugeData.usedPercent)}% 남음`;
     row.append(label, pct);
 
     const bar = document.createElement("div");

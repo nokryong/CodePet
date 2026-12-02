@@ -1200,7 +1200,7 @@ summary:focus-visible {
 }
 
 .session-list:empty::after {
-  content: "아직 대화가 없어요.\A새 스레드로 시작해 보세요.";
+  content: var(--ui-sessions-empty);
   white-space: pre-line;
   padding: 24px 8px;
   color: var(--faint);
@@ -2084,7 +2084,7 @@ button.sidebar-usage-note:hover {
 }
 
 .message-list:empty::before {
-  content: "무엇이든 물어보세요";
+  content: var(--ui-chat-welcome);
   display: block;
   padding: clamp(6vh, 14vh, 18vh) 0 6px;
   color: var(--ink);
@@ -2096,7 +2096,7 @@ button.sidebar-usage-note:hover {
 }
 
 .message-list:empty::after {
-  content: "@로 에이전트를 지정하고 Enter로 보내요. 파일은 끌어다 놓으면 첨부돼요.";
+  content: var(--ui-chat-composer-hint);
   display: block;
   color: var(--faint);
   font-size: 12.5px;
@@ -3140,7 +3140,7 @@ button.sidebar-usage-note:hover {
 
 /* --- 빈 스레드 홈 (중앙 컴포저 + 프로젝트 선택기) --- */
 .chat-main.is-empty-thread > .composer::before {
-  content: "무엇이든 물어보세요";
+  content: var(--ui-chat-welcome);
   display: block;
   margin-bottom: 16px;
   color: var(--ink);

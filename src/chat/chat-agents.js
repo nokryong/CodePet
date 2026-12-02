@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 // 채팅방 에이전트 구성 유틸.
 // CLI 탐지/검증은 src/providers/provider-capabilities.js 한 곳에서만 수행하고,
 // 이 모듈은 탐지 결과, CLI별 기본값, 세션별 설정을 방 참가자로 합칩니다.
@@ -40,8 +41,8 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
     reason: modeSupported
       ? record.reason || invalidSelection
       : permissionMode === "chat"
-        ? "채팅 실행 통합이 아직 준비되지 않았습니다."
-        : permission?.reason || `${record.name}는 이 권한 모드를 지원하지 않습니다.`,
+        ? uiText("채팅 실행 통합이 아직 준비되지 않았습니다.")
+        : permission?.reason || uiText`${record.name}는 이 권한 모드를 지원하지 않습니다.`,
     version: record.version || "",
     model,
     effort,

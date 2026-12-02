@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const os = require("node:os");
@@ -10,7 +11,7 @@ const { normalizeLayout, updateLayout } = require("../chat-sidebar-layout");
 const STORE_SCHEMA_VERSION = 1;
 const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const AUTO_TITLE_MAX_LENGTH = 30;
-const DEFAULT_SESSION_TITLE = "새 스레드";
+const DEFAULT_SESSION_TITLE = uiText("새 스레드");
 const SEARCH_RESULT_LIMIT = 50;
 const SEARCH_RESULTS_PER_SESSION = 3;
 const SEARCH_CONTEXT_LENGTH = 40;
@@ -75,7 +76,7 @@ function sanitizeTitle(title) {
 }
 
 function forkTitleFrom(title) {
-  const suffix = " (분기)";
+  const suffix = uiText(" (분기)");
   const base = sanitizeTitle(title) || DEFAULT_SESSION_TITLE;
   const maxBase = 80 - suffix.length;
   const trimmed = base.length > maxBase ? base.slice(0, maxBase).trimEnd() : base;
@@ -222,7 +223,7 @@ class ChatStore {
   }
 
   updateSidebarLayout(action) {
-    if (this.readOnly) throw new Error("읽기 전용 저장소입니다.");
+    if (this.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
     const sidebarLayout = updateLayout(this.config.sidebarLayout, action, this.listSessions(), this.listProjects());
     const config = { ...this.config, sidebarLayout };
     writeJsonAtomic(this.configPath(), config);
@@ -317,8 +318,8 @@ class ChatStore {
   }
 
   createProject(workspace) {
-    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
-    if (typeof workspace !== "string" || !workspace) throw new Error("프로젝트 폴더를 선택해 주세요.");
+    if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
+    if (typeof workspace !== "string" || !workspace) throw new Error(uiText("프로젝트 폴더를 선택해 주세요."));
     const key = workspaceKey(workspace);
     const existing = this.index.projects.find((project) => workspaceKey(project.path) === key);
     if (existing) return existing;
@@ -329,19 +330,19 @@ class ChatStore {
   }
 
   updateProject(id, patch) {
-    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
     const project = this.projectsById.get(id);
-    if (!project) throw new Error("프로젝트를 찾을 수 없습니다.");
+    if (!project) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
     const next = { ...project };
     if (Object.hasOwn(patch, "name")) {
       next.name = typeof patch.name === "string" ? sanitizeTitle(patch.name) : "";
-      if (!next.name) throw new Error("프로젝트 이름을 입력해 주세요.");
+      if (!next.name) throw new Error(uiText("프로젝트 이름을 입력해 주세요."));
     }
     if (Object.hasOwn(patch, "path")) {
-      if (typeof patch.path !== "string" || !patch.path) throw new Error("프로젝트 폴더를 선택해 주세요.");
+      if (typeof patch.path !== "string" || !patch.path) throw new Error(uiText("프로젝트 폴더를 선택해 주세요."));
       const key = workspaceKey(patch.path);
       const duplicate = this.index.projects.find((entry) => entry.id !== id && workspaceKey(entry.path) === key);
-      if (duplicate) throw new Error(`이미 ‘${duplicate.name}’ 프로젝트에 연결된 폴더입니다.`);
+      if (duplicate) throw new Error(uiText`이미 ‘${duplicate.name}’ 프로젝트에 연결된 폴더입니다.`);
       next.path = patch.path;
     }
     if (typeof patch.collapsed === "boolean") next.collapsed = patch.collapsed;
@@ -365,7 +366,7 @@ class ChatStore {
   }
 
   deleteProject(id) {
-    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
     if (!this.projectsById.has(id)) return;
     this.setProjects(this.index.projects.filter((project) => project.id !== id), true);
     // Clearing membership through the catalog detaches every thread in one write.
@@ -448,9 +449,9 @@ class ChatStore {
   }
 
   createSession(input = {}) {
-    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
     const project = this.projectsById.get(input.projectId);
-    if (input.projectId != null && !project) throw new Error("프로젝트를 찾을 수 없습니다.");
+    if (input.projectId != null && !project) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
     const now = this.now();
     const id = newSessionId(now);
     const meta = {
@@ -476,9 +477,9 @@ class ChatStore {
   }
 
   forkSession(sourceId, options = {}) {
-    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
     const sourceMeta = this.readMeta(sourceId);
-    if (!sourceMeta) throw new Error("분기할 세션을 찾을 수 없습니다.");
+    if (!sourceMeta) throw new Error(uiText("분기할 세션을 찾을 수 없습니다."));
 
     const untilMessageId = typeof options?.untilMessageId === "string" && options.untilMessageId.trim()
       ? options.untilMessageId.trim()
@@ -491,7 +492,7 @@ class ChatStore {
     let selectedEvents = messageEvents;
     if (untilMessageId) {
       const cutIndex = messageEvents.findIndex((event) => event.message?.id === untilMessageId);
-      if (cutIndex < 0) throw new Error("분기할 메시지를 찾을 수 없습니다.");
+      if (cutIndex < 0) throw new Error(uiText("분기할 메시지를 찾을 수 없습니다."));
       selectedEvents = messageEvents.slice(0, cutIndex + 1);
     }
 
@@ -648,7 +649,7 @@ class ChatStore {
           ts: this.now(),
           authorType: "system",
           author: "system",
-          text: "이전 실행이 앱 종료로 중단되었습니다.",
+          text: uiText("이전 실행이 앱 종료로 중단되었습니다."),
         },
       });
       this.updateMeta(entry.id, { status: "interrupted" });

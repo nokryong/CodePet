@@ -1,5 +1,6 @@
 const path = require("node:path");
 const { releaseHiddenWindow } = require("../idle-window-release");
+const { rendererArguments, t: uiText } = require("../ui-i18n");
 
 // 채팅 창 생성. 설정창과 같은 프레임리스 패턴을 따릅니다.
 function createChatWindow({ BrowserWindow, onReady, onClosed }) {
@@ -10,11 +11,12 @@ function createChatWindow({ BrowserWindow, onReady, onClosed }) {
     minHeight: 480,
     show: false,
     frame: false,
-    title: "CodePet 채팅",
+    title: uiText("CodePet 채팅"),
     backgroundColor: "#ffffff",
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "..", "chat-preload.js"),
+      additionalArguments: rendererArguments(),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,

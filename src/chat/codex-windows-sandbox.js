@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
@@ -72,11 +73,11 @@ class CodexWindowsSandboxState {
         return;
       }
       const detail = result.error || result.diagnostics?.stderrTail || result.diagnostics?.lastError
-        || "샌드박스에서 확인 명령을 실행하지 못했습니다.";
+        || uiText("샌드박스에서 확인 명령을 실행하지 못했습니다.");
       if (/app runtime provisioning service is unavailable|protected Core registration/i.test(detail)) {
-        throw new Error("Codex가 Windows 샌드박스 서비스에 연결하지 못했습니다. 이 계정의 Codex 샌드박스 설정을 확인해 주세요. " + detail);
+        throw new Error(uiText("Codex가 Windows 샌드박스 서비스에 연결하지 못했습니다. 이 계정의 Codex 샌드박스 설정을 확인해 주세요. ") + detail);
       }
-      throw new Error("Codex Windows 샌드박스 확인 실패 · " + detail);
+      throw new Error(uiText("Codex Windows 샌드박스 확인 실패 · ") + detail);
     }).finally(() => this.starting.delete(key));
     this.starting.set(key, check);
     return check;
@@ -98,14 +99,14 @@ class CodexWindowsSandboxState {
     if (this.platform !== "win32") return;
     const targetRoot = fs.realpathSync(home);
     const sourceRoot = fs.realpathSync(source);
-    if (targetRoot.toLowerCase() === sourceRoot.toLowerCase()) throw new Error("별도 Codex 계정 경로가 필요합니다.");
+    if (targetRoot.toLowerCase() === sourceRoot.toLowerCase()) throw new Error(uiText("별도 Codex 계정 경로가 필요합니다."));
     for (const root of [sourceRoot, targetRoot]) {
       for (const name of [".sandbox", ".sandbox-secrets", ...STATE_FILES]) {
         const file = path.join(root, name);
-        if (!file.startsWith(root + path.sep)) throw new Error("잘못된 샌드박스 경로입니다.");
+        if (!file.startsWith(root + path.sep)) throw new Error(uiText("잘못된 샌드박스 경로입니다."));
         let stat;
         try { stat = fs.lstatSync(file); } catch (error) { if (error.code !== "ENOENT") throw error; }
-        if (stat?.isSymbolicLink()) throw new Error("Codex 샌드박스 경로는 실제 폴더여야 합니다.");
+        if (stat?.isSymbolicLink()) throw new Error(uiText("Codex 샌드박스 경로는 실제 폴더여야 합니다."));
       }
     }
     const stamp = (root) => STATE_FILES.map((name) => {
@@ -114,7 +115,7 @@ class CodexWindowsSandboxState {
     }).join("|");
     const sourceStamp = stamp(sourceRoot);
     if (sourceStamp.includes("missing")) {
-      throw new Error("기본 Codex의 Windows 샌드박스를 먼저 초기화해 주세요.");
+      throw new Error(uiText("기본 Codex의 Windows 샌드박스를 먼저 초기화해 주세요."));
     }
     const cacheKey = `${sourceRoot}|${sourceStamp}|${stamp(targetRoot)}`;
     if (this.cache.get(targetRoot) === cacheKey) return;
@@ -126,9 +127,9 @@ class CodexWindowsSandboxState {
           CODEPET_SANDBOX_SOURCE: sourceRoot, CODEPET_SANDBOX_TARGET: targetRoot },
       });
     } catch (cause) {
-      throw new Error("Codex의 Windows 샌드박스 상태를 동기화하지 못했습니다. 실행 중인 Codex 작업을 마친 뒤 다시 시도해 주세요.", { cause });
+      throw new Error(uiText("Codex의 Windows 샌드박스 상태를 동기화하지 못했습니다. 실행 중인 Codex 작업을 마친 뒤 다시 시도해 주세요."), { cause });
     }
-    if (sourceStamp !== stamp(sourceRoot)) throw new Error("Windows 샌드박스 초기화가 진행 중입니다. 잠시 후 다시 시도해 주세요.");
+    if (sourceStamp !== stamp(sourceRoot)) throw new Error(uiText("Windows 샌드박스 초기화가 진행 중입니다. 잠시 후 다시 시도해 주세요."));
     this.cache.set(targetRoot, `${sourceRoot}|${sourceStamp}|${stamp(targetRoot)}`);
   }
 }

@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 
 const HISTORY_PAGE_SIZE = 50;
@@ -34,7 +35,7 @@ function readMessagePage(file, {
   filter = () => true,
 } = {}) {
   if (before !== null && (!Number.isSafeInteger(before) || before < 0)) {
-    throw new Error("대화 기록 위치가 올바르지 않습니다.");
+    throw new Error(uiText("대화 기록 위치가 올바르지 않습니다."));
   }
   const count = Number.isInteger(limit) ? Math.min(100, Math.max(1, limit)) : HISTORY_PAGE_SIZE;
   let fd;
@@ -46,7 +47,7 @@ function readMessagePage(file, {
   }
   try {
     const size = fs.fstatSync(fd).size;
-    if (before !== null && before > size) throw new Error("대화 기록 위치가 변경되었습니다. 채팅방을 다시 열어 주세요.");
+    if (before !== null && before > size) throw new Error(uiText("대화 기록 위치가 변경되었습니다. 채팅방을 다시 열어 주세요."));
     const messages = [];
     let cursor = null;
     let bytes = 0;

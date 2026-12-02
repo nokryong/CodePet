@@ -1,4 +1,5 @@
 const path = require("node:path");
+const { rendererArguments, t: uiText } = require("./ui-i18n");
 const fs = require("node:fs");
 const { avoidWindows } = require("./usage-monitor");
 const { createTaskbar } = require("./windows-taskbar");
@@ -16,10 +17,11 @@ function createUsageWindows({ electron, monitor, readSettings, writeSettings, op
 
   function makeWindow(mode, bounds) {
     const win = new BrowserWindow({ ...bounds, frame: false, thickFrame: false, show: false,
-      title: "CodePet 남은 한도",
+      title: uiText("CodePet 남은 한도"),
       resizable: false, minimizable: false, maximizable: false, skipTaskbar: true,
       alwaysOnTop: true, backgroundColor: "#ffffff", autoHideMenuBar: true,
-      webPreferences: { preload: path.join(__dirname, "usage-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+      webPreferences: { preload: path.join(__dirname, "usage-preload.js"), additionalArguments: rendererArguments(),
+        contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());

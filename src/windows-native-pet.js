@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -53,7 +54,7 @@ async function loadPetSprite({ pet, cache, electronPath, electronEnv }) {
   const header = Buffer.alloc(24);
   try {
     if (fs.readSync(fd, header, 0, header.length) !== header.length || header.toString("ascii", 12, 16) !== "IHDR") {
-      throw new Error("변환된 펫 스프라이트를 읽을 수 없습니다.");
+      throw new Error(uiText("변환된 펫 스프라이트를 읽을 수 없습니다."));
     }
   }
   finally { fs.closeSync(fd); }
@@ -62,7 +63,7 @@ async function loadPetSprite({ pet, cache, electronPath, electronEnv }) {
 }
 
 async function launchNativePet({ electronPath, appRoot }) {
-  if (process.platform !== "win32") throw new Error("네이티브 펫은 Windows에서만 실행할 수 있습니다.");
+  if (process.platform !== "win32") throw new Error(uiText("네이티브 펫은 Windows에서만 실행할 수 있습니다."));
   const root = defaultRoot();
   const cache = path.join(root, "runtime", "native-pet");
   fs.mkdirSync(cache, { recursive: true });
@@ -84,7 +85,7 @@ async function launchNativePet({ electronPath, appRoot }) {
     child.once("error", reject);
     child.once("close", (code) => {
       if (code === 0) resolve();
-      else reject(new Error(code === 2 ? "네이티브 펫이 이미 실행 중입니다." : `네이티브 펫이 종료되었습니다 (${code}).`));
+      else reject(new Error(code === 2 ? uiText("네이티브 펫이 이미 실행 중입니다.") : uiText`네이티브 펫이 종료되었습니다 (${code}).`));
     });
   });
   child.stdin.on("error", () => {});
@@ -137,7 +138,7 @@ async function launchNativePet({ electronPath, appRoot }) {
     catch (error) { if (error.code !== "ENOENT") throw error; settings = {}; }
     const pets = listPetAssets({ baseDir: appRoot, codexPetsDir: path.join(os.homedir(), ".codex", "pets") });
     const pet = pets.find(({ key }) => key === settings.petKey) || pets[0];
-    if (!pet) throw new Error("펫 스프라이트를 찾을 수 없습니다.");
+    if (!pet) throw new Error(uiText("펫 스프라이트를 찾을 수 없습니다."));
     const { png, rows } = await loadPetSprite({ pet, cache, electronPath, electronEnv });
     const width = normalizeWindowSize(settings.windowBounds?.width, PET_SIZE)?.width || 192;
     send(["settings", settings.workMode ? 1 : 0, width, rows, png].join("\t"));
@@ -153,7 +154,7 @@ async function launchNativePet({ electronPath, appRoot }) {
     refreshPromise = updateSettings();
     await Promise.race([refreshPromise, completed]);
     const deadline = new Promise((_resolve, reject) => {
-      startup = setTimeout(() => reject(new Error("네이티브 펫 창이 준비되지 않았습니다.")), 10000);
+      startup = setTimeout(() => reject(new Error(uiText("네이티브 펫 창이 준비되지 않았습니다."))), 10000);
     });
     await Promise.race([ready, completed, deadline]);
     clearTimeout(startup);

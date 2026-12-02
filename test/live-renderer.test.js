@@ -48,6 +48,7 @@ async function fixture() {
   }
   // Run the actual renderer with synthetic DOM, IPC, media and timers. No devices or network.
   vm.runInNewContext(fs.readFileSync(require.resolve('../src/live.js'), 'utf8'), {
+    uiText: require('../src/ui-i18n').t, codepetI18n: require('../src/ui-i18n'),
     document: { getElementById: get, querySelector: () => host, documentElement: new Element(), createElement: () => new Element(), createTextNode: text => ({ textContent: text }) },
     window: { innerWidth: 760, addEventListener() {} }, localStorage: { getItem: () => null, setItem() {} },
     Option: class extends Element {}, liveApi, AudioContext: Audio, RTCPeerConnection: Peer,

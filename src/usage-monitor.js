@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const { EventEmitter } = require("node:events");
 
 class UsageMonitor extends EventEmitter {
@@ -39,13 +40,13 @@ class UsageMonitor extends EventEmitter {
           plan: connected ? account.plan || account.planType || "" : "",
           gauges: !failed ? gauges : canKeep ? old.gauges : [],
           stale: failed && canKeep,
-          error: failed ? usage.error || "한도 정보 없음" : null,
+          error: failed ? usage.error || uiText("한도 정보 없음") : null,
           updatedAt: !failed ? this.now() : canKeep ? old.updatedAt : null,
         });
       }).catch(() => {
         if (epoch !== this.epoch) return;
         // Without a fresh account identity, do not reuse another account's data.
-        this.rows.set(id, { id, label, loading: false, connected: false, gauges: [], error: "로그인 상태 확인 불가" });
+        this.rows.set(id, { id, label, loading: false, connected: false, gauges: [], error: uiText("로그인 상태 확인 불가") });
       }).finally(() => { if (this.pending.get(id) === job) this.pending.delete(id); this.publish(); });
       this.pending.set(id, job);
       return job;

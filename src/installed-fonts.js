@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -52,7 +53,7 @@ function buildFontRegistryScript() {
   const paths = FONT_REGISTRY_PATHS
     .map((registryPath) => `  '${registryPath.replace(/'/g, "''")}'`)
     .join(",\n");
-  return `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+  return uiText`[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 try {
   Add-Type -AssemblyName PresentationCore -ErrorAction Stop
   foreach ($family in [Windows.Media.Fonts]::SystemFontFamilies) {

@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const path = require("node:path");
 const { markdownImages, tokenizePlain } = require("../chat-markdown");
@@ -125,37 +126,37 @@ function inspectVerifiedImageFile(filePath, { raw = false, metadataOnly = false 
   let fd;
   try {
     // Callers retain a verified canonical path. Recheck it at preview time too.
-    if (path.relative(filePath, fs.realpathSync.native(filePath)) !== "") return { ok: false, error: "이미지 경로가 바뀌었어요." };
+    if (path.relative(filePath, fs.realpathSync.native(filePath)) !== "") return { ok: false, error: uiText("이미지 경로가 바뀌었어요.") };
     const expected = fs.lstatSync(filePath, { bigint: true });
-    if (!expected.isFile()) return { ok: false, error: "이미지 파일이 아닙니다." };
+    if (!expected.isFile()) return { ok: false, error: uiText("이미지 파일이 아닙니다.") };
     fd = fs.openSync(filePath, "r");
     const stat = fs.fstatSync(fd, { bigint: true });
     if (stat.dev !== expected.dev || stat.ino !== expected.ino ||
-        path.relative(filePath, fs.realpathSync.native(filePath)) !== "") return { ok: false, error: "이미지 경로가 바뀌었어요." };
+        path.relative(filePath, fs.realpathSync.native(filePath)) !== "") return { ok: false, error: uiText("이미지 경로가 바뀌었어요.") };
     const limit = raw ? MAX_FILE_BYTES : PREVIEW_MAX_BYTES;
-    if (stat.size > limit) return { ok: false, error: "미리보기 용량 초과" };
+    if (stat.size > limit) return { ok: false, error: uiText("미리보기 용량 초과") };
     const size = Number(stat.size);
     const header = Buffer.alloc(12);
     const length = fs.readSync(fd, header, 0, header.length, 0);
     const mime = sniffImageMime(header.subarray(0, length));
-    if (!mime) return { ok: false, error: "이미지 형식이 아닙니다." };
+    if (!mime) return { ok: false, error: uiText("이미지 형식이 아닙니다.") };
     if (metadataOnly) return { ok: true, mime, size };
     const content = Buffer.alloc(size);
     let offset = 0;
     while (offset < size) {
       const read = fs.readSync(fd, content, offset, size - offset, offset);
-      if (!read) return { ok: false, error: "이미지 파일이 바뀌었어요." };
+      if (!read) return { ok: false, error: uiText("이미지 파일이 바뀌었어요.") };
       offset += read;
     }
-    if (fs.fstatSync(fd, { bigint: true }).mtimeNs !== stat.mtimeNs || sniffImageMime(content) !== mime) return { ok: false, error: "이미지 파일이 바뀌었어요." };
+    if (fs.fstatSync(fd, { bigint: true }).mtimeNs !== stat.mtimeNs || sniffImageMime(content) !== mime) return { ok: false, error: uiText("이미지 파일이 바뀌었어요.") };
     return raw
       ? { ok: true, mime, size, bytes: new Uint8Array(content.buffer, content.byteOffset, content.byteLength) }
       : { ok: true, mime, size, dataUrl: `data:${mime};base64,${content.toString("base64")}` };
   } catch (error) {
     if (error?.code === "ENOENT") {
-      return { ok: false, missing: true, error: "원본 이미지가 삭제되었어요." };
+      return { ok: false, missing: true, error: uiText("원본 이미지가 삭제되었어요.") };
     }
-    return { ok: false, error: "이미지를 읽을 수 없습니다." };
+    return { ok: false, error: uiText("이미지를 읽을 수 없습니다.") };
   } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 

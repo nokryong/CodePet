@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -9,8 +10,8 @@ function readMetadata(directory) {
 function listPetAssets({ baseDir, codexPetsDir, builtinDir = path.join(__dirname, "default-pet") }) {
   // Preserve the "builtin" key used in saved desktop and per-agent choices.
   const pets = [
-    { key: "builtin:new", label: "새 내장 펫 (기본)", spritePath: path.join(builtinDir, "spritesheet.webp"), spriteVersionNumber: 2 },
-    { key: "builtin", label: "기존 내장 펫", spritePath: path.join(builtinDir, "spritesheet-classic.webp"), spriteVersionNumber: 2 },
+    { key: "builtin:new", label: uiText("새 내장 펫 (기본)"), spritePath: path.join(builtinDir, "spritesheet.webp"), spriteVersionNumber: 2 },
+    { key: "builtin", label: uiText("기존 내장 펫"), spritePath: path.join(builtinDir, "spritesheet-classic.webp"), spriteVersionNumber: 2 },
   ].filter((pet) => fs.existsSync(pet.spritePath));
   const add = (directory, key, label) => {
     const spritePath = path.join(directory, "spritesheet.webp");
@@ -19,7 +20,7 @@ function listPetAssets({ baseDir, codexPetsDir, builtinDir = path.join(__dirname
     pets.push({ key, label: key === "custom" ? label : meta.displayName || label,
       spritePath, spriteVersionNumber: Number(meta.spriteVersionNumber) || null });
   };
-  add(path.join(baseDir, "pet"), "custom", "커스텀 (pet 폴더)");
+  add(path.join(baseDir, "pet"), "custom", uiText("커스텀 (pet 폴더)"));
 
   let names = [];
   try { names = fs.readdirSync(codexPetsDir); } catch { }

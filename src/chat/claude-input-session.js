@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const { randomUUID } = require("node:crypto");
 
 function createClaudeInputSession(io) {
@@ -13,7 +14,7 @@ function createClaudeInputSession(io) {
   }
 
   function unknownDelivery() {
-    const error = new Error("Claude가 추가 메시지를 받았는지 확인하지 못했습니다.");
+    const error = new Error(uiText("Claude가 추가 메시지를 받았는지 확인하지 못했습니다."));
     error.code = "STEER_DELIVERY_UNKNOWN";
     return error;
   }
@@ -83,7 +84,7 @@ function createClaudeInputSession(io) {
         response: {
           subtype: "success",
           request_id: row.request_id,
-          response: { behavior: "deny", message: "CodePet의 현재 권한으로 승인되지 않은 도구 요청입니다." },
+          response: { behavior: "deny", message: uiText("CodePet의 현재 권한으로 승인되지 않은 도구 요청입니다.") },
         },
       });
     }
@@ -127,7 +128,7 @@ function createClaudeInputSession(io) {
 
   return {
     start(prompt) {
-      if (started || closed || ended) throw new Error("Claude 입력 세션을 다시 시작할 수 없습니다.");
+      if (started || closed || ended) throw new Error(uiText("Claude 입력 세션을 다시 시작할 수 없습니다."));
       started = true;
       writeMessage(prompt, false);
     },

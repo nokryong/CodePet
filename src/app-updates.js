@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 // Public distribution used by README and the AppImage update channel. The
 // development repository is private and cannot serve unauthenticated clients.
 const RELEASE_REPOSITORY = "nokryong/CodePet";
@@ -105,7 +106,7 @@ function registerUpdateIpc({ ipcMain, shell, checker, updater, autoUpdateEnabled
   });
   ipcMain.handle("settings:download-update", async () => {
     const result = await checker.check();
-    if (result.status !== "available") return { ok: false, error: "지금 다운로드할 새 버전을 확인하지 못했습니다." };
+    if (result.status !== "available") return { ok: false, error: uiText("지금 다운로드할 새 버전을 확인하지 못했습니다.") };
     try {
       if (updater?.supported) {
         await updater.install(result);
@@ -115,8 +116,8 @@ function registerUpdateIpc({ ipcMain, shell, checker, updater, autoUpdateEnabled
       return { ok: true };
     } catch {
       return { ok: false, error: updater?.supported
-        ? "업데이트를 적용하지 못했습니다. 기존 버전은 유지됩니다. 저장 공간과 폴더 쓰기 권한, 네트워크를 확인하고 다시 시도해 주세요."
-        : "다운로드 링크를 열지 못했습니다. 잠시 후 다시 시도해 주세요." };
+        ? uiText("업데이트를 적용하지 못했습니다. 기존 버전은 유지됩니다. 저장 공간과 폴더 쓰기 권한, 네트워크를 확인하고 다시 시도해 주세요.")
+        : uiText("다운로드 링크를 열지 못했습니다. 잠시 후 다시 시도해 주세요.") };
     }
   });
 }

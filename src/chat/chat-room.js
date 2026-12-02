@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const { EventEmitter } = require("node:events");
 const { createHash, randomUUID } = require("node:crypto");
 const { GROUP_ALIASES } = require("./chat-agents");
@@ -62,12 +63,12 @@ function describeRunFailure(result, { autoApprove = false, approvedRetry = false
     const approval = result.approval || {};
     const cause =
       String(approval.detail || approval.summary || "").trim().slice(0, 600) ||
-      "원인이 기록되지 않았습니다";
-    if (approvedRetry) return `승인 후 재시도에도 권한을 획득하지 못했습니다: ${cause}`;
-    if (autoApprove) return `자동 승인으로 실행했지만 권한 요청이 다시 발생했습니다: ${cause}`;
-    return `권한 요청이 처리되지 않았습니다: ${cause}`;
+      uiText("원인이 기록되지 않았습니다");
+    if (approvedRetry) return uiText`승인 후 재시도에도 권한을 획득하지 못했습니다: ${cause}`;
+    if (autoApprove) return uiText`자동 승인으로 실행했지만 권한 요청이 다시 발생했습니다: ${cause}`;
+    return uiText`권한 요청이 처리되지 않았습니다: ${cause}`;
   }
-  return "실행이 실패했지만 원인이 기록되지 않았습니다. (내부 오류: run-result-unexplained)";
+  return uiText("실행이 실패했지만 원인이 기록되지 않았습니다. (내부 오류: run-result-unexplained)");
 }
 
 class ChatRoom extends EventEmitter {
@@ -217,12 +218,12 @@ class ChatRoom extends EventEmitter {
     for (const agent of targets) {
       if (!agent.available) {
         this.appendSystem(
-          agent.reason || `@${agentMention(agent)} (${agent.name})는 이 컴퓨터에서 CLI를 찾지 못했습니다.`
+          agent.reason || uiText`@${agentMention(agent)} (${agent.name})는 이 컴퓨터에서 CLI를 찾지 못했습니다.`
         );
         continue;
       }
       if (agent.enabled === false) {
-        this.appendSystem(`@${agentMention(agent)} (${agent.name})는 이 세션에서 비활성화되어 있습니다.`);
+        this.appendSystem(uiText`@${agentMention(agent)} (${agent.name})는 이 세션에서 비활성화되어 있습니다.`);
         continue;
       }
       respondents.push(agent);
@@ -237,7 +238,7 @@ class ChatRoom extends EventEmitter {
         this.scheduleResponse(agent, {
           attachments,
           userMessage: entry,
-          invocationSource: { kind: "user", messageId: entry.id, author: "user", name: "나" },
+          invocationSource: { kind: "user", messageId: entry.id, author: "user", name: uiText("나") },
           turnRootId: entry.id,
           parallelBatch: order.length > 1 ? entry.id : null,
           ...(order.length > 1
@@ -272,7 +273,7 @@ class ChatRoom extends EventEmitter {
       this.emit("approval-request", {
         approvalId,
         agentId: agent.id,
-        summary: approval?.summary || "도구 실행 권한이 필요합니다.",
+        summary: approval?.summary || uiText("도구 실행 권한이 필요합니다."),
         detail: approval?.detail || "",
         retryScope: "turn",
       });
@@ -414,8 +415,8 @@ class ChatRoom extends EventEmitter {
         }
         if (unknown && item.generation === this.generation) {
           this.removeQueuedTurn(item.turnId, true);
-          const excerpt = String(item.context.userMessage.text || "첨부 메시지").replace(/\s+/gu, " ").slice(0, 100);
-          this.appendSystem(`@${agentMention(item.agent)}에게 보낸 메시지의 전달 확인이 끊겼어요. 중복 실행을 막기 위해 자동으로 다시 보내지 않았어요. 원하면 메시지를 확인한 뒤 다시 보내 주세요. (${excerpt})`);
+          const excerpt = String(item.context.userMessage.text || uiText("첨부 메시지")).replace(/\s+/gu, " ").slice(0, 100);
+          this.appendSystem(uiText`@${agentMention(item.agent)}에게 보낸 메시지의 전달 확인이 끊겼어요. 중복 실행을 막기 위해 자동으로 다시 보내지 않았어요. 원하면 메시지를 확인한 뒤 다시 보내 주세요. (${excerpt})`);
           return "uncertain";
         }
         if (accepted && !active.retiring && item.generation === this.generation) {
@@ -472,7 +473,7 @@ class ChatRoom extends EventEmitter {
     this.stopAllSilently();
     this.mentionsMuted = true;
     if (interrupted) {
-      this.appendSystem("사용자가 개입해 진행 중인 응답과 대기 턴을 중지했습니다. 다음 차례는 사용자입니다.");
+      this.appendSystem(uiText("사용자가 개입해 진행 중인 응답과 대기 턴을 중지했습니다. 다음 차례는 사용자입니다."));
     }
     this.emitTurnState();
     return { dropped, interrupted };
@@ -660,8 +661,8 @@ class ChatRoom extends EventEmitter {
   delegate(agent, context, generation, reason, next = this.delegationTarget(agent, context, reason)) {
     if (!next || generation !== this.generation) return null;
     this.delegatesInFlight.add(next.key);
-    const why = reason === "exhausted" ? "한도에 걸려" : reason === "running" ? `작업 중 한도가 ${next.own}%로 줄어` : `한도가 ${next.own}% 남아`;
-    this.appendSystem(`@${agentMention(agent)} ${why} @${agentMention(next.agent)}에게 이어서 맡겼어요. (남은 한도 ${next.remaining}%)`);
+    const why = reason === "exhausted" ? uiText("한도에 걸려") : reason === "running" ? uiText`작업 중 한도가 ${next.own}%로 줄어` : uiText`한도가 ${next.own}% 남아`;
+    this.appendSystem(uiText`@${agentMention(agent)} ${why} @${agentMention(next.agent)}에게 이어서 맡겼어요. (남은 한도 ${next.remaining}%)`);
     return this.respond(next.agent, { ...context, delegatedFrom: agent.id, delegationReason: reason }, generation)
       .then(result => context.discussion && result ? { ...result, delegateId: next.agent.id } : result)
       .finally(() => this.delegatesInFlight.delete(next.key));
@@ -818,7 +819,7 @@ class ChatRoom extends EventEmitter {
         result = await run.promise;
       } catch (error) {
         const detail = error?.message || (error == null ? "" : String(error));
-        result = { ok: false, error: detail || "에이전트 실행 중 내부 오류가 발생했습니다." };
+        result = { ok: false, error: detail || uiText("에이전트 실행 중 내부 오류가 발생했습니다.") };
       } finally {
         this.emit("invocation", { action: "end", id: invocationId, status: generation !== this.generation || result?.cancelled ? "cancelled" : result?.ok ? "completed" : "failed" });
         this.quotaWatchers.delete(checkQuota);
@@ -838,12 +839,12 @@ class ChatRoom extends EventEmitter {
         emitEvent({ kind: "run-end", ok: false });
         if (partial.trim()) this.appendMessage({ authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId, durationMs, invocation: { ...source, id: invocationId } });
         if (result.terminationFailed) {
-          this.appendSystem("기존 실행의 종료를 확인하지 못해 자동 위임을 중단했어요.");
+          this.appendSystem(uiText("기존 실행의 종료를 확인하지 못해 자동 위임을 중단했어요."));
           return { ok: false };
         }
         const next = this.delegationTarget(agent, context, "exhausted");
         if (!next) {
-          this.appendSystem("기존 실행은 중지됐어요. 지금 이어받을 참가자가 없습니다.");
+          this.appendSystem(uiText("기존 실행은 중지됐어요. 지금 이어받을 참가자가 없습니다."));
           return { ok: false };
         }
         return this.delegate(agent, { ...context, delegationProgress: { partial, lastStatus } }, generation, "running", { ...next, own: pendingHandoff.own });
@@ -854,7 +855,7 @@ class ChatRoom extends EventEmitter {
       const approved = await this.requestApproval(agent, result.approval);
       if (generation !== this.generation) return;
       if (!approved) {
-        result = { ok: false, error: "권한 요청을 거부했습니다." };
+        result = { ok: false, error: uiText("권한 요청을 거부했습니다.") };
         break;
       }
       approvedRetry = true;
@@ -909,7 +910,7 @@ class ChatRoom extends EventEmitter {
     const emoticons = this.meta.workMode ? [] : extracted.emoticons;
     if (context.discussion) {
       if (discussionSignal === "AGREE" && !text) {
-        text = "동의합니다.";
+        text = uiText("동의합니다.");
         extracted.parts.unshift({ type: "text", text });
       }
       if (discussionSignal === "PASS" && !text && !result.attachments?.length) return { ok: true, discussionSignal };
@@ -982,10 +983,10 @@ class ChatRoom extends EventEmitter {
       pool = pool.filter((agent) => wanted.has(agent.id));
     }
     if (pool.length < 2) {
-      return { ok: false, error: "토론에는 사용 가능한 에이전트가 두 명 이상 필요합니다." };
+      return { ok: false, error: uiText("토론에는 사용 가능한 에이전트가 두 명 이상 필요합니다.") };
     }
     if (this.discussionRequested || this.discussionActive) {
-      return { ok: false, error: "이미 토론이 진행 중입니다." };
+      return { ok: false, error: uiText("이미 토론이 진행 중입니다.") };
     }
 
     const requestedGeneration = this.generation;
@@ -997,7 +998,7 @@ class ChatRoom extends EventEmitter {
     this.discussionActive = true;
 
     this.appendSystem(
-      `자율 토론 시작 · ${pool.map((agent) => `@${agentMention(agent)}`).join(", ")}`
+      uiText`자율 토론 시작 · ${pool.map((agent) => `@${agentMention(agent)}`).join(", ")}`
     );
 
     const generation = this.generation;
@@ -1034,13 +1035,13 @@ class ChatRoom extends EventEmitter {
 
       if (generation === this.generation) {
         if (this.discussionInterrupted) {
-          this.appendSystem("사용자 개입으로 토론을 여기서 마쳤습니다.");
+          this.appendSystem(uiText("사용자 개입으로 토론을 여기서 마쳤습니다."));
         } else if (failed) {
-          this.appendSystem("참가자 실행이 완료되지 않아 토론을 멈췄습니다.");
+          this.appendSystem(uiText("참가자 실행이 완료되지 않아 토론을 멈췄습니다."));
         } else if (tooFewParticipants) {
-          this.appendSystem("사용 한도로 토론을 이어갈 참가자가 한 명만 남아 토론을 마쳤습니다.");
+          this.appendSystem(uiText("사용 한도로 토론을 이어갈 참가자가 한 명만 남아 토론을 마쳤습니다."));
         } else {
-          this.appendSystem("참가자들이 합의하거나 결론에 도달해 토론을 마쳤습니다.");
+          this.appendSystem(uiText("참가자들이 합의하거나 결론에 도달해 토론을 마쳤습니다."));
         }
       }
     } finally {
@@ -1060,7 +1061,7 @@ class ChatRoom extends EventEmitter {
     const hadWork = this.cancels.size > 0 || this.typingCounts.size > 0
       || this.turnQueue.length > 0 || this.deferredTurnQueue.length > 0;
     this.stopAllSilently();
-    if (hadWork) this.appendSystem("응답을 중지했습니다.");
+    if (hadWork) this.appendSystem(uiText("응답을 중지했습니다."));
   }
 
   clear() {

@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const { formatActivityTitle } = require("./activity-title");
 
 const WORKER_LABELS = new Set(["Sol", "Terra", "Luna"]);
@@ -85,7 +86,7 @@ class ActivityBubbleState {
     if (sections.length === 1) return sections[0];
     return {
       kind: "activity",
-      title: `총 ${activeTaskCount}개 작업 중`,
+      title: uiText`총 ${activeTaskCount}개 작업 중`,
       activeTaskCount,
       sections,
     };
@@ -105,7 +106,7 @@ function applyActivityPrivacy(data, mode) {
   const applyToSection = (section) => {
     const visible = { ...section };
     if (mode === "status") {
-      visible.text = section.statusText || section.title || "Codex가 작업 중입니다.";
+      visible.text = section.statusText || section.title || uiText("Codex가 작업 중입니다.");
     }
     delete visible.statusText;
     return visible;
