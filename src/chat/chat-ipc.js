@@ -431,6 +431,75 @@ function createChatFeature(options) {
     return null;
   }
 
+  function attachmentImageSource(sessionId, attachmentId) {
+    const id = String(attachmentId || "");
+    if (id.startsWith("legacy-img:")) {
+      const entry = legacyGeneratedImages.get(sessionId)?.get(id);
+      if (!entry) throw new Error(uiText("원본 이미지가 삭제되었어요."));
+      return {
+        name: path.basename(entry.filePath), filePath: entry.filePath,
+        read: (raw) => readVerifiedImageFile(entry.filePath, { raw }),
+      };
+    }
+    const record = findAttachmentRecord(sessionId, id);
+    if (!record?.fileName) throw new Error(uiText("첨부를 찾을 수 없습니다."));
+    const attachmentsDir = store.attachmentsDir(sessionId);
+    return {
+      name: record.name || record.fileName, filePath: path.join(attachmentsDir, record.fileName),
+      read: (raw) => readImagePreview({ attachmentsDir, fileName: record.fileName, raw }),
+    };
+  }
+
+  async function showAttachmentImageMenu({ sessionId, attachmentId, x, y }, event) {
+    const win = requireLocalLinkWindow(event);
+    requireSession(sessionId);
+    if (sessionId !== getActiveSessionId()) return {};
+    const [width, height] = win.getContentSize();
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0 || x >= width || y >= height) {
+      throw new Error(uiText("이미지 위치를 확인할 수 없어요."));
+    }
+    const source = attachmentImageSource(sessionId, attachmentId);
+    const reveal = process.platform === "win32" ? uiText("탐색기에서 보기")
+      : process.platform === "darwin" ? uiText("Finder에서 보기") : uiText("파일 관리자에서 보기");
+    const action = await new Promise((resolve) => {
+      const choose = (value) => () => resolve(value);
+      Menu.buildFromTemplate([
+        { label: uiText("채팅에 추가"), enabled: !store.readOnly && !store.readMeta(sessionId)?.readOnly, click: choose("attach") },
+        { label: uiText("이미지 복사"), click: choose("copy") },
+        { label: reveal, click: choose("reveal") },
+        { label: uiText("다른 이름으로 저장…"), click: choose("save") },
+      ]).popup({ window: win, callback: () => setImmediate(() => resolve(null)) });
+    });
+    if (!action || win.isDestroyed() || sessionId !== getActiveSessionId()) return {};
+    if (action === "copy") {
+      win.webContents.copyImageAt(x, y);
+      return {};
+    }
+
+    requireSession(sessionId);
+    const { ok, bytes, error } = source.read(true);
+    if (!ok) throw new Error(error);
+    if (action === "attach") {
+      requireWritableStore();
+      if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
+      const result = importPastedImages(sessionId, [{ name: source.name, data: bytes }]);
+      if (result.errors.length) throw new Error(result.errors[0].error);
+      return result;
+    }
+    if (action === "reveal") {
+      shell.showItemInFolder(source.filePath);
+      return {};
+    }
+
+    const filename = path.win32.basename(source.name) || path.basename(source.filePath);
+    const save = await dialog.showSaveDialog(win, { title: uiText("이미지 사본 저장"), defaultPath: filename });
+    if (!save.canceled && save.filePath) {
+      try { await fs.promises.writeFile(save.filePath, bytes); }
+      catch { throw new Error(uiText("이미지 사본을 저장하지 못했어요.")); }
+    }
+    return {};
+  }
+
   function makeRunAgent(sessionId) {
     return ({ agent, prompt, promptContext, runId, attachments, emitEvent, autoApprove = false }) => {
       const meta = store?.readMeta(sessionId);
@@ -1921,25 +1990,12 @@ function createChatFeature(options) {
       wrap(async ({ sessionId, attachmentId, raw }, event) => {
         if (raw === true) requireLocalLinkWindow(event);
         requireSession(sessionId);
-        const cleanId = String(attachmentId || "");
-        if (cleanId.startsWith("legacy-img:")) {
-          const legacyEntry = legacyGeneratedImages.get(sessionId)?.get(cleanId);
-          if (!legacyEntry) throw new Error(uiText("원본 이미지가 삭제되었어요."));
-          const preview = readVerifiedImageFile(legacyEntry.filePath, { raw: raw === true });
-          if (!preview.ok) throw new Error(preview.error);
-          return raw === true ? { bytes: preview.bytes, mime: preview.mime } : { dataUrl: preview.dataUrl };
-        }
-        const record = findAttachmentRecord(sessionId, cleanId);
-        if (!record || !record.fileName) throw new Error(uiText("첨부를 찾을 수 없습니다."));
-        const preview = readImagePreview({
-          attachmentsDir: store.attachmentsDir(sessionId),
-          fileName: record.fileName,
-          raw: raw === true,
-        });
-        if (!preview.ok) throw new Error(preview.error);
+        const preview = attachmentImageSource(sessionId, attachmentId).read(raw === true);
+        if (!preview.ok) return preview;
         return raw === true ? { bytes: preview.bytes, mime: preview.mime } : { dataUrl: preview.dataUrl };
       })
     );
+    ipcMain.handle("chat:attachments:image-menu", wrap(showAttachmentImageMenu));
 
     ipcMain.on("chat:open-settings", (_event, section) => {
       if (typeof openSettings === "function") openSettings(section === "accounts" || section === "usage" ? section : undefined);

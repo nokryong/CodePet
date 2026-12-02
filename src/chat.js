@@ -3280,7 +3280,11 @@ function renderMessage(message) {
   if (Array.isArray(message.attachments) && message.attachments.length > 0) {
     const images = isUser ? [] : message.attachments.filter((attachment) => attachment.kind === "image");
     const files = isUser ? message.attachments : message.attachments.filter((attachment) => attachment.kind !== "image");
-    if (images.length) bubble.append(chatImages.gallery(activeSessionId, images));
+    if (images.length) bubble.append(chatImages.gallery(activeSessionId, images, (sessionId, result) => {
+      if (sessionId !== activeSessionId) return;
+      applyPendingAttachmentResult(result);
+      composerInput.focus();
+    }));
     const attachWrap = document.createElement("div");
     attachWrap.className = "message-attachments";
     for (const attachment of files) {
