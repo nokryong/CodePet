@@ -34,8 +34,11 @@ test("설정 창은 테마·일반·펫·에이전트·계정·사용량 분류�
   assert.match(settingsHtml, /data-color-mode-choice="light"/);
   assert.match(settingsHtml, /data-color-mode-choice="dark"/);
   assert.match(settingsHtml, /id="theme-preset"/);
-  assert.match(settingsHtml, /id="theme-advanced"/);
+  assert.match(settingsHtml, /id="ui-font-size"/);
+  assert.match(settingsHtml, /id="code-font-size"/);
+  assert.match(settingsHtml, /id="reduced-motion-group"/);
   assert.match(settingsHtml, /id="reset-theme"/);
+  assert.doesNotMatch(settingsHtml, /id="theme-contrast"|id="full-width"|id="pointer-cursor"|id="diff-display-group"/);
   assert.match(settingsHtml, /id="font-search"/);
   assert.match(settingsHtml, /id="font-preview"/);
   assert.match(settingsHtml, /id="font-size"[^>]*min="10"[^>]*max="20"/);

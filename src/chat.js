@@ -370,6 +370,8 @@ function applyAppearance(appearance) {
     petAvatarImages.clear();
     for (const avatar of document.querySelectorAll("[data-pet-provider]")) updateAgentAvatarPet(avatar);
   }
+  terminalView?.applyTheme?.(currentAppearance);
+  syncWidgetThemes();
 }
 
 function agentById(id) {
@@ -1256,7 +1258,7 @@ async function selectSideTab(tab, focusTerminal = false) {
         terminalView = { update: mountWorkspaceCommand(panel, sessionId) };
       };
       if (loaded) {
-        terminalView = workspaceTerminal.mount(panel, sessionId, fallback);
+        terminalView = workspaceTerminal.mount(panel, sessionId, fallback, currentAppearance);
         void terminalView.start();
       } else fallback();
     }
@@ -2194,15 +2196,50 @@ function widgetTitle(code) {
   return (comment || tag || "인터랙티브 위젯").trim();
 }
 
-function widgetDocument(code) {
-  const style = getComputedStyle(document.documentElement);
+function currentWidgetThemePayload() {
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
   const token = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
+  const mode = root.dataset.colorMode === "dark" ? "dark" : "light";
+  return {
+    mode,
+    tokens: {
+      "--ink": token("--ink", mode === "dark" ? "#f1f1ef" : "#171717"),
+      "--ink-soft": token("--ink-soft", mode === "dark" ? "#d8d8d4" : "#2e2e2e"),
+      "--muted": token("--muted", mode === "dark" ? "#9b9b96" : "#6b6b6b"),
+      "--faint": token("--faint", mode === "dark" ? "#70706b" : "#9b9b9b"),
+      "--page": token("--page", mode === "dark" ? "#181818" : "#ffffff"),
+      "--surface": token("--surface", mode === "dark" ? "#212121" : "#ffffff"),
+      "--fill": token("--fill", mode === "dark" ? "#2a2a29" : "#f1f1f0"),
+      "--code-bg": token("--code-bg", mode === "dark" ? "#1e1e1d" : "#f6f6f5"),
+      "--line": token("--line", mode === "dark" ? "#2b2b29" : "#efefee"),
+      "--line-strong": token("--line-strong", mode === "dark" ? "#3b3b38" : "#e2e2e0"),
+      "--accent": token("--accent", mode === "dark" ? "#f1f1ef" : "#171717"),
+      "--accent-contrast": token("--accent-contrast", mode === "dark" ? "#171717" : "#ffffff"),
+      "--font-body": token("--user-font", "") || token("--font-body", "system-ui, sans-serif"),
+      "--font-mono": token("--font-mono", "ui-monospace, monospace"),
+    },
+  };
+}
+
+function syncWidgetThemes() {
+  const frames = document.querySelectorAll("iframe.chat-widget-frame");
+  if (!frames.length) return;
+  const payload = { type: "codepet-widget-theme", ...currentWidgetThemePayload() };
+  for (const frame of frames) {
+    frame.contentWindow?.postMessage(payload, "*");
+  }
+}
+
+function widgetDocument(code) {
+  const { mode, tokens } = currentWidgetThemePayload();
+  const varsCss = Object.entries(tokens).map(([k, v]) => `${k}:${v}`).join(";");
   const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:";
-  return `<!doctype html><html><head><meta charset="utf-8">
+  return `<!doctype html><html data-color-mode="${mode}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
-<style>:root{color-scheme:light;--ink:${token("--ink", "#171717")};--muted:${token("--muted", "#6b6b6b")};--page:${token("--page", "#fff")};--surface:${token("--surface", "#fff")};--fill:${token("--fill", "#f1f1f0")};--line:${token("--line", "#efefee")};--accent:${token("--accent", "#171717")}}
-html,body{margin:0;background:transparent;color:var(--ink);font:13px/1.5 ${token("--font-body", "system-ui, sans-serif")}}body{padding:14px 16px}</style>
-<script>(()=>{const post=()=>parent.postMessage({type:"codepet-widget-size",height:Math.ceil(document.documentElement.scrollHeight)},"*");addEventListener("load",post);new ResizeObserver(post).observe(document.documentElement);})();</script>
+<style>:root{color-scheme:${mode};${varsCss}}
+html,body{margin:0;background:transparent;color:var(--ink);font:13px/1.5 var(--font-body)}body{padding:14px 16px}</style>
+<script>(()=>{const post=()=>parent.postMessage({type:"codepet-widget-size",height:Math.ceil(document.documentElement.scrollHeight)},"*");addEventListener("load",post);new ResizeObserver(post).observe(document.documentElement);addEventListener("message",(e)=>{if(e.data?.type!=="codepet-widget-theme")return;const r=document.documentElement;if(e.data.mode){r.dataset.colorMode=e.data.mode;r.style.colorScheme=e.data.mode;}for(const[k,v]of Object.entries(e.data.tokens||{}))r.style.setProperty(k,v);});})();</script>
 </head><body>${code}</body></html>`;
 }
 

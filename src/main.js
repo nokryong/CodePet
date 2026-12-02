@@ -3502,15 +3502,9 @@ function registerIpcHandlers() {
       "themePreset",
       "accentPreset",
       "accentColor",
-      "bgColor",
-      "fgColor",
       "uiFontSize",
       "codeFontSize",
       "reducedMotion",
-      "contrast",
-      "fullWidth",
-      "diffDisplay",
-      "pointerCursor",
     ];
     if (typeof normalizeThemeSettings === "function" && themeKeys.some((key) => Object.hasOwn(next, key))) {
       const normalizedTheme = normalizeThemeSettings({ ...previousSettings, ...next });

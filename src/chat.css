@@ -81,10 +81,6 @@ summary:focus-visible {
   --content-max-w: 760px;
 }
 
-:root[data-full-width="true"] .app {
-  --content-max-w: 100%;
-}
-
 .chat-main {
   position: relative;
   flex: 1;
@@ -360,7 +356,8 @@ summary:focus-visible {
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  background: #000;
+  background: var(--code-bg);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-s);
   padding: 6px;
 }
@@ -804,21 +801,6 @@ summary:focus-visible {
 .diff-line.is-del {
   background: var(--danger-soft);
   color: var(--danger-ink);
-}
-
-:root[data-diff-display="sign"] .diff-line.is-add,
-:root[data-diff-display="sign"] .diff-line.is-del {
-  background: transparent;
-}
-
-:root[data-diff-display="sign"] .diff-line.is-add {
-  color: var(--ink);
-  box-shadow: inset 2px 0 0 var(--ok);
-}
-
-:root[data-diff-display="sign"] .diff-line.is-del {
-  color: var(--muted);
-  box-shadow: inset 2px 0 0 var(--danger);
 }
 
 .diff-line.is-hunk {
@@ -3962,6 +3944,7 @@ button.sidebar-usage-note:hover {
   max-width: 100%;
   margin: 8px 0;
   overflow-x: auto;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-m, 12px);
 }
@@ -3969,6 +3952,7 @@ button.sidebar-usage-note:hover {
 .md-table {
   width: 100%;
   border-collapse: collapse;
+  color: var(--ink);
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -4077,8 +4061,9 @@ button.sidebar-usage-note:hover {
   overflow: auto;
   border-top: 1px solid var(--line);
   background: var(--code-bg);
+  color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--code-font-size, 12px);
 }
 
 @media (prefers-reduced-motion: reduce) {

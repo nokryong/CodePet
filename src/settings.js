@@ -106,9 +106,6 @@ function mountSettings(root = document, { embedded = false } = {}) {
     target.dataset.colorMode = resolvedMode;
     target.dataset.themePreset = theme.themePreset;
     target.dataset.reducedMotion = theme.reducedMotion;
-    target.dataset.fullWidth = String(theme.fullWidth);
-    target.dataset.diffDisplay = theme.diffDisplay;
-    target.dataset.pointerCursor = String(theme.pointerCursor);
   }
 
   function applyAppearance(appearance, fontFamily = appearance?.fontFamily || "") {
@@ -318,27 +315,12 @@ function mountSettings(root = document, { embedded = false } = {}) {
       ? (themeDraft.accentColor || "")
       : (themeDraft.accentPreset === "default" ? "" : effectiveAccent);
 
-    const effectiveBg = themeDraft.bgColor || activePalette.page || "#ffffff";
-    $("#bg-color-picker").value = effectiveBg;
-    $("#bg-color").value = themeDraft.bgColor || "";
-    $("#clear-bg-color").hidden = !themeDraft.bgColor;
-
-    const effectiveFg = themeDraft.fgColor || activePalette.ink || "#171717";
-    $("#fg-color-picker").value = effectiveFg;
-    $("#fg-color").value = themeDraft.fgColor || "";
-    $("#clear-fg-color").hidden = !themeDraft.fgColor;
-
     $("#ui-font-size").value = String(themeDraft.uiFontSize);
     fontSizeInput.value = String(selectedFontSize);
     fontSizeValue.value = `${selectedFontSize}px`;
     $("#code-font-size").value = String(themeDraft.codeFontSize);
     $("#code-font-size-value").value = `${themeDraft.codeFontSize}px`;
     setSegmentedValue("[data-reduced-motion]", "reducedMotion", themeDraft.reducedMotion);
-    $("#theme-contrast").value = String(themeDraft.contrast);
-    $("#theme-contrast-value").value = String(themeDraft.contrast);
-    $("#full-width").checked = Boolean(themeDraft.fullWidth);
-    setSegmentedValue("[data-diff-display]", "diffDisplay", themeDraft.diffDisplay);
-    $("#pointer-cursor").checked = themeDraft.pointerCursor !== false;
   }
 
   function scheduleThemeAutoSave(delayMs = 180) {
@@ -938,50 +920,6 @@ function mountSettings(root = document, { embedded = false } = {}) {
       }
     });
 
-    $("#bg-color-picker").addEventListener("input", (event) => {
-      updateThemeDraft({ bgColor: event.target.value }, { delayMs: 180 });
-    });
-
-    $("#bg-color").addEventListener("input", (event) => {
-      const raw = event.target.value.trim();
-      if (!raw) {
-        updateThemeDraft({ bgColor: "" }, { delayMs: 220 });
-        return;
-      }
-      const hex = themeApi?.normalizeHexColor?.(raw) || "";
-      if (hex) updateThemeDraft({ bgColor: hex }, { delayMs: 220 });
-    });
-
-    $("#clear-bg-color").addEventListener("click", () => {
-      updateThemeDraft({ bgColor: "" }, { delayMs: 40 });
-    });
-
-    $("#fg-color-picker").addEventListener("input", (event) => {
-      updateThemeDraft({ fgColor: event.target.value }, { delayMs: 180 });
-    });
-
-    $("#fg-color").addEventListener("input", (event) => {
-      const raw = event.target.value.trim();
-      if (!raw) {
-        updateThemeDraft({ fgColor: "" }, { delayMs: 220 });
-        return;
-      }
-      const hex = themeApi?.normalizeHexColor?.(raw) || "";
-      if (hex) updateThemeDraft({ fgColor: hex }, { delayMs: 220 });
-    });
-
-    $("#clear-fg-color").addEventListener("click", () => {
-      updateThemeDraft({ fgColor: "" }, { delayMs: 40 });
-    });
-
-    const advancedToggle = $("#toggle-theme-advanced");
-    const advancedPanel = $("#theme-advanced");
-    advancedToggle.addEventListener("click", () => {
-      const expanded = advancedPanel.hidden;
-      advancedPanel.hidden = !expanded;
-      advancedToggle.setAttribute("aria-expanded", String(expanded));
-    });
-
     $("#reset-theme").addEventListener("click", () => {
       const defaults = themeApi ? { ...themeApi.DEFAULT_THEME_SETTINGS } : { fontSize: 12 };
       selectedFont = "";
@@ -1008,25 +946,6 @@ function mountSettings(root = document, { embedded = false } = {}) {
         updateThemeDraft({ reducedMotion: button.dataset.reducedMotion }, { delayMs: 40 });
       });
     }
-
-    $("#theme-contrast").addEventListener("input", (event) => {
-      const contrast = themeApi?.normalizeContrast?.(event.target.value, 50) ?? Number(event.target.value);
-      updateThemeDraft({ contrast }, { delayMs: 180 });
-    });
-
-    $("#full-width").addEventListener("change", (event) => {
-      updateThemeDraft({ fullWidth: event.target.checked }, { delayMs: 40 });
-    });
-
-    for (const button of $$("[data-diff-display]")) {
-      button.addEventListener("click", () => {
-        updateThemeDraft({ diffDisplay: button.dataset.diffDisplay }, { delayMs: 40 });
-      });
-    }
-
-    $("#pointer-cursor").addEventListener("change", (event) => {
-      updateThemeDraft({ pointerCursor: event.target.checked }, { delayMs: 40 });
-    });
 
     for (const button of $$("[data-send-key]")) {
       button.addEventListener("click", () => {
