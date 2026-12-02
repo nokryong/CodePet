@@ -1,5 +1,17 @@
 # Release notes / 릴리즈 노트
 
+## 1.3.10 — 2026-12-02
+
+### 한국어
+
+- 프로젝트의 `⋯` 메뉴에서 이름 입력란과 **이름 저장** 버튼이 겹치던 문제를 고쳤습니다.
+- 같은 메뉴에서 현재 폴더를 확인하고 **폴더 변경**으로 새 작업 폴더를 고를 수 있습니다. 프로젝트의 일반 스레드는 새 폴더를 사용하고, Git 워크트리 스레드는 각자의 작업 폴더를 유지합니다.
+
+### English
+
+- Fixed an overlap between the project name field and the save button in the project's `⋯` menu.
+- The same menu now shows the current project folder and lets you choose a new one. Regular threads use the new folder. Git worktree threads keep their own working directories.
+
 ## 1.3.9 — 2026-12-02
 
 ### 한국어
