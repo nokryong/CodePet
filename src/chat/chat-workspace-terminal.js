@@ -36,6 +36,16 @@ function startWorkspaceTerminal(workspace, { cols, rows }, onEvent, loadPty = ()
   let paused = false;
   let exit;
   let stopped = false;
+  let windowsTransportDisposed = false;
+
+  function disposeWindowsTransport() {
+    if (!windows || windowsTransportDisposed) return;
+    windowsTransportDisposed = true;
+    // node-pty 1.1.0's bundled ConPTY waits for another output chunk to
+    // dispose its worker when killed. An idle shell may never send one.
+    pty._agent?.inSocket?.destroy();
+    pty._agent?._conoutSocketWorker?.dispose();
+  }
 
   function flush() {
     timer = null;
@@ -60,6 +70,7 @@ function startWorkspaceTerminal(workspace, { cols, rows }, onEvent, loadPty = ()
   });
   const exitListener = pty.onExit((event) => {
     exit = event;
+    disposeWindowsTransport();
     clearTimeout(timer);
     flush();
   });
@@ -90,14 +101,18 @@ function startWorkspaceTerminal(workspace, { cols, rows }, onEvent, loadPty = ()
       output = "";
       dataListener.dispose();
       exitListener.dispose();
-      if (!exit) {
-        pty.destroy();
-        if (!windows) {
-          // Closing the PTY hangs up its foreground job. Terminate the shell group as well.
-          try { process.kill(-pty.pid, "SIGHUP"); }
-          catch (error) { if (error.code !== "ESRCH") throw error; }
+      try {
+        if (!exit) {
+          // On early close, destroy() would defer the kill until the first output.
+          if (windows && pty._isReady === false && typeof pty._agent?.kill === "function") pty._agent.kill();
+          else pty.destroy();
+          if (!windows) {
+            // Closing the PTY hangs up its foreground job. Terminate the shell group as well.
+            try { process.kill(-pty.pid, "SIGHUP"); }
+            catch (error) { if (error.code !== "ESRCH") throw error; }
+          }
         }
-      }
+      } finally { disposeWindowsTransport(); }
     },
   };
 }
