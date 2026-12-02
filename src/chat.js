@@ -82,6 +82,9 @@ let providers = [];
 let diagnostics = [];
 let sessions = [];
 let projects = [];
+const sidebarOrdering = globalThis.chatSidebarLayout;
+let sidebarLayout = sidebarOrdering.normalizeLayout();
+let sidebarDrag = null;
 let storeReadOnly = false;
 let activeSessionId = null;
 let sessionMeta = null;
@@ -803,6 +806,8 @@ function renderSessionSearchResults() {
 }
 
 function renderSessions() {
+  // Session activity may arrive during a drag. Keep the rows alive until it ends.
+  if (sidebarDrag) return;
   sessionListEl.textContent = "";
   if (sessionSearchQuery) {
     renderSessionSearchResults();
@@ -810,20 +815,125 @@ function renderSessions() {
   }
   sessionListEl.setAttribute("aria-label", "세션 목록");
   sessionListEl.removeAttribute("aria-busy");
-  const threadsByProject = new Map(projects.map((project) => [project.id, []]));
-  const standaloneThreads = [];
+  const { STANDALONE, orderEntries, threadGroup } = sidebarOrdering;
+  const projectById = new Map(projects.map((project) => [project.id, project]));
+  const threadsByGroup = new Map([[STANDALONE, []], ...projects.map(({ id }) => [id, []])]);
+  const pinnedIds = new Set(sidebarLayout.pinned);
+  const pinnedThreads = [];
   for (const entry of sessions) {
-    const threads = threadsByProject.get(entry.projectId) || standaloneThreads;
-    threads.push(entry);
+    if (pinnedIds.has(entry.id)) pinnedThreads.push(entry);
+    else threadsByGroup.get(threadGroup(entry, projectById)).push(entry);
   }
   const fragment = document.createDocumentFragment();
+  if (pinnedThreads.length) {
+    fragment.append(makeSidebarSection("고정한 대화"));
+    for (const entry of orderEntries(pinnedThreads, sidebarLayout.pinned)) {
+      fragment.append(makeSessionItem(entry, "pinned", projectById.get(entry.projectId)));
+    }
+  }
   fragment.append(makeSidebarSection("프로젝트"));
-  for (const project of projects) {
-    fragment.append(makeProjectGroup(project, threadsByProject.get(project.id)));
+  for (const project of orderEntries(projects, sidebarLayout.projects)) {
+    fragment.append(makeProjectGroup(project, orderEntries(threadsByGroup.get(project.id), sidebarLayout.threads[project.id])));
   }
   fragment.append(makeSidebarSection("채팅"));
-  for (const entry of standaloneThreads) fragment.append(makeSessionItem(entry));
+  for (const entry of orderEntries(threadsByGroup.get(STANDALONE), sidebarLayout.threads[STANDALONE])) {
+    fragment.append(makeSessionItem(entry, STANDALONE));
+  }
   sessionListEl.append(fragment);
+}
+
+async function updateSidebar(action) {
+  const result = await call(window.chatApi.updateSidebar(action));
+  if (!result?.sidebarLayout) return;
+  sidebarLayout = result.sidebarLayout;
+  renderSessions();
+}
+
+function clearSidebarDropMarker() {
+  sidebarDrag?.target?.removeAttribute("data-sidebar-drop");
+  if (sidebarDrag) sidebarDrag.target = null;
+}
+
+function finishSidebarDrag() {
+  if (!sidebarDrag) return;
+  sidebarDrag.events.abort();
+  if (sidebarDrag.frame) cancelAnimationFrame(sidebarDrag.frame);
+  clearSidebarDropMarker();
+  sidebarDrag.source.classList.remove("is-sidebar-dragging");
+  sidebarDrag = null;
+  renderSessions();
+}
+
+function updateSidebarDrop(scroll = true) {
+  const drag = sidebarDrag;
+  if (drag.frame) cancelAnimationFrame(drag.frame);
+  drag.frame = 0;
+  const bounds = sessionListEl.getBoundingClientRect();
+  const inside = drag.x >= bounds.left && drag.x <= bounds.right && drag.y >= bounds.top && drag.y <= bounds.bottom;
+  if (scroll && inside) {
+    const direction = drag.y < bounds.top + 24 ? -1 : drag.y > bounds.bottom - 24 ? 1 : 0;
+    const previous = sessionListEl.scrollTop;
+    sessionListEl.scrollTop += direction * 8;
+    if (sessionListEl.scrollTop !== previous) drag.frame = requestAnimationFrame(() => updateSidebarDrop());
+  }
+  const target = inside ? document.elementFromPoint(drag.x, drag.y)?.closest("[data-sidebar-drop-id]") : null;
+  if (target !== drag.target) clearSidebarDropMarker();
+  if (target?.dataset.sidebarDropGroup !== drag.group || target.dataset.sidebarDropId === drag.id || storeReadOnly) {
+    clearSidebarDropMarker();
+    return;
+  }
+  const rect = target.getBoundingClientRect();
+  drag.target = target;
+  drag.before = drag.y < rect.top + rect.height / 2;
+  target.dataset.sidebarDrop = drag.before ? "before" : "after";
+}
+
+function makeSidebarGrip(row, target, type, group, id) {
+  const grip = document.createElement("span");
+  grip.className = "sidebar-grip";
+  grip.title = "끌어서 순서 바꾸기";
+  grip.textContent = "⠿";
+  row.dataset.sidebarOrderGroup = group;
+  row.dataset.sidebarOrderId = id;
+  const dropGroup = `${type}:${group}`;
+  target.dataset.sidebarDropGroup = dropGroup;
+  target.dataset.sidebarDropId = id;
+  grip.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || sidebarDrag || storeReadOnly) return;
+    event.preventDefault();
+    const events = new AbortController();
+    const options = { signal: events.signal };
+    sidebarDrag = { source: target, group: dropGroup, id, pointerId: event.pointerId, events,
+      startX: event.clientX, startY: event.clientY, target: null };
+    window.addEventListener("pointermove", (move) => {
+      if (sidebarDrag.pointerId !== move.pointerId) return;
+      if (!(move.buttons & 1)) return finishSidebarDrag();
+      const drag = sidebarDrag;
+      if (!drag.active && Math.hypot(move.clientX - drag.startX, move.clientY - drag.startY) < 5) return;
+      drag.active = true;
+      drag.x = move.clientX;
+      drag.y = move.clientY;
+      target.classList.add("is-sidebar-dragging");
+      updateSidebarDrop();
+    }, options);
+    window.addEventListener("pointerup", (up) => {
+      if (sidebarDrag.pointerId !== up.pointerId || up.button !== 0) return;
+      const drag = sidebarDrag;
+      if (drag.active) {
+        drag.x = up.clientX;
+        drag.y = up.clientY;
+        updateSidebarDrop(false);
+      }
+      const targetId = drag.target?.dataset.sidebarDropId;
+      finishSidebarDrag();
+      if (targetId) void updateSidebar({ type, id, targetId, before: drag.before });
+    }, options);
+    window.addEventListener("pointercancel", (cancel) => {
+      if (sidebarDrag.pointerId === cancel.pointerId) finishSidebarDrag();
+    }, options);
+    window.addEventListener("blur", finishSidebarDrag, options);
+  });
+  return grip;
 }
 
 function makeSidebarSection(title) {
@@ -864,7 +974,7 @@ function makeProjectGroup(project, threads) {
     if (collapsed) {
       list.replaceChildren();
     } else {
-      for (const entry of threads) list.append(makeSessionItem(entry));
+      for (const entry of threads) list.append(makeSessionItem(entry, project.id));
     }
   };
   setCollapsed(project.collapsed);
@@ -907,6 +1017,7 @@ function makeProjectGroup(project, threads) {
   const actions = document.createElement("span");
   actions.className = "project-actions";
   actions.append(newThread, menu);
+  if (!storeReadOnly) head.append(makeSidebarGrip(item, head, "projects", "projects", project.id));
   head.append(toggle, name, actions);
   item.append(head, list);
   return item;
@@ -915,6 +1026,7 @@ function makeProjectGroup(project, threads) {
 function applyProjectState(result) {
   projects = result.projects || projects;
   sessions = result.sessions || sessions;
+  if (result.sidebarLayout) sidebarLayout = result.sidebarLayout;
   const prevWorkspace = sessionMeta?.workspace || null;
   if (result.meta && sessionMeta && result.meta.id === sessionMeta.id) {
     sessionMeta = result.meta;
@@ -1022,9 +1134,10 @@ function openProjectMenu(anchor, project) {
   input.select();
 }
 
-function makeSessionItem(entry) {
+function makeSessionItem(entry, group, project = null) {
   const item = document.createElement("li");
   item.className = "session-item";
+  const pinned = group === "pinned";
   if (entry.id === activeSessionId) item.classList.add("is-active");
 
   const main = document.createElement("div");
@@ -1055,11 +1168,11 @@ function makeSessionItem(entry) {
   const time = document.createElement("span");
   time.textContent = formatRelativeTime(entry.updatedAt);
   metaLine.append(time);
-  if (entry.workspace && !entry.projectId) {
+  if (project || (entry.workspace && !entry.projectId)) {
     const workspace = document.createElement("span");
     workspace.className = "session-workspace";
-    workspace.textContent = `📁 ${baseName(entry.workspace)}`;
-    workspace.title = entry.workspace;
+    workspace.textContent = `📁 ${project?.name || baseName(entry.workspace)}`;
+    workspace.title = project?.path || entry.workspace;
     metaLine.append(workspace);
   }
   main.append(titleLine, metaLine);
@@ -1075,6 +1188,15 @@ function makeSessionItem(entry) {
 
   const actions = document.createElement("span");
   actions.className = "session-actions";
+  const pinBtn = document.createElement("button");
+  pinBtn.type = "button";
+  pinBtn.className = "session-action session-pin-action";
+  pinBtn.title = pinned ? "대화 고정 해제" : "대화 고정";
+  pinBtn.setAttribute("aria-label", "대화 고정");
+  pinBtn.setAttribute("aria-pressed", String(pinned));
+  pinBtn.append(document.getElementById("session-pin-icon").content.cloneNode(true));
+  pinBtn.disabled = storeReadOnly;
+  pinBtn.addEventListener("click", () => updateSidebar({ type: "pin", id: entry.id, pinned: !pinned }));
   const renameBtn = document.createElement("button");
   renameBtn.type = "button";
   renameBtn.className = "session-action";
@@ -1102,8 +1224,9 @@ function makeSessionItem(entry) {
       if (result.worktreeNotice) flashNotice(result.worktreeNotice, false);
     }
   });
-  actions.append(renameBtn, deleteBtn);
+  actions.append(pinBtn, renameBtn, deleteBtn);
 
+  if (!storeReadOnly) item.append(makeSidebarGrip(item, item, pinned ? "pinned" : "threads", group, entry.id));
   item.append(main, actions);
   return item;
 }
@@ -3936,6 +4059,7 @@ function applyFullState(full) {
   if (full.diagnostics) diagnostics = full.diagnostics;
   if (full.sessions) sessions = full.sessions;
   if (full.projects) projects = full.projects;
+  if (full.sidebarLayout) sidebarLayout = full.sidebarLayout;
   if (Object.hasOwn(full, "readOnly")) {
     storeReadOnly = full.readOnly;
     newSessionButton.disabled = storeReadOnly;
