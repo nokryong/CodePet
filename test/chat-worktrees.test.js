@@ -1,0 +1,63 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { ChatStore } = require("../src/chat/chat-store");
+const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("../src/chat/chat-worktrees");
+
+function git(cwd, ...args) {
+  return execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
+}
+
+test("a thread persists its worktree, preserves dirty files and cleans up only a clean checkout", async (t) => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "codepet-worktrees-")));
+  const repo = path.join(root, "project files");
+  const home = path.join(root, "store");
+  fs.mkdirSync(repo);
+  let store = new ChatStore({ root: home }).init();
+  t.after(() => { store.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  assert.deepEqual(await worktreeAvailability(repo), { isRepo: false, canCreate: false });
+  git(repo, "init", "-q");
+  assert.deepEqual(await worktreeAvailability(repo), { isRepo: true, canCreate: false });
+  const file = "document.txt";
+  fs.writeFileSync(path.join(repo, file), "initial\n");
+  fs.writeFileSync(path.join(repo, ".gitignore"), "ignored.txt\n");
+  git(repo, "add", ".");
+  git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "Initial");
+  const project = store.createProject(repo);
+  const thread = store.createSession({ projectId: project.id });
+  await assert.rejects(createThreadWorktree(home, "../outside", repo), /ID/);
+  const worktree = await createThreadWorktree(home, thread.id, repo);
+  assert.equal(worktree.path, path.join(home, "worktrees", thread.id));
+  assert.match(worktree.branch, /^codepet\//);
+  assert.equal(git(worktree.path, "branch", "--show-current"), worktree.branch);
+  store.updateMeta(thread.id, { worktree, workspace: worktree.path });
+  store.close();
+  store = new ChatStore({ root: home }).init();
+  assert.equal(store.readMeta(thread.id).workspace, worktree.path);
+  assert.equal(store.listSessions()[0].projectId, project.id);
+  assert.equal(store.listSessions()[0].workspace, worktree.path);
+  const edited = path.join(worktree.path, file);
+  fs.writeFileSync(edited, "changed\n");
+  assert.equal(await removeThreadWorktree(home, thread.id, worktree), false);
+  assert.equal(fs.readFileSync(edited, "utf8"), "changed\n");
+  assert.equal(fs.readFileSync(path.join(repo, file), "utf8"), "initial\n");
+  git(worktree.path, "add", file);
+  assert.equal(await removeThreadWorktree(home, thread.id, worktree), false);
+  git(worktree.path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "New work");
+  const ignored = path.join(worktree.path, "ignored.txt");
+  fs.writeFileSync(ignored, "keep me\n");
+  assert.equal(await removeThreadWorktree(home, thread.id, worktree), false);
+  fs.unlinkSync(ignored);
+  const tip = git(worktree.path, "rev-parse", "HEAD");
+  assert.equal(await removeThreadWorktree(home, thread.id, worktree), true);
+  assert.equal(fs.existsSync(worktree.path), false);
+  assert.equal(git(repo, "rev-parse", worktree.branch), tip);
+  store.updateMeta(thread.id, { worktree: null, workspace: null });
+  assert.equal(store.readMeta(thread.id).workspace, project.path);
+  const recreated = await createThreadWorktree(home, thread.id, repo);
+  assert.equal(git(recreated.path, "rev-parse", "HEAD"), tip);
+  assert.equal(await removeThreadWorktree(home, thread.id, recreated), true);
+});

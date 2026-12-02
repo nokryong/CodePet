@@ -63,6 +63,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   sessionsCreate: (projectId = null, inheritProject = false) =>
     ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId, inheritProject }),
   sessionSetProject: (sessionId, projectId) => ipcRenderer.invoke(INVOKE.SESSIONS_SET_PROJECT, { sessionId, projectId }),
+  worktreeAvailability: (sessionId) => ipcRenderer.invoke("chat:worktree:availability", { sessionId }),
+  setThreadWorkspace: (sessionId, mode) => ipcRenderer.invoke("chat:worktree:set", { sessionId, mode }),
   setFastMode: (sessionId, enabled) => ipcRenderer.invoke(INVOKE.SESSIONS_FAST_MODE, { sessionId, enabled }),
   sessionsSelect: (sessionId) => ipcRenderer.invoke(INVOKE.SESSIONS_SELECT, { sessionId }),
   sessionsSearch: (query) => ipcRenderer.invoke(INVOKE.SESSIONS_SEARCH, { query }),

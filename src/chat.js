@@ -26,6 +26,7 @@ const newSessionButton = document.getElementById("btn-new-session");
 const usageMiniBars = document.querySelector("#sidebar-usage-mini .sidebar-usage-bars");
 const emptyThreadHome = document.getElementById("empty-thread-home");
 const emptyThreadProject = document.getElementById("empty-thread-project");
+const emptyThreadWorkspace = document.getElementById("empty-thread-workspace");
 const newProjectButton = document.getElementById("btn-new-project") || document.createElement("button");
 if (!newProjectButton.id) {
   newProjectButton.id = "btn-new-project";
@@ -825,6 +826,7 @@ function makeSessionItem(entry) {
     if (result) {
       resetSessionSearchState();
       applyFullState(result);
+      if (result.worktreeNotice) flashNotice(result.worktreeNotice, false);
     }
   });
   actions.append(renameBtn, deleteBtn);
@@ -1031,12 +1033,42 @@ function renderUsageMini(rows) {
 
 let projectPickerKey = "";
 let changingProject = false;
+let changingWorkspace = false;
+let worktreeAvailabilityKey = "";
+let worktreeAvailability = null;
+
+function renderWorkspaceChoice() {
+  if (!emptyThreadWorkspace) return;
+  const sessionId = activeSessionId;
+  const projectId = sessionMeta.projectId;
+  const key = `${sessionId}/${projectId || ""}`;
+  if (key !== worktreeAvailabilityKey) {
+    worktreeAvailabilityKey = key;
+    worktreeAvailability = null;
+    if (projectId) {
+      void window.chatApi.worktreeAvailability(sessionId).then((result) => {
+        if (worktreeAvailabilityKey !== key) return;
+        worktreeAvailability = result.ok ? result : null;
+        renderEmptyThread();
+      }).catch(() => {});
+    }
+  }
+  emptyThreadWorkspace.hidden = !sessionMeta.worktree && !worktreeAvailability?.isRepo;
+  emptyThreadWorkspace.value = sessionMeta.worktree ? "worktree" : "local";
+  emptyThreadWorkspace.options[1].disabled = !sessionMeta.worktree && !worktreeAvailability?.canCreate;
+  emptyThreadWorkspace.title = emptyThreadWorkspace.options[1].disabled ? "첫 커밋이 있는 Git 프로젝트에서 Worktree를 만들 수 있어요." : "";
+  emptyThreadWorkspace.disabled = changingWorkspace || changingProject || storeReadOnly || Boolean(sessionMeta.readOnly);
+}
+
 function renderEmptyThread() {
   if (!emptyThreadHome || !emptyThreadProject) return;
   const empty = Boolean(activeSessionId && sessionMeta && !messageList.childElementCount && !historyHasMore && !turnState.current);
   composerBox.closest(".chat-main").classList.toggle("is-empty-thread", empty);
   emptyThreadHome.hidden = !empty;
-  if (!empty) return;
+  if (!empty) {
+    worktreeAvailabilityKey = "";
+    return;
+  }
   const key = JSON.stringify(projects.map(({ id, name }) => [id, name]));
   if (key !== projectPickerKey) {
     const choices = projects.map((project) => new Option(project.name, project.id));
@@ -1044,7 +1076,8 @@ function renderEmptyThread() {
     projectPickerKey = key;
   }
   emptyThreadProject.value = sessionMeta.projectId || "";
-  emptyThreadProject.disabled = changingProject || storeReadOnly || Boolean(sessionMeta.readOnly);
+  emptyThreadProject.disabled = changingProject || changingWorkspace || Boolean(sessionMeta.worktree) || storeReadOnly || Boolean(sessionMeta.readOnly);
+  renderWorkspaceChoice();
 }
 
 document.addEventListener("click", (event) => {
@@ -2976,6 +3009,26 @@ emptyThreadProject?.addEventListener("change", async () => {
     }
   } finally {
     changingProject = false;
+    renderEmptyThread();
+  }
+});
+
+emptyThreadWorkspace?.addEventListener("change", async () => {
+  const sessionId = activeSessionId;
+  if (!sessionId || changingWorkspace) return;
+  const mode = emptyThreadWorkspace.value;
+  changingWorkspace = true;
+  renderEmptyThread();
+  try {
+    const result = await call(window.chatApi.setThreadWorkspace(sessionId, mode));
+    if (result?.meta && activeSessionId === sessionId) {
+      if (sessionMeta.workspace !== result.meta.workspace) setSidePanelOpen(false);
+      sessionMeta = result.meta;
+      applyProjectState(result);
+      renderHeader();
+    }
+  } finally {
+    changingWorkspace = false;
     renderEmptyThread();
   }
 });
