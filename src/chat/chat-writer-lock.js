@@ -2,18 +2,56 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { randomUUID } = require("node:crypto");
+const childProcess = require("node:child_process");
 const owned = new Set();
 process.once("exit", () => { for (const release of owned) release(); });
+
+let ownStartedAt;
 
 function alive(pid) {
   try { process.kill(pid, 0); return true; }
   catch (error) { return error.code !== "ESRCH"; }
 }
 
+function windowsProcessStart(pid) {
+  const powershell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const command = `((Get-Process -Id ${pid} -ErrorAction Stop).StartTime).ToUniversalTime().ToString('o', [CultureInfo]::InvariantCulture)`;
+  try {
+    const startedAt = childProcess.execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", command], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000, windowsHide: true,
+    }).trim();
+    return Number.isFinite(Date.parse(startedAt)) ? startedAt : null;
+  } catch {
+    return null;
+  }
+}
+
+function ownerStillRunning(owner, file) {
+  const { pid, startedAt } = owner;
+  if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return true;
+  if (!alive(pid)) return false;
+  if (process.platform !== "win32") return true;
+
+  const actualStart = windowsProcessStart(pid);
+  if (!actualStart) return true;
+  if (startedAt != null) {
+    return !Number.isFinite(Date.parse(startedAt)) || startedAt === actualStart;
+  }
+
+  // Older Windows locks only have a PID. Require both a later boot and a
+  // later process start before replacing a live PID in one of those locks.
+  const { birthtimeMs, mtimeMs } = fs.statSync(file);
+  const lastLockTime = Math.max(birthtimeMs, mtimeMs);
+  const bootTime = Date.now() - os.uptime() * 1000;
+  if (lastLockTime <= 0 || !Number.isFinite(lastLockTime)) return true;
+  return lastLockTime + 2000 >= Math.min(bootTime, Date.parse(actualStart));
+}
+
 function acquire(file, depth = 0) {
   if (depth > 8) throw new Error("저장소 잠금 복구가 필요합니다.");
   const hostname = os.hostname();
-  const token = JSON.stringify({ hostname, pid: process.pid, token: randomUUID() });
+  if (process.platform === "win32" && ownStartedAt === undefined) ownStartedAt = windowsProcessStart(process.pid);
+  const token = JSON.stringify({ hostname, pid: process.pid, token: randomUUID(), startedAt: ownStartedAt });
   const temporary = `${file}.${randomUUID()}.tmp`;
   fs.writeFileSync(temporary, token, { flag: "wx", mode: 0o600 });
   try {
@@ -32,7 +70,7 @@ function acquire(file, depth = 0) {
       if (!hostname || owner.hostname !== hostname) {
         throw new Error("저장소 writer의 소유 호스트를 확인할 수 없습니다. 공유 저장소를 사용하지 말고 잠금 소유자를 확인해 주세요.");
       }
-      if (!Number.isSafeInteger(owner.pid) || owner.pid <= 0 || alive(owner.pid)) {
+      if (ownerStillRunning(owner, file)) {
         throw new Error("다른 writer가 이 저장소를 사용 중입니다.");
       }
       // Serialize stale-owner recovery. New writers can only claim the main

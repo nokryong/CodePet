@@ -6,6 +6,7 @@ const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const capabilities = require("../src/providers/provider-capabilities");
 const runner = require("../src/chat/chat-agent-runner");
+const { ChatStore } = require("../src/chat/chat-store");
 
 test("chat opens and switches during CLI discovery, then updates providers without replacing the transcript", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-startup-"));
@@ -83,4 +84,40 @@ test("chat opens and switches during CLI discovery, then updates providers witho
   assert.equal(saved[0].profileKey, null);
   await invoke("chat:stop", { sessionId: initial.activeSessionId });
   assert.equal(pet.at(-1), null);
+});
+
+test("chat reloads existing sessions when the store becomes available", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-startup-lock-"));
+  const writer = new ChatStore({ root }).init();
+  const { id } = writer.createSession({ title: "Existing conversation" });
+  t.mock.method(capabilities, "createCapabilityService", () => ({
+    defs: [], getRecord: () => null, discover: async () => [],
+  }));
+  const modulePath = require.resolve("../src/chat/chat-ipc");
+  delete require.cache[modulePath];
+  const { createChatFeature } = require(modulePath);
+  const handlers = new Map();
+  const feature = createChatFeature({ storeRoot: root, electron: {
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, shell: {},
+  } });
+  t.after(async () => {
+    await feature.shutdown();
+    writer.close();
+    delete require.cache[modulePath];
+    assert.ok(fs.realpathSync(root).startsWith(fs.realpathSync(os.tmpdir()) + path.sep));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  feature.registerIpcHandlers();
+  const openState = () => handlers.get("chat:state")({}, { backgroundProviders: true });
+  const blocked = await openState();
+  assert.match(blocked.error, /다른 writer/);
+  assert.equal(blocked.readOnly, true);
+  assert.deepEqual(blocked.sessions, []);
+  writer.close();
+  const recovered = await openState();
+  assert.equal(recovered.error, null);
+  assert.equal(recovered.readOnly, false);
+  assert.deepEqual(recovered.sessions.map((session) => session.id), [id]);
+  assert.equal(recovered.activeSessionId, id);
+  assert.equal((await handlers.get("chat:sessions:create")({}, {})).ok, true);
 });

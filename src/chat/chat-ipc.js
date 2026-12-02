@@ -222,13 +222,19 @@ function createChatFeature(options) {
   // 세션별 "아직 전송 전" 첨부: id → 내부 레코드(fileName 포함)
   const pendingAttachments = new Map();
 
-  function ensureStore() {
-    if (store || storeError) return store;
+  function ensureStore({ retry = false } = {}) {
+    if (store || (storeError && !retry)) return store;
+    let openedStore;
     try {
-      store = options.store || new ChatStore({ root: options.storeRoot }).init();
-      codexRuntime = options.codexRuntime || new CodexChatRuntime({ root: path.join(store.root, "runtime", "codex"), platform: options.platform });
-      if (!store.readOnly) traceStore = new ChatTraceStore({ root: store.root, hasSession: (id) => store.hasSession(id) });
+      openedStore = options.store || new ChatStore({ root: options.storeRoot }).init();
+      const runtime = options.codexRuntime || new CodexChatRuntime({ root: path.join(openedStore.root, "runtime", "codex"), platform: options.platform });
+      const traces = openedStore.readOnly ? null : new ChatTraceStore({ root: openedStore.root, hasSession: (id) => openedStore.hasSession(id) });
+      store = openedStore;
+      codexRuntime = runtime;
+      traceStore = traces;
+      storeError = null;
     } catch (error) {
+      if (!options.store) openedStore?.close();
       storeError = error?.message || String(error);
       console.warn("[code-pet] 채팅 저장소 초기화 실패:", storeError);
     }
@@ -712,7 +718,7 @@ function createChatFeature(options) {
   }
 
   async function fullState({ refreshProviders = false, backgroundProviders = false } = {}) {
-    ensureStore();
+    ensureStore({ retry: true });
     const service = ensureCapabilityService();
     if (backgroundProviders && !refreshProviders) refreshProvidersInBackground();
     else await service.discover({ force: refreshProviders });

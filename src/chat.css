@@ -1325,6 +1325,15 @@ button.sidebar-usage-note:hover {
   color: var(--danger-ink);
 }
 
+#btn-retry-store {
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+}
+
 /* --- 메시지 목록 (#33 문서형 응답 + 부드러운 사용자 pill) --- */
 .chat-scroll {
   flex: 1;
