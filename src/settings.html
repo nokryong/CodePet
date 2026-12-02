@@ -228,6 +228,22 @@
             <div id="chat-pets"></div>
           </section>
 
+          <section class="setting-section" aria-labelledby="auto-delegate-title">
+            <h2 id="auto-delegate-title">한도 자동 위임</h2>
+            <p class="section-help">응답할 에이전트의 남은 한도가 기준 이하이거나 한도 초과로 실패하면, 남은 한도가 가장 많은 참가자에게 그 요청을 넘겨요. 넘길 때는 채팅에 안내가 표시돼요.</p>
+            <div class="control-grid">
+              <label class="switch-row switch-row-wide" for="auto-delegate">
+                <span><strong>한도가 부족하면 자동으로 넘기기</strong><small>참가자 중 남은 한도가 가장 많은 에이전트가 이어받습니다.</small></span>
+                <input id="auto-delegate" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+              <label class="control-field" for="auto-delegate-threshold">
+                <span>기준 (남은 한도 %)</span>
+                <input id="auto-delegate-threshold" type="number" min="1" max="50" step="1" inputmode="numeric" />
+              </label>
+            </div>
+          </section>
+
           <footer class="panel-actions panel-actions-end">
             <button class="button button-primary" id="save" type="button">변경 사항 적용</button>
           </footer>

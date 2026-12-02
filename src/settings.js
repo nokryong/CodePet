@@ -361,6 +361,8 @@ function mountSettings(root = document, { embedded = false } = {}) {
       state.petKey
     );
     renderChatDefaults();
+    $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
+    $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);
     $("#bubble-mode").value = state.activityBubbleMode;
     $("#autostart").checked = state.autoStart;
     $("#work-mode").checked = Boolean(state.appearance.workMode);
@@ -709,6 +711,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
           ...(chatPetChanges.length ? { chatPetKeys: Object.fromEntries(chatPetChanges) } : {}),
           ...(identityChanges.length ? { chatAgentDefaults: Object.fromEntries(identityChanges) } : {}),
           ...(modelChanges.length ? { chatModelDefaults: Object.fromEntries(modelChanges) } : {}),
+          chatAutoDelegate: {
+            enabled: $("#auto-delegate").checked,
+            threshold: Number($("#auto-delegate-threshold").value) || 10,
+          },
           activityBubbleMode: $("#bubble-mode").value,
           autoStart: $("#autostart").checked,
           bubbleBgColor: $("#bubble-bg-color").value.trim() || null,

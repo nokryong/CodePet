@@ -597,6 +597,13 @@ function createChatFeature(options) {
         filter: (message) => message.authorType !== "system" && !message.error,
       }).messages,
       runAgent: makeRunAgent(sessionId),
+      delegation: () => options.getAutoDelegate?.() || null,
+      quotaRemaining: (agent) => {
+        // Usage is tracked for each CLI's active account; extra accounts have no reading.
+        if (!agent || agent.id !== (agent.providerId || agent.id)) return null;
+        const row = usageMini.find((item) => item.id === agent.id);
+        return row && !row.stale && Number.isFinite(row.remaining) ? row.remaining : null;
+      },
       prepareAgent: async (payload) => {
         const latestMeta = store?.readMeta(sessionId);
         const providerId = payload?.agent?.providerId || payload?.agent?.id;
