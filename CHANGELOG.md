@@ -1,5 +1,17 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.3 — 2026-12-02
+
+### 한국어
+
+- 채팅 사이드바에서 프로젝트 제목이나 대화 행을 직접 끌어 순서를 바꿀 수 있습니다. 드롭 위치가 행 사이에 표시되며, 끄는 중에 `Esc`를 누르면 취소됩니다.
+- 대화 고정·이름 변경·삭제 버튼의 아이콘과 크기를 통일했습니다. 이름을 편집하는 동안에는 버튼이 입력창을 가리지 않습니다.
+
+### English
+
+- Drag a project header or conversation row directly to reorder it in the chat sidebar. A marker shows where it will drop. Press `Esc` to cancel the drag.
+- Pin, rename, and delete now share the same icon style and button size. The buttons stay clear of the title field during editing.
+
 ## 1.4.2 — 2026-12-02
 
 ### 한국어
