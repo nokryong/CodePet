@@ -107,6 +107,7 @@ test("missing legacy history leaves the saved cursor intact instead of silently 
 test("sandbox preparation targets the private home while retaining the machine source", async t => {
   const f = fixture(t), calls = [];
   f.runtime.sandbox.ensure = async (...args) => calls.push(args);
-  await f.runtime.prepareSandbox({ sourceHome: f.sourceHome, identity: "account-a", sandboxSource: "machine-home", record: { commandPath: "fixture" }, cwd: "workspace" });
-  assert.deepEqual(calls[0], [f.runtime.homeFor(f.sourceHome, "account-a"), "machine-home", { commandPath: "fixture" }, "workspace"]);
+  const env = { CODEX_HOME: f.sourceHome };
+  await f.runtime.prepareSandbox({ sourceHome: f.sourceHome, identity: "account-a", sandboxSource: "machine-home", record: { commandPath: "fixture" }, cwd: "workspace", permissionMode: "workspace-write", env });
+  assert.deepEqual(calls[0], [f.runtime.homeFor(f.sourceHome, "account-a"), "machine-home", { commandPath: "fixture" }, "workspace", ":workspace", env]);
 });

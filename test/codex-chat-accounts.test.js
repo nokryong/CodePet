@@ -78,6 +78,25 @@ test("inherited settings refresh but profile-specific edits remain intact", (t) 
   assert.equal(fs.readFileSync(path.join(profiles[0].homePath, "AGENTS.md"), "utf8"), "profile rules");
 });
 
+test("an isolated account can prefer MXC and still receive shared config changes", t => {
+  const { switcher, profiles, codexHome } = fixture(t);
+  const shared = path.join(codexHome, "config.toml");
+  const local = path.join(profiles[0].homePath, "config.toml");
+  const mark = "prefer_mxc = true # CodePet account sandbox\r\n";
+  const service = new CodexChatAccounts({ switcher });
+  fs.writeFileSync(shared, 'model = "one"\r\n[features]\r\n');
+  service.prepare("a");
+  fs.appendFileSync(local, mark);
+  fs.writeFileSync(shared, 'model = "two"\r\n[features]\r\n');
+  service.prepare("a");
+  assert.equal(fs.readFileSync(local, "utf8"), fs.readFileSync(shared, "utf8") + mark);
+  service.prepare("b");
+  assert.equal(fs.readFileSync(path.join(profiles[1].homePath, "config.toml"), "utf8"), fs.readFileSync(shared, "utf8"));
+  fs.appendFileSync(shared, "prefer_mxc = false\r\n");
+  service.prepare("a");
+  assert.equal(fs.readFileSync(local, "utf8"), fs.readFileSync(shared, "utf8"));
+});
+
 test("failed account discovery never falls back to the global model list; deleted profiles cannot run", async (t) => {
   const { switcher, profiles } = fixture(t);
   const service = new CodexChatAccounts({ switcher, probe: async () => null });

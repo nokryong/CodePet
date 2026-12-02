@@ -97,8 +97,9 @@ test("legacy generated image links resolve only files owned by the current conve
   const session = store.createSession({ workspace });
   fs.writeFileSync(
     path.join(store.sessionDir(session.id), "native-sessions.json"),
-    JSON.stringify({ codex: { scope: "test", token: "t", cliSessionId: myThreadId, lastMessageId: null } })
+    JSON.stringify({ codex: { scope: "new-model", token: "t", cliSessionId: crypto.randomUUID(), lastMessageId: null } })
   );
+  store.appendEvent(session.id, { kind: "cli-session", providerId: "codex", agentId: "codex", cliSessionId: myThreadId });
 
   // Message 1: single legacy generated image link
   store.appendEvent(session.id, {

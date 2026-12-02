@@ -9,6 +9,7 @@ const { CodexWindowsSandboxState } = require("./codex-windows-sandbox");
 
 const digest = (text) => crypto.createHash("sha256").update(text).digest("hex");
 const FILE_AUTH_ARGS = ["-c", "cli_auth_credentials_store=file"];
+const ACCOUNT_MXC_LINE = "prefer_mxc = true # CodePet account sandbox";
 function readOptional(file) {
   try { return fs.readFileSync(file, "utf8"); }
   catch (error) { if (error.code === "ENOENT") return null; throw error; }
@@ -46,15 +47,24 @@ class CodexChatAccounts {
       let next = readOptional(path.join(source, name));
       const target = path.join(home, name);
       const current = readOptional(target);
+      // A per-account sandbox preference can coexist with inherited changes
+      // to the model, trust rules and other settings in the shared config.
+      const inherited = name === "config.toml" && current !== null
+        ? current.replace(/^prefer_mxc = true # CodePet account sandbox\r?\n/m, "") : current;
       // Preserve profile-specific edits. Only update files we still own.
-      if (current !== null && hashes[name] !== digest(current)) continue;
+      if (current !== null && hashes[name] !== digest(inherited)) continue;
       if (name === "config.toml" && next !== null) next = stripCodePetProxyLines(next);
       if (next === null) {
         if (current !== null) fs.unlinkSync(target);
         delete hashes[name];
       } else {
-        if (next !== current) atomicWriteText(target, next);
         hashes[name] = digest(next);
+        if (inherited !== current && !/\bprefer_mxc\b/.test(next)) {
+          // Do not rewrite a differently structured or explicitly configured features table.
+          next = next.replace(/^(\[features\][ \t]*(?:#[^\r\n]*)?)(\r?\n)/m,
+            (_, header, newline) => header + newline + ACCOUNT_MXC_LINE + newline);
+        }
+        if (next !== current) atomicWriteText(target, next);
       }
     }
     const config = readOptional(path.join(home, "config.toml")) || "";
