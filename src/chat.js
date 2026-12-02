@@ -2842,7 +2842,7 @@ function renderMessageLabel(nameEl, message, live = false) {
   const detail = document.createElement("span");
   detail.className = "name-detail";
   detail.textContent = details.join(" · ");
-  nameEl.replaceChildren(document.createTextNode(name), detail);
+  nameEl.replaceChildren(document.createTextNode(name + " "), detail);
   if (saved.fastMode) {
     const mark = document.createElement("span");
     mark.className = "message-fast-mode";
@@ -2922,10 +2922,6 @@ function renderMessage(message) {
   const timeEl = document.createElement("span");
   timeEl.textContent = formatTime(message.ts);
   meta.append(nameEl, timeEl);
-  if (!isUser) {
-    const source = window.ChatInvocations.provenance(message.invocation, activeSessionId);
-    if (source) meta.append(source);
-  }
 
   const actions = document.createElement("span");
   actions.className = "message-actions";
@@ -3014,6 +3010,8 @@ function renderMessage(message) {
   body.append(meta, bubble);
 
   if (!isUser) {
+    const source = window.ChatInvocations.provenance(message.invocation, activeSessionId);
+    if (source) body.append(source);
     const providerId = message.agentMeta?.providerId || agent?.providerId;
     const avatar = makeAgentAvatar({ id: message.author, providerId, name, color });
     item.append(avatar, body);

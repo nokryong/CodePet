@@ -4266,11 +4266,15 @@ button.sidebar-usage-note:hover {
 }
 
 .message-invocation {
+  justify-self: start;
+  max-width: 100%;
   border: 0;
   padding: 2px 0;
   background: transparent;
-  color: var(--ink-soft);
-  font: inherit;
+  color: var(--muted);
+  font: 11px/1.45 var(--font-body);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   text-align: left;
 }
 
