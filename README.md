@@ -2,17 +2,52 @@
 
 **English** | [한국어](README.ko.md)
 
-[v1.3.4](https://github.com/nokryong/CodePet/releases/tag/v1.3.4) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.3.10](https://github.com/nokryong/CodePet/releases/tag/v1.3.10) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and talk to installed agents in a shared chat room.
 
 Supports Windows, Linux, and macOS.
 
-## What’s new in 1.3.4
+## Screenshots
 
-- Chat, Settings, Usage, and Live use a monochrome theme. Agent replies appear in the conversation body, and chat follows the system reduced-motion setting.
-- In agent chat, press Ctrl/Cmd+N to start a conversation and Ctrl/Cmd+K to focus session search. Use **Latest message** to return to the bottom after scrolling up.
-- Chat labels show the model and reasoning effort when CodePet identifies them. Bubble color previews show the defaults while appearance settings load.
+[![CodePet main window with the project sidebar, agent chat, and desktop pet](리드미%20추가%20이미지/main.png)](리드미%20추가%20이미지/main.png)
+
+**Work panel · Live voice chat**
+
+<p>
+  <a href="리드미%20추가%20이미지/right-side.png"><img src="리드미%20추가%20이미지/right-side.png" width="60%" alt="Chat alongside the work panel with Changes, Files, Terminal, and Browser tabs"></a>
+  <a href="리드미%20추가%20이미지/live.png"><img src="리드미%20추가%20이미지/live.png" width="37%" alt="Live voice chat with a conversation sidebar and character"></a>
+</p>
+
+<details>
+<summary>See settings screenshots</summary>
+
+**Agent defaults · Global instructions**
+
+<p>
+  <a href="리드미%20추가%20이미지/setting-agent-1.png"><img src="리드미%20추가%20이미지/setting-agent-1.png" width="48%" alt="Per-CLI defaults, local models, and automatic handoff settings"></a>
+  <a href="리드미%20추가%20이미지/setting-agent-2.png"><img src="리드미%20추가%20이미지/setting-agent-2.png" width="48%" alt="Global instruction editors for Claude Code, Codex, and Antigravity"></a>
+</p>
+
+**Accounts · Usage**
+
+<p>
+  <a href="리드미%20추가%20이미지/setting-auth.png"><img src="리드미%20추가%20이미지/setting-auth.png" width="48%" alt="Connected account management grouped by service"></a>
+  <a href="리드미%20추가%20이미지/setting-usage.png"><img src="리드미%20추가%20이미지/setting-usage.png" width="48%" alt="Remaining usage and reset times for Codex, AGY, and Claude"></a>
+</p>
+
+**Pet · Theme**
+
+<p>
+  <a href="리드미%20추가%20이미지/setting-pet.png"><img src="리드미%20추가%20이미지/setting-pet.png" width="48%" alt="Desktop pet, Live character, chat emote, and speech bubble settings"></a>
+  <a href="리드미%20추가%20이미지/setting-theme.png"><img src="리드미%20추가%20이미지/setting-theme.png" width="48%" alt="Color mode, theme presets, fonts, and font size settings"></a>
+</p>
+
+</details>
+
+## What’s new in 1.3.10
+
+The project `⋯` menu shows the current folder and lets you change it. Regular threads use the new folder, while Git worktree threads keep their own working directories. This release also fixes the overlap between the project name field and the save button.
 
 ## Getting started
 
@@ -41,7 +76,9 @@ Install and sign in to the CLIs you want to use: `codex`, `claude`, or `agy`. Us
 
 **Antigravity: the IDE and `agy` CLI are separate.** Agent chat requires the CLI even if the IDE is installed.
 
-- **Sessions:** Create, rename, and switch conversations; search message contents; export a complete session as Markdown. Deleted sessions remain in trash for 30 days.
+- **Projects and sessions:** Group threads by workspace. Create, rename, and switch conversations, search messages, and export a complete session as Markdown. Deleted sessions remain in trash for 30 days.
+- **Chat shortcuts:** Press Ctrl/Cmd+N to start a conversation or Ctrl/Cmd+K to focus search. Select **Latest message** to return to the bottom after scrolling up.
+- **Work panel:** Review changed files and diffs, preview workspace files, use the terminal, or open a local page in the built-in browser.
 - **Codex continuity:** Chat keeps its own persistent Codex sessions, separate from Codex Desktop, and resumes them across turns and restarts. Existing linked histories are copied on first use; originals remain untouched. Chat notifications open the corresponding CodePet conversation.
 - **History:** Open the latest messages first, up to 50 at a time. New messages appear at the bottom; scroll upward to load older messages while keeping your reading position.
 - **Shared traces:** Agents can look up another participant's commands, tool inputs, results, and errors in the same chat, including work in progress. Records are compressed and read in pages, without size-based truncation or automatic expiry. Available detail depends on the CLI.
