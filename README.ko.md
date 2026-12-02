@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어**
 
-[v1.3.10](https://github.com/nokryong/CodePet/releases/tag/v1.3.10) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.3.11](https://github.com/nokryong/CodePet/releases/tag/v1.3.11) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 대화할 수 있습니다.
 
@@ -45,9 +45,9 @@ Windows, Linux, macOS를 지원합니다.
 
 </details>
 
-## 1.3.10 업데이트
+## 1.3.11 업데이트
 
-프로젝트의 `⋯` 메뉴에서 현재 폴더를 확인하고 작업 폴더를 바꿀 수 있습니다. 일반 스레드는 새 폴더를 사용하고 Git 워크트리 스레드는 각자의 작업 폴더를 유지합니다. 이름 입력란과 저장 버튼이 겹치던 문제도 고쳤습니다.
+Codex 데스크톱 앱에서 CodePet을 실행하면 자동 승인을 끈 방에서 Codex가 `app runtime provisioning service is unavailable` 오류로 시작하지 못하던 문제를 고쳤습니다.
 
 ## 시작하기
 

@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
-[v1.3.10](https://github.com/nokryong/CodePet/releases/tag/v1.3.10) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.3.11](https://github.com/nokryong/CodePet/releases/tag/v1.3.11) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and talk to installed agents in a shared chat room.
 
@@ -45,9 +45,9 @@ Supports Windows, Linux, and macOS.
 
 </details>
 
-## What’s new in 1.3.10
+## What’s new in 1.3.11
 
-The project `⋯` menu shows the current folder and lets you change it. Regular threads use the new folder, while Git worktree threads keep their own working directories. This release also fixes the overlap between the project name field and the save button.
+Fixed Codex failing to start with `app runtime provisioning service is unavailable` in rooms without auto-approve when CodePet was launched from the Codex desktop app.
 
 ## Getting started
 
