@@ -1,5 +1,19 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.4 — 2026-12-02
+
+### 한국어
+
+- 사이드바에서 프로젝트나 대화를 끌면 주변 행이 움직여 놓일 자리를 미리 보여 줍니다. 프로젝트를 펼친 상태에서도 제목 줄을 기준으로 앞뒤에 놓을 수 있습니다.
+- 클릭할 때 마우스가 살짝 움직이거나 가로로 움직여도 실수로 정렬이 시작되지 않도록 했습니다.
+- [@Rockbell7777](https://github.com/Rockbell7777)님의 [PR #41](https://github.com/nokryong/CodePet/pull/41)을 반영했습니다. 기여해 주셔서 감사합니다!
+
+### English
+
+- Nearby rows move aside to preview where a project or conversation will land as you drag it in the sidebar. Drop above or below the middle of a project header even when the project is expanded.
+- Small or mostly horizontal pointer movements no longer start a reorder while clicking a row.
+- Thanks to [@Rockbell7777](https://github.com/Rockbell7777) for [PR #41](https://github.com/nokryong/CodePet/pull/41).
+
 ## 1.4.3 — 2026-12-02
 
 ### 한국어
