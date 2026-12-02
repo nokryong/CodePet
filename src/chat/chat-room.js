@@ -43,7 +43,7 @@ function sanitizeReplyTo(value) {
 // 우선순위: 명시적 error → 승인 관련 전용 문구 + 실제 원인(detail→summary)
 // → 내부 오류 식별자. 어떤 경로로도 "알 수 없는 오류"만 남기지 않습니다.
 // Provider messages for exhausted usage or rate limits.
-const QUOTA_FAILURE = /usage limit|rate[ _-]?limit|quota|resource[_ ]exhausted|429|limit (?:reached|exceeded)|(?:hit|reached) your (?:(?:usage|\d+[- ]hour|weekly|daily|session) )?limit|사용 한도|한도(?:를|에) (?:초과|도달)/i;
+const QUOTA_FAILURE = /usage limit|rate[ _-]?limit|quota|resource[_ ]exhausted|\b429\b|limit (?:reached|exceeded)|(?:hit|reached) your (?:(?:usage|\d+[- ]hour|weekly|daily|session) )?limit|사용 한도|한도(?:를|에) (?:초과|도달)/i;
 
 function isQuotaFailure(result) {
   if (!result || result.ok || result.terminationFailed) return false;
@@ -498,7 +498,7 @@ class ChatRoom extends EventEmitter {
   }
 
   // Picks the participant with the most remaining quota above the threshold.
-  pickDelegate(agent, threshold, turnRootId = null) {
+  pickDelegate(agent, threshold, turnRootId = null, participantIds) {
     // Agents already answering the same user message would otherwise answer twice.
     const identity = this.quotaIdentity(agent);
     const busy = new Set([...this.currentTurns, ...this.turnQueue]
@@ -506,6 +506,7 @@ class ChatRoom extends EventEmitter {
       .map((item) => this.quotaIdentity(item.agent)));
     let best = null;
     for (const candidate of this.enabledAgents()) {
+      if (participantIds && !participantIds.includes(candidate.id)) continue;
       const key = this.quotaIdentity(candidate);
       if (key === identity || !candidate.available || busy.has(key) || this.delegatesInFlight.has(key)) continue;
       const remaining = this.remainingQuota(candidate);
@@ -517,10 +518,10 @@ class ChatRoom extends EventEmitter {
 
   delegationTarget(agent, context, reason) {
     const policy = this.delegationPolicy();
-    if (!policy || context.delegatedFrom || context.discussion) return null;
+    if (!policy || context.delegatedFrom) return null;
     const own = this.remainingQuota(agent);
     if (reason !== "exhausted" && (own === null || own > policy.threshold)) return null;
-    const next = this.pickDelegate(agent, policy.threshold, context.turnRootId);
+    const next = this.pickDelegate(agent, policy.threshold, context.turnRootId, context.discussion?.participantIds);
     return next && { ...next, own };
   }
 
@@ -530,6 +531,7 @@ class ChatRoom extends EventEmitter {
     const why = reason === "exhausted" ? "한도에 걸려" : reason === "running" ? `작업 중 한도가 ${next.own}%로 줄어` : `한도가 ${next.own}% 남아`;
     this.appendSystem(`@${agentMention(agent)} ${why} @${agentMention(next.agent)}에게 이어서 맡겼어요. (남은 한도 ${next.remaining}%)`);
     return this.respond(next.agent, { ...context, delegatedFrom: agent.id, delegationReason: reason }, generation)
+      .then(result => context.discussion && result ? { ...result, delegateId: next.agent.id } : result)
       .finally(() => this.delegatesInFlight.delete(next.key));
   }
 
@@ -542,7 +544,7 @@ class ChatRoom extends EventEmitter {
     if (!currentAgent || !currentAgent.available || currentAgent.enabled === false) return;
     agent = currentAgent;
 
-    if (this.delegationPolicy() && this.prepareQuota && !context.delegatedFrom && !context.discussion) {
+    if (this.delegationPolicy() && this.prepareQuota && !context.delegatedFrom) {
       await this.prepareQuota(this.enabledAgents());
       if (generation !== this.generation) return;
     }
@@ -609,7 +611,7 @@ class ChatRoom extends EventEmitter {
       };
       try {
         if (typeof this.prepareAgent === "function") {
-          await this.prepareAgent({ agent, runId });
+          await this.prepareAgent({ agent, runId, autoApprove: agent.autoApprove || approvedRetry });
           if (generation !== this.generation) return;
         }
         run = this.runAgent({
@@ -622,7 +624,7 @@ class ChatRoom extends EventEmitter {
           autoApprove: agent.autoApprove || approvedRetry,
         });
         this.cancels.add(run.cancel);
-        if (run.canCancelForHandoff !== false && !context.delegatedFrom && !context.discussion && this.delegationPolicy()) {
+        if (run.canCancelForHandoff !== false && !context.delegatedFrom && this.delegationPolicy()) {
           this.quotaWatchers.add(checkQuota);
           checkQuota();
         }
@@ -802,25 +804,34 @@ class ChatRoom extends EventEmitter {
 
     const generation = this.generation;
     let completed = 0;
-    let settled = 0;
+    const settled = new Set();
+    let nextParticipant = 0;
+    let tooFewParticipants = false;
     let concluded = false;
     let failed = false;
     try {
       for (let turn = 1; ; turn += 1) {
         if (generation !== this.generation) break;
         if (this.discussionInterrupted) { concluded = true; break; }
-        const agent = pool[(turn - 1) % pool.length];
+        const agent = pool[nextParticipant];
         const outcome = await this.scheduleResponse(agent, {
-          discussion: { turn },
+          discussion: { turn, participantIds: pool.map(member => member.id) },
         });
         completed += 1;
         if (generation !== this.generation) break;
         if (!outcome?.ok) { failed = true; break; }
         const signal = outcome?.discussionSignal || "CONTINUE";
         if (signal === "CONCLUDE") { concluded = true; break; }
-        if (signal === "AGREE" || signal === "PASS") settled += 1;
-        else settled = 0;
-        if (settled >= pool.length) { concluded = true; break; }
+        const speakerId = outcome.delegateId || agent.id;
+        if (outcome.delegateId) {
+          pool = pool.filter(member => member.id !== agent.id);
+          settled.delete(agent.id);
+          if (pool.length < 2) { tooFewParticipants = true; break; }
+        }
+        nextParticipant = (pool.findIndex(member => member.id === speakerId) + 1) % pool.length;
+        if (signal === "AGREE" || signal === "PASS") settled.add(speakerId);
+        else settled.clear();
+        if (settled.size >= pool.length) { concluded = true; break; }
       }
 
       if (generation === this.generation) {
@@ -828,6 +839,8 @@ class ChatRoom extends EventEmitter {
           this.appendSystem("사용자 개입으로 토론을 여기서 마쳤습니다.");
         } else if (failed) {
           this.appendSystem("참가자 실행이 완료되지 않아 토론을 멈췄습니다.");
+        } else if (tooFewParticipants) {
+          this.appendSystem("사용 한도로 토론을 이어갈 참가자가 한 명만 남아 토론을 마쳤습니다.");
         } else {
           this.appendSystem("참가자들이 합의하거나 결론에 도달해 토론을 마쳤습니다.");
         }

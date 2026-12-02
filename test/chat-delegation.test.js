@@ -56,12 +56,37 @@ test("HTTP status 429 triggers hand-off even without an error message", async ()
   assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex"]);
 });
 
+test("a CLI returning only HTTP 429 as text hands off once", async () => {
+  const { instance, calls } = room({ quota: { claude: 50, codex: 90 }, replies: { claude: [{ ok: false, error: "HTTP 429" }] } });
+  instance.sendUserMessage("@claude 검토해 줘");
+  await settle(instance);
+  assert.deepEqual(calls.map(call => call.agentId), ["claude", "codex"]);
+});
+
 test("a saved account with its own higher quota can take over", async () => {
   const { instance, calls } = room({ quota: { claude: 5, codex: 40, "codex-2": 90 } });
   instance.agents.push({ id: "codex-2", providerId: "codex", aliases: ["codex-2"], available: true, enabled: true });
   instance.sendUserMessage("@claude 검토해 줘");
   await settle(instance);
   assert.deepEqual(calls.map((call) => call.agentId), ["codex-2"]);
+});
+
+test("discussion hand-off stays within the selected roster and never counts one speaker as two", async () => {
+  const { instance, calls } = room({ quota: { claude: 5, codex: 70, agy: 98 },
+    replies: { codex: [{ ok: true, text: "[[CODEPET_DISCUSSION:AGREE]]" }] } });
+  const result = await instance.startDiscussion({ agentIds: ["claude", "codex"] });
+  assert.deepEqual(calls.map(call => call.agentId), ["codex"]);
+  assert.equal(result.concluded, false);
+  assert.match(instance.messages.at(-1).text, /한 명만 남아/);
+});
+
+test("discussion continues in speaker order after a participant hits a quota error", async () => {
+  const { instance, calls } = room({ quota: { claude: 40, codex: 90, agy: 60 },
+    replies: { claude: [{ ok: false, error: "HTTP 429" }], codex: [{ ok: true, text: "[[CODEPET_DISCUSSION:PASS]]" }],
+      agy: [{ ok: true, text: "[[CODEPET_DISCUSSION:AGREE]]" }] } });
+  const result = await instance.startDiscussion();
+  assert.deepEqual(calls.map(call => call.agentId), ["claude", "codex", "agy"]);
+  assert.equal(result.concluded, true);
 });
 
 for (const terminationFailed of [false, true]) {

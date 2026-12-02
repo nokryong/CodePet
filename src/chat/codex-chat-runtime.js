@@ -55,9 +55,10 @@ class CodexChatRuntime {
     return home;
   }
 
-  async prepareSandbox({ sourceHome, identity, sandboxSource = sourceHome, record, cwd }) {
+  async prepareSandbox({ sourceHome, identity, sandboxSource = sourceHome, record, cwd, permissionMode, env = process.env }) {
     const home = this.settings(sourceHome, identity);
-    await this.sandbox.ensure(home, sandboxSource, record, cwd);
+    const profile = permissionMode === "workspace-write" ? ":workspace" : ":read-only";
+    await this.sandbox.ensure(home, sandboxSource, record, cwd, profile, env);
   }
 
   prepare({ sourceHome, identity, env }) {

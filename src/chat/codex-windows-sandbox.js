@@ -49,33 +49,48 @@ class CodexWindowsSandboxState {
     this.platform = platform;
     this.run = run;
     this.bootstrap = bootstrap;
-    this.starting = null;
+    this.starting = new Map();
     this.nativeReady = new Map();
     this.cache = new Map();
   }
 
-  async ensure(home, source, record, cwd) {
-    if (this.platform !== "win32") return;
-    if (!STATE_FILES.every(name => fs.existsSync(path.join(source, name)))) {
-      const configStamp = (root) => { try { return fs.statSync(path.join(root, "config.toml")).mtimeMs; } catch { return 0; } };
-      const readyKey = `${source}|${record.commandPath}|${record.version || ""}|${cwd}|${configStamp(source)}|${configStamp(home)}`;
-      if (Date.now() - (this.nativeReady.get(readyKey) || 0) < 60000) return;
-      if (!this.starting) {
-        const run = this.bootstrap({ commandPath: record.commandPath, needsShell: record.needsShell,
-          argv: ["sandbox", "--include-managed-config", "--permission-profile", ":read-only", "--", "cmd.exe", "/d", "/c", "echo", "CODEPET_SANDBOX_READY"],
-          cwd, env: { ...process.env, CODEX_HOME: source }, prompt: "", provider: "codex", timeoutMs: 120000 });
-        this.starting = run.promise.then(result => {
-          if (!result.ok || result.text?.trim() !== "CODEPET_SANDBOX_READY") throw new Error("기본 Codex의 Windows 샌드박스를 초기화하지 못했습니다.");
-        }).finally(() => { this.starting = null; });
-      }
-      await this.starting;
-      // MXC and the restricted-token sandbox have no dedicated Windows users.
-      if (!STATE_FILES.every(name => fs.existsSync(path.join(source, name)))) {
-        this.nativeReady.set(readyKey, Date.now());
+  async verify(home, record, cwd, profile, env) {
+    const stamp = name => fs.statSync(path.join(home, name), { throwIfNoEntry: false })?.mtimeMs || 0;
+    const key = JSON.stringify([home, record.commandPath, record.version, cwd, profile,
+      env.CODEX_WINDOWS_REGISTERED_CORE, env.CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY,
+      stamp("config.toml"), stamp("requirements.toml"), ...STATE_FILES.map(stamp)]);
+    const now = Date.now();
+    for (const [id, expires] of this.nativeReady) if (expires <= now) this.nativeReady.delete(id);
+    if (this.nativeReady.has(key)) return;
+    if (this.starting.has(key)) return this.starting.get(key);
+    const run = this.bootstrap({ commandPath: record.commandPath, needsShell: record.needsShell,
+      argv: ["sandbox", "--include-managed-config", "--permission-profile", profile, "--", "cmd.exe", "/d", "/c", "echo", "CODEPET_SANDBOX_READY"],
+      cwd, env: { ...env, CODEX_HOME: home }, prompt: "", provider: "codex", timeoutMs: 120000 });
+    const check = run.promise.then(result => {
+      if (result.ok && result.text?.trim() === "CODEPET_SANDBOX_READY") {
+        this.nativeReady.set(key, Date.now() + 60_000);
         return;
       }
+      const detail = result.error || "샌드박스에서 확인 명령을 실행하지 못했습니다.";
+      if (/app runtime provisioning service is unavailable|protected Core registration/i.test(detail)) {
+        throw new Error("Codex가 Windows 샌드박스 서비스에 연결하지 못했습니다. 이 계정의 Codex 샌드박스 설정을 확인해 주세요. " + detail);
+      }
+      throw new Error("Codex Windows 샌드박스 확인 실패 · " + detail);
+    }).finally(() => this.starting.delete(key));
+    this.starting.set(key, check);
+    return check;
+  }
+
+  async ensure(home, source, record, cwd, profile = ":read-only", env = process.env) {
+    if (this.platform !== "win32") return;
+    if (env.CODEX_WINDOWS_REGISTERED_CORE !== "1") {
+      const hasMachineState = () => STATE_FILES.every(name => fs.existsSync(path.join(source, name)));
+      if (!hasMachineState()) await this.verify(source, record, cwd, ":read-only", env);
+      if (hasMachineState()) this.prepare(home, source);
     }
-    this.prepare(home, source);
+    // Legacy credential files do not establish that the CLI can actually start
+    // a command in the participant's isolated home.
+    await this.verify(home, record, cwd, profile, env);
   }
 
   prepare(home, source) {

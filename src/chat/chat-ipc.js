@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
-const { ChatStore, readJsonlTolerant } = require("./chat-store");
+const { ChatStore } = require("./chat-store");
 const {
   createCapabilityService,
   toPublicProviders,
@@ -27,7 +27,7 @@ const { ChatTraceStore } = require("./chat-traces");
 const { runWithTraceAccess } = require("./chat-trace-access");
 const { DEFAULT_MAX_MESSAGES, buildAgentPrompt } = require("./chat-prompt");
 const { NativeSessionLink } = require("./chat-native-sessions");
-const { readMessageRange } = require("./chat-history");
+const { readMessageRange, reverseEvents } = require("./chat-history");
 const { GrokDockerRuntime } = require("../grok-docker-runtime");
 const {
   importAttachment,
@@ -395,16 +395,20 @@ function createChatFeature(options) {
     store.patchConfig({ activeSessionId: sessionId });
   }
 
+  function indexCodexRoom(roomId) {
+    if (indexedRooms.has(roomId)) return;
+    for (const event of reverseEvents(store.transcriptPath(roomId))) {
+      if (event.kind === "cli-session" && event.providerId === "codex" && typeof event.cliSessionId === "string") {
+        codexRooms.set(event.cliSessionId.toLowerCase(), roomId);
+      }
+    }
+    indexedRooms.add(roomId);
+  }
+
   function findCodexSession(threadId) {
     if (!/^[0-9a-f-]{36}$/i.test(String(threadId || "")) || !ensureStore()) return null;
-    for (const room of store.listSessions()) {
-      if (indexedRooms.has(room.id)) continue;
-      for (const event of readJsonlTolerant(store.transcriptPath(room.id))) {
-        if (event.kind === "cli-session" && event.providerId === "codex") codexRooms.set(event.cliSessionId, room.id);
-      }
-      indexedRooms.add(room.id);
-    }
-    const id = codexRooms.get(threadId);
+    for (const room of store.listSessions()) indexCodexRoom(room.id);
+    const id = codexRooms.get(threadId.toLowerCase());
     return id && store.hasSession(id) ? id : null;
   }
 
@@ -725,7 +729,8 @@ function createChatFeature(options) {
           const sourceHome = env.CODEX_HOME || path.join(os.homedir(), ".codex");
           await codexRuntime.prepareSandbox({ sourceHome, identity: activeAccountKey(providerId, participant || {}),
             sandboxSource: options.getCodexAccountSwitcher?.()?.codexHome || sourceHome,
-            record: participantRecord(latestMeta, payload.agent.id), cwd: latestMeta.workspace || store.runtimeChatDir() });
+            record: participantRecord(latestMeta, payload.agent.id), permissionMode: latestMeta.permissionMode, env,
+            cwd: latestMeta.permissionMode === "chat" ? store.runtimeChatDir() : latestMeta.workspace || store.runtimeChatDir() });
         }
         if ((payload?.agent?.providerId || payload?.agent?.id) === "grok" && ["workspace-read", "workspace-write"].includes(latestMeta?.permissionMode)) {
           const config = latestMeta.agents?.[payload.agent.id];
@@ -829,10 +834,13 @@ function createChatFeature(options) {
   function readSessionNativeIds(sessionId) {
     const ids = new Set();
     if (!store) return ids;
+    indexCodexRoom(sessionId);
+    for (const [id, owner] of codexRooms) if (owner === sessionId) ids.add(id);
     try {
       const raw = JSON.parse(fs.readFileSync(path.join(store.sessionDir(sessionId), "native-sessions.json"), "utf8"));
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return ids;
-      for (const entry of Object.values(raw)) {
+      for (const [agentId, entry] of Object.entries(raw)) {
+        if (!/^codex(?:-\d+)?$/.test(agentId)) continue;
         if (typeof entry?.cliSessionId === "string" && entry.cliSessionId.trim()) {
           ids.add(entry.cliSessionId.trim().toLowerCase());
         }
@@ -850,7 +858,7 @@ function createChatFeature(options) {
   }
 
   function publicMessagePage(sessionId, page, meta = store?.readMeta(sessionId)) {
-    const nativeSessionIds = readSessionNativeIds(sessionId);
+    let nativeSessionIds;
     const codexRuntimeRoot = codexRuntime?.root || null;
     const extraHomes = legacyCodexHomes();
     const workspace = meta?.workspace || null;
@@ -869,6 +877,7 @@ function createChatFeature(options) {
           typeof message.text === "string" &&
           message.text
         ) {
+          if (!nativeSessionIds && /generated_images|%[a-f0-9]{2}/i.test(message.text)) nativeSessionIds = readSessionNativeIds(sessionId);
           const legacyItems = extractLegacyGeneratedImages({
             text: message.text,
             workspace,

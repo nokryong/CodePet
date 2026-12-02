@@ -123,7 +123,7 @@ function repairAppendBoundary(file) {
   } finally { fs.closeSync(fd); }
 }
 
-function* reverseMessages(file) {
+function* reverseEvents(file) {
   let fd;
   try { fd = fs.openSync(file, "r"); }
   catch(error) { if (error.code === "ENOENT") return; throw error; }
@@ -131,8 +131,14 @@ function* reverseMessages(file) {
     for (const line of reverseLines(fd, fs.fstatSync(fd).size)) {
       let event;
       try { event = JSON.parse(line.raw.toString("utf8")); } catch { continue; }
-      if (event?.kind === "message" && event.message) yield event.message;
+      if (event) yield event;
     }
   } finally { fs.closeSync(fd); }
 }
-module.exports = { readMessagePage, readMessageRange, repairAppendBoundary, reverseMessages, HISTORY_PAGE_SIZE };
+function* reverseMessages(file) {
+  for (const event of reverseEvents(file)) {
+    if (event.kind === "message" && event.message) yield event.message;
+  }
+}
+
+module.exports = { readMessagePage, readMessageRange, repairAppendBoundary, reverseEvents, reverseMessages, HISTORY_PAGE_SIZE };
