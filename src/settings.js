@@ -425,9 +425,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
       row.dataset.chatProvider = id;
 
       const cliCell = createElement("div", "agent-defaults-cli");
+      const cliName = createElement("span", "agent-defaults-cli-name", name);
+      cliName.title = name;
       cliCell.append(
         createElement("span", "agent-defaults-cli-badge", name.slice(0, 1)),
-        createElement("span", "agent-defaults-cli-name", name)
+        cliName
       );
 
       const identity = state.chatAgentDefaults?.[id] || {};

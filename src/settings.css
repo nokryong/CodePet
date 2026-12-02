@@ -1122,9 +1122,9 @@ input[type="text"]::placeholder {
 .agent-defaults-head,
 .agent-defaults-row {
   display: grid;
-  grid-template-columns: 74px minmax(122px, 0.92fr) 98px minmax(208px, 1.55fr) 36px;
+  grid-template-columns: 108px minmax(116px, 0.9fr) 96px minmax(196px, 1.45fr) 34px;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 0 12px;
 }
 
