@@ -27,7 +27,30 @@ const workspaceTerminal = (() => {
     return assets;
   }
 
-  function mount(panel, sessionId, fallback) {
+  function resolveTerminalOptions(appearance) {
+    const computed = getComputedStyle(document.documentElement);
+    const mono = computed.getPropertyValue("--font-mono").trim()
+      || '"Cascadia Code", "D2Coding", Consolas, ui-monospace, monospace';
+    if (typeof globalThis.codepetTheme?.resolveTerminalTheme === "function") {
+      const resolved = globalThis.codepetTheme.resolveTerminalTheme(appearance);
+      return {
+        theme: resolved.theme,
+        fontSize: resolved.fontSize,
+        fontFamily: mono,
+      };
+    }
+    const codeBg = computed.getPropertyValue("--code-bg").trim() || "#1e1e1d";
+    const ink = computed.getPropertyValue("--ink").trim() || "#f1f1ef";
+    const accent = computed.getPropertyValue("--accent").trim() || ink;
+    const size = parseInt(computed.getPropertyValue("--code-font-size"), 10);
+    return {
+      theme: { background: codeBg, foreground: ink, cursor: accent },
+      fontSize: Number.isFinite(size) && size >= 10 && size <= 20 ? size : 12,
+      fontFamily: mono,
+    };
+  }
+
+  function mount(panel, sessionId, fallback, initialAppearance) {
     const status = document.createElement("p");
     status.className = "terminal-status";
     status.setAttribute("role", "status");
@@ -40,7 +63,14 @@ const workspaceTerminal = (() => {
     viewport.className = "terminal-viewport";
     panel.replaceChildren(status, restart, viewport);
 
-    const terminal = new window.Terminal({ scrollback: 1000, fontSize: 13, allowProposedApi: false });
+    const initialStyle = resolveTerminalOptions(initialAppearance);
+    const terminal = new window.Terminal({
+      scrollback: 1000,
+      fontSize: initialStyle.fontSize,
+      fontFamily: initialStyle.fontFamily,
+      theme: initialStyle.theme,
+      allowProposedApi: false,
+    });
     const fit = new window.FitAddon.FitAddon();
     terminal.loadAddon(fit);
     terminal.open(viewport);
@@ -97,11 +127,22 @@ const workspaceTerminal = (() => {
       terminal.dispose();
     }
 
+    function applyTheme(appearance) {
+      if (disposed) return;
+      const next = resolveTerminalOptions(appearance);
+      const sizeChanged = terminal.options.fontSize !== next.fontSize;
+      terminal.options.theme = next.theme;
+      terminal.options.fontSize = next.fontSize;
+      terminal.options.fontFamily = next.fontFamily;
+      if (sizeChanged && viewport.getBoundingClientRect().width > 0) fit.fit();
+    }
+
     restart.addEventListener("click", () => {
       terminal.focus();
       void start();
     });
     return {
+      applyTheme,
       dispose,
       focus: () => terminal.focus(),
       start,

@@ -11,6 +11,7 @@ const {
   normalizeGeneralSettings,
   normalizeHexColor,
   resolveThemeTokens,
+  resolveTerminalTheme,
   applyThemeToDocument,
   quoteFontFamily,
 } = require("../src/appearance-settings");
@@ -51,16 +52,10 @@ test("theme and general settings normalize safely with defaults", () => {
     themePreset: "codepet",
     accentPreset: "default",
     accentColor: "",
-    bgColor: "",
-    fgColor: "",
     uiFontSize: 13,
     fontSize: 12,
     codeFontSize: 12,
     reducedMotion: "system",
-    contrast: 50,
-    fullWidth: false,
-    diffDisplay: "color",
-    pointerCursor: true,
   });
 
   const custom = normalizeThemeSettings({
@@ -68,24 +63,18 @@ test("theme and general settings normalize safely with defaults", () => {
     themePreset: "catppuccin",
     accentPreset: "custom",
     accentColor: "#f0a",
-    bgColor: "#111214",
-    fgColor: "#efefef",
     uiFontSize: 15,
     fontSize: 16,
     codeFontSize: 14,
     reducedMotion: "on",
-    contrast: 150,
-    fullWidth: true,
-    diffDisplay: "sign",
-    pointerCursor: false,
   });
   assert.equal(custom.colorMode, "dark");
   assert.equal(custom.themePreset, "catppuccin");
   assert.equal(custom.accentColor, "#ff00aa");
-  assert.equal(custom.contrast, 100);
-  assert.equal(custom.fullWidth, true);
-  assert.equal(custom.diffDisplay, "sign");
-  assert.equal(custom.pointerCursor, false);
+  assert.equal(custom.uiFontSize, 15);
+  assert.equal(custom.fontSize, 16);
+  assert.equal(custom.codeFontSize, 14);
+  assert.equal(custom.reducedMotion, "on");
 
   assert.deepEqual(normalizeGeneralSettings({}), DEFAULT_GENERAL_SETTINGS);
   assert.deepEqual(normalizeGeneralSettings({
@@ -105,7 +94,7 @@ test("theme and general settings normalize safely with defaults", () => {
   });
 });
 
-test("resolveThemeTokens preserves default stylesheet control and computes overrides for presets and dark mode", () => {
+test("resolveThemeTokens and resolveTerminalTheme compute light, dark, and preset palettes", () => {
   assert.ok(THEME_PRESETS.length >= 7);
   const defLight = resolveThemeTokens({ colorMode: "system" }, { prefersDark: false });
   assert.equal(defLight.resolvedMode, "light");
@@ -119,6 +108,19 @@ test("resolveThemeTokens preserves default stylesheet control and computes overr
   assert.equal(nordDark.resolvedMode, "dark");
   assert.equal(nordDark.vars["--page"], "#2e3440");
   assert.equal(nordDark.vars["--accent"], "#f472b6");
+
+  const termLight = resolveTerminalTheme({ colorMode: "light", themePreset: "codepet", codeFontSize: 13 });
+  assert.equal(termLight.resolvedMode, "light");
+  assert.equal(termLight.fontSize, 13);
+  assert.equal(termLight.theme.background, "#f6f6f5");
+  assert.equal(termLight.theme.foreground, "#171717");
+
+  const termDark = resolveTerminalTheme({ colorMode: "dark", themePreset: "catppuccin", codeFontSize: 14 });
+  assert.equal(termDark.resolvedMode, "dark");
+  assert.equal(termDark.fontSize, 14);
+  assert.equal(termDark.theme.background, "#181825");
+  assert.equal(termDark.theme.foreground, "#cdd6f4");
+  assert.equal(termDark.theme.cursor, "#cba6f7");
 
   const props = new Map();
   const target = {
@@ -135,16 +137,10 @@ test("resolveThemeTokens preserves default stylesheet control and computes overr
     fontSize: 15,
     codeFontSize: 13,
     reducedMotion: "on",
-    fullWidth: true,
-    diffDisplay: "sign",
-    pointerCursor: false,
     fontFamily: "D2Coding",
   });
   assert.equal(target.dataset.colorMode, "dark");
   assert.equal(target.dataset.reducedMotion, "on");
-  assert.equal(target.dataset.fullWidth, "true");
-  assert.equal(target.dataset.diffDisplay, "sign");
-  assert.equal(target.dataset.pointerCursor, "false");
   assert.equal(props.get("--page"), "#0d1117");
   assert.equal(props.get("--ui-font-size"), "14px");
   assert.equal(props.get("--chat-font-size"), "15px");

@@ -5,7 +5,6 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function createAppearanceSettings() {
   const COLOR_MODES = Object.freeze(["system", "light", "dark"]);
   const REDUCED_MOTION_MODES = Object.freeze(["system", "on", "off"]);
-  const DIFF_DISPLAY_MODES = Object.freeze(["color", "sign"]);
   const SEND_KEY_MODES = Object.freeze(["enter", "ctrl-enter"]);
   const PERMISSION_MODES = Object.freeze(["chat", "workspace-read", "workspace-write"]);
   const WORKSPACE_MODES = Object.freeze(["local", "worktree"]);
@@ -341,22 +340,54 @@
     Object.freeze({ id: "custom", label: "사용자 지정", light: "", dark: "" }),
   ]);
 
+  const TERMINAL_ANSI_LIGHT = Object.freeze({
+    black: "#24292f",
+    red: "#cf222e",
+    green: "#116329",
+    yellow: "#9a6700",
+    blue: "#0969da",
+    magenta: "#8250df",
+    cyan: "#1b7c83",
+    white: "#6e7781",
+    brightBlack: "#57606a",
+    brightRed: "#a40e26",
+    brightGreen: "#1a7f37",
+    brightYellow: "#bf8700",
+    brightBlue: "#218bff",
+    brightMagenta: "#a475f9",
+    brightCyan: "#3192aa",
+    brightWhite: "#8c959f",
+  });
+
+  const TERMINAL_ANSI_DARK = Object.freeze({
+    black: "#484f58",
+    red: "#ff7b72",
+    green: "#3fb950",
+    yellow: "#d29922",
+    blue: "#58a6ff",
+    magenta: "#bc8cff",
+    cyan: "#39c5cf",
+    white: "#b1bac4",
+    brightBlack: "#6e7681",
+    brightRed: "#ffa198",
+    brightGreen: "#56d364",
+    brightYellow: "#e3b341",
+    brightBlue: "#79c0ff",
+    brightMagenta: "#d2a8ff",
+    brightCyan: "#56d4dd",
+    brightWhite: "#f0f6fc",
+  });
+
   const DEFAULT_THEME_SETTINGS = Object.freeze({
     colorMode: "system",
     themePreset: "codepet",
     accentPreset: "default",
     accentColor: "",
-    bgColor: "",
-    fgColor: "",
     fontFamily: "",
     uiFontSize: 13,
     fontSize: 12,
     codeFontSize: 12,
     reducedMotion: "system",
-    contrast: 50,
-    fullWidth: false,
-    diffDisplay: "color",
-    pointerCursor: true,
   });
 
   const DEFAULT_GENERAL_SETTINGS = Object.freeze({
@@ -453,16 +484,6 @@
     return REDUCED_MOTION_MODES.includes(value) ? value : DEFAULT_THEME_SETTINGS.reducedMotion;
   }
 
-  function normalizeContrast(value, fallback = 50) {
-    const num = Number(value);
-    if (!Number.isFinite(num)) return fallback;
-    return Math.max(0, Math.min(100, Math.round(num)));
-  }
-
-  function normalizeDiffDisplay(value) {
-    return DIFF_DISPLAY_MODES.includes(value) ? value : DEFAULT_THEME_SETTINGS.diffDisplay;
-  }
-
   function normalizeSendKey(value) {
     return SEND_KEY_MODES.includes(value) ? value : DEFAULT_GENERAL_SETTINGS.sendKey;
   }
@@ -482,16 +503,10 @@
       themePreset: normalizeThemePreset(source.themePreset),
       accentPreset: normalizeAccentPreset(source.accentPreset),
       accentColor: normalizeHexColor(source.accentColor),
-      bgColor: normalizeHexColor(source.bgColor),
-      fgColor: normalizeHexColor(source.fgColor),
       uiFontSize: normalizeUiFontSize(source.uiFontSize, DEFAULT_THEME_SETTINGS.uiFontSize),
       fontSize: normalizeFontSize(source.fontSize, DEFAULT_THEME_SETTINGS.fontSize),
       codeFontSize: normalizeCodeFontSize(source.codeFontSize, DEFAULT_THEME_SETTINGS.codeFontSize),
       reducedMotion: normalizeReducedMotion(source.reducedMotion),
-      contrast: normalizeContrast(source.contrast, DEFAULT_THEME_SETTINGS.contrast),
-      fullWidth: source.fullWidth === true,
-      diffDisplay: normalizeDiffDisplay(source.diffDisplay),
-      pointerCursor: source.pointerCursor !== false,
     };
   }
 
@@ -573,47 +588,13 @@
     const hasCustomAccent = theme.accentPreset !== "default" && (
       theme.accentPreset !== "custom" || Boolean(theme.accentColor)
     );
-    const isDefaultVisual = theme.themePreset === "codepet"
-      && !hasCustomAccent
-      && !theme.bgColor
-      && !theme.fgColor
-      && theme.contrast === 50;
+    const isDefaultVisual = theme.themePreset === "codepet" && !hasCustomAccent;
 
     if (isDefaultVisual) {
       return { resolvedMode, theme, vars: {}, palette: base };
     }
 
     const tokens = { ...base };
-    const fgTarget = theme.fgColor || tokens.ink;
-    const bgTarget = theme.bgColor || tokens.page;
-
-    if (theme.bgColor) {
-      const darkBg = relativeLuminance(bgTarget) < 0.32;
-      const liftTarget = darkBg ? "#ffffff" : "#000000";
-      tokens.page = bgTarget;
-      tokens.sidebar = darkBg ? mixHex(bgTarget, "#000000", 0.22) : mixHex(bgTarget, liftTarget, 0.03);
-      tokens.surface = darkBg ? mixHex(bgTarget, "#ffffff", 0.05) : mixHex(bgTarget, "#ffffff", 0.5);
-      tokens.surfaceMuted = darkBg ? mixHex(bgTarget, "#ffffff", 0.025) : mixHex(bgTarget, liftTarget, 0.03);
-      tokens.fill = mixHex(bgTarget, fgTarget, darkBg ? 0.09 : 0.06);
-      tokens.fillStrong = mixHex(bgTarget, fgTarget, darkBg ? 0.15 : 0.1);
-      tokens.codeBg = darkBg ? mixHex(bgTarget, "#000000", 0.14) : mixHex(bgTarget, liftTarget, 0.04);
-      tokens.line = mixHex(bgTarget, fgTarget, darkBg ? 0.11 : 0.07);
-      tokens.lineStrong = mixHex(bgTarget, fgTarget, darkBg ? 0.18 : 0.13);
-    }
-
-    if (theme.fgColor) {
-      tokens.ink = fgTarget;
-      tokens.inkSoft = mixHex(fgTarget, tokens.page, 0.14);
-      tokens.muted = mixHex(fgTarget, tokens.page, 0.42);
-      tokens.faint = mixHex(fgTarget, tokens.page, 0.58);
-      if (theme.themePreset === "codepet" && !hasCustomAccent) {
-        tokens.accent = fgTarget;
-        tokens.accentStrong = mixHex(fgTarget, tokens.page, 0.18);
-        tokens.accentInk = fgTarget;
-        tokens.accentContrast = pickContrastText(fgTarget);
-      }
-    }
-
     if (hasCustomAccent) {
       const accentEntry = getAccentPreset(theme.accentPreset);
       const accentHex = theme.accentPreset === "custom"
@@ -626,18 +607,6 @@
         tokens.accentInk = accentHex;
         tokens.accentContrast = pickContrastText(accentHex);
       }
-    }
-
-    // Adjust subtle contrast (lines, muted/faint text, fills) around midpoint 50
-    const delta = (theme.contrast - 50) / 50; // -1 .. +1
-    if (delta !== 0) {
-      const target = delta > 0 ? tokens.ink : tokens.page;
-      const strength = Math.abs(delta);
-      tokens.line = mixHex(tokens.line, target, strength * 0.22);
-      tokens.lineStrong = mixHex(tokens.lineStrong, target, strength * 0.28);
-      tokens.muted = mixHex(tokens.muted, target, strength * 0.25);
-      tokens.faint = mixHex(tokens.faint, target, strength * 0.22);
-      tokens.fill = mixHex(tokens.fill, target, strength * 0.08);
     }
 
     const focusColor = mixHex(tokens.ink, tokens.page, 0.42);
@@ -675,6 +644,28 @@
     return { resolvedMode, theme, vars, palette: tokens };
   }
 
+  function resolveTerminalTheme(appearance, options = {}) {
+    const prefersDark = typeof options.prefersDark === "boolean" ? options.prefersDark : detectSystemDark();
+    const { resolvedMode, theme, palette } = resolveThemeTokens(appearance, { prefersDark });
+    const isDark = resolvedMode === "dark";
+    const ansi = isDark ? TERMINAL_ANSI_DARK : TERMINAL_ANSI_LIGHT;
+    const selectionBackground = mixHex(palette.codeBg, palette.accent, isDark ? 0.34 : 0.22);
+
+    return {
+      resolvedMode,
+      fontSize: theme.codeFontSize,
+      theme: {
+        background: palette.codeBg,
+        foreground: palette.ink,
+        cursor: palette.accent,
+        cursorAccent: palette.accentContrast,
+        selectionBackground,
+        selectionInactiveBackground: mixHex(palette.codeBg, palette.ink, 0.14),
+        ...ansi,
+      },
+    };
+  }
+
   function detectSystemDark() {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
     try {
@@ -694,9 +685,6 @@
       targetEl.dataset.colorMode = resolvedMode;
       targetEl.dataset.themePreset = theme.themePreset;
       targetEl.dataset.reducedMotion = theme.reducedMotion;
-      targetEl.dataset.fullWidth = String(theme.fullWidth);
-      targetEl.dataset.diffDisplay = theme.diffDisplay;
-      targetEl.dataset.pointerCursor = String(theme.pointerCursor);
     }
 
     for (const key of MANAGED_CSS_VARS) {
@@ -724,7 +712,6 @@
   return {
     COLOR_MODES,
     REDUCED_MOTION_MODES,
-    DIFF_DISPLAY_MODES,
     SEND_KEY_MODES,
     PERMISSION_MODES,
     WORKSPACE_MODES,
@@ -742,8 +729,6 @@
     normalizeThemePreset,
     normalizeAccentPreset,
     normalizeReducedMotion,
-    normalizeContrast,
-    normalizeDiffDisplay,
     normalizeSendKey,
     normalizePermissionMode,
     normalizeWorkspaceMode,
@@ -753,6 +738,7 @@
     getThemePreset,
     getAccentPreset,
     resolveThemeTokens,
+    resolveTerminalTheme,
     detectSystemDark,
     applyThemeToDocument,
   };

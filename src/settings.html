@@ -430,34 +430,6 @@
               </div>
             </div>
 
-            <div class="settings-row">
-              <div class="row-copy">
-                <strong>배경색</strong>
-                <small>화면 기본 배경색을 직접 지정합니다</small>
-              </div>
-              <div class="row-control row-control-inline">
-                <div class="color-pill">
-                  <input id="bg-color-picker" type="color" value="#ffffff" aria-label="배경색 선택" />
-                  <input id="bg-color" type="text" maxlength="7" placeholder="기본" spellcheck="false" aria-label="배경색 16진수 값" />
-                </div>
-                <button type="button" class="icon-clear-btn" id="clear-bg-color" title="배경색 기본값으로 복원" aria-label="배경색 초기화">×</button>
-              </div>
-            </div>
-
-            <div class="settings-row">
-              <div class="row-copy">
-                <strong>전경색</strong>
-                <small>기본 글자 색상을 직접 지정합니다</small>
-              </div>
-              <div class="row-control row-control-inline">
-                <div class="color-pill">
-                  <input id="fg-color-picker" type="color" value="#171717" aria-label="전경색 선택" />
-                  <input id="fg-color" type="text" maxlength="7" placeholder="기본" spellcheck="false" aria-label="전경색 16진수 값" />
-                </div>
-                <button type="button" class="icon-clear-btn" id="clear-fg-color" title="전경색 기본값으로 복원" aria-label="전경색 초기화">×</button>
-              </div>
-            </div>
-
             <div class="settings-row settings-row-stack">
               <div class="section-title-row font-row-head">
                 <div class="row-copy">
@@ -491,116 +463,66 @@
                 </div>
               </div>
             </div>
-
-            <div class="theme-card-footer">
-              <button
-                type="button"
-                class="text-button advanced-toggle"
-                id="toggle-theme-advanced"
-                aria-expanded="false"
-                aria-controls="theme-advanced"
-              >
-                <span>고급</span>
-                <svg class="chevron-icon" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M4.5 6.25 8 9.75l3.5-3.5" />
-                </svg>
-              </button>
-              <button type="button" class="text-button" id="reset-theme">기본값으로 재설정</button>
-            </div>
           </div>
 
-          <div class="settings-card theme-advanced-card" id="theme-advanced" hidden>
-            <div class="settings-row">
-              <div class="row-copy">
-                <strong>UI 글꼴 크기</strong>
-                <small>사이드바와 컨트롤의 기본 글꼴 크기</small>
-              </div>
-              <div class="row-control">
-                <div class="px-input-group">
-                  <input id="ui-font-size" type="number" min="11" max="18" step="1" value="13" aria-label="UI 글꼴 크기" />
-                  <span>px</span>
+          <fieldset class="setting-section theme-sub-section">
+            <legend>글꼴 크기 및 모션</legend>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>UI 글꼴 크기</strong>
+                  <small>사이드바와 컨트롤의 기본 글꼴 크기</small>
+                </div>
+                <div class="row-control">
+                  <div class="px-input-group">
+                    <input id="ui-font-size" type="number" min="11" max="18" step="1" value="13" aria-label="UI 글꼴 크기" />
+                    <span>px</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="settings-row">
-              <div class="row-copy">
-                <strong>콘텐츠 글꼴 크기</strong>
-                <small>채팅 본문과 말풍선의 글자 크기</small>
-              </div>
-              <div class="row-control slider-control">
-                <input id="font-size" type="range" min="10" max="20" step="1" value="12" aria-label="콘텐츠 글꼴 크기" />
-                <output id="font-size-value" for="font-size">12px</output>
-              </div>
-            </div>
-
-            <div class="settings-row">
-              <div class="row-copy">
-                <strong>코드 글꼴 크기</strong>
-                <small>코드 블록, diff, 파일 미리보기의 글자 크기</small>
-              </div>
-              <div class="row-control slider-control">
-                <input id="code-font-size" type="range" min="10" max="20" step="1" value="12" aria-label="코드 글꼴 크기" />
-                <output id="code-font-size-value" for="code-font-size">12px</output>
-              </div>
-            </div>
-
-            <div class="settings-row">
-              <div class="row-copy">
-                <strong>동작 줄이기</strong>
-                <small>화면 전환과 애니메이션 효과를 줄입니다</small>
-              </div>
-              <div class="row-control">
-                <div class="segmented-control" role="radiogroup" aria-label="동작 줄이기" id="reduced-motion-group">
-                  <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-reduced-motion="system">시스템</button>
-                  <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-reduced-motion="on">켬</button>
-                  <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-reduced-motion="off">끔</button>
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>콘텐츠 글꼴 크기</strong>
+                  <small>채팅 본문과 말풍선의 글자 크기</small>
+                </div>
+                <div class="row-control slider-control">
+                  <input id="font-size" type="range" min="10" max="20" step="1" value="12" aria-label="콘텐츠 글꼴 크기" />
+                  <output id="font-size-value" for="font-size">12px</output>
                 </div>
               </div>
-            </div>
 
-            <div class="settings-row">
-              <div class="row-copy">
-                <strong>대비</strong>
-                <small>구분선과 보조 텍스트의 선명도를 조절합니다</small>
-              </div>
-              <div class="row-control slider-control">
-                <input id="theme-contrast" type="range" min="0" max="100" step="1" value="50" aria-label="대비" />
-                <output id="theme-contrast-value" for="theme-contrast">50</output>
-              </div>
-            </div>
-
-            <label class="settings-row switch-row" for="full-width">
-              <span>
-                <strong>페이지를 전체 너비로 표시</strong>
-                <small>대화 본문과 설정 영역의 최대 너비 제한을 해제합니다</small>
-              </span>
-              <input id="full-width" type="checkbox" />
-              <i aria-hidden="true"></i>
-            </label>
-
-            <div class="settings-row">
-              <div class="row-copy">
-                <strong>차이 표시</strong>
-                <small>Git 변경 내용(diff)을 색상 배경 또는 +/- 기호 중심으로 표시합니다</small>
-              </div>
-              <div class="row-control">
-                <div class="segmented-control" role="radiogroup" aria-label="차이 표시" id="diff-display-group">
-                  <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-diff-display="color">색상</button>
-                  <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-diff-display="sign">+/-</button>
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>코드 글꼴 크기</strong>
+                  <small>코드 블록, diff, 터미널의 글자 크기</small>
+                </div>
+                <div class="row-control slider-control">
+                  <input id="code-font-size" type="range" min="10" max="20" step="1" value="12" aria-label="코드 글꼴 크기" />
+                  <output id="code-font-size-value" for="code-font-size">12px</output>
                 </div>
               </div>
-            </div>
 
-            <label class="settings-row switch-row" for="pointer-cursor">
-              <span>
-                <strong>포인터 커서 사용</strong>
-                <small>버튼과 선택 가능한 항목에 손가락 커서를 표시합니다</small>
-              </span>
-              <input id="pointer-cursor" type="checkbox" checked />
-              <i aria-hidden="true"></i>
-            </label>
-          </div>
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>동작 줄이기</strong>
+                  <small>화면 전환과 애니메이션 효과를 줄입니다</small>
+                </div>
+                <div class="row-control">
+                  <div class="segmented-control" role="radiogroup" aria-label="동작 줄이기" id="reduced-motion-group">
+                    <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-reduced-motion="system">시스템</button>
+                    <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-reduced-motion="on">켬</button>
+                    <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-reduced-motion="off">끔</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="theme-card-footer">
+                <span class="theme-footer-note">변경 즉시 채팅·터미널·Live 창에 반영됩니다.</span>
+                <button type="button" class="text-button" id="reset-theme">기본값으로 재설정</button>
+              </div>
+            </div>
+          </fieldset>
 
           <footer class="panel-actions">
             <p>테마 설정은 실시간으로 미리보기되며 자동으로 저장됩니다.</p>
