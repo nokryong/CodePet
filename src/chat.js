@@ -144,6 +144,68 @@ function setSidebarCollapsed(collapsed, persist = true) {
 }
 
 applySidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY), false);
+
+// Work panel resizer. The panel can grow until the chat column keeps a usable minimum width.
+const sidePanelResizer = document.getElementById("side-panel-resizer");
+const SIDE_PANEL_WIDTH_KEY = "codepet.chat.sidePanelWidth";
+const SIDE_PANEL_MIN_WIDTH = 200;
+const CHAT_MIN_WIDTH = 300;
+
+function clampSidePanelWidth(value) {
+  const sidebar = document.getElementById("sidebar");
+  const sidebarWidth = sidebar ? sidebar.getBoundingClientRect().width : 0;
+  const max = Math.max(SIDE_PANEL_MIN_WIDTH, appEl.getBoundingClientRect().width - sidebarWidth - CHAT_MIN_WIDTH);
+  return Math.round(Math.min(max, Math.max(SIDE_PANEL_MIN_WIDTH, Number(value) || SIDE_PANEL_MIN_WIDTH)));
+}
+
+function applySidePanelWidth(value, persist = true) {
+  if (value == null || value === "") {
+    appEl.style.removeProperty("--side-panel-width");
+    if (persist) localStorage.removeItem(SIDE_PANEL_WIDTH_KEY);
+    return;
+  }
+  const width = clampSidePanelWidth(value);
+  appEl.style.setProperty("--side-panel-width", `${width}px`);
+  sidePanelResizer?.setAttribute("aria-valuenow", String(width));
+  if (persist) localStorage.setItem(SIDE_PANEL_WIDTH_KEY, String(width));
+}
+
+if (sidePanelResizer) {
+  const saved = localStorage.getItem(SIDE_PANEL_WIDTH_KEY);
+  if (saved) appEl.style.setProperty("--side-panel-width", `${Number(saved) || 340}px`);
+  const currentWidth = () => document.getElementById("side-panel")?.getBoundingClientRect().width || 340;
+  sidePanelResizer.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    sidePanelResizer.setPointerCapture(event.pointerId);
+    appEl.classList.add("is-panel-resizing");
+  });
+  sidePanelResizer.addEventListener("pointermove", (event) => {
+    if (!sidePanelResizer.hasPointerCapture(event.pointerId)) return;
+    applySidePanelWidth(appEl.getBoundingClientRect().right - event.clientX, false);
+  });
+  const finish = (event) => {
+    if (!sidePanelResizer.hasPointerCapture(event.pointerId)) return;
+    sidePanelResizer.releasePointerCapture(event.pointerId);
+    appEl.classList.remove("is-panel-resizing");
+    applySidePanelWidth(currentWidth());
+  };
+  sidePanelResizer.addEventListener("pointerup", finish);
+  sidePanelResizer.addEventListener("pointercancel", finish);
+  sidePanelResizer.addEventListener("dblclick", () => applySidePanelWidth(null));
+  sidePanelResizer.addEventListener("keydown", (event) => {
+    const step = event.shiftKey ? 64 : 16;
+    if (event.key === "ArrowLeft") applySidePanelWidth(currentWidth() + step);
+    else if (event.key === "ArrowRight") applySidePanelWidth(currentWidth() - step);
+    else if (event.key === "Home") applySidePanelWidth(null);
+    else return;
+    event.preventDefault();
+  });
+  // Keep a saved width valid when the window shrinks.
+  window.addEventListener("resize", () => {
+    if (appEl.style.getPropertyValue("--side-panel-width")) applySidePanelWidth(currentWidth(), false);
+  });
+}
+
 setSidebarCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true", false);
 
 sidebarToggle.addEventListener("click", (event) => {
