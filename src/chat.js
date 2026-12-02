@@ -147,35 +147,100 @@ function setSidebarCollapsed(collapsed, persist = true) {
 
 applySidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY), false);
 
-// Work panel resizer. The panel can grow until the chat column keeps a usable minimum width.
+// Work panel resizer: drag freely from a narrow strip all the way to full window width.
 const sidePanelResizer = document.getElementById("side-panel-resizer");
+const sidePanelExpandButton = document.getElementById("btn-side-panel-expand");
 const SIDE_PANEL_WIDTH_KEY = "codepet.chat.sidePanelWidth";
-const SIDE_PANEL_MIN_WIDTH = 200;
-const CHAT_MIN_WIDTH = 300;
+const SIDE_PANEL_MIN_WIDTH = 48;
+const SIDE_PANEL_FULL_SNAP_PX = 20;
+const SIDE_PANEL_WIDE_RESERVE_PX = 240;
+let sidePanelFullWidth = false;
+let sidePanelRestoreWidth = null;
 
 function clampSidePanelWidth(value) {
-  const sidebar = document.getElementById("sidebar");
-  const sidebarWidth = sidebar ? sidebar.getBoundingClientRect().width : 0;
-  const max = Math.max(SIDE_PANEL_MIN_WIDTH, appEl.getBoundingClientRect().width - sidebarWidth - CHAT_MIN_WIDTH);
-  return Math.round(Math.min(max, Math.max(SIDE_PANEL_MIN_WIDTH, Number(value) || SIDE_PANEL_MIN_WIDTH)));
+  const appWidth = Math.max(SIDE_PANEL_MIN_WIDTH, Math.floor(appEl.getBoundingClientRect().width || window.innerWidth || 900));
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return Math.min(appWidth, 340);
+  return Math.round(Math.min(appWidth, Math.max(SIDE_PANEL_MIN_WIDTH, numeric)));
+}
+
+function updateSidePanelExpandButton() {
+  if (!sidePanelExpandButton) return;
+  sidePanelExpandButton.setAttribute("aria-pressed", String(sidePanelFullWidth));
+  sidePanelExpandButton.setAttribute(
+    "aria-label",
+    sidePanelFullWidth ? "작업 패널 원래 크기로 복원" : "작업 패널 전체 너비로 펼치기"
+  );
+  sidePanelExpandButton.title = sidePanelFullWidth ? "원래 크기로 복원" : "전체 너비로 펼치기";
+}
+
+function setSidePanelFullWidth(full, persist = true) {
+  const next = Boolean(full);
+  if (next && !sidePanelFullWidth) {
+    const current = parseFloat(appEl.style.getPropertyValue("--side-panel-width"))
+      || document.getElementById("side-panel")?.getBoundingClientRect().width
+      || 340;
+    sidePanelRestoreWidth = current;
+  }
+  sidePanelFullWidth = next;
+  appEl.classList.toggle("is-side-panel-full", next);
+  if (next) {
+    appEl.classList.remove("is-side-panel-wide");
+    sidePanelResizer?.setAttribute("aria-valuenow", String(Math.round(appEl.getBoundingClientRect().width || 0)));
+    if (persist) localStorage.setItem(SIDE_PANEL_WIDTH_KEY, "full");
+  } else {
+    const restored = sidePanelRestoreWidth;
+    sidePanelRestoreWidth = null;
+    applySidePanelWidth(restored ?? null, persist);
+  }
+  updateSidePanelExpandButton();
 }
 
 function applySidePanelWidth(value, persist = true) {
+  if (value === "full") {
+    setSidePanelFullWidth(true, persist);
+    return;
+  }
+  sidePanelFullWidth = false;
+  appEl.classList.remove("is-side-panel-full");
+  updateSidePanelExpandButton();
   if (value == null || value === "") {
     appEl.style.removeProperty("--side-panel-width");
+    appEl.classList.remove("is-side-panel-wide");
     if (persist) localStorage.removeItem(SIDE_PANEL_WIDTH_KEY);
     return;
   }
+  const appWidth = Math.max(SIDE_PANEL_MIN_WIDTH, Math.floor(appEl.getBoundingClientRect().width || window.innerWidth || 900));
   const width = clampSidePanelWidth(value);
+  if (width >= appWidth - SIDE_PANEL_FULL_SNAP_PX) {
+    sidePanelFullWidth = true;
+    appEl.classList.add("is-side-panel-full");
+    appEl.classList.remove("is-side-panel-wide");
+    sidePanelResizer?.setAttribute("aria-valuenow", String(appWidth));
+    if (persist) localStorage.setItem(SIDE_PANEL_WIDTH_KEY, "full");
+    updateSidePanelExpandButton();
+    return;
+  }
   appEl.style.setProperty("--side-panel-width", `${width}px`);
+  const needsWideSpace = width > appWidth - SIDE_PANEL_WIDE_RESERVE_PX;
+  appEl.classList.toggle("is-side-panel-wide", needsWideSpace);
   sidePanelResizer?.setAttribute("aria-valuenow", String(width));
   if (persist) localStorage.setItem(SIDE_PANEL_WIDTH_KEY, String(width));
 }
 
 if (sidePanelResizer) {
   const saved = localStorage.getItem(SIDE_PANEL_WIDTH_KEY);
-  if (saved) appEl.style.setProperty("--side-panel-width", `${Number(saved) || 340}px`);
-  const currentWidth = () => document.getElementById("side-panel")?.getBoundingClientRect().width || 340;
+  if (saved === "full") {
+    sidePanelFullWidth = true;
+    updateSidePanelExpandButton();
+  } else if (saved) {
+    appEl.style.setProperty("--side-panel-width", `${Math.max(SIDE_PANEL_MIN_WIDTH, Number(saved) || 340)}px`);
+  }
+  const currentWidth = () => (
+    sidePanelFullWidth
+      ? Math.round(appEl.getBoundingClientRect().width || window.innerWidth || 900)
+      : document.getElementById("side-panel")?.getBoundingClientRect().width || 340
+  );
   sidePanelResizer.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     sidePanelResizer.setPointerCapture(event.pointerId);
@@ -189,7 +254,7 @@ if (sidePanelResizer) {
     if (!sidePanelResizer.hasPointerCapture(event.pointerId)) return;
     sidePanelResizer.releasePointerCapture(event.pointerId);
     appEl.classList.remove("is-panel-resizing");
-    applySidePanelWidth(currentWidth());
+    applySidePanelWidth(sidePanelFullWidth ? "full" : currentWidth());
   };
   sidePanelResizer.addEventListener("pointerup", finish);
   sidePanelResizer.addEventListener("pointercancel", finish);
@@ -202,9 +267,13 @@ if (sidePanelResizer) {
     else return;
     event.preventDefault();
   });
+  sidePanelExpandButton?.addEventListener("click", () => setSidePanelFullWidth(!sidePanelFullWidth));
+  document.getElementById("btn-side-panel-close")?.addEventListener("click", () => setSidePanelOpen(false));
   // Keep a saved width valid when the window shrinks.
   window.addEventListener("resize", () => {
-    if (appEl.style.getPropertyValue("--side-panel-width")) applySidePanelWidth(currentWidth(), false);
+    if (sidePanel && !sidePanel.hidden && !sidePanelFullWidth && appEl.style.getPropertyValue("--side-panel-width")) {
+      applySidePanelWidth(currentWidth(), false);
+    }
   });
 }
 
@@ -1202,8 +1271,16 @@ function setSidePanelOpen(open) {
   sidePanel.hidden = !open;
   sidePanelButton.setAttribute("aria-expanded", String(open));
   if (open) {
+    if (sidePanelFullWidth) {
+      appEl.classList.add("is-side-panel-full");
+      appEl.classList.remove("is-side-panel-wide");
+    } else if (appEl.style.getPropertyValue("--side-panel-width")) {
+      applySidePanelWidth(parseFloat(appEl.style.getPropertyValue("--side-panel-width")), false);
+    }
+    updateSidePanelExpandButton();
     void selectSideTab(sideTab);
   } else {
+    appEl.classList.remove("is-side-panel-full", "is-side-panel-wide");
     sideTabRequest++;
     changesRequest++;
     diffRequest++;

@@ -93,14 +93,35 @@ summary:focus-visible {
 
 .side-panel {
   width: var(--side-panel-width, var(--side-panel-default, 340px));
-  min-width: 200px;
-  max-width: none;
+  min-width: 0;
+  max-width: 100%;
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--sidebar);
   border-left: 1px solid var(--line);
+}
+
+.app.is-side-panel-wide .sidebar,
+.app.is-side-panel-wide .sidebar-resizer {
+  display: none;
+}
+
+.app.is-side-panel-full .sidebar,
+.app.is-side-panel-full .sidebar-resizer,
+.app.is-side-panel-full .chat-main {
+  display: none;
+}
+
+.app.is-side-panel-full .side-panel {
+  flex: 1 1 auto;
+  width: 100%;
+  border-left: none;
+}
+
+.app.is-side-panel-full .side-panel-resizer {
+  margin-left: 0;
 }
 
 .side-panel[hidden] {
@@ -113,8 +134,8 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 10px;
+  gap: 6px;
+  padding: 0 8px 0 10px;
   border-bottom: 1px solid var(--line);
   font-size: 12.5px;
   color: var(--ink-soft);
@@ -124,10 +145,60 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 2px;
-  width: 100%;
+  flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.side-panel-head-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.side-panel-expand-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+}
+
+.side-panel-expand-btn svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.side-panel-expand-btn .icon-restore,
+.side-panel-expand-btn[aria-pressed="true"] .icon-expand {
+  display: none;
+}
+
+.side-panel-expand-btn[aria-pressed="true"] .icon-restore {
+  display: block;
+}
+
+.side-panel-expand-btn:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.side-panel-expand-btn[aria-pressed="true"] {
+  background: var(--fill);
+  color: var(--ink);
 }
 
 .side-panel-tabs::-webkit-scrollbar {
@@ -3879,7 +3950,7 @@ button.sidebar-usage-note:hover {
   .side-panel,
   .app:has(#side-panel:not([hidden])) .side-panel {
     --side-panel-default: min(230px, 42vw);
-    min-width: 180px;
+    min-width: 0;
   }
 
   .room-bar {
