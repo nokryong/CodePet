@@ -108,7 +108,7 @@ async function setup(t, providerId, behavior, { modelDefaults, modelOptions } = 
       : providerId === "agy" ? { event: "init", conversation_id: id }
         : { type: "system", subtype: "init", session_id: id };
     input.parseLine(JSON.stringify(init));
-    const result = behavior?.({ input, resumedId, calls }) || { ok: true, text: "fixture-own-answer" };
+    const result = behavior?.({ input, resumedId, calls, id }) || { ok: true, text: "fixture-own-answer" };
     return { promise: Promise.resolve(result), cancel() {} };
   });
   const modulePath = require.resolve("../src/chat/chat-ipc");
@@ -140,6 +140,26 @@ async function setup(t, providerId, behavior, { modelDefaults, modelOptions } = 
 
 const defaultModelOptions = [{ id: "model-a", efforts: ["high"] }, { id: "model-b", efforts: ["low"] }];
 const defaultModelFixture = { modelDefaults: { codex: { model: "model-a", effort: "high" } }, modelOptions: defaultModelOptions };
+
+test("chat keeps all newly generated Codex images with their reply and does not repeat them at resume", async t => {
+  const png = fs.readFileSync(path.join(__dirname, "..", "build", "icon.png"));
+  const { send, store, sessionId } = await setup(t, "codex", ({ input, id, calls }) => {
+    if (calls.length > 1) return { ok: true, text: "Ordinary follow-up" };
+    const directory = path.join(input.env.CODEX_HOME, "generated_images", id);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, "first.png"), png);
+    fs.writeFileSync(path.join(directory, "second.png"), Buffer.concat([png, Buffer.from([1])]));
+    return { ok: false, exitCode: 0, error: "빈 응답", text: "" };
+  });
+  const first = await send("Create two fixture images");
+  assert.equal(first.error, undefined);
+  assert.deepEqual(first.attachments.map(image => image.name).sort(), ["first.png", "second.png"]);
+  assert.ok(first.attachments.every(image => image.kind === "image" && !image.fileName));
+  const second = await send("Continue without images");
+  assert.deepEqual(second.attachments, []);
+  const saved = store.readMessagesPage(sessionId).messages.find(message => message.id === first.id);
+  for (const image of saved.attachments) assert.ok(fs.existsSync(path.join(store.attachmentsDir(sessionId), image.fileName)));
+});
 
 for (const [unavailable, reducedOptions] of [
   ["model", defaultModelOptions.slice(1)],

@@ -183,10 +183,12 @@ function importAttachmentBuffer({ data, ...options }) {
 
 function importAttachment({
   sourcePath,
+  name = sourcePath,
   attachmentsDir,
   currentSessionBytes = 0,
   maxFileBytes = MAX_FILE_BYTES,
   maxSessionBytes = MAX_SESSION_BYTES,
+  requireImage = false,
   fsApi = fs,
 }) {
   let stat;
@@ -216,19 +218,20 @@ function importAttachment({
     return { ok: false, error: "파일을 읽을 수 없습니다." };
   }
   return persistAttachmentContent({
-    name: sourcePath,
+    name,
     content,
     attachmentsDir,
     currentSessionBytes,
     maxFileBytes,
     maxSessionBytes,
+    requireImage,
     fsApi,
   });
 }
 
 // 이미지 미리보기: attachments 디렉터리 안의 검증된 파일명만, 데이터 응답으로 제공합니다.
 // renderer에 파일 경로나 file:// 접근을 열지 않습니다.
-function readImagePreview({ attachmentsDir, fileName, fsApi = fs }) {
+function readImagePreview({ attachmentsDir, fileName, raw = false, fsApi = fs }) {
   const clean = String(fileName || "");
   if (!COPY_NAME_PATTERN.test(clean)) return { ok: false, error: "잘못된 첨부 이름입니다." };
   const filePath = path.join(attachmentsDir, clean);
@@ -236,14 +239,19 @@ function readImagePreview({ attachmentsDir, fileName, fsApi = fs }) {
     return { ok: false, error: "잘못된 첨부 경로입니다." };
   }
   let content;
+  const limit = raw ? MAX_FILE_BYTES : PREVIEW_MAX_BYTES;
   try {
+    const stat = fsApi.lstatSync(filePath);
+    if (!stat.isFile()) return { ok: false, error: "첨부 파일이 없습니다." };
+    if (stat.size > limit) return { ok: false, error: "미리보기 용량 초과" };
     content = fsApi.readFileSync(filePath);
   } catch {
     return { ok: false, error: "첨부 파일이 없습니다." };
   }
-  if (content.length > PREVIEW_MAX_BYTES) return { ok: false, error: "미리보기 용량 초과" };
+  if (content.length > limit) return { ok: false, error: "미리보기 용량 초과" };
   const mime = sniffImageMime(content);
   if (!mime) return { ok: false, error: "이미지 형식이 아닙니다." };
+  if (raw) return { ok: true, mime, bytes: new Uint8Array(content) };
   return { ok: true, dataUrl: `data:${mime};base64,${content.toString("base64")}` };
 }
 

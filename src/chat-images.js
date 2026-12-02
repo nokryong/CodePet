@@ -1,0 +1,131 @@
+const chatImages = (() => {
+  let viewer = null;
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      if (entry.target.isConnected) void entry.target.loadImage?.();
+      delete entry.target.loadImage;
+    }
+  }, { rootMargin: "200px 0px" });
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function button(text, label) {
+    const node = element("button", "message-image-control", text);
+    node.type = "button";
+    if (label) node.setAttribute("aria-label", label);
+    return node;
+  }
+
+  async function loadImage(image, sessionId, attachment, isCurrent) {
+    const reply = await window.chatApi.attachmentImage(sessionId, attachment.id).catch(() => null);
+    if (!reply?.ok || !isCurrent()) return false;
+    const url = URL.createObjectURL(new Blob([reply.bytes], { type: reply.mime }));
+    image.src = url;
+    try {
+      await image.decode();
+      return isCurrent();
+    } catch { return false; }
+    finally { URL.revokeObjectURL(url); }
+  }
+
+  function open(sessionId, images, index, trigger) {
+    close();
+    const dialog = element("dialog", "message-image-viewer");
+    dialog.setAttribute("aria-label", "이미지 크게 보기");
+    const header = element("header", "message-image-viewer-bar");
+    const title = element("p", "message-image-title");
+    const previous = button("‹", "이전 이미지");
+    const next = button("›", "다음 이미지");
+    const dismiss = button("닫기");
+    if (images.length > 1) header.append(previous, next);
+    header.append(title, dismiss);
+    const frame = element("div", "message-image-frame");
+    dialog.append(header, frame);
+    document.body.append(dialog);
+    viewer = dialog;
+    let request = 0;
+
+    async function show() {
+      const seq = ++request;
+      const attachment = images[index];
+      title.textContent = images.length > 1 ? `${index + 1} / ${images.length} · ${attachment.alt || attachment.name}` : attachment.alt || attachment.name;
+      previous.disabled = index === 0;
+      next.disabled = index === images.length - 1;
+      const image = element("img");
+      image.alt = attachment.alt || attachment.name;
+      const status = element("p", "message-image-status", "이미지 불러오는 중…");
+      frame.replaceChildren(status);
+      const current = () => viewer === dialog && dialog.open && request === seq;
+      if (await loadImage(image, sessionId, attachment, current)) frame.replaceChildren(image);
+      else if (current()) status.textContent = "이미지를 불러오지 못했어요.";
+    }
+
+    function step(delta) {
+      const target = index + delta;
+      if (target < 0 || target >= images.length) return;
+      index = target;
+      void show();
+    }
+
+    previous.addEventListener("click", () => step(-1));
+    next.addEventListener("click", () => step(1));
+    dismiss.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        step(event.key === "ArrowLeft" ? -1 : 1);
+      }
+    });
+    dialog.addEventListener("close", () => {
+      if (viewer === dialog) {
+        viewer = null;
+        if (trigger.isConnected) trigger.focus({ preventScroll: true });
+      }
+      dialog.remove();
+    }, { once: true });
+    dialog.showModal();
+    dismiss.focus();
+    void show();
+  }
+
+  function close() { viewer?.close(); }
+
+  function gallery(sessionId, images) {
+    const grid = element("div", "message-image-grid");
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", `응답 이미지 ${images.length}장`);
+    if (images.length === 1) grid.classList.add("is-single");
+    images.forEach((attachment, index) => {
+      const label = attachment.alt || attachment.name;
+      const tile = element("button", "message-image-tile");
+      tile.type = "button";
+      tile.title = label;
+      tile.setAttribute("aria-label", `${label} 크게 보기`);
+      const status = element("span", "message-image-status", "이미지 불러오는 중…");
+      tile.append(status);
+      tile.addEventListener("click", () => open(sessionId, images, index, tile));
+      tile.loadImage = async () => {
+        const image = element("img");
+        image.alt = label;
+        if (await loadImage(image, sessionId, attachment, () => tile.isConnected)) tile.replaceChildren(image);
+        else if (tile.isConnected) status.textContent = "이미지를 불러오지 못했어요.";
+      };
+      grid.append(tile);
+      observer.observe(tile);
+    });
+    return grid;
+  }
+
+  function release(container) {
+    for (const tile of container.querySelectorAll(".message-image-tile")) observer.unobserve(tile);
+  }
+
+  return { gallery, close, release };
+})();

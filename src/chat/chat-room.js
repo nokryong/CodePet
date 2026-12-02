@@ -598,7 +598,7 @@ class ChatRoom extends EventEmitter {
       }
       if (generation !== this.generation || result?.cancelled) return;
       emitEvent({ kind: "run-end", ok: Boolean(result?.ok) });
-      if (!result?.approvalRequired || result?.text || result?.sideEffectsPossible || agent.autoApprove || approvedRetry) break;
+      if (!result?.approvalRequired || result?.text || result?.attachments?.length || result?.sideEffectsPossible || agent.autoApprove || approvedRetry) break;
       const approved = await this.requestApproval(agent, result.approval);
       if (generation !== this.generation) return;
       if (!approved) {
@@ -628,6 +628,8 @@ class ChatRoom extends EventEmitter {
         exitCode: result?.exitCode,
         error: true,
         runId,
+        ...(result?.attachments?.length ? { attachments: result.attachments } : {}),
+        ...(result?.skippedImages ? { skippedImages: result.skippedImages } : {}),
         ...(diagnostics ? { diagnostics } : {}),
       });
       if (isQuotaFailure(result)) {
@@ -653,7 +655,7 @@ class ChatRoom extends EventEmitter {
         text = "동의합니다.";
         extracted.parts.unshift({ type: "text", text });
       }
-      if (discussionSignal === "PASS" && !text) return { ok: true, discussionSignal };
+      if (discussionSignal === "PASS" && !text && !result.attachments?.length) return { ok: true, discussionSignal };
     }
 
     this.appendMessage({
@@ -673,6 +675,8 @@ class ChatRoom extends EventEmitter {
       ...(emoticons.length > 0 ? { emoticons } : {}),
       ...(emoticons.length > 0 ? { contentParts: extracted.parts } : {}),
       ...(result.deliveries ? { deliveries: result.deliveries } : {}),
+      ...(result.attachments?.length ? { attachments: result.attachments } : {}),
+      ...(result.skippedImages ? { skippedImages: result.skippedImages } : {}),
       ...(result.workspaceChangeSet ? { workspaceChangeSet: result.workspaceChangeSet } : {}),
     });
     // 토론 모드는 자체 턴 오케스트레이션이 있으므로 멘션 호출을 만들지 않습니다.

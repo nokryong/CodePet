@@ -130,6 +130,8 @@ contextBridge.exposeInMainWorld("chatApi", {
     ipcRenderer.invoke(INVOKE.ATTACH_REMOVE, { sessionId, attachmentId }),
   attachmentsPreview: (sessionId, attachmentId) =>
     ipcRenderer.invoke(INVOKE.ATTACH_PREVIEW, { sessionId, attachmentId }),
+  attachmentImage: (sessionId, attachmentId) =>
+    ipcRenderer.invoke(INVOKE.ATTACH_PREVIEW, { sessionId, attachmentId, raw: true }),
 
   // 드래그된 File 객체 → 절대 경로 (main에서 다시 검증됩니다)
   pathForFile: (file) => {

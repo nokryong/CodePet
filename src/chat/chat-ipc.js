@@ -33,6 +33,7 @@ const {
   readImagePreview,
   readInlineText,
 } = require("./chat-attachments");
+const { codexImageFiles, captureResponseImages } = require("./chat-response-images");
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
 const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git");
@@ -66,6 +67,7 @@ function publicAttachment(record) {
     mime: record.mime,
     kind: record.kind,
     size: record.size,
+    ...(record.alt ? { alt: record.alt } : {}),
   };
 }
 
@@ -423,6 +425,7 @@ function createChatFeature(options) {
       if (extraLines.length > 0) fullPrompt = `${prompt}\n${extraLines.join("\n")}`;
 
       const permissionMode = meta.permissionMode || "chat";
+      const nativeImages = new Set();
       let native = null;
       let cancelled = false;
       const throughId = promptContext?.messages?.at(-1)?.id || null;
@@ -486,6 +489,8 @@ function createChatFeature(options) {
           });
 
           const nativeSessions = new Set();
+          const resumedId = native.cliSessionId;
+          const imagesBefore = runtime ? codexImageFiles(runtime.home, resumedId) : null;
           let linkError = null;
           let performedWork = false;
           const processRun = runAgentProcess({
@@ -528,6 +533,14 @@ function createChatFeature(options) {
           });
           const completion = processRun.promise.then((result) => {
             result = { ...result, sideEffectsPossible: performedWork };
+            if (runtime && !cancelled && !result.cancelled) {
+              if (resumedId) nativeSessions.add(resumedId);
+              for (const id of nativeSessions) {
+                for (const [file, fingerprint] of codexImageFiles(runtime.home, id)) {
+                  if (imagesBefore.get(file) !== fingerprint) nativeImages.add(file);
+                }
+              }
+            }
             if (linkError) return { ...result, ok: false, error: linkError.message };
             if (result.ok && !result.cancelled && !cancelled) native.delivered(throughId);
             return result;
@@ -542,6 +555,22 @@ function createChatFeature(options) {
       });
       return {
         promise: run.promise.then(async (result) => {
+          if (!cancelled && !result.cancelled && (nativeImages.size || result.text?.includes("!["))) {
+            const { attachments: images, text, skipped } = captureResponseImages({
+              text: result.text,
+              workspace: permissionMode === "chat" ? null : meta.workspace,
+              nativeImages,
+              attachmentsDir,
+              sessionBytes: store.sessionAttachmentsSize(sessionId),
+            });
+            const imageOnlySuccess = images.length > 0 && result.exitCode === 0 && !result.text && !result.approvalRequired;
+            result = {
+              ...result, text,
+              ...(images.length ? { attachments: images } : {}),
+              ...(skipped ? { skippedImages: skipped } : {}),
+              ...(imageOnlySuccess ? { ok: true, status: "completed", error: undefined, diagnostics: undefined } : {}),
+            };
+          }
           if (!result.ok) return result;
           let workspaceChangeSet = null;
           if (providerId === "grok" && permissionMode === "workspace-write") {
@@ -1524,16 +1553,18 @@ function createChatFeature(options) {
 
     ipcMain.handle(
       "chat:attachments:preview",
-      wrap(async ({ sessionId, attachmentId }) => {
+      wrap(async ({ sessionId, attachmentId, raw }, event) => {
+        if (raw === true) requireLocalLinkWindow(event);
         requireSession(sessionId);
         const record = findAttachmentRecord(sessionId, String(attachmentId || ""));
         if (!record || !record.fileName) throw new Error("첨부를 찾을 수 없습니다.");
         const preview = readImagePreview({
           attachmentsDir: store.attachmentsDir(sessionId),
           fileName: record.fileName,
+          raw: raw === true,
         });
         if (!preview.ok) throw new Error(preview.error);
-        return { dataUrl: preview.dataUrl };
+        return raw === true ? { bytes: preview.bytes, mime: preview.mime } : { dataUrl: preview.dataUrl };
       })
     );
 

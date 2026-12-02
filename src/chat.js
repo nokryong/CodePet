@@ -2668,12 +2668,21 @@ function renderMessage(message) {
   }
 
   if (Array.isArray(message.attachments) && message.attachments.length > 0) {
+    const images = isUser ? [] : message.attachments.filter((attachment) => attachment.kind === "image");
+    const files = isUser ? message.attachments : message.attachments.filter((attachment) => attachment.kind !== "image");
+    if (images.length) bubble.append(chatImages.gallery(activeSessionId, images));
     const attachWrap = document.createElement("div");
     attachWrap.className = "message-attachments";
-    for (const attachment of message.attachments) {
+    for (const attachment of files) {
       attachWrap.append(makeAttachmentPill(attachment));
     }
-    bubble.append(attachWrap);
+    if (files.length) bubble.append(attachWrap);
+  }
+  if (message.skippedImages > 0) {
+    const status = document.createElement("div");
+    status.className = "delivery-badge";
+    status.textContent = `이미지 ${message.skippedImages}장을 첨부하지 못했어요.`;
+    bubble.append(status);
   }
 
   // 전달 배지: 일부 첨부가 이 에이전트로 전달되지 못한 경우 표시
@@ -2786,6 +2795,7 @@ function renderAllMessages(messages, history = {}) {
   historyLoading = false;
   updateHistoryButton();
   cancelLiveUpdate();
+  chatImages.release(messageList);
   messageList.textContent = "";
   liveRuns.clear();
   displayedMessageIds.clear();
@@ -3475,6 +3485,7 @@ function applyFullState(full) {
   }
   if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
   if (previousSessionId !== activeSessionId) setSidePanelOpen(false);
+  if (previousSessionId !== activeSessionId) chatImages.close();
   if (previousSessionId !== activeSessionId) clearPendingReply();
   if (previousSessionId !== activeSessionId) resetSessionSearchState();
 
