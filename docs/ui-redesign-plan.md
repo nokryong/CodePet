@@ -143,3 +143,29 @@ main moved 26 commits ahead (v1.3.0 → v1.3.6), including the app-wide minimal 
   1. Real-use checks: account switching from the embedded settings page, native pet click → main window.
   2. `974e37a` rewrote `src/settings.js` line endings (≈1.7k lines of churn for ~50 real changes). Normalize via `.gitattributes` if it recurs.
   3. Stashed Antigravity-auth WIP: owner decision.
+
+## Session 3 (2026-12-02): fast mode and side panel tools
+
+### A. Fast mode (bolt toggle)
+
+Reference: `mobile-codex` (`app/src/main/assets/web/app.js` `fastTier()` / `updateFastButton()`, `index.html` `#fast-mode` with `#i-bolt`, `Engine.java` `serviceTier`).
+
+- UI: bolt icon button `#btn-fast-mode` in the composer toolbar next to the permission pill. `aria-pressed` reflects state; disabled (with tooltip reason) when no participating agent supports it. Tooltip when on/off: "Fast 모드 켜짐/켜기 · 사용량·요금이 더 높을 수 있습니다."
+- State: per-CLI default in settings (next to default model/effort) + per-thread override, stored like effort. Default off.
+- Codex: supported when the selected model's catalog entry lists `serviceTiers` (or `additionalSpeedTiers`) containing `fast` or `priority`; run with `-c service_tier="<tier>"` in `chat-argv.js`. Unsupported → never send the flag.
+- Claude: `--settings '{"fastMode":true}'` in `chat-argv.js` (setting key verified in the installed Claude Code). Treat as supported only where the CLI accepts it; failures surface as a normal run error, no silent retry.
+- Message label shows a small bolt when the turn ran in fast mode.
+
+### B. Side panel tools (Codex/Claude style)
+
+Tabs in `#side-panel`: `변경사항` (existing diff), `파일`, `터미널`, `브라우저`. Each tab is created on first open and torn down when the panel closes; nothing runs while hidden.
+
+- 파일: lazy folder tree of the thread workspace (readdir per expanded folder, ignore `.git`/`node_modules`), read-only preview for text files up to 256 KiB; open externally via existing local-link actions. Paths resolved in main, never trusted from the renderer.
+- 터미널: v1 is a command runner (spawn the user's shell with pipes in the workspace, streamed output, stop button). No `node-pty` native dependency in v1; revisit only if interactive TUIs are required.
+- 브라우저: one `WebContentsView` (or `<webview>`) created on first open, destroyed on close; address bar, back/forward/reload; `localhost` preview is the main use. No node integration, separate partition.
+- Weight budget: idle main-window renderer memory must not grow with the panel closed; each tool's cost is paid only while its tab is open.
+
+### C. From `litera-ai` (Dockit-Novel)
+
+- Proposal → approve → apply only the changed ranges (never rewrite whole files; preserve CRLF), and mark stale proposals as needing re-check. Candidate for a later diff-panel step: per-hunk accept/revert.
+- Nothing else to adopt now (Tauri shell, novel-specific review flows are out of scope).
