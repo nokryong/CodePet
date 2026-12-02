@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const path = require("node:path");
+const { createHash } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ChatStore, readJsonlTolerant } = require("./chat-store");
 const {
@@ -34,7 +35,12 @@ const {
   readImagePreview,
   readInlineText,
 } = require("./chat-attachments");
-const { codexImageFiles, captureResponseImages } = require("./chat-response-images");
+const {
+  codexImageFiles,
+  captureResponseImages,
+  extractLegacyGeneratedImages,
+  readVerifiedImageFile,
+} = require("./chat-response-images");
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
 const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git");
@@ -155,6 +161,7 @@ function createChatFeature(options) {
   let codexRuntime = null;
   const codexRooms = new Map();
   const indexedRooms = new Set();
+  const legacyGeneratedImages = new Map(); // sessionId -> Map<legacyId, { filePath }>
   let traceStore = null;
   let storeError = null;
   let capabilityService = null;
@@ -801,7 +808,7 @@ function createChatFeature(options) {
     const room = getRoom(sessionId);
     const meta = store?.readMeta(sessionId);
     if (!room || !meta) return null;
-    const page = publicMessagePage(store.readMessagesPage(sessionId));
+    const page = publicMessagePage(sessionId, store.readMessagesPage(sessionId), meta);
     return {
       meta: publicMeta(meta),
       providers: toPublicProviders(participantProviders(meta)),
@@ -814,13 +821,88 @@ function createChatFeature(options) {
     };
   }
 
-  function publicMessagePage(page) {
+  function legacyImagesFor(sessionId) {
+    if (!legacyGeneratedImages.has(sessionId)) legacyGeneratedImages.set(sessionId, new Map());
+    return legacyGeneratedImages.get(sessionId);
+  }
+
+  function readSessionNativeIds(sessionId) {
+    const ids = new Set();
+    if (!store) return ids;
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(store.sessionDir(sessionId), "native-sessions.json"), "utf8"));
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return ids;
+      for (const entry of Object.values(raw)) {
+        if (typeof entry?.cliSessionId === "string" && entry.cliSessionId.trim()) {
+          ids.add(entry.cliSessionId.trim().toLowerCase());
+        }
+      }
+    } catch {}
+    return ids;
+  }
+
+  function legacyCodexHomes() {
+    const homes = [];
+    const switcher = options.getCodexAccountSwitcher?.();
+    if (switcher?.codexHome) homes.push(switcher.codexHome);
+    homes.push(path.join(os.homedir(), ".codex"));
+    return homes;
+  }
+
+  function publicMessagePage(sessionId, page, meta = store?.readMeta(sessionId)) {
+    const nativeSessionIds = readSessionNativeIds(sessionId);
+    const codexRuntimeRoot = codexRuntime?.root || null;
+    const extraHomes = legacyCodexHomes();
+    const workspace = meta?.workspace || null;
+    const registry = legacyImagesFor(sessionId);
+
     return {
       ...page,
-      messages: page.messages.map((message) => ({
-        ...message,
-        attachments: (message.attachments || []).map(publicAttachment),
-      })),
+      messages: page.messages.map((message) => {
+        const attachments = (message.attachments || []).map(publicAttachment);
+        const hasImages = attachments.some((item) => item.kind === "image");
+        if (
+          message.author !== "user" &&
+          message.authorType !== "user" &&
+          message.authorType !== "system" &&
+          !hasImages &&
+          typeof message.text === "string" &&
+          message.text
+        ) {
+          const legacyItems = extractLegacyGeneratedImages({
+            text: message.text,
+            workspace,
+            codexRuntimeRoot,
+            legacyCodexHomes: extraHomes,
+            nativeSessionIds,
+          });
+          for (const item of legacyItems) {
+            const id = `legacy-img:${createHash("sha256").update(`${sessionId}\0${item.key}`).digest("hex").slice(0, 16)}`;
+            if (item.status === "ready") {
+              registry.set(id, { filePath: item.filePath });
+              attachments.push({
+                id,
+                name: item.name,
+                mime: item.mime,
+                kind: "image",
+                size: item.size,
+                ...(item.alt ? { alt: item.alt } : {}),
+              });
+            } else if (item.status === "missing") {
+              attachments.push({
+                id,
+                name: item.name,
+                mime: "image/png",
+                kind: "image",
+                size: 0,
+                missing: true,
+                ...(item.alt ? { alt: item.alt } : {}),
+              });
+            }
+          }
+        }
+        return { ...message, attachments };
+      }),
     };
   }
 
@@ -1044,7 +1126,7 @@ function createChatFeature(options) {
 
     ipcMain.handle("chat:messages:history", wrap(async ({ sessionId, before }) => {
       requireSession(sessionId);
-      return publicMessagePage(store.readMessagesPage(sessionId, { before }));
+      return publicMessagePage(sessionId, store.readMessagesPage(sessionId, { before }));
     }));
 
     ipcMain.handle("chat:workspace:changes", wrap(async ({ sessionId }) => {
@@ -1370,6 +1452,7 @@ function createChatFeature(options) {
           rooms.delete(sessionId);
         }
         pendingAttachments.delete(sessionId);
+        legacyGeneratedImages.delete(sessionId);
         grokDockerRuntime.discardSessionChanges(sessionId);
         if (tools) closeWorkspaceTools();
         let worktreeNotice;
@@ -1715,7 +1798,15 @@ function createChatFeature(options) {
       wrap(async ({ sessionId, attachmentId, raw }, event) => {
         if (raw === true) requireLocalLinkWindow(event);
         requireSession(sessionId);
-        const record = findAttachmentRecord(sessionId, String(attachmentId || ""));
+        const cleanId = String(attachmentId || "");
+        if (cleanId.startsWith("legacy-img:")) {
+          const legacyEntry = legacyGeneratedImages.get(sessionId)?.get(cleanId);
+          if (!legacyEntry) throw new Error("원본 이미지가 삭제되었어요.");
+          const preview = readVerifiedImageFile(legacyEntry.filePath, { raw: raw === true });
+          if (!preview.ok) throw new Error(preview.error);
+          return raw === true ? { bytes: preview.bytes, mime: preview.mime } : { dataUrl: preview.dataUrl };
+        }
+        const record = findAttachmentRecord(sessionId, cleanId);
         if (!record || !record.fileName) throw new Error("첨부를 찾을 수 없습니다.");
         const preview = readImagePreview({
           attachmentsDir: store.attachmentsDir(sessionId),
@@ -1845,6 +1936,7 @@ function createChatFeature(options) {
     shuttingDown = true;
     closeWorkspaceTools();
     activity.clear();
+    legacyGeneratedImages.clear();
     grokDockerRuntime.clearWorkspaceChanges();
     for (const [sessionId, room] of rooms) {
       try {
