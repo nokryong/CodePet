@@ -13,8 +13,15 @@ const {
   extractEmoticons,
 } = require("../src/chat/chat-emoticons");
 
-test("캐릭터별 원본 세트의 15개 이모티콘 키를 제공한다", () => {
-  assert.equal(EMOTICON_KEYS.length, 15);
+const addedKeys = [
+  "ㄹㅇ이가", "잘자", "개꿀쌉야르", "엉엉슨", "어흐",
+  "요이", "싸늘", "메롱", "그건말이죠", "별눈로우앵글",
+];
+const legacyKeys = EMOTICON_KEYS.filter((key) => !addedKeys.includes(key));
+
+test("기존 15개와 디시콘 10개의 이모티콘 키를 제공한다", () => {
+  assert.equal(legacyKeys.length, 15);
+  assert.deepEqual(EMOTICON_KEYS.slice(legacyKeys.length), addedKeys);
   assert.ok(EMOTICON_KEYS.includes("검토완료"));
   assert.ok(EMOTICON_KEYS.includes("몰루"));
   assert.ok(EMOTICON_KEYS.includes("우헤헤"));
@@ -29,20 +36,22 @@ test("모든 이모티콘 키에 구체적인 사용 의미가 정의되어 있�
   assert.match(EMOTICON_MEANINGS["멍청"], /사용자를 모욕.*사용 금지/);
 });
 
-test("네 캐릭터 폴더는 매니페스트와 정확히 같은 15개 RGBA PNG만 가진다", () => {
-  const expectedFiles = Object.values(manifest).sort();
+test("캐릭터별로 사용 가능한 이모티콘을 정사각형 RGBA PNG로 제공한다", () => {
   const assetRoot = path.join(__dirname, "..", "src", "chat-icon", "emoticons");
 
   for (const folder of ["gpt", "claude", "gemini", "grok"]) {
     const folderPath = path.join(assetRoot, folder);
+    const keys = folder === "grok" ? legacyKeys : EMOTICON_KEYS;
+    const expectedFiles = keys.map((key) => manifest[key]).sort();
     const actualFiles = fs.readdirSync(folderPath).filter((file) => file.endsWith(".png")).sort();
     assert.deepEqual(actualFiles, expectedFiles, `${folder} 이모티콘 파일 구성이 다릅니다.`);
 
     for (const file of actualFiles) {
       const png = fs.readFileSync(path.join(folderPath, file));
       assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-      assert.equal(png.readUInt32BE(16), 256);
-      assert.equal(png.readUInt32BE(20), 256);
+      const width = png.readUInt32BE(16);
+      assert.ok([200, 256].includes(width), `${folder}/${file}의 이미지 너비가 올바르지 않습니다.`);
+      assert.equal(png.readUInt32BE(20), width);
       assert.equal(png[25], 6, `${folder}/${file}은 RGBA PNG가 아닙니다.`);
     }
   }
@@ -87,8 +96,8 @@ test("허용되지 않은 키와 코드 속 표기는 이미지로 처리하지 
   assert.deepEqual(result.emoticons, []);
 });
 
-test("각 서비스는 자기 캐릭터의 원본 이모티콘만 안내하고 저장한다", () => {
-  for (const [agent, folder] of Object.entries({ codex: "gpt", agy: "gemini", claude: "claude", grok: "grok" })) {
+test("각 서비스는 자기 캐릭터에 있는 이모티콘만 안내하고 저장한다", () => {
+  for (const [agent, folder] of Object.entries({ codex: "gpt", agy: "gemini", claude: "claude" })) {
     assert.deepEqual(availableEmoticonKeys(agent), EMOTICON_KEYS);
     const rules = emoticonPromptRules(agent).join("\n");
     assert.ok(!rules.includes("작업중="));
@@ -101,16 +110,15 @@ test("각 서비스는 자기 캐릭터의 원본 이모티콘만 안내하고 �
   }
   assert.deepEqual(availableEmoticonKeys("unknown"), []);
   const keys = availableEmoticonKeys("grok");
-  assert.ok(keys.length > 0);
+  assert.deepEqual(keys, legacyKeys);
 
   const rules = emoticonPromptRules("grok").join("\n");
   for (const key of keys) assert.ok(rules.includes(`${key}=`));
-  const unavailableKey = EMOTICON_KEYS.find((key) => !keys.includes(key));
-  if (unavailableKey) assert.ok(!rules.includes(`${unavailableKey}=`));
+  for (const key of addedKeys) assert.ok(!rules.includes(`${key}=`));
 
   const availableKey = keys[0];
   const result = extractEmoticons(
-    `${unavailableKey ? `[[CODEPET_EMOTE:${unavailableKey}]]\n` : ""}[[CODEPET_EMOTE:${availableKey}]]`,
+    `[[CODEPET_EMOTE:${addedKeys[0]}]]\n[[CODEPET_EMOTE:${availableKey}]]`,
     MAX_EMOTICONS_PER_MESSAGE,
     "grok"
   );
