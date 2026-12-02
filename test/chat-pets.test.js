@@ -9,10 +9,10 @@ const { chatPetSprites, updateChatPetKeys } = require("../src/chat/chat-pets");
 
 test("CLI assignments update independently, accept registered pets, and clear explicitly", () => {
   const pets = [{ key: "builtin" }, { key: "codex:등록된 펫" }];
-  const saved = { codex: "unavailable", agy: "builtin", grok: "builtin" };
-  const updates = { agy: "codex:등록된 펫", grok: "", claude: "unknown", unknownProvider: "builtin" };
-  assert.deepEqual(updateChatPetKeys(saved, updates, pets), { codex: "unavailable", agy: "codex:등록된 펫" });
-  assert.deepEqual(saved, { codex: "unavailable", agy: "builtin", grok: "builtin" });
+  const saved = { codex: "unavailable", agy: "builtin", claude: "builtin", grok: "builtin" };
+  const updates = { codex: "unknown", agy: "codex:등록된 펫", claude: "", unknownProvider: "builtin" };
+  assert.deepEqual(updateChatPetKeys(saved, updates, pets), { codex: "unavailable", agy: "codex:등록된 펫", grok: "builtin" });
+  assert.deepEqual(saved, { codex: "unavailable", agy: "builtin", claude: "builtin", grok: "builtin" });
 });
 
 test("chat resolves only current files from the desktop pet inventory", (t) => {

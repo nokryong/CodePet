@@ -25,7 +25,7 @@ const { runAgentProcess } = require("./chat-agent-runner");
 const { withRealPwshPath } = require("./windows-pwsh-path");
 const { ChatTraceStore } = require("./chat-traces");
 const { runWithTraceAccess } = require("./chat-trace-access");
-const { DEFAULT_MAX_MESSAGES, buildAgentPrompt } = require("./chat-prompt");
+const { DEFAULT_MAX_MESSAGES, buildAgentPrompt, localChatMessages } = require("./chat-prompt");
 const { NativeSessionLink } = require("./chat-native-sessions");
 const { readMessageRange, reverseEvents } = require("./chat-history");
 const { localModelRecord, runLocalModel } = require("./local-models");
@@ -157,7 +157,7 @@ function createChatFeature(options) {
     let slots = 2 - [...savedQuota.values()].filter((entry) => entry.pending).length;
     for (const agent of agents) {
       const { provider, profile, key } = quotaAccount(sessionId, agent);
-      if (!agent.available || !profile || profile === activeQuotaAccounts.get(provider)) continue;
+      if (!agent.available || !profile || !accountProviders.includes(provider) || profile === activeQuotaAccounts.get(provider)) continue;
       const previous = savedQuota.get(key);
       if (previous?.pending) {
         pending.push(previous.pending);
@@ -440,7 +440,7 @@ function createChatFeature(options) {
         if (!profile) throw new Error("등록된 로컬 모델을 찾지 못했습니다.");
         const deliveries = buildDeliveries({ providerId, permissionMode: meta.permissionMode, attachments: enriched });
         const lines = attachmentContextLines({ attachments: enriched, deliveries, attachmentsDir });
-        const run = runLocalModel(profile, [prompt, ...lines].join("\n"), deliveries);
+        const run = runLocalModel(profile, localChatMessages(promptContext, lines), deliveries);
         pendingProcesses.add(run.promise);
         run.promise.finally(() => pendingProcesses.delete(run.promise));
         return run;

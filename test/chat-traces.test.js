@@ -312,7 +312,7 @@ test("all provider parsers preserve complete tool inputs and outputs without cha
     ["codex", { type: "item.completed", item: { type: "command_execution", command: "npm test", aggregated_output: "passed", exit_code: 0 } }, "passed"],
     ["codex", { type: "item.completed", item: { type: "file_change", changes: Array.from({ length: 20 }, (_, i) => ({ path: `${i}.js`, kind: "update" })) } }, "19.js"],
     ["agy", { event: "step_update", step_update: { state: "RUNNING", tool_name: "run_command", tool_info: { input: { command: "echo agy" } } } }, "echo agy"],
-    ["grok", { type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "echo grok" } }] } }, "echo grok"],
+    ["claude", { type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "echo claude" } }] } }, "echo claude"],
     ["claude", { type: "user", message: { content: [{ type: "tool_result", content: Array.from({ length: 20 }, (_, i) => ({ type: "text", text: "x".repeat(14000) + `end-${i}` })) }] } }, "end-19"],
   ];
   for (const [provider, event, expected] of fixtures) {
@@ -327,7 +327,7 @@ test("old traces remain readable after years and corrupt files are preserved", a
   const { root, store } = await fixture(t);
   await store.init();
   const id = randomUUID();
-  const meta = { v: 1, id, sessionId: "s1", agentId: "codex", ts: 1000, status: "completed", count: 2, truncated: true };
+  const meta = { v: 1, id, sessionId: "s1", agentId: "grok", ts: 1000, status: "completed", count: 2, truncated: true };
   await fs.writeFile(path.join(root, "traces", id + ".jsonl"), JSON.stringify(meta) + '\n{"kind":"tool-call","command":"old command"}\n{"kind":"tool-result","output":"old result"}\n');
   const broken = randomUUID() + ".jsonl";
   await fs.writeFile(path.join(root, "traces", broken), "{broken");

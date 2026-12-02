@@ -68,7 +68,12 @@ test("local participants can join a room, answer separate mentions and survive r
     }
   }
   assert.deepEqual(calls.map(c => c.model), ["one", "two"]);
-  assert.ok(calls.every(c => c.url === "/v1/chat/completions" && c.messages.at(-1).content.includes("안녕")));
+  for (const [index, call] of calls.entries()) {
+    assert.equal(call.url, "/v1/chat/completions");
+    assert.equal(call.messages[0].role, "system");
+    assert.deepEqual(call.messages.at(-1), { role: "user", content: "@" + ids[index] + " 안녕" });
+  }
+  assert.ok(calls[1].messages.some(m => m.role === "assistant" && m.content.includes("답변 one")));
   profiles = profiles.slice(1);
   const { session } = await invoke("state");
   assert.equal(session.agents.find(a => a.id === ids[0]).available, false);
@@ -76,7 +81,7 @@ test("local participants can join a room, answer separate mentions and survive r
 });
 
 test("stopping a local response aborts the request", async () => {
-  const run = runLocalModel({ baseUrl: "http://127.0.0.1/v1", model: "fixture" }, "hello", [],
+  const run = runLocalModel({ baseUrl: "http://127.0.0.1/v1", model: "fixture" }, [{ role: "user", content: "hello" }], [],
     (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))));
   run.cancel();
   assert.equal((await run.promise).cancelled, true);

@@ -37,17 +37,14 @@ function localModelRecord(profile) {
   };
 }
 
-function runLocalModel(profile, prompt, deliveries, fetchImpl = fetch) {
+function runLocalModel(profile, messages, deliveries, fetchImpl = fetch) {
   const controller = new AbortController();
   const promise = (async () => {
     try {
       const response = await fetchImpl(localBaseUrl(profile.baseUrl) + "/chat/completions", {
         method: "POST", redirect: "error", signal: controller.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: profile.model, stream: false, messages: [
-          { role: "system", content: "CodePet 그룹 채팅에 참여합니다. 로컬 모델에는 파일, 터미널 및 작업 기록 조회 도구가 연결되어 있지 않습니다." },
-          { role: "user", content: prompt },
-        ] }),
+        body: JSON.stringify({ model: profile.model, stream: false, messages }),
       });
       if (!response.ok) {
         await response.body?.cancel();
