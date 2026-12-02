@@ -1,5 +1,5 @@
 const MENTION_PATTERN = /@([\p{L}\p{N}_-]+)/gu;
-const { maskInlineCode, maskLocalLinks, openFence, closesFence } = require("../chat-markdown");
+const { maskInlineCode, maskLinks, openFence, closesFence } = require("../chat-markdown");
 
 function maskNonCallingText(text) {
   let fence = "";
@@ -28,7 +28,7 @@ function tokenMatchesAlias(token, alias) {
 }
 
 function parseMentions(text, agents, groupAliases = []) {
-  const source = maskLocalLinks(maskNonCallingText(text)).normalize("NFC");
+  const source = maskLinks(maskNonCallingText(text)).normalize("NFC");
   const mentioned = [];
   const seen = new Set();
   // Exact names win over Korean particle matching; longer names win over prefixes.

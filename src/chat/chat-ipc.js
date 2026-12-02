@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
+const { normalizeWebUrl } = require("../chat-web-url");
 const { ChatStore } = require("./chat-store");
 const {
   createCapabilityService,
@@ -1110,7 +1111,7 @@ function createChatFeature(options) {
     const win = getWindow();
     if (!win || event?.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame
       || event.senderFrame?.url !== chatPageUrl) {
-      throw new Error("채팅창에서만 로컬 링크를 열 수 있습니다.");
+      throw new Error("채팅창에서만 이 기능을 사용할 수 있습니다.");
     }
     return win;
   }
@@ -1363,6 +1364,13 @@ function createChatFeature(options) {
     );
     ipcMain.handle("chat:local-link:open", wrap(({ path }, event) => localLinks.open(path, requireLocalLinkWindow(event))));
     ipcMain.handle("chat:local-link:menu", wrap(({ path }, event) => localLinks.showMenu(path, requireLocalLinkWindow(event))));
+    ipcMain.handle("chat:web-link:open", wrap(async ({ url }, event) => {
+      requireLocalLinkWindow(event);
+      const href = normalizeWebUrl(url);
+      if (!href) throw new Error("허용되지 않은 외부 주소입니다.");
+      await shell.openExternal(href);
+      return {};
+    }));
 
     ipcMain.handle(
       "chat:sessions:create",
