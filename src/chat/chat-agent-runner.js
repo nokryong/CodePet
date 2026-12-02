@@ -257,7 +257,10 @@ function runAgentProcess({
       result = { status: result.ok ? "completed" : result.text ? "partial" : "failed", ...result };
       if (userCancelled) result = { ...result, ok: false, cancelled: true, status: "cancelled" };
       try { await cancellation; }
-      catch (error) { result = { ...result, ok: false, terminationFailed: true, error: redactSensitiveText(error.message) }; }
+      catch (error) {
+        result = { ...result, ok: false, terminationFailed: true,
+          error: userCancelled || !result.error ? redactSensitiveText(error.message) : result.error };
+      }
       cleanup();
       resolve(result);
     };

@@ -56,6 +56,14 @@ test("HTTP status 429 triggers hand-off even without an error message", async ()
   assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex"]);
 });
 
+test("a saved account with its own higher quota can take over", async () => {
+  const { instance, calls } = room({ quota: { claude: 5, codex: 40, "codex-2": 90 } });
+  instance.agents.push({ id: "codex-2", providerId: "codex", aliases: ["codex-2"], available: true, enabled: true });
+  instance.sendUserMessage("@claude 검토해 줘");
+  await settle(instance);
+  assert.deepEqual(calls.map((call) => call.agentId), ["codex-2"]);
+});
+
 for (const terminationFailed of [false, true]) {
   test(`running agent hand-off waits for exit confirmation (${!terminationFailed})`, async () => {
     const roster = [...agents(), { id: "claude-2", providerId: "claude", aliases: ["claude-2"], available: true, enabled: true }];

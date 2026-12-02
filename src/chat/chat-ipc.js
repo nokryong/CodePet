@@ -660,6 +660,8 @@ function createChatFeature(options) {
           };
         }),
         cancel: () => { cancelled = true; run.cancel(); },
+        // Grok write previews only publish their isolated changes after a normal exit.
+        canCancelForHandoff: providerId !== "grok" || permissionMode !== "workspace-write",
       };
     };
   }

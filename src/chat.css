@@ -73,6 +73,7 @@ summary:focus-visible {
 
 /* --- 메인 창 3-패널 셸 --- */
 .app {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -114,14 +115,17 @@ summary:focus-visible {
   display: none;
 }
 
-.app.is-side-panel-full .side-panel {
-  flex: 1 1 auto;
+.side-panel.is-full-width {
+  position: absolute;
+  inset: 0;
   width: 100%;
   border-left: none;
 }
 
 .app.is-side-panel-full .side-panel-resizer {
-  margin-left: 0;
+  position: absolute;
+  inset: 0 auto 0 0;
+  margin: 0;
 }
 
 .side-panel[hidden] {
