@@ -37,7 +37,7 @@ const chatImages = (() => {
     finally { URL.revokeObjectURL(url); }
   }
 
-  function open(sessionId, images, attachment, trigger, grid, markMissing) {
+  function open(sessionId, images, attachment, trigger, grid, markMissing, onAttach) {
     close();
     const dialog = element("dialog", "message-image-viewer");
     dialog.setAttribute("aria-label", "이미지 크게 보기");
@@ -47,12 +47,17 @@ const chatImages = (() => {
     const next = button("›", "다음 이미지");
     const dismiss = button("닫기");
     header.append(previous, next, title, dismiss);
+    const feedback = element("p", "message-image-status");
+    feedback.setAttribute("role", "status");
+    feedback.hidden = true;
     const frame = element("div", "message-image-frame");
-    dialog.append(header, frame);
+    dialog.append(header, feedback, frame);
     document.body.append(dialog);
     viewer = dialog;
     let request = 0;
     let index = images.indexOf(attachment);
+    let menuOpen = false;
+    let addedAttachments = null;
 
     function updateControls() {
       title.textContent = images.length > 1 ? `${index + 1} / ${images.length} · ${attachment.alt || attachment.name}` : attachment.alt || attachment.name;
@@ -64,14 +69,42 @@ const chatImages = (() => {
     async function show() {
       const seq = ++request;
       attachment = images[index];
+      const displayedAttachment = attachment;
       updateControls();
+      feedback.hidden = true;
       const image = element("img");
       image.alt = attachment.alt || attachment.name;
       const status = element("p", "message-image-status", "이미지 불러오는 중…");
       frame.replaceChildren(status);
       const current = () => viewer === dialog && dialog.open && request === seq;
       const loaded = await loadImage(image, sessionId, attachment, current);
-      if (loaded.ok) frame.replaceChildren(image);
+      if (loaded.ok) {
+        image.tabIndex = 0;
+        image.addEventListener("contextmenu", async (event) => {
+          event.preventDefault();
+          if (!current() || menuOpen) return;
+          menuOpen = true;
+          feedback.hidden = true;
+          try {
+            const { left, top, width, height } = image.getBoundingClientRect();
+            const x = Math.floor(event.button === 2 ? event.clientX : left + width / 2);
+            const y = Math.floor(event.button === 2 ? event.clientY : top + height / 2);
+            const result = await window.chatApi.attachmentImageMenu(sessionId, displayedAttachment.id, x, y);
+            if (!current()) return;
+            if (!result?.ok) throw new Error(result?.error || "이미지 메뉴를 사용할 수 없어요.");
+            if (result.pendingAttachments) {
+              addedAttachments = result;
+              dialog.close();
+            }
+          } catch (error) {
+            if (current()) {
+              feedback.textContent = error.message || "이미지 메뉴를 사용할 수 없어요.";
+              feedback.hidden = false;
+            }
+          } finally { menuOpen = false; }
+        });
+        frame.replaceChildren(image);
+      }
       else if (current()) {
         if (loaded.error === "원본 이미지가 삭제되었어요.") markMissing(attachment, loaded.error);
         else status.textContent = loaded.error || "이미지를 불러오지 못했어요.";
@@ -87,6 +120,7 @@ const chatImages = (() => {
     }
     grid.addEventListener("images-changed", updateAvailable);
     function step(delta) {
+      if (menuOpen) return;
       const target = index + delta;
       if (target < 0 || target >= images.length) return;
       index = target;
@@ -106,7 +140,8 @@ const chatImages = (() => {
       grid.removeEventListener("images-changed", updateAvailable);
       if (viewer === dialog) {
         viewer = null;
-        if (trigger.isConnected) trigger.focus({ preventScroll: true });
+        if (addedAttachments) onAttach(sessionId, addedAttachments);
+        else if (trigger.isConnected) trigger.focus({ preventScroll: true });
       }
       dialog.remove();
     }, { once: true });
@@ -117,7 +152,7 @@ const chatImages = (() => {
 
   function close() { viewer?.close(); }
 
-  function gallery(sessionId, images) {
+  function gallery(sessionId, images, onAttach) {
     const grid = element("div", "message-image-grid");
     grid.setAttribute("role", "group");
     grid.setAttribute("aria-label", `응답 이미지 ${images.length}장`);
@@ -155,7 +190,7 @@ const chatImages = (() => {
       tile.setAttribute("aria-label", `${label} 크게 보기`);
       const status = element("span", "message-image-status", "이미지 불러오는 중…");
       tile.append(status);
-      tile.addEventListener("click", () => open(sessionId, viewable, attachment, tile, grid, markMissing));
+      tile.addEventListener("click", () => open(sessionId, viewable, attachment, tile, grid, markMissing, onAttach));
       tile.loadImage = async () => {
         const image = element("img");
         image.alt = label;
