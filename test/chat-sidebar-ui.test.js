@@ -46,6 +46,12 @@ class Element {
     this.isConnected = true;
     this.scrollTop = 0;
     this.rect = { left: 0, top: 0, right: 220, bottom: 40, width: 220, height: 40 };
+    const style = new Map();
+    this.style = {
+      setProperty: (name, value) => style.set(name, value),
+      getPropertyValue: (name) => style.get(name),
+      removeProperty: (name) => style.delete(name),
+    };
   }
   append(...nodes) {
     for (const node of nodes) {
@@ -61,11 +67,21 @@ class Element {
     this.children = [];
     this.append(...nodes);
   }
+  cloneNode(deep) {
+    const clone = new Element(this.tagName);
+    clone.className = this.className;
+    clone.dataset = { ...this.dataset };
+    if (deep) clone.append(...this.children.map((child) => child.cloneNode(true)));
+    return clone;
+  }
+  remove() {
+    this.parent.children = this.parent.children.filter((node) => node !== this);
+    this.parent = null;
+  }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return this.attributes[name] ?? null; }
   removeAttribute(name) {
     delete this.attributes[name];
-    if (name === "data-sidebar-drop") delete this.dataset.sidebarDrop;
   }
   addEventListener(type, fn, options = {}) {
     const entry = { type, fn, capture: Boolean(options?.capture), once: Boolean(options?.once) };
@@ -86,6 +102,7 @@ class Element {
       propagationStopped: false,
       preventDefault() { this.defaultPrevented = true; },
       stopPropagation() { this.propagationStopped = true; },
+      stopImmediatePropagation() { this.stopPropagation(); },
       target: this,
       ...event,
     };
@@ -100,7 +117,8 @@ class Element {
     return selector.split(",").some((part) => {
       const s = part.trim();
       if (!s) return false;
-      if (s === "[data-sidebar-drop-id]") return Boolean(this.dataset.sidebarDropId);
+      const group = s.match(/^\[data-sidebar-order-group="([^"]+)"\]$/);
+      if (group) return this.dataset.sidebarOrderGroup === group[1];
       if (s.startsWith(".")) {
         const cls = s.slice(1);
         return this.className.split(/\s+/).includes(cls) || this.classList.contains(cls);
@@ -128,6 +146,7 @@ class Element {
     return this.querySelectorAll(selector)[0] || null;
   }
   getBoundingClientRect() { return this.rect; }
+  getAnimations() { return []; }
 }
 
 function makeTemplate(id) {
@@ -150,8 +169,6 @@ function createFixture({ readOnly = false } = {}) {
   const win = new Element("window");
   const calls = [];
   const selected = [];
-  let pointTarget = null;
-  let selectionCleared = 0;
 
   win.chatApi = {
     updateSidebar: async (action) => {
@@ -161,7 +178,6 @@ function createFixture({ readOnly = false } = {}) {
       };
     },
   };
-  win.getSelection = () => ({ removeAllRanges: () => { selectionCleared += 1; } });
 
   const templates = {
     "session-pin-icon": makeTemplate("session-pin-icon"),
@@ -169,23 +185,22 @@ function createFixture({ readOnly = false } = {}) {
     "session-delete-icon": makeTemplate("session-delete-icon"),
   };
 
-  const deferredTimers = [];
   const context = vm.createContext({
     AbortController,
+    CSS: { escape: (value) => value },
     Set,
     Map,
     Math,
     Boolean,
-    setTimeout: (fn) => { deferredTimers.push(fn); return deferredTimers.length; },
     requestAnimationFrame: () => 1,
     cancelAnimationFrame: () => {},
     window: win,
     document: {
       body,
+      documentElement: { dataset: { reducedMotion: "on" } },
       createElement: (tag) => new Element(tag),
       createDocumentFragment: () => new Element("#fragment"),
       getElementById: (id) => templates[id] || null,
-      elementFromPoint: () => pointTarget,
     },
     sessionListEl,
     sessionSearchQuery: "",
@@ -224,9 +239,6 @@ function createFixture({ readOnly = false } = {}) {
     win,
     calls,
     selected,
-    setPointTarget: (el) => { pointTarget = el; },
-    getSelectionCleared: () => selectionCleared,
-    flushTimers: () => { while (deferredTimers.length) deferredTimers.shift()(); },
   };
 }
 
@@ -237,7 +249,7 @@ test("chat.html and chat.css define unified sidebar action SVG icons without bra
   assert.doesNotMatch(chatCss, /\.sidebar-grip\b/);
   assert.doesNotMatch(chatJs, /⠿/);
   assert.match(chatCss, /body\.is-sidebar-reordering/);
-  assert.match(chatCss, /\[data-sidebar-drop="before"\]::after/);
+  assert.match(chatCss, /\.sidebar-drag-preview/);
 });
 
 test("sidebar rows omit braille grips and render unified SVG icons for pin, rename, and delete", () => {
@@ -275,7 +287,7 @@ test("direct row drag reorders items without breaking short clicks or button int
   const [firstItem, secondItem] = ui.sessionListEl.querySelectorAll(".session-item");
   secondItem.rect = { left: 0, top: 60, right: 220, bottom: 100, width: 220, height: 40 };
 
-  // Short click (< 5px) must not activate drag or replace the DOM row
+  // A little vertical movement during a click must keep the original target.
   const main = firstItem.querySelector(".session-select");
   firstItem.dispatch("pointerdown", { button: 0, pointerId: 1, clientX: 20, clientY: 20, target: main });
   ui.win.dispatch("pointermove", { pointerId: 1, buttons: 1, clientX: 22, clientY: 22 });
@@ -283,41 +295,43 @@ test("direct row drag reorders items without breaking short clicks or button int
   ui.win.dispatch("pointerup", { button: 0, pointerId: 1, clientX: 22, clientY: 22 });
   assert.equal(ui.calls.length, 0);
   assert.equal(ui.sessionListEl.querySelectorAll(".session-item")[0], firstItem);
+  main.dispatch("click");
+  assert.deepEqual(ui.selected, ["s1"]);
 
   // Pointerdown on an action button must not start drag
-  const pinBtn = firstItem.querySelector(".session-pin-action");
-  firstItem.dispatch("pointerdown", { button: 0, pointerId: 2, clientX: 200, clientY: 10, target: pinBtn });
-  assert.equal(ui.context.sidebarDrag, null);
+  for (const button of firstItem.querySelectorAll(".session-action")) {
+    firstItem.dispatch("pointerdown", { button: 0, pointerId: 2, clientX: 200, clientY: 10, target: button });
+    assert.equal(ui.context.sidebarDrag, null);
+  }
 
-  // Real drag (>= 5px) activates reordering, sets drop marker, and dispatches updateSidebar on drop
-  ui.setPointTarget(secondItem);
+  // The preview follows the pointer and shifts other rows before dropping.
   firstItem.dispatch("pointerdown", { button: 0, pointerId: 3, clientX: 20, clientY: 20, target: main });
   ui.win.dispatch("pointermove", { pointerId: 3, buttons: 1, clientX: 20, clientY: 92 });
   assert.equal(ui.body.classList.contains("is-sidebar-reordering"), true);
   assert.equal(firstItem.classList.contains("is-sidebar-dragging"), true);
-  assert.equal(secondItem.dataset.sidebarDrop, "after");
-  assert.equal(ui.getSelectionCleared(), 1);
+  assert.equal(ui.body.querySelector(".sidebar-drag-preview").style.transform, "translate3d(0px, 72px, 0)");
+  assert.equal(secondItem.style.getPropertyValue("--sidebar-preview-offset"), "-60px");
+  assert.equal(ui.calls.length, 0);
 
   // Background render during active drag is deferred
   ui.context.renderSessions();
   assert.equal(ui.context.sidebarRenderPending, true);
 
   ui.win.dispatch("pointerup", { button: 0, pointerId: 3, clientX: 20, clientY: 92 });
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(ui.body.classList.contains("is-sidebar-reordering"), false);
   assert.equal(firstItem.classList.contains("is-sidebar-dragging"), false);
-  assert.equal(secondItem.dataset.sidebarDrop, undefined);
-  const trailingClick = ui.win.dispatch("click", { target: main });
+  assert.equal(secondItem.style.getPropertyValue("--sidebar-preview-offset"), undefined);
+  const trailingClick = ui.win.dispatch("click", { detail: 1, target: main });
   assert.equal(trailingClick.defaultPrevented, true);
   assert.equal(trailingClick.propagationStopped, true);
-  ui.flushTimers();
-  await Promise.resolve();
   assert.deepEqual(ui.calls, [{ type: "threads", id: "s1", targetId: "s2", before: false }]);
 });
 
 test("project headers reorder by dragging the row while ignoring toggle and action buttons", async () => {
   const ui = createFixture();
   const [firstHead, secondHead] = ui.sessionListEl.querySelectorAll(".project-head");
-  secondHead.rect = { left: 0, top: 80, right: 220, bottom: 110, width: 220, height: 30 };
+  secondHead.parent.rect = { left: 0, top: 80, right: 220, bottom: 110, width: 220, height: 30 };
 
   // Toggle and action buttons should not start a drag
   firstHead.dispatch("pointerdown", { button: 0, pointerId: 10, clientX: 10, clientY: 10, target: firstHead.querySelector(".project-toggle") });
@@ -326,22 +340,19 @@ test("project headers reorder by dragging the row while ignoring toggle and acti
   assert.equal(ui.context.sidebarDrag, null);
 
   // Dragging from the project name reorders projects
-  ui.setPointTarget(secondHead);
   firstHead.dispatch("pointerdown", { button: 0, pointerId: 12, clientX: 40, clientY: 15, target: firstHead.querySelector(".project-name") });
-  ui.win.dispatch("pointermove", { pointerId: 12, buttons: 1, clientX: 40, clientY: 85 });
+  ui.win.dispatch("pointermove", { pointerId: 12, buttons: 1, clientX: 40, clientY: 100 });
   assert.equal(ui.body.classList.contains("is-sidebar-reordering"), true);
-  assert.equal(secondHead.dataset.sidebarDrop, "before");
-  ui.win.dispatch("pointerup", { button: 0, pointerId: 12, clientX: 40, clientY: 85 });
-  ui.flushTimers();
-  await Promise.resolve();
-  assert.deepEqual(ui.calls, [{ type: "projects", id: "p1", targetId: "p2", before: true }]);
+  assert.equal(secondHead.parent.style.getPropertyValue("--sidebar-preview-offset"), "-80px");
+  ui.win.dispatch("pointerup", { button: 0, pointerId: 12, clientX: 40, clientY: 100 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(ui.calls, [{ type: "projects", id: "p1", targetId: "p2", before: false }]);
 });
 
 test("Escape cancels an active sidebar drag and read-only mode disables drag attributes", () => {
   const ui = createFixture();
   const [firstItem, secondItem] = ui.sessionListEl.querySelectorAll(".session-item");
   secondItem.rect = { left: 0, top: 60, right: 220, bottom: 100, width: 220, height: 40 };
-  ui.setPointTarget(secondItem);
 
   firstItem.dispatch("pointerdown", { button: 0, pointerId: 5, clientX: 20, clientY: 20, target: firstItem.querySelector(".session-select") });
   ui.win.dispatch("pointermove", { pointerId: 5, buttons: 1, clientX: 20, clientY: 70 });
@@ -351,9 +362,10 @@ test("Escape cancels an active sidebar drag and read-only mode disables drag att
   assert.equal(keyEvent.defaultPrevented, true);
   assert.equal(ui.body.classList.contains("is-sidebar-reordering"), false);
   assert.equal(ui.calls.length, 0);
+  assert.equal(ui.body.querySelector(".sidebar-drag-preview"), null);
 
   const readOnlyUi = createFixture({ readOnly: true });
   const roItem = readOnlyUi.sessionListEl.querySelector(".session-item");
   assert.equal(roItem.dataset.sidebarOrderId, undefined);
-  assert.equal(roItem.dataset.sidebarDropId, undefined);
+  assert.equal(roItem.getAttribute("data-sidebar-drag-zone"), null);
 });

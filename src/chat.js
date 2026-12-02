@@ -854,30 +854,107 @@ async function updateSidebar(action) {
   renderSessions();
 }
 
-function clearSidebarDropMarker() {
-  sidebarDrag?.target?.removeAttribute("data-sidebar-drop");
-  if (sidebarDrag) sidebarDrag.target = null;
+function animateSidebarRows(selector, previousRects) {
+  const moves = Array.from(sessionListEl.querySelectorAll(selector), (row) => {
+    const before = previousRects.get(row.dataset.sidebarOrderId);
+    const after = row.getBoundingClientRect();
+    return { row, x: before?.left - after.left, y: before?.top - after.top };
+  });
+  for (const { row, x, y } of moves) {
+    if (!(Math.hypot(x, y) >= 1)) continue;
+    row.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }],
+      { id: "sidebar-reorder", duration: 180, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" });
+  }
 }
 
-function suppressNextSidebarClick() {
-  const cancelClick = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
-  window.addEventListener("click", cancelClick, { capture: true, once: true });
-  setTimeout(() => window.removeEventListener("click", cancelClick, { capture: true }), 0);
+function startSidebarPreview(drag) {
+  for (const animation of sessionListEl.getAnimations({ subtree: true })) {
+    if (animation.id === "sidebar-reorder") animation.cancel();
+  }
+  const bounds = sessionListEl.getBoundingClientRect();
+  const top = bounds.top - sessionListEl.scrollTop;
+  drag.slots = Array.from(sessionListEl.querySelectorAll(drag.selector), (row) => {
+    const rect = row.getBoundingClientRect();
+    return { row, id: row.dataset.sidebarOrderId, top: rect.top - top, height: rect.height };
+  });
+  drag.sourceIndex = drag.slots.findIndex(({ row }) => row === drag.row);
+  if (drag.sourceIndex < 0) return false;
+  drag.siblings = drag.slots.filter(({ row }) => row !== drag.row);
+  const source = drag.slots[drag.sourceIndex];
+  const neighbor = drag.slots[drag.sourceIndex + 1];
+  const previous = drag.slots[drag.sourceIndex - 1];
+  drag.extent = neighbor ? neighbor.top - source.top
+    : source.height + (previous ? source.top - previous.top - previous.height : 0);
+
+  const rect = drag.handleRow.getBoundingClientRect();
+  drag.grabX = drag.startX - rect.left;
+  drag.grabY = drag.startY - rect.top;
+  const preview = document.createElement("div");
+  preview.className = "sidebar-drag-preview";
+  preview.inert = true;
+  preview.setAttribute("aria-hidden", "true");
+  preview.style.width = `${rect.width}px`;
+  const content = drag.handleRow.cloneNode(true);
+  content.removeAttribute("data-sidebar-order-group");
+  content.removeAttribute("data-sidebar-order-id");
+  preview.append(content);
+  document.body.append(preview);
+  drag.preview = preview;
+  drag.row.classList.add("is-sidebar-dragging");
+  for (const { row } of drag.slots) {
+    row.classList.add("sidebar-preview-row");
+    if (drag.animate) row.classList.add("sidebar-preview-moving");
+  }
+  document.body.classList.add("is-sidebar-reordering");
+  return true;
 }
 
 function finishSidebarDrag() {
-  if (!sidebarDrag) return;
-  const wasActive = Boolean(sidebarDrag.active);
-  sidebarDrag.events.abort();
-  if (sidebarDrag.frame) cancelAnimationFrame(sidebarDrag.frame);
-  clearSidebarDropMarker();
-  sidebarDrag.source.classList.remove("is-sidebar-dragging");
-  document.body?.classList?.remove("is-sidebar-reordering");
+  const drag = sidebarDrag;
+  if (!drag) return;
+  drag.events.abort();
+  if (drag.frame) cancelAnimationFrame(drag.frame);
   sidebarDrag = null;
-  if (wasActive && sidebarRenderPending) renderSessions();
+  // A click still needs its original target after pointerup.
+  if (!drag.preview) return;
+  const previousRects = drag.animate && new Map(drag.slots.map(({ row, id }) => [id,
+    (row === drag.row ? drag.preview : row).getBoundingClientRect()]));
+  drag.preview.remove();
+  for (const { row } of drag.slots) {
+    row.classList.remove("sidebar-preview-row", "sidebar-preview-moving", "is-sidebar-dragging");
+    row.style.removeProperty("--sidebar-preview-offset");
+  }
+  document.body.classList.remove("is-sidebar-reordering");
+  if (sidebarRenderPending) renderSessions();
+  if (previousRects) animateSidebarRows(drag.selector, previousRects);
+}
+
+function renderSidebarPreview(drag, bounds) {
+  const { slots, sourceIndex, siblings, extent } = drag;
+  const y = drag.y - bounds.top + sessionListEl.scrollTop;
+  const last = slots.at(-1);
+  const inside = !storeReadOnly && drag.x >= bounds.left && drag.x <= bounds.right
+    && drag.y >= bounds.top && drag.y <= bounds.bottom && y >= slots[0].top && y <= last.top + last.height;
+  let index = sourceIndex;
+  if (inside && siblings.length) {
+    index = siblings.findIndex(({ top, height }) => y < top + height / 2);
+    if (index < 0) index = siblings.length;
+  }
+  const offset = index < sourceIndex ? slots[index].top - slots[sourceIndex].top
+    : index > sourceIndex ? slots[index].top + slots[index].height - slots[sourceIndex].top - slots[sourceIndex].height : 0;
+  if (drag.index !== index) {
+    slots.forEach(({ row }, position) => {
+      const shift = position === sourceIndex ? offset
+        : index < sourceIndex && position >= index && position < sourceIndex ? extent
+        : index > sourceIndex && position > sourceIndex && position <= index ? -extent : 0;
+      row.style.setProperty("--sidebar-preview-offset", `${shift}px`);
+    });
+    drag.index = index;
+  }
+  drag.placement = index === sourceIndex ? null
+    : { targetId: (siblings[index] || siblings.at(-1)).id, before: index < siblings.length };
+  drag.preview.classList.toggle("is-outside-group", !inside);
+  drag.preview.style.transform = `translate3d(${drag.x - drag.grabX}px, ${drag.y - drag.grabY}px, 0)`;
 }
 
 function updateSidebarDrop(scroll = true) {
@@ -892,80 +969,74 @@ function updateSidebarDrop(scroll = true) {
     sessionListEl.scrollTop += direction * 8;
     if (sessionListEl.scrollTop !== previous) drag.frame = requestAnimationFrame(() => updateSidebarDrop());
   }
-  const target = inside ? document.elementFromPoint(drag.x, drag.y)?.closest("[data-sidebar-drop-id]") : null;
-  if (target !== drag.target) clearSidebarDropMarker();
-  if (target?.dataset.sidebarDropGroup !== drag.group || target.dataset.sidebarDropId === drag.id || storeReadOnly) {
-    clearSidebarDropMarker();
-    return;
-  }
-  const rect = target.getBoundingClientRect();
-  drag.target = target;
-  drag.before = drag.y < rect.top + rect.height / 2;
-  target.dataset.sidebarDrop = drag.before ? "before" : "after";
+  renderSidebarPreview(drag, bounds);
+}
+
+function suppressSidebarDragClick() {
+  const controller = new AbortController();
+  const options = { capture: true, signal: controller.signal };
+  window.addEventListener("click", (click) => {
+    if (click.detail === 0) return;
+    click.preventDefault();
+    click.stopImmediatePropagation();
+    controller.abort();
+  }, options);
+  window.addEventListener("pointerdown", () => controller.abort(), options);
 }
 
 function bindSidebarReorder(row, target, type, group, id) {
   row.dataset.sidebarOrderGroup = group;
   row.dataset.sidebarOrderId = id;
-  const dropGroup = `${type}:${group}`;
-  target.dataset.sidebarDropGroup = dropGroup;
-  target.dataset.sidebarDropId = id;
+  target.setAttribute("data-sidebar-drag-zone", "");
   target.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || sidebarDrag || storeReadOnly) return;
-    if (event.target?.closest?.("button, input, textarea, select, a, .project-actions, .session-actions, .session-rename-input")) return;
+    if (event.button !== 0 || event.pointerType === "touch" || sidebarDrag || storeReadOnly) return;
+    if (event.target?.closest?.("button, input, textarea, select, a, .project-actions, .session-actions, [contenteditable]")) return;
     const events = new AbortController();
     const options = { signal: events.signal };
-    sidebarDrag = {
-      source: target,
-      group: dropGroup,
-      id,
-      pointerId: event.pointerId,
-      events,
-      startX: event.clientX,
-      startY: event.clientY,
-      target: null,
-      active: false,
-    };
+    const motion = document.documentElement.dataset.reducedMotion;
+    const animate = motion !== "on" && (motion === "off" || !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    sidebarDrag = { row, handleRow: target, selector: `[data-sidebar-order-group="${CSS.escape(group)}"]`,
+      pointerId: event.pointerId, events, animate, startX: event.clientX, startY: event.clientY };
     window.addEventListener("pointermove", (move) => {
-      if (!sidebarDrag || sidebarDrag.pointerId !== move.pointerId) return;
+      if (sidebarDrag.pointerId !== move.pointerId) return;
       if (!(move.buttons & 1)) return finishSidebarDrag();
       const drag = sidebarDrag;
-      if (!drag.active && Math.hypot(move.clientX - drag.startX, move.clientY - drag.startY) < 5) return;
+      if (!drag.active && Math.abs(move.clientY - drag.startY) < 7) return;
       if (!drag.active) {
+        if (!startSidebarPreview(drag)) return finishSidebarDrag();
         drag.active = true;
-        target.classList.add("is-sidebar-dragging");
-        document.body?.classList?.add("is-sidebar-reordering");
-        window.getSelection?.()?.removeAllRanges?.();
+        suppressSidebarDragClick();
       }
+      move.preventDefault();
       drag.x = move.clientX;
       drag.y = move.clientY;
       updateSidebarDrop();
     }, options);
     window.addEventListener("pointerup", (up) => {
-      if (!sidebarDrag || sidebarDrag.pointerId !== up.pointerId || up.button !== 0) return;
+      if (sidebarDrag.pointerId !== up.pointerId || up.button !== 0) return;
       const drag = sidebarDrag;
-      const wasActive = Boolean(drag.active);
-      if (wasActive) {
+      if (drag.active) {
         drag.x = up.clientX;
         drag.y = up.clientY;
         updateSidebarDrop(false);
-        suppressNextSidebarClick();
       }
-      const targetId = drag.target?.dataset.sidebarDropId;
-      const before = drag.before;
-      finishSidebarDrag();
-      if (wasActive && targetId) void updateSidebar({ type, id, targetId, before });
+      drag.events.abort();
+      if (drag.placement) void updateSidebar({ type, id, ...drag.placement }).finally(finishSidebarDrag);
+      else finishSidebarDrag();
     }, options);
     window.addEventListener("pointercancel", (cancel) => {
-      if (sidebarDrag?.pointerId === cancel.pointerId) finishSidebarDrag();
-    }, options);
-    window.addEventListener("keydown", (keyEvent) => {
-      if (keyEvent.key === "Escape" && sidebarDrag?.active) {
-        keyEvent.preventDefault();
-        finishSidebarDrag();
-      }
+      if (sidebarDrag.pointerId === cancel.pointerId) finishSidebarDrag();
     }, options);
     window.addEventListener("blur", finishSidebarDrag, options);
+    window.addEventListener("keydown", (key) => {
+      if (key.key !== "Escape" || !sidebarDrag?.active) return;
+      key.preventDefault();
+      key.stopImmediatePropagation();
+      finishSidebarDrag();
+    }, { ...options, capture: true });
+    sessionListEl.addEventListener("scroll", () => {
+      if (sidebarDrag?.preview) renderSidebarPreview(sidebarDrag, sessionListEl.getBoundingClientRect());
+    }, options);
   });
 }
 
