@@ -55,7 +55,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   invocations: (input) => ipcRenderer.invoke("chat:invocations", input),
   messagesHistory: (sessionId, before) => ipcRenderer.invoke(INVOKE.MESSAGES_HISTORY, { sessionId, before }),
   providersRefresh: () => ipcRenderer.invoke(INVOKE.PROVIDERS_REFRESH),
-  diagnosticProbe: (sessionId, agentId) => ipcRenderer.invoke("chat:diagnostics:probe", { sessionId, agentId }),
+  diagnosticProbe: (sessionId, agentId, check = "sandbox") => ipcRenderer.invoke("chat:diagnostics:probe", { sessionId, agentId, check }),
   openExternal: (url) => ipcRenderer.invoke(INVOKE.OPEN_EXTERNAL, { url }),
   openLocalLink: (path) => ipcRenderer.invoke(INVOKE.LOCAL_LINK_OPEN, { path }),
   showLocalLinkMenu: (path) => ipcRenderer.invoke(INVOKE.LOCAL_LINK_MENU, { path }),
