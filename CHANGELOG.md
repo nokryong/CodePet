@@ -1,5 +1,19 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.2 — 2026-12-02
+
+### 한국어
+
+- 채팅의 웹 링크를 클릭하면 운영체제의 기본 브라우저에서 열립니다. `www.` 주소와 포트가 붙은 `localhost` 주소도 지원합니다.
+- 자주 쓰는 대화를 사이드바 상단에 고정할 수 있습니다. 손잡이를 끌어 프로젝트나 같은 목록 안의 대화 순서를 바꾸면 앱을 다시 열어도 유지됩니다.
+- [@Rockbell7777](https://github.com/Rockbell7777)님의 [PR #39](https://github.com/nokryong/CodePet/pull/39)와 [PR #40](https://github.com/nokryong/CodePet/pull/40)을 반영했습니다. 기여해 주셔서 감사합니다!
+
+### English
+
+- Chat links open in your system's default browser, including addresses starting with `www.` and `localhost` addresses with a port.
+- Pin frequently used conversations to the top of the sidebar. Drag the handles to reorder projects or conversations within the same list. Pins and ordering survive restart.
+- Thanks to [@Rockbell7777](https://github.com/Rockbell7777) for [PR #39](https://github.com/nokryong/CodePet/pull/39) and [PR #40](https://github.com/nokryong/CodePet/pull/40).
+
 ## 1.4.1 — 2026-12-02
 
 ### 한국어
