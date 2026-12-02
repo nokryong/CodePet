@@ -53,17 +53,6 @@ function parseAgyModels(output) {
   return normalizeCatalog(rows);
 }
 
-function parseGrokCatalog(output) {
-  const rows = [];
-  for (const line of cleanText(output).split(/\r?\n/)) {
-    const match = line.match(/^\s*\*\s+([A-Za-z0-9][A-Za-z0-9._:/-]{0,63})(?:\s+\((default)\))?\s*$/i);
-    // This text catalog reports model IDs, not per-model effort support.
-    if (match) rows.push({ id: match[1], isDefault: Boolean(match[2]), efforts: [] });
-  }
-  return normalizeCatalog(rows);
-}
-
-// Metadata handshake only: no user prompt, inference, file tools or MCP servers.
 function probeClaudeModelCatalog(commandPath, needsShell, timeoutMs = 15000, options = {}) {
   return new Promise((resolve) => {
     let child;
@@ -156,4 +145,4 @@ function fastModeOption(provider, model) {
 }
 
 module.exports = { CATALOG_ERROR, normalizeCatalog, parseClaudeModels, parseAgyModels,
-  parseGrokCatalog, probeClaudeModelCatalog, selectionError, fastModeOption };
+  probeClaudeModelCatalog, selectionError, fastModeOption };

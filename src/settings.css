@@ -454,6 +454,20 @@ input:disabled {
   overflow: hidden;
 }
 
+.local-model-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+.local-model-form label { display: grid; gap: 5px; }
+.local-model-form input { width: 100%; min-width: 0; }
+.local-model-list { padding: 0; list-style: none; }
+.local-model-list li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.local-model-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.local-model-list small { display: block; color: var(--muted); }
+#local-model-status:empty { display: none; }
+
 .settings-row {
   display: flex;
   align-items: center;
@@ -898,6 +912,7 @@ input:disabled {
 }
 
 input[type="search"],
+input[type="url"],
 input[type="text"] {
   width: 100%;
   min-height: 32px;
@@ -911,11 +926,13 @@ input[type="text"] {
 }
 
 input[type="search"]:hover,
+input[type="url"]:hover,
 input[type="text"]:hover {
   background: var(--fill-strong);
 }
 
 input[type="search"]:focus,
+input[type="url"]:focus,
 input[type="text"]:focus {
   outline: none;
   background: var(--surface);
@@ -927,6 +944,7 @@ input[type="search"] {
 }
 
 input[type="search"]::placeholder,
+input[type="url"]::placeholder,
 input[type="text"]::placeholder {
   color: var(--faint);
 }

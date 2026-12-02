@@ -26,9 +26,6 @@ const { CodexAccountSwitcher } = require("./codex-account-switcher");
 const { CodexWatcher } = require("./codex-watcher");
 const { AntigravityWatcher } = require("./antigravity-watcher");
 const { ClaudeWatcher } = require("./claude-watcher");
-const { GrokWatcher } = require("./grok-watcher");
-const { GrokAccountSwitcher } = require("./grok-account-switcher");
-const { GrokDockerRuntime } = require("./grok-docker-runtime");
 const { ClaudeAccountSwitcher } = require("./claude-account-switcher");
 const { normalizeClaudeAccountMetadata } = require("./claude-account-metadata");
 const { AntigravityAccountSwitcher } = require("./antigravity-account-switcher");
@@ -37,7 +34,6 @@ const {
   clearUsageCache,
   fetchClaudeUsage,
   fetchAntigravityUsage,
-  readGrokUsage,
 } = require("./provider-usage");
 const { createClaudeLiveStore } = require("./claude-live-credentials");
 const {
@@ -73,11 +69,10 @@ const { createUsageWindows } = require("./usage-windows");
 const {
   PROVIDER_DEFS,
   cliCandidates,
-  parseGrokAuthStatus,
-  parseGrokModels,
 } = require("./providers/provider-capabilities");
 const { updateChatPetKeys, chatPetSprites } = require("./chat/chat-pets");
 const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
+const { changeLocalModels } = require("./chat/local-models");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { createLiveFeature } = require("./live/live-feature");
 const { buildWindowsCodexLaunchScript } = require("./codex-desktop-launch");
@@ -458,7 +453,6 @@ const liveFeature = createLiveFeature({
   getAppearance: () => getAppearancePayload(),
   onWindowReady: () => sendAppearanceToWindows(),
 });
-const grokDockerRuntime = new GrokDockerRuntime();
 let chatActivityState = null;
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
@@ -468,11 +462,12 @@ const chatFeature = createChatFeature({
   getChatAppearance: getChatAppearancePayload,
   getGeneralSettings: readGeneralSettings,
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
+  getLocalModels: () => readSettings().localModels || [],
   getModelDefaults: () => readSettings().chatModelDefaults,
   getAutoDelegate: () => normalizeAutoDelegate(readSettings().chatAutoDelegate),
   loadAccountQuota: loadChatAccountQuota,
   getCodexAccountSwitcher: () => codexAccountSwitcher,
-  getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher, grok: grokAccountSwitcher })[provider],
+  getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher })[provider],
   openSettings: openSettingsWindow,
   openChatPetSettings: () => openSettingsWindow("chat-pets"),
   prepareAgent: ({ agent }) => prepareChatAgent(agent),
@@ -495,7 +490,6 @@ const chatFeature = createChatFeature({
     if (closeToTray) win.hide();
     else app.quit();
   },
-  grokDockerRuntime,
 });
 let movementTimer = null;
 let phaseTimer = null;
@@ -741,11 +735,9 @@ const codexWatcher = new CodexWatcher({
 });
 const antigravityWatcher = new AntigravityWatcher();
 const claudeWatcher = new ClaudeWatcher();
-const grokWatcher = new GrokWatcher();
 // macOS에서는 Claude Code live 자격 증명이 Keychain에 있으므로 플랫폼 저장소를 주입합니다.
 const claudeLiveStore = createClaudeLiveStore();
 const claudeAccountSwitcher = new ClaudeAccountSwitcher({ liveStore: claudeLiveStore });
-const grokAccountSwitcher = new GrokAccountSwitcher();
 // AGY live 자격 증명은 OS마다 위치가 달라 전용 저장소로 읽습니다.
 const antigravityCredentialStore = createAntigravityCredentialStore();
 const antigravityAccountSwitcher = new AntigravityAccountSwitcher({
@@ -1173,7 +1165,7 @@ function playManualReaction(stateName) {
 }
 
 function isAnyProviderWorking() {
-  return Boolean(chatActivityState) || codexWatcher.working || antigravityWatcher.working || claudeWatcher.working || grokWatcher.working;
+  return Boolean(chatActivityState) || codexWatcher.working || antigravityWatcher.working || claudeWatcher.working;
 }
 
 // 수동 Pause/Resume 메뉴 항목에서 자동 이동을 토글합니다.
@@ -1548,10 +1540,6 @@ function codexCommandCandidates() {
   ];
 }
 
-function grokCommandCandidates() {
-  return cliCandidates("grok", process.platform, process.env, os.homedir());
-}
-
 function resolveAgyCommand() {
   return resolveCommand("agy", cliCandidates("agy", process.platform, process.env, os.homedir()));
 }
@@ -1667,82 +1655,6 @@ function writeClaudeLoginScript() {
     "utf8"
   );
   return scriptPath;
-}
-
-function writeGrokLoginScript() {
-  const grokCommand = resolveCommand("grok", grokCommandCandidates());
-  if (!grokCommand) throw new Error("Grok 명령을 찾지 못했습니다.");
-
-  if (["darwin", "linux"].includes(process.platform)) {
-    const fileName = process.platform === "darwin"
-      ? "codepet-grok-login.command"
-      : "codepet-grok-login.sh";
-    return writeMacLoginScript(fileName, [
-      'echo "CodePet Grok Login"',
-      `${quoteShellArgument(grokCommand)} login`,
-    ]);
-  }
-
-  const scriptPath = path.join(app.getPath("userData"), "codepet-grok-login.cmd");
-  fs.writeFileSync(
-    scriptPath,
-    [
-      "@echo off",
-      "title CodePet Grok Login",
-      `call ${quoteCmdArgument(grokCommand)} login`,
-      "echo.",
-      "pause",
-      "",
-    ].join("\r\n"),
-    "utf8"
-  );
-  return scriptPath;
-}
-
-async function startGrokDockerLogin() {
-  if (process.platform !== "win32") {
-    await grokDockerRuntime.ensureReady();
-    appendDebugLog("Grok Docker auth synchronized from host login");
-    return true;
-  }
-  const scriptPath = await grokDockerRuntime.prepareLoginScript(app.getPath("userData"));
-  appendDebugLog(`Grok Docker login terminal requested: ${scriptPath}`);
-  const error = await openLoginScript(scriptPath);
-  if (error) throw new Error(error);
-  return true;
-}
-
-function getGrokStatus() {
-  return new Promise((resolve, reject) => {
-    const command = resolveCommand("grok", grokCommandCandidates());
-    if (!command) {
-      reject(new Error("Grok 명령을 찾지 못했습니다."));
-      return;
-    }
-    execFile(
-      command,
-      ["models"],
-      {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 8000,
-        maxBuffer: 1024 * 1024,
-        shell: commandNeedsShell(command, process.platform),
-      },
-      (error, stdout, stderr) => {
-        const output = `${stdout || ""}\n${stderr || ""}`;
-        const authStatus = parseGrokAuthStatus(output);
-        if (error && authStatus === "unknown") {
-          reject(new Error("Grok 로그인 상태를 확인하지 못했습니다."));
-          return;
-        }
-        resolve({
-          authStatus,
-          models: parseGrokModels(output) || [],
-        });
-      }
-    );
-  });
 }
 
 function getClaudeAuthStatus() {
@@ -2195,7 +2107,6 @@ function quitApp() {
   codexWatcher.stop();
   antigravityWatcher.stop();
   claudeWatcher.stop();
-  grokWatcher.stop();
 
   if (tray) {
     tray.destroy();
@@ -2980,9 +2891,7 @@ async function switchProviderAccount(provider, profileKey) {
     ? antigravityAccountSwitcher
     : provider === "claude"
       ? claudeAccountSwitcher
-      : provider === "grok"
-        ? grokAccountSwitcher
-        : null;
+      : null;
   if (!switcher) throw new Error("지원하지 않는 계정 유형입니다.");
   await switcher.switchToProfile(profileKey);
   clearUsageCache(provider);
@@ -3001,9 +2910,7 @@ function deleteProviderAccount(provider, profileKey) {
       ? antigravityAccountSwitcher
       : provider === "claude"
         ? claudeAccountSwitcher
-        : provider === "grok"
-          ? grokAccountSwitcher
-        : null;
+      : null;
   if (!switcher) throw new Error("지원하지 않는 계정 유형입니다.");
   const deleted = switcher.deleteProfile(profileKey);
   if (provider === "codex") invalidateProxyAccountsCache();
@@ -3041,14 +2948,6 @@ async function startProviderLogin(provider) {
     return true;
   }
 
-  if (provider === "grok") {
-    grokAccountSwitcher.prepareLogin();
-    const scriptPath = writeGrokLoginScript();
-    const error = await openLoginScript(scriptPath);
-    if (error) throw new Error(error);
-    return true;
-  }
-
   throw new Error("지원하지 않는 계정 유형입니다.");
 }
 
@@ -3080,7 +2979,6 @@ function buildProviderAccountSubmenu() {
     { label: "Codex", submenu: buildCodexAccountSubmenu() },
     { label: "AGY", submenu: buildSimpleProviderSubmenu(antigravityAccountSwitcher, "agy", "AGY") },
     { label: "Claude", submenu: buildSimpleProviderSubmenu(claudeAccountSwitcher, "claude", "Claude") },
-    { label: "Grok", submenu: buildSimpleProviderSubmenu(grokAccountSwitcher, "grok", "Grok") },
   ];
 }
 
@@ -3519,6 +3417,14 @@ function registerIpcHandlers() {
       return { ok: false, error: error.message };
     }
   });
+  ipcMain.handle("settings:local-model", (_event, input) => {
+    try {
+      const localModels = changeLocalModels(readSettings().localModels, input);
+      if (!writeSettings({ localModels })) throw new Error("로컬 모델 설정을 저장하지 못했습니다.");
+      chatFeature.refreshAgents();
+      return { ok: true, localModels };
+    } catch (error) { return { ok: false, error: error.message }; }
+  });
   ipcMain.handle("settings:save", async (_event, input) => {
     const next = input && typeof input === "object" ? input : {};
     const patch = {};
@@ -3626,14 +3532,7 @@ function registerIpcHandlers() {
       const action = input?.action;
       let succeeded = false;
 
-      if (input?.provider === "grok" && action === "docker-login") {
-        succeeded = await startGrokDockerLogin();
-        return succeeded
-          ? { ok: true, data: await getSettingsData() }
-          : { ok: false, error: "Docker Grok 로그인 창을 열지 못했습니다." };
-      }
-
-      if (["agy", "claude", "grok"].includes(input?.provider)) {
+      if (["agy", "claude"].includes(input?.provider)) {
         if (action === "login") succeeded = await startProviderLogin(input.provider);
         else if (action === "switch" && typeof input.profileKey === "string") succeeded = await switchProviderAccount(input.provider, input.profileKey);
         else if (action === "delete" && typeof input.profileKey === "string") succeeded = Boolean(deleteProviderAccount(input.provider, input.profileKey));
@@ -3689,7 +3588,6 @@ if (!relaunchingForX11) app.whenReady().then(() => {
     registerCodexWatcher();
     registerExternalWatcher(antigravityWatcher, "AGY");
     registerExternalWatcher(claudeWatcher, "Claude");
-    registerExternalWatcher(grokWatcher, "Grok");
     createTray();
   }
   usageMonitor = new UsageMonitor([
@@ -3705,7 +3603,6 @@ if (!relaunchingForX11) app.whenReady().then(() => {
     } },
     { id: "agy", label: "AGY", load: loadAntigravityProvider },
     { id: "claude", label: "Claude", load: loadClaudeProvider },
-    { id: "grok", label: "Grok", load: loadGrokProvider },
   ]);
   usageMonitor.on("update", chatFeature.updateUsageMini);
   chatFeature.updateUsageMini(usageMonitor.snapshot());
@@ -3730,7 +3627,6 @@ if (!relaunchingForX11) app.whenReady().then(() => {
     codexWatcher.start();
     antigravityWatcher.start();
     claudeWatcher.start();
-    grokWatcher.start();
     codexProxyStartupPromise = restoreCodexProxyMode();
     void codexProxyStartupPromise;
   }
@@ -3759,7 +3655,6 @@ app.on("before-quit", (event) => {
   codexWatcher.stop();
   antigravityWatcher.stop();
   claudeWatcher.stop();
-  grokWatcher.stop();
   usageWindows?.dispose();
   if (!nativePetUi) teardownCodexProxyOnQuit();
   Promise.resolve(chatFeature.shutdown()).finally(() => { shutdownComplete = true; app.quit(); });
@@ -3840,10 +3735,6 @@ async function loadChatAccountQuota(providerId, key) {
     const usage = await fetchClaudeUsage({ credentialStore: { read: () => profile.secret }, refreshCredentials: false });
     return usage.gauges;
   }
-  if (providerId === "grok") {
-    const profile = grokAccountSwitcher.store.get(key);
-    if (profile) return readGrokUsage({ env: { GROK_HOME: path.join(grokAccountSwitcher.store.root, "chat", profile.key) } }).gauges;
-  }
   return [];
 }
 
@@ -3917,72 +3808,6 @@ async function loadClaudeProvider(forceUsage) {
   return { accounts: claudeAccountSwitcher.listProfiles(), usage };
 }
 
-async function loadGrokProvider() {
-  let dockerRead;
-  try {
-    dockerRead = await grokDockerRuntime.status();
-  } catch (error) {
-    dockerRead = {
-      available: false,
-      setupReady: false,
-      authenticated: false,
-      loginMode: process.platform === "win32" ? "interactive" : "host-sync",
-      reason: error?.message || "Docker Grok 상태를 확인하지 못했습니다.",
-    };
-  }
-  let status;
-  try {
-    status = await getGrokStatus();
-  } catch {
-    return {
-      accounts: grokAccountSwitcher.listProfiles(),
-      usage: { id: "grok", label: "Grok", error: "CLI 설치 또는 상태 확인 필요", gauges: [] },
-      dockerRead,
-    };
-  }
-
-  let usageData = null;
-  if (status.authStatus === "authenticated") {
-    try {
-      usageData = readGrokUsage();
-    } catch {
-      // Grok CLI가 billing 로그를 남기지 못해도 계정 전환 기능은 유지합니다.
-    }
-  }
-  if (status.authStatus === "authenticated") {
-    try {
-      grokAccountSwitcher.snapshotCurrent({ plan: usageData?.plan });
-    } catch {
-      // XAI_API_KEY나 외부 인증처럼 auth.json에 저장되지 않는 인증은 상태 행으로만 표시합니다.
-    }
-  }
-  let accounts = grokAccountSwitcher.listProfiles();
-  if (status.authStatus === "authenticated" && !accounts.some((account) => account.active)) {
-    accounts = [{
-      key: "grok-live",
-      label: "Grok 환경 인증",
-      active: true,
-      email: null,
-      plan: usageData?.plan || "외부 인증",
-      hasAuth: true,
-    }, ...accounts];
-  }
-
-  const usageError = status.authStatus === "authenticated"
-    ? "Grok 한도 조회 불가"
-    : status.authStatus === "unauthenticated"
-      ? "로그인 필요"
-      : "로그인 상태 확인 불가";
-  return {
-    accounts,
-    dockerRead,
-    usage: usageData
-      ? { id: "grok", label: "Grok", gauges: usageData.gauges }
-      : { id: "grok", label: "Grok", error: usageError, gauges: [] },
-  };
-}
-
-// Quota-based hand-off between chat agents. On by default at 10% remaining.
 function normalizeAutoDelegate(value) {
   const input = value && typeof value === "object" ? value : {};
   const threshold = Math.round(Number(input.threshold));
@@ -3995,11 +3820,10 @@ function normalizeAutoDelegate(value) {
 async function getSettingsData({ forceUsage = false } = {}) {
   const settings = readSettings();
   const pets = listAvailablePets();
-  const [codexUsage, agy, claude, grok] = await Promise.all([
+  const [codexUsage, agy, claude] = await Promise.all([
     loadCodexUsage(),
     loadAntigravityProvider(forceUsage),
     loadClaudeProvider(forceUsage),
-    loadGrokProvider(),
   ]);
   const codexAccounts = codexAccountRows();
 
@@ -4012,6 +3836,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     chatAgentDefaults: settings.chatAgentDefaults || {},
     chatModelDefaults: settings.chatModelDefaults || {},
     chatAutoDelegate: normalizeAutoDelegate(settings.chatAutoDelegate),
+    localModels: settings.localModels || [],
     chatPetProviders: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: isAutoLaunchEnabled(),
@@ -4019,9 +3844,8 @@ async function getSettingsData({ forceUsage = false } = {}) {
       { id: "codex", label: "Codex", accounts: codexAccounts },
       { id: "agy", label: "AGY", accounts: agy.accounts },
       { id: "claude", label: "Claude", accounts: claude.accounts },
-      { id: "grok", label: "Grok", accounts: grok.accounts, dockerRead: grok.dockerRead },
     ],
-    usage: [codexUsage, agy.usage, claude.usage, grok.usage],
+    usage: [codexUsage, agy.usage, claude.usage],
   };
 }
 

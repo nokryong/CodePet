@@ -19,7 +19,7 @@ const { ChatActivity } = require("./chat-activity");
 const { CodexChatAccounts, FILE_AUTH_ARGS } = require("./codex-chat-accounts");
 const { CodexChatRuntime } = require("./codex-chat-runtime");
 const { SavedChatAccounts } = require("./saved-chat-accounts");
-const { buildAgentInvocation, PERMISSION_MODES, INLINE_TEXT_LIMIT } = require("./chat-argv");
+const { buildAgentInvocation, buildDeliveries, PERMISSION_MODES, INLINE_TEXT_LIMIT } = require("./chat-argv");
 const { createLineParser } = require("./chat-events");
 const { runAgentProcess } = require("./chat-agent-runner");
 const { withRealPwshPath } = require("./windows-pwsh-path");
@@ -28,7 +28,7 @@ const { runWithTraceAccess } = require("./chat-trace-access");
 const { DEFAULT_MAX_MESSAGES, buildAgentPrompt } = require("./chat-prompt");
 const { NativeSessionLink } = require("./chat-native-sessions");
 const { readMessageRange, reverseEvents } = require("./chat-history");
-const { GrokDockerRuntime } = require("../grok-docker-runtime");
+const { localModelRecord, runLocalModel } = require("./local-models");
 const {
   importAttachment,
   importAttachmentBuffer,
@@ -112,40 +112,6 @@ function attachmentContextLines({ attachments, deliveries, attachmentsDir }) {
   return lines;
 }
 
-function resolveAgentExecution({
-  agentId,
-  permissionMode,
-  invocation,
-  record,
-  workspace,
-  chatCwd,
-  runId,
-  grokDockerRuntime,
-}) {
-  if (agentId === "grok" && permissionMode === "workspace-read") {
-    if (!grokDockerRuntime) throw new Error("Grok Docker 실행기가 준비되지 않았습니다.");
-    return grokDockerRuntime.buildReadExecution({
-      workspace,
-      grokArgv: invocation.argv,
-      runId,
-      cwd: chatCwd,
-    });
-  }
-  if (agentId === "grok" && permissionMode === "workspace-write") {
-    if (!grokDockerRuntime) throw new Error("Grok Docker 실행기가 준비되지 않았습니다.");
-    return grokDockerRuntime.buildWriteExecution({ workspace, grokArgv: invocation.argv, runId, cwd: chatCwd });
-  }
-  return {
-    commandPath: record.commandPath,
-    needsShell: record.needsShell,
-    argv: invocation.argv,
-    cwd: invocation.cwd,
-    promptTransport: invocation.promptTransport,
-    promptFileFlag: invocation.promptFileFlag || undefined,
-    onCancel: null,
-  };
-}
-
 function createChatFeature(options) {
   const { electron, onWindowReady, openSettings } = options;
   const { ipcMain, dialog, BrowserWindow, shell, Menu, clipboard } = electron;
@@ -167,7 +133,7 @@ function createChatFeature(options) {
   let capabilityService = null;
   let providerRefresh = null;
   const accountServices = new Map();
-  const accountProviders = ["codex", "claude", "grok"];
+  const accountProviders = ["codex", "claude"];
   let usageMini = [];
   let usageMiniKey = "[]";
   const activeQuotaAccounts = new Map();
@@ -231,7 +197,7 @@ function createChatFeature(options) {
     const switcher = providerId === "codex" ? options.getCodexAccountSwitcher?.() : options.getAccountSwitcher?.(providerId);
     const service = injected || (switcher && (providerId === "codex"
       ? new CodexChatAccounts({ switcher })
-      : new SavedChatAccounts({ providerId, switcher, dockerRuntime: grokDockerRuntime })));
+      : new SavedChatAccounts({ providerId, switcher })));
     if (service) accountServices.set(providerId, service);
     return service;
   }
@@ -241,6 +207,10 @@ function createChatFeature(options) {
     if (base) return base;
     const config = meta?.agents?.[id];
     if (!config?.profileKey) return null;
+    if (config.providerId === "local") {
+      const profile = options.getLocalModels?.().find((entry) => entry.key === config.profileKey);
+      return { ...localModelRecord(profile), id, providerId: "local", aliases: [id], accountLabel: profile?.model || "" };
+    }
     const service = accountService(config.providerId);
     const provider = ensureCapabilityService().getRecord(config.providerId);
     if (!service || !provider) return null;
@@ -271,7 +241,7 @@ function createChatFeature(options) {
     }
     return records;
   }
-  const grokDockerRuntime = options.grokDockerRuntime || new GrokDockerRuntime();
+
   let chatWindow = null;
   let changeListing = null;
   let changeListingRequest = 0;
@@ -307,7 +277,6 @@ function createChatFeature(options) {
         get: () => ensureStore()?.getConfig()?.capabilityCache || null,
         set: (value) => ensureStore()?.patchConfig({ capabilityCache: value }),
       },
-      grokDockerProbe: () => grokDockerRuntime.probe({ force: true }),
     });
     return capabilityService;
   }
@@ -466,6 +435,16 @@ function createChatFeature(options) {
         path: path.join(attachmentsDir, attachment.fileName || ""),
       }));
 
+      if (providerId === "local") {
+        const profile = options.getLocalModels?.().find((entry) => entry.key === config.profileKey);
+        if (!profile) throw new Error("등록된 로컬 모델을 찾지 못했습니다.");
+        const deliveries = buildDeliveries({ providerId, permissionMode: meta.permissionMode, attachments: enriched });
+        const lines = attachmentContextLines({ attachments: enriched, deliveries, attachmentsDir });
+        const run = runLocalModel(profile, [prompt, ...lines].join("\n"), deliveries);
+        pendingProcesses.add(run.promise);
+        run.promise.finally(() => pendingProcesses.delete(run.promise));
+        return run;
+      }
       let outputFile = null;
       if (providerId === "codex") {
         outputFile = path.join(
@@ -518,12 +497,10 @@ function createChatFeature(options) {
         startRun: ({ prompt: nextPrompt, continuationPrompt, traceContext, onTrace, onEvent }) => {
           const service = config.profileKey ? accountService(providerId) : null;
           const account = service?.prepare(config.profileKey);
-          const docker = providerId === "grok" && config.profileKey && permissionMode !== "chat" ? service.runtime(config.profileKey) : grokDockerRuntime;
           const env = account?.env || options.env || process.env;
           const sourceHome = providerId === "codex" ? env.CODEX_HOME || path.join(os.homedir(), ".codex")
             : providerId === "claude" ? env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")
-              : providerId === "grok" ? (permissionMode === "chat" ? env.GROK_HOME || path.join(os.homedir(), ".grok") : docker.authVolume)
-                : os.homedir();
+            : os.homedir();
           const activeKey = activeAccountKey(providerId, config);
           const runtime = providerId === "codex" ? codexRuntime.prepare({ sourceHome, identity: activeKey, env }) : null;
           const home = runtime?.home || sourceHome;
@@ -556,31 +533,19 @@ function createChatFeature(options) {
           }
           const continuedInvocation = buildAgentInvocation({ ...invocationInput, cliSessionId: native.cliSessionId });
           if (!continuedInvocation.ok) throw new Error(continuedInvocation.error);
-          const execution = resolveAgentExecution({
-            agentId: providerId,
-            permissionMode,
-            invocation: continuedInvocation,
-            record,
-            workspace: meta.workspace || null,
-            chatCwd: store.runtimeChatDir(),
-            runId,
-            grokDockerRuntime: docker,
-          });
-
           const nativeSessions = new Set();
           const resumedId = native.cliSessionId;
           const imagesBefore = runtime ? codexImageFiles(runtime.home, resumedId) : null;
           let linkError = null;
           let performedWork = false;
           const processRun = runAgentProcess({
-            commandPath: execution.commandPath,
-            needsShell: execution.needsShell,
-            argv: runtime ? [...execution.argv, ...(account ? FILE_AUTH_ARGS : []), ...runtime.argv] : execution.argv,
+            commandPath: record.commandPath,
+            needsShell: record.needsShell,
+            argv: runtime ? [...continuedInvocation.argv, ...(account ? FILE_AUTH_ARGS : []), ...runtime.argv] : continuedInvocation.argv,
             env: runtime?.env || (providerId === "claude" ? withRealPwshPath(env) : account?.env),
             prompt: processPrompt,
-            promptTransport: execution.promptTransport,
-            promptFileFlag: execution.promptFileFlag,
-            cwd: execution.cwd,
+            promptTransport: continuedInvocation.promptTransport,
+            cwd: continuedInvocation.cwd,
             outputFile,
             parseLine: createLineParser(providerId, (event) => {
               performedWork = true;
@@ -596,7 +561,7 @@ function createChatFeature(options) {
               store.appendEvent(sessionId, {
                 kind: "cli-session", providerId, agentId: agent.id, runId, cliSessionId,
                 profileKey: config.profileKey || null,
-                cwd: execution.cwd,
+                cwd: continuedInvocation.cwd,
                 home,
               });
             }),
@@ -605,10 +570,8 @@ function createChatFeature(options) {
               onEvent(event);
             },
             timeoutMs: options.timeoutMs,
-            maxOutputBytes: execution.maxOutputBytes,
             provider: providerId,
             runId,
-            onCancel: execution.onCancel,
           });
           const completion = processRun.promise.then((result) => {
             result = { ...result, sideEffectsPossible: performedWork };
@@ -625,7 +588,7 @@ function createChatFeature(options) {
             return result;
           }).finally(async () => {
             try { await runtime?.finish(); }
-            finally { await account?.finish?.(providerId === "grok" && permissionMode !== "chat" ? docker : null); }
+            finally { await account?.finish?.(); }
           });
           pendingProcesses.add(completion);
           completion.then(() => pendingProcesses.delete(completion), () => pendingProcesses.delete(completion));
@@ -651,28 +614,13 @@ function createChatFeature(options) {
             };
           }
           if (!result.ok) return result;
-          let workspaceChangeSet = null;
-          if (providerId === "grok" && permissionMode === "workspace-write") {
-            if (!result.workspaceChangeManifest) {
-              throw new Error("Grok이 검증 가능한 변경 세트를 만들지 못했습니다.");
-            }
-            workspaceChangeSet = grokDockerRuntime.stageWriteChangeSet({
-              sessionId,
-              workspace: meta.workspace,
-              manifest: result.workspaceChangeManifest,
-            });
-          }
-          const { workspaceChangeManifest: _privateManifest, ...publicResult } = result;
           return {
-            ...publicResult,
+            ...result,
             deliveries: invocation.deliveries,
             ...(invocation.fastMode ? { fastMode: true } : {}),
-            ...(workspaceChangeSet ? { workspaceChangeSet } : {}),
           };
         }),
         cancel: () => { cancelled = true; run.cancel(); },
-        // Grok write previews only publish their isolated changes after a normal exit.
-        canCancelForHandoff: providerId !== "grok" || permissionMode !== "workspace-write",
       };
     };
   }
@@ -732,11 +680,6 @@ function createChatFeature(options) {
             record: participantRecord(latestMeta, payload.agent.id), permissionMode: latestMeta.permissionMode, env,
             cwd: latestMeta.permissionMode === "chat" ? store.runtimeChatDir() : latestMeta.workspace || store.runtimeChatDir() });
         }
-        if ((payload?.agent?.providerId || payload?.agent?.id) === "grok" && ["workspace-read", "workspace-write"].includes(latestMeta?.permissionMode)) {
-          const config = latestMeta.agents?.[payload.agent.id];
-          const docker = config?.profileKey ? accountService("grok").runtime(config.profileKey) : grokDockerRuntime;
-          await docker.ensureReady();
-        }
         if (typeof options.prepareAgent === "function") await options.prepareAgent(payload);
       },
       meta: { permissionMode: meta.permissionMode || "chat", workMode: Boolean(options.getAppearance?.().workMode) },
@@ -789,11 +732,6 @@ function createChatFeature(options) {
 
   function refreshAgents() {
     for (const sessionId of rooms.keys()) refreshRoomAgents(sessionId);
-  }
-
-  async function loadModelCatalog(force = false) {
-    await ensureCapabilityService().discover({ force });
-    refreshAgents();
     if (getWindow()) {
       const sessionId = getActiveSessionId();
       broadcast("chat:providers-changed", {
@@ -802,6 +740,11 @@ function createChatFeature(options) {
         diagnostics: toDiagnostics(providerRecords()),
       });
     }
+  }
+
+  async function loadModelCatalog(force = false) {
+    await ensureCapabilityService().discover({ force });
+    refreshAgents();
     return toPublicProviders(providerRecords());
   }
 
@@ -987,7 +930,6 @@ function createChatFeature(options) {
   function updateThreadWorkspace(sessionId, patch) {
     if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
     const meta = store.updateMeta(sessionId, patch);
-    grokDockerRuntime.discardSessionChanges(sessionId);
     refreshRoomAgents(sessionId);
     return { meta: publicMeta(meta), ...sessionsPayload() };
   }
@@ -1462,7 +1404,6 @@ function createChatFeature(options) {
         }
         pendingAttachments.delete(sessionId);
         legacyGeneratedImages.delete(sessionId);
-        grokDockerRuntime.discardSessionChanges(sessionId);
         if (tools) closeWorkspaceTools();
         let worktreeNotice;
         workspaceJobs.add(sessionId);
@@ -1615,7 +1556,6 @@ function createChatFeature(options) {
       wrap(async ({ sessionId }) => {
         requireIndependentWorkspace(sessionId);
         if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
-        grokDockerRuntime.discardSessionChanges(sessionId);
         // 워크스페이스가 없으면 workspace 권한 모드도 의미가 없어 chat으로 되돌립니다.
         store.updateMeta(sessionId, { workspace: null, permissionMode: "chat" });
         refreshRoomAgents(sessionId);
@@ -1664,9 +1604,7 @@ function createChatFeature(options) {
           if (invalidSelection) throw new Error(invalidSelection);
         }
         if (typeof patch?.autoApprove === "boolean") {
-          if (patch.autoApprove && (store.readMeta(sessionId)?.agents?.[agentId]?.providerId || agentId) === "grok") {
-            throw new Error("Grok 변경은 Docker 복제본 검토 승인을 생략할 수 없습니다.");
-          }
+          if (patch.autoApprove && record.providerId === "local") throw new Error("로컬 모델에는 실행 도구가 없습니다.");
           if (patch.autoApprove && meta.permissionMode !== "workspace-write") {
             throw new Error("자동 승인은 워크스페이스 쓰기 권한에서만 켤 수 있습니다.");
           }
@@ -1698,32 +1636,35 @@ function createChatFeature(options) {
           } catch { /* Unavailable accounts do not appear in the picker. */ }
         }
       }));
-      return { accounts: candidates.filter((_profile, index) => available[index]) };
+      const local = (options.getLocalModels?.() || []).map(({ key, label, model }) => ({ key, label, model, providerId: "local" }));
+      return { accounts: [...local, ...candidates.filter((_profile, index) => available[index])] };
     }));
 
     ipcMain.handle("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex" }) => {
       requireSession(sessionId);
       if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error("읽기 전용 저장소입니다.");
       const service = accountService(providerId);
-      if (!service?.list().some((profile) => profile.key === profileKey)) throw new Error("저장된 계정을 선택해 주세요.");
+      const localProfile = providerId === "local" && options.getLocalModels?.().find((entry) => entry.key === profileKey);
+      if (!localProfile && !service?.list().some((profile) => profile.key === profileKey)) throw new Error("저장된 계정을 선택해 주세요.");
       const duplicate = (config) => config.profileKey === profileKey && config.providerId === providerId;
       const meta = store.readMeta(sessionId);
       if (Object.values(meta.agents || {}).some(duplicate)) throw new Error("이 계정은 이미 참여 중입니다.");
-      await ensureCapabilityService().discover();
-      const record = await service.discover(profileKey, ensureCapabilityService().getRecord(providerId));
+      if (!localProfile) await ensureCapabilityService().discover();
+      const record = localProfile ? localModelRecord(localProfile) : await service.discover(profileKey, ensureCapabilityService().getRecord(providerId));
       if (record.catalogStatus !== "ready") throw new Error(record.reason || record.catalogReason);
       // Re-read after async discovery to preserve other configuration edits.
       const latest = store.readMeta(sessionId);
       if (!latest || latest.readOnly) throw new Error("세션을 수정할 수 없습니다.");
       if (Object.values(latest.agents || {}).some(duplicate)) throw new Error("이 계정은 이미 참여 중입니다.");
-      let index = Math.max(2, Number(latest.nextAccountAgentIndex?.[providerId]) || 2,
-        providerId === "codex" ? Number(latest.nextCodexAgentIndex) || 2 : 2);
+      const firstIndex = localProfile ? 1 : 2;
+      let index = Math.max(firstIndex, Number(latest.nextAccountAgentIndex?.[providerId]) || firstIndex,
+        providerId === "codex" ? Number(latest.nextCodexAgentIndex) || 2 : firstIndex);
       const occupiedAliases = new Set(buildRoomAgents(latest).flatMap((agent) => agent.aliases.map(aliasKey)));
       while (latest.agents?.[`${providerId}-${index}`] || occupiedAliases.has(aliasKey(`${providerId}-${index}`))) index += 1;
       const id = `${providerId}-${index}`;
       const label = typeof name === "string" ? name.replace(/[\r\n\t]/g, " ").trim().slice(0, 40) : "";
       store.updateMeta(sessionId, { nextAccountAgentIndex: { ...latest.nextAccountAgentIndex, [providerId]: index + 1 }, agents: { ...latest.agents, [id]: {
-        providerId, profileKey, name: label || `${record.name} ${index}`, enabled: true,
+        providerId, profileKey, name: label || localProfile?.label || `${record.name} ${index}`, enabled: true,
       } } });
       refreshRoomAgents(sessionId);
       return { session: sessionState(sessionId) };
@@ -1764,24 +1705,6 @@ function createChatFeature(options) {
           .filter((entry) => typeof entry === "string" && entry.trim())
           .slice(0, 10);
         return importPaths(sessionId, cleanPaths);
-      })
-    );
-
-    ipcMain.handle(
-      "chat:workspace-changes:apply",
-      wrap(async ({ sessionId, approvalId }) => {
-        requireSession(sessionId);
-        if (store.readOnly || store.readMeta(sessionId)?.readOnly) {
-          throw new Error("읽기 전용 세션에서는 변경을 적용할 수 없습니다.");
-        }
-        return grokDockerRuntime.applyWorkspaceChanges(String(approvalId || ""), sessionId);
-      })
-    );
-    ipcMain.handle(
-      "chat:workspace-changes:cancel",
-      wrap(async ({ sessionId, approvalId }) => {
-        requireSession(sessionId);
-        return grokDockerRuntime.cancelWorkspaceChanges(String(approvalId || ""), sessionId);
       })
     );
 
@@ -1946,7 +1869,6 @@ function createChatFeature(options) {
     closeWorkspaceTools();
     activity.clear();
     legacyGeneratedImages.clear();
-    grokDockerRuntime.clearWorkspaceChanges();
     for (const [sessionId, room] of rooms) {
       try {
         if (room.activeRuns > 0 && store && !store.readOnly) {
@@ -1971,5 +1893,4 @@ module.exports = {
   publicMeta,
   publicAttachment,
   attachmentContextLines,
-  resolveAgentExecution,
 };

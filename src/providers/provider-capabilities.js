@@ -5,7 +5,7 @@ const { execFile, spawn } = require("node:child_process");
 const { providerCliEnv } = require("./cli-env");
 const { selectCommandPath, commandNeedsShell } = require("../command-resolution");
 const { claudeDesktopCandidates } = require("../claude-command");
-const { CATALOG_ERROR, normalizeCatalog, parseAgyModels, parseGrokCatalog,
+const { CATALOG_ERROR, normalizeCatalog, parseAgyModels,
   probeClaudeModelCatalog, fastModeOption } = require("./provider-model-catalog");
 
 // 채팅과 펫 기능이 함께 쓰는 단일 프로바이더 탐지 모듈입니다.
@@ -126,18 +126,6 @@ function probeAgyModelCatalog(commandPath, needsShell, timeoutMs = MODEL_PROBE_T
   });
 }
 
-function parseGrokAuthStatus(output) {
-  const text = String(output || "");
-  if (/\byou are not authenticated\b/i.test(text)) return "unauthenticated";
-  if (/\byou are logged in(?:\s+with\b[^\r\n.]*)?[.!]?/i.test(text)) return "authenticated";
-  return "unknown";
-}
-
-function parseGrokModels(output) {
-  const models = parseGrokCatalog(output).map((row) => row.id);
-  return models.length ? models : null;
-}
-
 // Model IDs and effort choices come exclusively from the installed CLI.
 const PROVIDER_DEFS = Object.freeze([
   Object.freeze({
@@ -205,31 +193,6 @@ const PROVIDER_DEFS = Object.freeze([
       "workspace-write": Object.freeze({ supported: true, enforcement: "sandbox" }),
     }),
   }),
-  Object.freeze({
-    id: "grok",
-    name: "Grok",
-    color: "#111111",
-    aliases: Object.freeze(["grok"]),
-    command: "grok",
-    installHint: "Grok Build CLI가 필요합니다. https://x.ai/cli 참고",
-    installUrl: "https://x.ai/cli",
-    authProbeArgs: Object.freeze(["models"]),
-    loginCommand: "grok login",
-    models: Object.freeze([]),
-    efforts: Object.freeze([]),
-    allowCustomModel: false,
-    modelsProbeArgs: Object.freeze(["models"]),
-    supportsImages: "unsupported",
-    streaming: "streaming-messages-json",
-    permissions: Object.freeze({
-      // 네이티브 Grok은 워크스페이스 경계로 사용하지 않습니다. 기본 정의는
-      // 닫힌 상태이고, 실제 Docker Linux 백엔드 프로브가 통과할 때만 아래
-      // 읽기와 승인형 쓰기를 컨테이너 권한으로 승격합니다.
-      chat: Object.freeze({ supported: true, enforcement: "tool-policy" }),
-      "workspace-read": Object.freeze({ supported: false, enforcement: "unavailable" }),
-      "workspace-write": Object.freeze({ supported: false, enforcement: "unavailable" }),
-    }),
-  }),
 ]);
 
 function cliCandidates(providerId, platform, env, home) {
@@ -261,15 +224,6 @@ function cliCandidates(providerId, platform, env, home) {
       pathApi.join(home, ".local", "bin", "agy"),
       "/opt/homebrew/bin/agy",
       "/usr/local/bin/agy",
-    ];
-  }
-  if (providerId === "grok") {
-    if (platform === "win32") return [pathApi.join(home, ".grok", "bin", "grok.exe")];
-    return [
-      pathApi.join(home, ".grok", "bin", "grok"),
-      pathApi.join(home, ".local", "bin", "grok"),
-      "/opt/homebrew/bin/grok",
-      "/usr/local/bin/grok",
     ];
   }
   return [];
@@ -329,7 +283,6 @@ function createCapabilityService(options = {}) {
     (options.runCommand ? null : probeAgyModelCatalog);
   const claudeModelProbe = options.claudeModelProbe ||
     (options.runCommand ? null : probeClaudeModelCatalog);
-  const grokDockerProbe = options.grokDockerProbe || null;
   // cache: { get(): object|null, set(object): void } — 저장 위치는 호출자가 결정합니다.
   const cache = options.cache || { get: () => null, set: () => {} };
 
@@ -388,22 +341,6 @@ function createCapabilityService(options = {}) {
       timeoutMs: PROBE_TIMEOUT_MS,
       shell: needsShell,
     });
-    if (def.id === "grok") {
-      const authStatus = parseGrokAuthStatus(`${result.stdout || ""}\n${result.stderr || ""}`);
-      if (authStatus === "authenticated") return { authStatus, authReason: "" };
-      if (authStatus === "unauthenticated") {
-        return {
-          authStatus,
-          authReason: `${def.name} 로그인이 필요합니다.`,
-        };
-      }
-      return {
-        authStatus: "unknown",
-        authReason: result.ok
-          ? "Grok CLI의 로그인 상태 응답을 확인하지 못했습니다."
-          : "Grok CLI 로그인 상태 확인에 실패했습니다.",
-      };
-    }
     if (!result.ok) {
       return {
         authStatus: "unauthenticated",
@@ -440,9 +377,6 @@ function createCapabilityService(options = {}) {
       authenticationRequired: /(?:please sign in|not authenticated|authentication required|log in to)/i.test(result.stderr || ""),
     };
     if (!result.ok) return null;
-    if (def.id === "grok") {
-      return parseGrokCatalog(`${result.stdout || ""}\n${result.stderr || ""}`);
-    }
     return parseAgyModels(result.stdout);
   }
 
@@ -472,25 +406,6 @@ function createCapabilityService(options = {}) {
       installUrl: def.installUrl,
       loginCommand: def.loginCommand || null,
     };
-
-    if (def.id === "grok" && grokDockerProbe) {
-      let docker;
-      try {
-        docker = await grokDockerProbe();
-      } catch (error) {
-        docker = { available: false, reason: error?.message || String(error) };
-      }
-      record.permissions["workspace-read"] = docker?.available
-        ? { supported: true, enforcement: "container" }
-        : {
-            supported: false,
-            enforcement: "unavailable",
-            reason: docker?.reason || "Docker 격리 실행기를 사용할 수 없습니다.",
-          };
-      record.permissions["workspace-write"] = docker?.available
-        ? { supported: true, enforcement: "container-copy-approval" }
-        : { supported: false, enforcement: "unavailable", reason: docker?.reason || "Docker 격리 실행기를 사용할 수 없습니다." };
-    }
 
     record.guiInstalled = guiEvidencePaths(def.id, platform, env).some((entry) => existsSafe(entry));
 
@@ -639,8 +554,6 @@ module.exports = {
   MODEL_PROBE_TIMEOUT_MS,
   probeCodexModelCatalog,
   probeAgyModelCatalog,
-  parseGrokAuthStatus,
-  parseGrokModels,
   cliCandidates,
   guiEvidencePaths,
   createCapabilityService,

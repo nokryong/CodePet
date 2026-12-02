@@ -33,7 +33,7 @@ function createPetMotionHarness({ manualPaused = true, send = () => {}, claudeWa
     activeActivityBubbles: new ActivityBubbleState(),
     codexWatcher: { working: false }, antigravityWatcher: { working: false },
     chatActivityState: null,
-    claudeWatcher: claudeWatcher || { working: false }, grokWatcher: { working: false },
+    claudeWatcher: claudeWatcher || { working: false },
     setTimeout(fn) { const id = ++timerId; timers.set(id, fn); return id; },
     clearTimeout(id) { timers.delete(id); },
     setInterval(fn) { const id = ++timerId; timers.set(id, fn); return id; },

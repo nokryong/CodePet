@@ -7,7 +7,7 @@ function toolContent(content) {
 
 function traceEvents(provider, event) {
   if (!event || typeof event !== "object") return [];
-  if (provider === "claude" || provider === "grok") {
+  if (provider === "claude") {
     const content = event.message?.content;
     if ((event.type === "assistant" || event.type === "user") && Array.isArray(content)) {
       return content.flatMap((block) => {

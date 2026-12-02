@@ -2,7 +2,7 @@
   "name": "code-pet",
   "version": "1.3.8",
   "private": false,
-  "description": "Multi-provider desktop companion for Codex, Antigravity, Claude, and Grok.",
+  "description": "Multi-provider desktop companion for Codex, Antigravity, Claude, and local models.",
   "desktopName": "CodePet.desktop",
   "main": "src/main.js",
   "license": "MIT",
@@ -18,8 +18,6 @@
     "src/**/*.json",
     "src/**/*.png",
     "src/**/*.webp",
-    "src/docker/grok/Dockerfile",
-    "src/docker/grok/codepet-grok-*",
     "bin/code-pet.js",
     "build/icon.ico",
     "build/icon.png"
@@ -46,8 +44,6 @@
       "src/**/*.json",
       "src/**/*.png",
       "src/**/*.webp",
-      "src/docker/grok/Dockerfile",
-      "src/docker/grok/codepet-grok-*",
       "build/icon.ico",
       "build/icon.png",
       "package.json",
@@ -98,7 +94,7 @@
       "icon": "build/icon.png",
       "files": ["!node_modules/node-pty/prebuilds/{win32,darwin}-*/**"],
       "category": "Utility",
-      "synopsis": "Desktop companion for Codex, Antigravity, Claude, and Grok",
+      "synopsis": "Desktop companion for Codex, Antigravity, Claude, and local models",
       "syncDesktopName": true,
       "target": [
         "AppImage"

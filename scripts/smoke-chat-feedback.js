@@ -8,7 +8,7 @@ const output = path.join(__dirname, "..", "artifacts", "chat-feedback-smoke", St
 fs.mkdirSync(output, { recursive: true });
 app.setPath("userData", path.join(output, "electron-profile"));
 app.disableHardwareAcceleration();
-const agents = ["codex", "claude", "agy", "grok"].map(id => ({
+const agents = ["codex", "claude", "agy"].map(id => ({
   id, name: id, mention: id, providerId: id, available: true, enabled: true, aliases: [id], model: "default", effort: "default",
 }));
 const sessions = [{ id: "fixture", title: "이름 편집 확인", updatedAt: Date.now() }];

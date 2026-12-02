@@ -666,6 +666,19 @@
           </fieldset>
 
           <fieldset class="setting-section">
+            <legend>로컬 모델</legend>
+            <p class="section-help">Ollama·LM Studio 등에서 실행 중인 모델을 등록한 뒤, 채팅방의 에이전트 추가에서 불러오세요. 로컬 모델은 대화 전용입니다.</p>
+            <ul id="local-model-list" class="local-model-list"></ul>
+            <form id="local-model-form" class="local-model-form">
+              <label>서버 주소<input name="baseUrl" type="url" value="http://localhost:11434/v1" placeholder="http://localhost:1234/v1" required /></label>
+              <label>모델 ID<input type="text" name="model" placeholder="예: qwen3:8b" maxlength="256" required /></label>
+              <label>표시 이름 (선택)<input type="text" name="label" maxlength="40" /></label>
+              <button type="submit" class="button">모델 추가</button>
+            </form>
+            <p id="local-model-status" class="section-help" role="status"></p>
+          </fieldset>
+
+          <fieldset class="setting-section">
             <legend>한도 자동 위임</legend>
             <div class="settings-card">
               <label class="settings-row switch-row" for="auto-delegate">

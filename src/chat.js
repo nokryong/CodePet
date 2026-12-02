@@ -1173,7 +1173,7 @@ function renderHeader() {
   exportSessionButton.disabled = !activeSessionId;
 }
 
-const USAGE_MINI_COLORS = { codex: "#10a37f", agy: "#3b82f6", claude: "#d97757", grok: "#52525b" };
+const USAGE_MINI_COLORS = { codex: "#10a37f", agy: "#3b82f6", claude: "#d97757" };
 function renderUsageMini(rows) {
   if (!usageMiniBars) return;
   const fragment = document.createDocumentFragment();
@@ -1965,7 +1965,7 @@ function openAgentPopover(anchor, agentId) {
     const status = document.createElement("p");
     status.className = "popover-status";
     if (provider.available) {
-      status.textContent = `CLI 확인됨 · ${provider.version || ""}`;
+      status.textContent = agent.providerId === "local" ? "로컬 모델 · 대화 전용" : `CLI 확인됨 · ${provider.version || ""}`;
       if (agent.reason) status.textContent += ` · ${agent.reason}`;
     } else {
       status.classList.add("is-warning");
@@ -2059,7 +2059,7 @@ function openAgentPopover(anchor, agentId) {
     }
     modelSelect.value = savedModel;
     modelSelect.disabled = !provider.available;
-    root.append(makeField("모델", modelSelect));
+    if (agent.providerId !== "local") root.append(makeField("모델", modelSelect));
 
     // 추론 단계 선택
     const effortSelect = document.createElement("select");
@@ -2115,20 +2115,15 @@ function openAgentPopover(anchor, agentId) {
       modelSelect.disabled = !provider.available;
       populateEfforts(savedModel, savedEffort);
     });
-    root.append(makeField("추론", effortSelect));
+    if (agent.providerId !== "local") root.append(makeField("추론", effortSelect));
 
     const autoApproveToggle = document.createElement("input");
     autoApproveToggle.type = "checkbox";
     autoApproveToggle.checked = Boolean(config.autoApprove);
-    const requiresPatchApproval = agentId === "grok" && sessionMeta?.permissionMode === "workspace-write";
-    autoApproveToggle.disabled = !provider.available
-      || sessionMeta?.permissionMode !== "workspace-write"
-      || requiresPatchApproval;
-    autoApproveToggle.title = requiresPatchApproval
-      ? "Grok 변경은 항상 복제본 diff를 검토한 뒤 적용해야 합니다"
-      : autoApproveToggle.disabled
-        ? "워크스페이스 쓰기 권한에서만 사용할 수 있습니다"
-        : "이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다";
+    autoApproveToggle.disabled = !provider.available || agent.providerId === "local" || sessionMeta?.permissionMode !== "workspace-write";
+    autoApproveToggle.title = agent.providerId === "local" ? "로컬 모델은 대화 전용입니다"
+      : autoApproveToggle.disabled ? "워크스페이스 쓰기 권한에서만 사용할 수 있습니다"
+      : "이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다";
     autoApproveToggle.addEventListener("change", async () => {
       if (autoApproveToggle.checked) {
         const confirmed = window.confirm(
@@ -2138,7 +2133,7 @@ function openAgentPopover(anchor, agentId) {
       }
       await configureAgent(agentId, { autoApprove: autoApproveToggle.checked });
     });
-    root.append(makeField("도구 자동 승인", autoApproveToggle));
+    if (agent.providerId !== "local") root.append(makeField("도구 자동 승인", autoApproveToggle));
     const petSettings = document.createElement("button");
     petSettings.type = "button";
     petSettings.className = "button";
@@ -2147,7 +2142,7 @@ function openAgentPopover(anchor, agentId) {
       closePopover();
       window.chatApi.openPetSettings();
     });
-    root.append(petSettings);
+    if (agent.providerId !== "local") root.append(petSettings);
     if (config.profileKey) {
       const remove = document.createElement("button");
       remove.type = "button";
@@ -2162,7 +2157,7 @@ function openAgentPopover(anchor, agentId) {
       root.append(remove);
     }
 
-    if (provider.status === "gui-only" || provider.status === "absent") {
+    if (agent.providerId !== "local" && (provider.status === "gui-only" || provider.status === "absent")) {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
       hint.textContent =
@@ -2200,7 +2195,7 @@ async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
     if (!accounts.length) {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
-      hint.textContent = "추가할 저장 계정이 없습니다.";
+      hint.textContent = "추가할 계정이나 로컬 모델이 없습니다. 로컬 모델은 설정 → 에이전트에서 등록하세요.";
       const settings = document.createElement("button");
       settings.className = "button";
       settings.textContent = "계정 설정 열기";
@@ -2214,6 +2209,10 @@ async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
     }
     const select = document.createElement("select");
     for (const [index, account] of accounts.entries()) {
+      if (account.providerId === "local") {
+        select.append(new Option(account.label + " · 로컬 모델", String(index)));
+        continue;
+      }
       const provider = providerById(account.providerId || "codex");
       select.append(new Option(`${account.email || account.label}(${provider?.name || account.providerId || "Codex"})${account.plan ? `(${account.plan})` : ""}`, String(index)));
     }
@@ -2221,7 +2220,7 @@ async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
     name.type = "text";
     name.maxLength = 40;
     name.placeholder = "예: 검토 담당";
-    const accountField = makeField("계정", select);
+    const accountField = makeField("계정 또는 모델", select);
     accountField.classList.add("account-picker");
     root.append(accountField, makeField("참가자 이름 (선택)", name));
     const add = document.createElement("button");
@@ -2947,7 +2946,7 @@ function renderMessage(message) {
     const review = document.createElement("section");
     review.className = "workspace-change-review";
     const title = document.createElement("strong");
-    title.textContent = "Docker 격리 복제본 변경 · 적용 승인 필요";
+    title.textContent = "이전 대화의 변경 내역";
     const files = document.createElement("ul");
     for (const change of (changeSet.changes || []).slice(0, 32)) {
       const row = document.createElement("li");
@@ -2956,54 +2955,7 @@ function renderMessage(message) {
     }
     const diff = document.createElement("pre");
     diff.textContent = changeSet.diff || "표시용 diff가 없습니다. 적용에는 검증된 파일 스냅숏을 사용합니다.";
-    const expiry = document.createElement("small");
-    expiry.className = "workspace-change-expiry";
-    expiry.textContent = changeSet.expiresAt
-      ? `승인 만료: ${formatTime(changeSet.expiresAt)}`
-      : "승인 요청은 15분 뒤 만료됩니다.";
-    const actions = document.createElement("div");
-    actions.className = "workspace-change-actions";
-    const apply = document.createElement("button");
-    apply.type = "button";
-    apply.className = "button button-primary";
-    apply.textContent = "전체 적용";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "button";
-    cancel.textContent = "취소";
-    const setBusy = (busy) => {
-      apply.disabled = busy;
-      cancel.disabled = busy;
-    };
-    const finish = (text) => {
-      setBusy(true);
-      const status = document.createElement("p");
-      status.className = "workspace-change-status";
-      status.textContent = text;
-      review.append(status);
-    };
-    apply.addEventListener("click", async () => {
-      const sessionId = activeSessionId;
-      setBusy(true);
-      const result = await call(window.chatApi.workspaceChangesApply(sessionId, changeSet.id));
-      if (!result) {
-        setBusy(false);
-        return;
-      }
-      finish(result.cleanupWarning || `${result.applied || 0}개 파일을 적용했습니다.`);
-    });
-    cancel.addEventListener("click", async () => {
-      const sessionId = activeSessionId;
-      setBusy(true);
-      const result = await call(window.chatApi.workspaceChangesCancel(sessionId, changeSet.id));
-      if (!result) {
-        setBusy(false);
-        return;
-      }
-      finish(result.alreadyHandled ? "이미 처리되었거나 만료된 변경입니다." : "복제본 변경을 폐기했습니다.");
-    });
-    actions.append(apply, cancel);
-    review.append(title, files, diff, expiry, actions);
+    review.append(title, files, diff);
     bubble.append(review);
   }
 

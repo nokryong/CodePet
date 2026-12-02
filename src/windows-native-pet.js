@@ -11,7 +11,6 @@ const { detectSpriteRows } = require("./sprite-layout");
 const { normalizeWindowSize } = require("./window-geometry");
 const { CodexWatcher } = require("./codex-watcher");
 const { ClaudeWatcher } = require("./claude-watcher");
-const { GrokWatcher } = require("./grok-watcher");
 const { AntigravityWatcher } = require("./antigravity-watcher");
 
 const run = promisify(execFile);
@@ -92,7 +91,7 @@ async function launchNativePet({ electronPath, appRoot }) {
   child.stdin.on("error", () => {});
   const send = (line) => { if (!child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.write(`${line}\n`); };
   const active = new Set();
-  const watchers = [new CodexWatcher(), new ClaudeWatcher(), new GrokWatcher(), new AntigravityWatcher()];
+  const watchers = [new CodexWatcher(), new ClaudeWatcher(), new AntigravityWatcher()];
   let chatState = "idle";
   let reportingUi;
   let displayedState;

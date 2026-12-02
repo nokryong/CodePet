@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { parseClaudeLine, parseCodexLine, parseAgyLine, parseGrokLine, createLineParser } = require("../src/chat/chat-events");
+const { parseClaudeLine, parseCodexLine, parseAgyLine, createLineParser } = require("../src/chat/chat-events");
 
 test("native CLI session IDs are recorded without turning them into chat output", () => {
   const id = "11111111-2222-4333-8444-555555555555";
@@ -107,28 +107,6 @@ test("agy stream-json의 최종 응답과 권한 거부를 정규화한다", () 
   assert.deepEqual(parseAgyLine(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "안녕" } })), { kind: "final", text: "안녕" });
   const denied = parseAgyLine(JSON.stringify({ event: "step_update", step_update: { state: "ERROR", tool_name: "run_command", tool_info: { error: { message: "permission denied" } } } }));
   assert.equal(denied.kind, "approval-required");
-});
-
-test("grok streaming events parse deltas, status, result errors, and broken fallback", () => {
-  assert.equal(typeof createLineParser("grok"), "function");
-  assert.deepEqual(parseGrokLine(JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "hello" } } })), { kind: "delta", text: "hello" });
-  assert.equal(parseGrokLine(JSON.stringify({ type: "stream_event", event: { type: "content_block_start", content_block: { type: "thinking" } } })).kind, "status");
-  assert.deepEqual(parseGrokLine(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "done" })), { kind: "final", text: "done" });
-  assert.equal(parseGrokLine(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["bad"] })).kind, "error");
-  assert.match(
-    parseGrokLine(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, errors: [{ message: "blocked" }] })).message,
-    /blocked/
-  );
-  assert.deepEqual(parseGrokLine("broken output"), { kind: "fallback", text: "broken output" });
-});
-
-test("grok Docker 변경 세트는 일반 답변과 분리된 내부 이벤트로 파싱한다", () => {
-  const manifest = { version: 1, changes: [], diff: "" };
-  assert.deepEqual(
-    parseGrokLine(`CODEPET_GROK_CHANGESET_V1 ${JSON.stringify(manifest)}`),
-    { kind: "workspace-change-manifest", manifest }
-  );
-  assert.equal(parseGrokLine("CODEPET_GROK_CHANGESET_V1 {broken").kind, "error");
 });
 
 test("failed native session linking does not stop CLI output", () => {

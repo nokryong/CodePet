@@ -48,7 +48,9 @@ function availableEmoticonKeys(agentId = "codex") {
 }
 
 function emoticonPromptRules(agentId) {
-  const guide = availableEmoticonKeys(agentId)
+  const keys = availableEmoticonKeys(agentId);
+  if (!keys.length) return [];
+  const guide = keys
     .map((key) => `${key}=${EMOTICON_MEANINGS[key]}`)
     .join("; ");
   return [

@@ -3850,7 +3850,7 @@ button.sidebar-usage-note:hover {
   margin-top: 14px;
 }
 
-/* --- Grok 워크스페이스 변경 검토 --- */
+/* --- 이전 대화의 변경 내역 --- */
 .workspace-change-review {
   margin-top: 12px;
   padding: 12px;
@@ -3871,24 +3871,6 @@ button.sidebar-usage-note:hover {
   white-space: pre-wrap;
   font-size: 10.5px;
   font-family: var(--font-mono);
-}
-
-.workspace-change-expiry {
-  display: block;
-  margin: 8px 0;
-  color: var(--muted);
-}
-
-.workspace-change-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-.workspace-change-status {
-  margin: 8px 0 0;
-  color: var(--ink-soft);
-  font-size: 11px;
 }
 
 /* --- 스크롤바 (#33) --- */

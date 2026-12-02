@@ -99,62 +99,6 @@ function normalizeClaudeUsage(data) {
   });
 }
 
-function normalizeGrokUsage(entry) {
-  const config = entry?.ctx?.config || {};
-  const usedPercent = Number(config.creditUsagePercent);
-  const plan = typeof entry?.ctx?.subscriptionTier === "string"
-    ? entry.ctx.subscriptionTier.trim()
-    : "";
-  const gauges = Number.isFinite(usedPercent)
-    ? [{
-      label: "주간 한도",
-      usedPercent: clampPercent(usedPercent),
-      resetText: config.currentPeriod?.end || config.billingPeriodEnd || "",
-    }]
-    : [];
-  if (!plan && gauges.length === 0) return null;
-  return { provider: "grok", plan: plan || null, gauges };
-}
-
-function readGrokUsage({
-  home = os.homedir(),
-  env = process.env,
-  now = Date.now(),
-  maxAgeMs = 10 * 60 * 1000,
-  maxBytes = 4 * 1024 * 1024,
-} = {}) {
-  const grokHome = env.GROK_HOME || path.join(home, ".grok");
-  const logPath = path.join(grokHome, "logs", "unified.jsonl");
-  const stat = fs.statSync(logPath);
-  const length = Math.min(stat.size, maxBytes);
-  const buffer = Buffer.alloc(length);
-  const file = fs.openSync(logPath, "r");
-  try {
-    fs.readSync(file, buffer, 0, length, stat.size - length);
-  } finally {
-    fs.closeSync(file);
-  }
-
-  const lines = buffer.toString("utf8").split(/\r?\n/);
-  if (stat.size > length) lines.shift();
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    let entry;
-    try {
-      entry = JSON.parse(lines[index]);
-    } catch {
-      continue;
-    }
-    if (entry?.msg !== "billing: fetched credits config") continue;
-    const timestamp = Date.parse(entry.ts);
-    if (Number.isFinite(timestamp) && now - timestamp > maxAgeMs) {
-      throw new Error("Grok 한도 정보가 오래되어 다시 조회해야 합니다.");
-    }
-    const usage = normalizeGrokUsage(entry);
-    if (usage) return usage;
-  }
-  throw new Error("Grok 한도 정보를 찾지 못했습니다.");
-}
-
 async function json(url, options, timeout = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -340,7 +284,5 @@ module.exports = {
   fetchAntigravityUsage,
   fetchClaudeUsage,
   normalizeClaudeUsage,
-  normalizeGrokUsage,
   parseAgyUsage,
-  readGrokUsage,
 };

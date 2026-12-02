@@ -20,8 +20,6 @@ function truncateLabel(text, limit = 80) {
   return compact.length > limit ? `${compact.slice(0, limit)}…` : compact;
 }
 
-const GROK_CHANGESET_PREFIX = "CODEPET_GROK_CHANGESET_V1 ";
-const GROK_CHANGESET_LINE_LIMIT = 2 * 1024 * 1024;
 
 // claude -p --output-format stream-json --include-partial-messages --verbose
 function parseClaudeLine(line, event = parseJsonLine(line)) {
@@ -140,65 +138,15 @@ function parseAgyLine(line, event = parseJsonLine(line)) {
   return null;
 }
 
-function parseGrokLine(line, parsed = undefined) {
-  const raw = String(line || "");
-  if (raw.startsWith(GROK_CHANGESET_PREFIX)) {
-    const payload = raw.slice(GROK_CHANGESET_PREFIX.length);
-    if (Buffer.byteLength(payload, "utf8") > GROK_CHANGESET_LINE_LIMIT) {
-      return { kind: "error", message: "Grok 변경 세트가 출력 상한을 초과했습니다." };
-    }
-    try {
-      return { kind: "workspace-change-manifest", manifest: JSON.parse(payload) };
-    } catch {
-      return { kind: "error", message: "Grok 변경 세트 형식을 읽지 못했습니다." };
-    }
-  }
-  const event = parsed === undefined ? parseJsonLine(raw) : parsed;
-  if (!event || typeof event !== "object") {
-    return raw.trim() ? { kind: "fallback", text: raw.trim() } : null;
-  }
-  if (event.type === "stream_event" && event.event) {
-    const inner = event.event;
-    if (inner.type === "content_block_delta" && inner.delta?.type === "text_delta") {
-      return { kind: "delta", text: String(inner.delta.text || "") };
-    }
-    if (inner.type === "content_block_start" && inner.content_block?.type === "thinking") {
-      return { kind: "status", label: "생각 중" };
-    }
-    if (inner.type === "content_block_start" && inner.content_block?.type === "tool_use") {
-      return { kind: "status", label: `도구: ${truncateLabel(inner.content_block.name || "tool")}` };
-    }
-    return null;
-  }
-  if (event.type === "result") {
-    if (event.subtype === "success" && event.is_error === false && typeof event.result === "string") {
-      return { kind: "final", text: event.result };
-    }
-    if (event.is_error || event.subtype === "error_during_execution") {
-      const errors = Array.isArray(event.errors)
-        ? event.errors
-            .map((error) => typeof error === "string" ? error : error?.message || error?.error || "")
-            .filter(Boolean)
-            .join("; ")
-        : "";
-      return {
-        kind: "error",
-        message: truncateLabel(event.result || errors || event.subtype || "Grok 실행 오류", 200),
-      };
-    }
-  }
-  return null;
-}
-
 function nativeSessionId(providerId, event) {
   const id = providerId === "codex" && event?.type === "thread.started" ? event.thread_id
-    : ["claude", "grok"].includes(providerId) && event?.type === "system" && event.subtype === "init" ? event.session_id
+    : providerId === "claude" && event?.type === "system" && event.subtype === "init" ? event.session_id
     : providerId === "agy" && event?.event === "init" ? event.conversation_id : null;
   return typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
 }
 
 function createLineParser(providerId, onTrace = null, onNativeSession = null) {
-  const parser = { claude: parseClaudeLine, codex: parseCodexLine, agy: parseAgyLine, grok: parseGrokLine }[providerId];
+  const parser = { claude: parseClaudeLine, codex: parseCodexLine, agy: parseAgyLine }[providerId];
   if (!parser) return null;
   if (typeof onTrace !== "function" && typeof onNativeSession !== "function") return parser;
   const { traceEvents } = require("./chat-trace-events");
@@ -231,7 +179,5 @@ module.exports = {
   parseClaudeLine,
   parseCodexLine,
   parseAgyLine,
-  parseGrokLine,
-  GROK_CHANGESET_PREFIX,
   nativeSessionId,
 };

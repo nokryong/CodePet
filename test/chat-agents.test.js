@@ -70,14 +70,3 @@ test("grok is unavailable outside chat permission mode", () => {
   assert.equal(roomAgentFromCapability(grok, {}, "workspace-read").available, false);
   assert.equal(roomAgentFromCapability(grok, {}, "workspace-read").enabled, false);
 });
-
-test("Grok 승인형 쓰기는 저장된 자동 승인 설정을 무시한다", () => {
-  const grok = record("grok", [{ id: "grok-4.5", efforts: ["medium"] }]);
-  grok.permissions = {
-    chat: { supported: true, enforcement: "tool-policy" },
-    "workspace-write": { supported: true, enforcement: "container-copy-approval" },
-  };
-  const agent = roomAgentFromCapability(grok, { autoApprove: true }, "workspace-write");
-  assert.equal(agent.available, true);
-  assert.equal(agent.autoApprove, false);
-});
