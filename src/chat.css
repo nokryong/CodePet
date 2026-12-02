@@ -92,9 +92,9 @@ summary:focus-visible {
 }
 
 .side-panel {
-  width: 340px;
-  min-width: 240px;
-  max-width: 46%;
+  width: var(--side-panel-width, var(--side-panel-default, 340px));
+  min-width: 200px;
+  max-width: none;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -3716,8 +3716,7 @@ button.sidebar-usage-note:hover {
   }
 
   .app:has(#side-panel:not([hidden])) .side-panel {
-    width: clamp(248px, 31vw, 312px);
-    min-width: 220px;
+    --side-panel-default: clamp(248px, 31vw, 312px);
   }
 }
 
@@ -3735,9 +3734,8 @@ button.sidebar-usage-note:hover {
 @media (max-width: 620px) {
   .side-panel,
   .app:has(#side-panel:not([hidden])) .side-panel {
-    width: min(230px, 42vw);
+    --side-panel-default: min(230px, 42vw);
     min-width: 180px;
-    max-width: 45%;
   }
 
   .room-bar {
@@ -3796,6 +3794,47 @@ button.sidebar-usage-note:hover {
     grid-column: 2;
     justify-content: flex-start;
   }
+}
+
+/* Work panel resizer: drag the left edge of the panel to any width. */
+.side-panel-resizer {
+  position: relative;
+  width: 8px;
+  flex: none;
+  margin-right: -4px;
+  margin-left: -4px;
+  z-index: 8;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.side-panel-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: opacity 120ms ease;
+}
+
+.side-panel-resizer:hover::before,
+.side-panel-resizer:focus-visible::before,
+.app.is-panel-resizing .side-panel-resizer::before {
+  background: var(--line-strong);
+}
+
+.app:has(#side-panel[hidden]) .side-panel-resizer {
+  display: none;
+}
+
+.app.is-panel-resizing,
+.app.is-panel-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
