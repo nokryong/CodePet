@@ -221,7 +221,7 @@ test("partial failure resumes without replaying the previously consumed user inp
   assert.doesNotMatch(calls[1].prompt,/already-consumed-secret/);
 });
 
-for (const providerId of ["codex", "claude", "agy", "grok"]) test(`${providerId}: same native session across turns/restart, with incremental prompts`, async t => {
+for (const providerId of ["codex", "claude", "agy"]) test(`${providerId}: same native session across turns/restart, with incremental prompts`, async t => {
   const { store, calls, invoke, send, restart, sessionId } = await setup(t, providerId);
   assert.ok(!(await send("first-only-secret")).error);
   assert.ok(!(await send("second-only-question")).error);

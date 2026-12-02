@@ -43,24 +43,17 @@ function permissionRule(permissionMode) {
   return "- 도구 실행이나 파일 수정 없이 대화로만 답하세요.";
 }
 
-function buildAgentPrompt({
+function groupInstructions({
   agent,
   agents,
-  messages,
-  maxMessages = DEFAULT_MAX_MESSAGES,
   permissionMode = "chat",
   workMode = false,
   discussion = null,
   broadcast = null,
   activeAgentIds = [],
   mentionsEnabled = !discussion,
-  extraLines = [],
-  continued = false,
 }) {
-  const agentsById = new Map(agents.map((entry) => [entry.id, entry]));
   const others = agents.filter((entry) => entry.id !== agent.id);
-  const recent = messages.slice(-maxMessages);
-  const omitted = messages.length - recent.length;
 
   const lines = [];
   lines.push(
@@ -83,7 +76,7 @@ function buildAgentPrompt({
       `- 다른 참가자를 호출하려면 @이름(${others.map((entry) => `@${agentMention(entry)}`).join(", ")})을 쓰세요. 그러면 그 참가자가 이어서 답합니다. 호출 없이 언급만 할 때는 @ 없이 이름만 쓰세요. 호출은 꼭 필요할 때만 하세요.`
     );
     lines.push("- 작업 전달·결과 보고·검토가 필요하면 해당 참가자를 @로 호출하세요. 여러 참가자는 동시에 시작하며, 이미 작업 중인 참가자에게 전달한 요청만 그 참가자의 현재 작업 뒤에 실행됩니다.");
-    lines.push("- 다른 참가자도 같은 워크스페이스에서 작업할 수 있습니다. 대화의 담당 범위와 필요한 작업 기록을 확인해 중복 작업을 피하고, 다른 참가자의 변경을 덮어쓰거나 되돌리지 마세요. 같은 파일의 겹치는 수정은 담당자와 조율하세요.");
+    if (agent.providerId !== "local") lines.push("- 다른 참가자도 같은 워크스페이스에서 작업할 수 있습니다. 대화의 담당 범위와 필요한 작업 기록을 확인해 중복 작업을 피하고, 다른 참가자의 변경을 덮어쓰거나 되돌리지 마세요. 같은 파일의 겹치는 수정은 담당자와 조율하세요.");
   } else if (others.length > 0) {
     lines.push("- 이번 턴에는 다른 참가자를 추가 호출할 수 없습니다. 다른 참가자를 언급하려면 @ 없이 이름만 쓰세요.");
   }
@@ -114,6 +107,15 @@ function buildAgentPrompt({
     lines.push("- 응답 마지막 줄에 반드시 다음 중 하나만 붙이세요: [[CODEPET_DISCUSSION:CONTINUE]], [[CODEPET_DISCUSSION:AGREE]], [[CODEPET_DISCUSSION:PASS]], [[CODEPET_DISCUSSION:CONCLUDE]].");
     lines.push("- 새 기여는 CONTINUE, 새 내용 없이 동의하면 AGREE, 할 말이 없으면 PASS, 충분한 최종 결론을 제시하면 CONCLUDE를 선택하세요.");
   }
+  return lines;
+}
+
+function buildAgentPrompt(context) {
+  const { agent, agents, messages, maxMessages = DEFAULT_MAX_MESSAGES, continued, extraLines = [] } = context;
+  const agentsById = new Map(agents.map((entry) => [entry.id, entry]));
+  const recent = messages.slice(-maxMessages);
+  const omitted = messages.length - recent.length;
+  const lines = groupInstructions(context);
   lines.push("");
   lines.push("=== 대화 ===");
   if (continued) lines.push("같은 CLI 세션의 이전 작업과 대화를 이어갑니다. 아래에는 이후 새로 받은 대화만 있습니다. 이전 명령이나 완료한 작업을 반복하지 마세요.");
@@ -130,4 +132,23 @@ function buildAgentPrompt({
   return lines.join("\n");
 }
 
-module.exports = { buildAgentPrompt, DEFAULT_MAX_MESSAGES };
+function localChatMessages(context, attachmentLines) {
+  const { agent, agents, messages, maxMessages = DEFAULT_MAX_MESSAGES } = context;
+  const agentsById = new Map(agents.map(entry => [entry.id, entry]));
+  const result = [{ role: "system", content: groupInstructions(context).join("\n") }];
+  for (const message of messages.slice(-maxMessages)) {
+    const role = message.authorType === "user" ? "user" : "assistant";
+    const peer = role === "assistant" && message.author !== agent.id;
+    const content = (peer ? `[${speakerLabel(message, agentsById)}] ` : "")
+      + replyPrefix(message, agentsById) + message.text + attachmentSuffix(message);
+    // Some inference servers require strictly alternating conversation roles.
+    if (result.length === 1 && role === "assistant") result.push({ role: "user", content: "이전 대화를 이어갑니다." });
+    if (result.at(-1).role === role) result.at(-1).content += "\n\n" + content;
+    else result.push({ role, content });
+  }
+  if (result.at(-1).role !== "user") result.push({ role: "user", content: `@${agentMention(agent)}, 이 대화를 이어주세요.` });
+  result.at(-1).content = [result.at(-1).content, context.delegationNote, ...attachmentLines].filter(Boolean).join("\n\n");
+  return result;
+}
+
+module.exports = { buildAgentPrompt, localChatMessages, DEFAULT_MAX_MESSAGES };

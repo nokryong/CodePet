@@ -343,6 +343,7 @@ window.addEventListener("resize", () => {
 });
 
 const ENFORCEMENT_LABEL = {
+  "chat-only": "대화 전용",
   "container-copy-approval": "Docker 격리 복제본 · 승인 필요",
   sandbox: "샌드박스",
   container: "Docker 격리",
@@ -2789,7 +2790,7 @@ function renderMessageLabel(nameEl, message, live = false) {
   const model = saved.model || agent?.model;
   const effort = saved.effort || agent?.effort;
   if (model) details.push(modelLabel(model));
-  if (effort) details.push(effortLabel(effort));
+  if (effort && (saved.providerId || agent?.providerId) !== "local") details.push(effortLabel(effort));
   if (live) details.push("응답 중");
   const detail = document.createElement("span");
   detail.className = "name-detail";

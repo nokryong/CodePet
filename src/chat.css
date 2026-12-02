@@ -2103,6 +2103,14 @@ button.sidebar-usage-note:hover {
   user-select: none;
 }
 
+[data-pet-provider]:not(:has(img))::before {
+  display: none;
+}
+
+:root:not(.work-mode) [data-pet-provider="local"] {
+  color: #fff;
+}
+
 .agent-avatar.has-pet-avatar img,
 .popover-avatar.has-pet-avatar img,
 .message .avatar.has-pet-avatar img {
