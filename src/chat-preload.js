@@ -9,6 +9,7 @@ const INVOKE = Object.freeze({
   LOCAL_LINK_OPEN: "chat:local-link:open",
   LOCAL_LINK_MENU: "chat:local-link:menu",
   SESSIONS_CREATE: "chat:sessions:create",
+  SESSIONS_FORK: "chat:sessions:fork",
   SESSIONS_SET_PROJECT: "chat:sessions:set-project",
   SESSIONS_FAST_MODE: "chat:sessions:fast-mode",
   SESSIONS_SELECT: "chat:sessions:select",
@@ -62,6 +63,8 @@ contextBridge.exposeInMainWorld("chatApi", {
 
   sessionsCreate: (projectId = null, inheritProject = false) =>
     ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId, inheritProject }),
+  sessionsFork: (sessionId, untilMessageId = null) =>
+    ipcRenderer.invoke(INVOKE.SESSIONS_FORK, { sessionId, untilMessageId }),
   sessionSetProject: (sessionId, projectId) => ipcRenderer.invoke(INVOKE.SESSIONS_SET_PROJECT, { sessionId, projectId }),
   worktreeAvailability: (sessionId) => ipcRenderer.invoke("chat:worktree:availability", { sessionId }),
   setThreadWorkspace: (sessionId, mode) => ipcRenderer.invoke("chat:worktree:set", { sessionId, mode }),
