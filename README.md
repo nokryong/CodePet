@@ -63,7 +63,7 @@ Choose a folder and permission mode for each session.
 | Workspace read | Read and search project files. |
 | Workspace write | Allow project edits. Additional tool permissions may require approval. |
 
-In **Settings → Agents → Local models**, enter a loopback OpenAI-compatible base URL (for example, http://localhost:11434/v1 for Ollama or http://localhost:1234/v1 for LM Studio) and a model ID. Register more models the same way, then select the ones you want in each room with **Add agent**. Local participants support text chat and small attached text files.
+In **Settings → Agents → Local models**, enter the base URL of your local OpenAI-compatible server, such as `http://localhost:11434/v1` for Ollama or `http://localhost:1234/v1` for LM Studio. Check the connection and select the models to register together. You can also enter a model ID manually. Use **Add agent** to invite a model to a room. If the server address or port changes, edit the saved model to continue in the same rooms. Local participants support text chat and small attached text files.
 
 Claude uses its configured MCP servers in workspace-write mode. Chat-only and workspace-read modes retain their tool restrictions.
 

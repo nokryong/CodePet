@@ -72,7 +72,7 @@ const {
 } = require("./providers/provider-capabilities");
 const { updateChatPetKeys, chatPetSprites } = require("./chat/chat-pets");
 const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
-const { changeLocalModels } = require("./chat/local-models");
+const { changeLocalModels, listLocalModels, localBaseUrl } = require("./chat/local-models");
 const { localCharacter } = require("./chat-artwork");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { createLiveFeature } = require("./live/live-feature");
@@ -3406,12 +3406,18 @@ function registerIpcHandlers() {
       return { ok: false, error: error.message };
     }
   });
-  ipcMain.handle("settings:local-model", (_event, input) => {
+  ipcMain.handle("settings:local-model", async (_event, input) => {
     try {
-      const localModels = changeLocalModels(readSettings().localModels, input);
+      if (input?.action === "list") {
+        const baseUrl = localBaseUrl(input.baseUrl);
+        return { ok: true, baseUrl, models: await listLocalModels(baseUrl) };
+      }
+      const stored = readSettings().localModels;
+      const previous = Array.isArray(stored) ? stored : [];
+      const localModels = changeLocalModels(previous, input);
       if (!writeSettings({ localModels })) throw new Error("로컬 모델 설정을 저장하지 못했습니다.");
       chatFeature.refreshAgents();
-      return { ok: true, localModels };
+      return { ok: true, localModels, addedCount: Math.max(0, localModels.length - previous.length) };
     } catch (error) { return { ok: false, error: error.message }; }
   });
   ipcMain.handle("settings:save", async (_event, input) => {
