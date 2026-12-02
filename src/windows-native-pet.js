@@ -16,7 +16,6 @@ const { AntigravityWatcher } = require("./antigravity-watcher");
 const run = promisify(execFile);
 const UI_FLAGS = new Map([["chat", "--chat"], ["settings", "--settings"], ["live", "--live"], ["usage", "--usage"]]);
 const PET_SIZE = { minWidth: 64, maxWidth: 512, aspectRatio: 208 / 192 };
-const BUILTIN_PET = { filePath: path.join(__dirname, "default-pet", "spritesheet.webp"), spriteVersionNumber: 2 };
 const hash = (data) => createHash("sha256").update(data).digest("hex").slice(0, 32);
 
 async function cachedFile(target, create) {
@@ -136,8 +135,7 @@ async function launchNativePet({ electronPath, appRoot }) {
     let settings;
     try { settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) || {}; }
     catch (error) { if (error.code !== "ENOENT") throw error; settings = {}; }
-    const pets = listPetAssets({ baseDir: appRoot, codexPetsDir: path.join(os.homedir(), ".codex", "pets"),
-      builtin: BUILTIN_PET });
+    const pets = listPetAssets({ baseDir: appRoot, codexPetsDir: path.join(os.homedir(), ".codex", "pets") });
     const pet = pets.find(({ key }) => key === settings.petKey) || pets[0];
     if (!pet) throw new Error("펫 스프라이트를 찾을 수 없습니다.");
     const { png, rows } = await loadPetSprite({ pet, cache, electronPath, electronEnv });

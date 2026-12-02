@@ -6,8 +6,12 @@ function readMetadata(directory) {
   catch { return {}; }
 }
 
-function listPetAssets({ baseDir, codexPetsDir, builtin }) {
-  const pets = [];
+function listPetAssets({ baseDir, codexPetsDir, builtinDir = path.join(__dirname, "default-pet") }) {
+  // Preserve the "builtin" key used in saved desktop and per-agent choices.
+  const pets = [
+    { key: "builtin:new", label: "새 내장 펫 (기본)", spritePath: path.join(builtinDir, "spritesheet.webp"), spriteVersionNumber: 2 },
+    { key: "builtin", label: "기존 내장 펫", spritePath: path.join(builtinDir, "spritesheet-classic.webp"), spriteVersionNumber: 2 },
+  ].filter((pet) => fs.existsSync(pet.spritePath));
   const add = (directory, key, label) => {
     const spritePath = path.join(directory, "spritesheet.webp");
     if (!fs.existsSync(spritePath)) return;
@@ -21,9 +25,6 @@ function listPetAssets({ baseDir, codexPetsDir, builtin }) {
   try { names = fs.readdirSync(codexPetsDir); } catch { }
   for (const name of names) add(path.join(codexPetsDir, name), `codex:${name}`, name);
 
-  if (fs.existsSync(builtin.filePath)) pets.push({
-    key: "builtin", label: "기본 펫 (내장)", spritePath: builtin.filePath, spriteVersionNumber: builtin.spriteVersionNumber,
-  });
   return pets;
 }
 

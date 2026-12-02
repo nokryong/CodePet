@@ -55,7 +55,8 @@ test("설정 창은 테마·일반·펫·에이전트·계정·사용량 분류�
     fs.existsSync(path.join(__dirname, "..", "src", "default-pet", "spritesheet.webp")),
     true
   );
-  assert.match(mainJs, /path\.join\(__dirname, "default-pet", "spritesheet\.webp"\)/);
+  assert.ok(fs.existsSync(path.join(__dirname, "..", "src", "default-pet", "spritesheet-classic.webp")));
+  assert.match(settingsHtml, /<select id="live-character"[^>]*>\s*<option value="new">[^<]+<\/option>\s*<option value="classic">/);
 });
 
 test("설정 Footer는 본문을 덮지 않고 보이는 글꼴만 미리보기한다", () => {

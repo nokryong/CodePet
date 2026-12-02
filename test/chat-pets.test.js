@@ -18,18 +18,23 @@ test("CLI assignments update independently, accept registered pets, and clear ex
 test("chat resolves only current files from the desktop pet inventory", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-chat-pets-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const builtin = { filePath: path.join(root, "builtin.webp"), spriteVersionNumber: 2 };
+  const builtinDir = path.join(root, "bundled");
+  const classic = path.join(builtinDir, "spritesheet-classic.webp");
+  fs.mkdirSync(builtinDir);
   const codexPetsDir = path.join(root, "pets");
   const registered = path.join(codexPetsDir, "시험 #1", "spritesheet.webp");
   fs.mkdirSync(path.dirname(registered), { recursive: true });
   fs.writeFileSync(registered, "");
-  fs.writeFileSync(builtin.filePath, "");
-  const pets = listPetAssets({ baseDir: root, codexPetsDir, builtin });
+  fs.writeFileSync(path.join(builtinDir, "spritesheet.webp"), "");
+  fs.writeFileSync(classic, "");
+  const pets = listPetAssets({ baseDir: root, codexPetsDir, builtinDir });
+  assert.equal(pets[0].key, "builtin:new");
+  assert.equal(pets[0].spritePath, path.join(builtinDir, "spritesheet.webp"));
   const keys = { codex: "builtin", agy: "codex:시험 #1", claude: "custom" };
   assert.deepEqual(chatPetSprites(undefined, pets), {});
   const sprites = chatPetSprites(keys, pets);
   assert.deepEqual(Object.keys(sprites), ["codex", "agy"]);
-  assert.equal(fileURLToPath(sprites.codex.url), builtin.filePath);
+  assert.equal(fileURLToPath(sprites.codex.url), classic);
   assert.equal(fileURLToPath(sprites.agy.url), registered);
   assert.equal(sprites.codex.spriteVersionNumber, 2);
   fs.writeFileSync(registered, "replacement");
