@@ -454,18 +454,34 @@ input:disabled {
   overflow: hidden;
 }
 
+.local-model-server,
 .local-model-form {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   align-items: end;
   gap: 10px;
 }
-.local-model-form label { display: grid; gap: 5px; }
-.local-model-form input { width: 100%; min-width: 0; }
-.local-model-list { padding: 0; list-style: none; }
-.local-model-list li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.local-model-server { grid-template-columns: minmax(0, 1fr) auto; }
+.local-model-server label, .local-model-form label { display: grid; gap: 5px; min-width: 0; }
+.local-model-server input, .local-model-form input { width: 100%; min-width: 0; }
+.local-model-actions { display: flex; gap: 4px; align-items: center; }
+.local-model-list { margin: 12px 0; padding: 0; list-style: none; }
+.local-model-list li { display: flex; align-items: center; gap: 6px; padding: 6px 0; }
+.local-model-list li + li { border-top: 1px solid var(--line); }
+.local-model-list button { flex: none; }
 .local-model-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .local-model-list small { display: block; color: var(--muted); }
+.local-model-picker { min-width: 0; margin: 10px 0 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.local-model-picker legend { padding: 0 4px; color: var(--muted); font-size: 12px; }
+#local-model-choices { display: grid; max-height: 190px; overflow-y: auto; }
+#local-model-choices label { display: flex; align-items: center; gap: 8px; padding: 5px 2px; overflow-wrap: anywhere; }
+#local-model-choices input { flex: none; accent-color: var(--accent); }
+#local-model-choices small { margin-left: auto; color: var(--muted); white-space: nowrap; }
+#local-model-add-selected[hidden] { display: none; }
+#local-model-manual { margin-top: 10px; }
+#local-model-manual summary { width: fit-content; max-width: 100%; cursor: pointer; color: var(--muted); overflow-wrap: anywhere; }
+#local-model-manual[open] summary { margin-bottom: 8px; }
+#local-model-status { margin-top: 8px; overflow-wrap: anywhere; }
 #local-model-status:empty { display: none; }
 
 .settings-row {

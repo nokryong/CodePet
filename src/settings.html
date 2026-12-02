@@ -682,12 +682,28 @@
             <legend>로컬 모델</legend>
             <p class="section-help">Ollama·LM Studio 등에서 실행 중인 모델을 등록한 뒤, 채팅방의 에이전트 추가에서 불러오세요. 로컬 모델은 대화 전용입니다.</p>
             <ul id="local-model-list" class="local-model-list"></ul>
-            <form id="local-model-form" class="local-model-form">
-              <label>서버 주소<input name="baseUrl" type="url" value="http://localhost:11434/v1" placeholder="http://localhost:1234/v1" required /></label>
-              <label>모델 ID<input type="text" name="model" placeholder="예: qwen3:8b" maxlength="256" required /></label>
-              <label>표시 이름 (선택)<input type="text" name="label" maxlength="40" /></label>
-              <button type="submit" class="button">모델 추가</button>
+            <form id="local-model-server" class="local-model-server">
+              <label>서버 주소<input name="baseUrl" type="url" value="http://localhost:11434/v1" placeholder="http://localhost:1234/v1" spellcheck="false" required /></label>
+              <button type="submit" class="button">연결 확인</button>
             </form>
+            <div id="local-model-results" hidden>
+              <fieldset class="local-model-picker">
+                <legend>등록할 모델</legend>
+                <div id="local-model-choices"></div>
+              </fieldset>
+              <button id="local-model-add-selected" type="button" class="button button-primary" disabled>선택한 모델 추가</button>
+            </div>
+            <details id="local-model-manual">
+              <summary>모델 ID 직접 입력</summary>
+              <form id="local-model-form" class="local-model-form">
+                <label>모델 ID<input type="text" name="model" placeholder="예: qwen3:8b" maxlength="256" spellcheck="false" required /></label>
+                <label>표시 이름 (선택)<input type="text" name="label" maxlength="40" /></label>
+                <div class="local-model-actions">
+                  <button type="submit" class="button">모델 추가</button>
+                  <button id="local-model-cancel" type="button" class="text-button" hidden>취소</button>
+                </div>
+              </form>
+            </details>
             <p id="local-model-status" class="section-help" role="status"></p>
           </fieldset>
 
