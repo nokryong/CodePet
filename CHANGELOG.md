@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.3.8 — 2026-12-02
+
+### 한국어
+
+- 입력창의 번개 버튼으로 Codex·Claude 고속 모드를 켤 수 있습니다. 모델이 지원할 때만 켜지고, CLI별 기본값과 스레드별 설정을 저장합니다. 고속으로 처리된 응답에는 번개 표시가 붙습니다. 사용량·요금이 더 높을 수 있습니다.
+- 오른쪽 작업 패널에 파일·터미널·브라우저 탭을 추가했습니다. 작업 폴더의 파일을 미리 보고, 명령을 실행·중지하고, `localhost` 같은 페이지를 내장 브라우저로 열 수 있습니다. 각 탭은 열 때만 실행되고 패널을 닫으면 정리됩니다.
+- 변경사항 탭에서 아직 스테이징하지 않은 변경을 묶음 단위로 스테이징하거나 되돌릴 수 있습니다. 화면을 연 뒤 파일이 바뀌었다면 적용하지 않고 재확인을 요청합니다.
+- Git 프로젝트의 새 스레드를 `Worktree`로 시작하면 스레드마다 분리된 작업 폴더와 브랜치에서 작업합니다. 스레드를 지울 때는 변경이 없는 작업 폴더만 정리하고 브랜치와 커밋은 남깁니다.
+- 메시지나 헤더 메뉴의 **여기서 분기**로 대화를 그 시점까지 복사한 새 스레드를 만들 수 있습니다. 분기한 스레드는 새 CLI 세션으로 시작합니다.
+- 설정의 **에이전트 지침**에서 Claude(`CLAUDE.md`), Codex(`AGENTS.md`), Antigravity(`GEMINI.md`)의 전역 지침을 불러와 고치고 저장할 수 있습니다. 다른 곳에서 바뀐 파일은 덮어쓰지 않습니다.
+- Windows 재시작 뒤 프로세스 번호가 재사용돼도 이전 채팅 저장소 잠금을 복구합니다. 저장소를 열 수 없을 때는 원인을 계속 표시하고 **다시 열기**로 다시 연결할 수 있습니다.
+
+### English
+
+- Turn on Codex and Claude fast mode with the bolt button in the composer. It is available only for supported models, with a per-CLI default and per-thread setting, and fast replies are marked with a bolt. Usage and costs may be higher.
+- The work panel gains Files, Terminal and Browser tabs: preview workspace files, run and stop commands, and open pages such as `localhost` in a built-in browser. Each tab runs only while open and is cleaned up when the panel closes.
+- In the Changes tab, stage or revert unstaged changes hunk by hunk. If a file changed after the diff was shown, the action is refused and asks for a re-check.
+- Start a new thread in a Git project as a `Worktree` to work in a separate folder and branch per thread. Deleting the thread removes only a clean worktree and keeps the branch and its commits.
+- **Fork here** on a message or in the header menu creates a new thread with the conversation up to that point. Forked threads start fresh CLI sessions.
+- Settings → **Agent instructions** loads, edits and saves the global instructions for Claude (`CLAUDE.md`), Codex (`AGENTS.md`) and Antigravity (`GEMINI.md`), without overwriting files changed elsewhere.
+- Recover stale chat storage locks on Windows even when a process ID was reused after restart. When storage is unavailable, chat keeps showing why and offers **Reopen**.
+
 ## 1.3.7 — 2026-12-01
 
 ### 한국어
