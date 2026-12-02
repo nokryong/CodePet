@@ -25,6 +25,11 @@ function truncateLabel(text, limit = 80) {
 function parseClaudeLine(line, event = parseJsonLine(line)) {
   if (!event || typeof event !== "object") return null;
 
+  if (event.type === "control_request" && event.request?.subtype === "can_use_tool") {
+    const tool = truncateLabel(event.request.tool_name || "도구");
+    return { kind: "approval-required", summary: `${tool} 실행 승인이 필요합니다.`, detail: tool };
+  }
+
   if (event.type === "stream_event" && event.event) {
     const inner = event.event;
     if (inner.type === "content_block_delta" && inner.delta?.type === "text_delta") {
@@ -117,6 +122,9 @@ function parseAgyLine(line, event = parseJsonLine(line)) {
   if (!event || typeof event !== "object") return null;
   if (event.event === "step_update") {
     const step = event.step_update || {};
+    if (step.step_type === "agent_response" && typeof step.text_delta === "string") {
+      return { kind: "delta", text: step.text_delta };
+    }
     const tool = step.tool_name || step.tool_info?.name;
     const error = step.tool_info?.error?.message || step.error?.message || "";
     if (step.state === "ERROR" && /permission|approval|권한|승인/i.test(error)) {
