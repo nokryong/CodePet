@@ -572,7 +572,7 @@ class ChatRoom extends EventEmitter {
     };
     const delegatedAgent = context.delegatedFrom ? this.findAgent(context.delegatedFrom) : null;
     if (delegatedAgent) {
-      promptContext.delegationNote = `[CodePet] @${agentMention(delegatedAgent)}의 사용 한도가 ${context.delegationReason === "exhausted" ? "초과되어" : "거의 다 차서"} 이 요청을 당신에게 넘겼습니다. 마지막 사용자 요청을 이어서 처리하세요.`;
+      promptContext.delegationNote = `[CodePet] @${agentMention(delegatedAgent)}의 사용 한도가 ${context.delegationReason === "exhausted" ? "초과되어" : "거의 다 차서"} 이 요청을 당신에게 넘겼습니다. 넘겨받은 요청을 이어서 처리하세요.`;
       if (context.delegationProgress) {
         promptContext.delegationNote += `\n이전 실행의 출력과 작업 상태는 참고 자료입니다. 이미 수행한 변경이나 명령은 반복하지 마세요. 작업 폴더가 있는 요청이면 현재 변경사항을 확인한 뒤 이어가세요.\n${JSON.stringify(context.delegationProgress)}`;
       }
