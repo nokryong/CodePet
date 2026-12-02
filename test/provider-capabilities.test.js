@@ -455,15 +455,19 @@ test("이전 캐시에 하드코딩 목록이 있어도 조회 실패 시 실행
 
 test("강제 재탐지는 계정 변경 후 목록을 교체하고 실패 시 기존 목록도 폐기한다", async () => {
   const claudePath = "C:\\Users\\u\\.local\\bin\\claude.exe";
-  let catalog = [{ id: "account-a-model", efforts: ["high"] }];
+  let catalog = { models: [{ id: "account-a-model", efforts: ["high"], supportsFastMode: true }], defaultSupportsFastMode: true };
   let probes = 0;
   const { service } = makeService({ files: new Set([claudePath]), probes: { [claudePath]: "fixture-version" },
     claudeModelProbe: async () => { probes += 1; return catalog; } });
-  assert.deepEqual((await service.discover()).find((r) => r.id === "claude").models, ["account-a-model"]);
+  const first = toPublicProviders(await service.discover()).find((record) => record.id === "claude");
+  assert.deepEqual(first.models, ["account-a-model"]);
+  assert.deepEqual(first.fastModels, ["default", "account-a-model"]);
   await service.discover();
   assert.equal(probes, 1);
-  catalog = [{ id: "account-b-model", efforts: [] }];
-  assert.deepEqual((await service.discover({ force: true })).find((r) => r.id === "claude").models, ["account-b-model"]);
+  catalog = { models: [{ id: "account-b-model", efforts: [], supportsFastMode: false }], defaultSupportsFastMode: false };
+  const second = toPublicProviders(await service.discover({ force: true })).find((record) => record.id === "claude");
+  assert.deepEqual(second.models, ["account-b-model"]);
+  assert.deepEqual(second.fastModels, []);
   catalog = null;
   const failed = (await service.discover({ force: true })).find((r) => r.id === "claude");
   assert.deepEqual(failed.models, []);

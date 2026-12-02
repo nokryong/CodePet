@@ -530,6 +530,9 @@ function createCapabilityService(options = {}) {
     try {
       const result = await probeModels(def, commandPath, record.needsShell);
       catalog = normalizeCatalog(Array.isArray(result) ? result : result?.models);
+      if (def.id === "claude" && typeof result?.defaultSupportsFastMode === "boolean") {
+        record.defaultSupportsFastMode = result.defaultSupportsFastMode;
+      }
       if (def.id === "agy" && result?.authenticationRequired) {
         record.authStatus = "unauthenticated";
         record.authReason = "AGY CLI 로그인이 필요합니다. 터미널에서 agy를 실행해 로그인해 주세요.";
@@ -599,6 +602,7 @@ function createCapabilityService(options = {}) {
 
 // renderer로 보내는 안전한 뷰: 실행 경로/셸/환경 정보는 제외합니다.
 function toPublicProvider(record) {
+  const modelIds = record.modelOptions?.map(({ id }) => id) || [];
   return {
     id: record.id,
     name: record.name,
@@ -612,7 +616,7 @@ function toPublicProvider(record) {
     version: record.version,
     models: record.models,
     modelOptions: record.modelOptions,
-    fastModels: record.modelOptions?.filter(({ id }) => fastModeOption(record, id)).map(({ id }) => id) || [],
+    fastModels: ["default", ...modelIds].filter((id) => fastModeOption(record, id)),
     efforts: record.efforts,
     allowCustomModel: record.allowCustomModel,
     supportsImages: record.supportsImages,

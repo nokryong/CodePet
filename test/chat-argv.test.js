@@ -43,26 +43,39 @@ function build(id, input = {}) {
 }
 
 test("fast mode maps catalog priority to the Codex config and sets standard explicitly", () => {
-  const codex = provider("codex", { modelOptions: [{ id: "fast-model", serviceTiers: ["priority"] }, { id: "slow-model" }] });
+  const codex = provider("codex", { modelOptions: [{ id: "slow-model" }, { id: "fast-model", isDefault: true, serviceTiers: ["priority"] }] });
   const fast = build("codex", { provider: codex, model: "fast-model", fastMode: true });
   assert.equal(fast.fastMode, true);
   assert.ok(fast.argv.includes('service_tier="fast"'));
   const standard = build("codex", { provider: codex, model: "fast-model", fastMode: false });
   assert.ok(standard.argv.includes('service_tier="default"'));
+  const cliDefault = build("codex", { provider: codex, model: "default", fastMode: true });
+  assert.equal(cliDefault.fastMode, true);
+  assert.ok(cliDefault.argv.includes('service_tier="fast"'));
+  assert.ok(!cliDefault.argv.includes("--model"));
+  assert.ok(!build("codex", { provider: { ...codex, modelOptions: [{ id: "unmarked", serviceTiers: ["fast"] }] }, fastMode: true }).fastMode);
   const unsupported = build("codex", { provider: codex, model: "slow-model", fastMode: true });
   assert.equal(unsupported.fastMode, undefined);
   assert.ok(!unsupported.argv.some((arg) => arg.startsWith("service_tier=")));
 });
 
-test("Claude requests fast only for a supported model and non-interactive CLI version", () => {
-  const opus = { id: "opus", label: "Opus 5.5", supportsFastMode: true };
-  const retired = { id: "claude-opus-4-8", label: "Opus 4.8", supportsFastMode: true };
-  const current = provider("claude", { version: "2.1.323", modelOptions: [opus, retired] });
-  const fast = build("claude", { provider: current, model: opus.id, fastMode: true });
+test("Claude trusts catalog fast support first and falls back to known models by version", () => {
+  const announced = { id: "future-model", supportsFastMode: true };
+  const opus = { id: "opus", label: "Opus 5.5" };
+  const current = provider("claude", { version: "unknown", modelOptions: [announced, opus], defaultSupportsFastMode: true });
+  const fast = build("claude", { provider: current, model: announced.id, fastMode: true });
   assert.equal(fast.fastMode, true);
   assert.equal(fast.argv[fast.argv.indexOf("--settings") + 1], '{"fastMode":true}');
-  assert.ok(!build("claude", { provider: current, model: retired.id, fastMode: true }).argv.includes("--settings"));
-  assert.ok(!build("claude", { provider: { ...current, version: "2.1.204" }, model: opus.id, fastMode: true }).argv.includes("--settings"));
+  const cliDefault = build("claude", { provider: current, model: "default", fastMode: true });
+  assert.equal(cliDefault.fastMode, true);
+  assert.ok(cliDefault.argv.includes('{"fastMode":true}'));
+  assert.ok(!cliDefault.argv.includes("--model"));
+  assert.ok(!build("claude", { provider: { ...current, defaultSupportsFastMode: false }, fastMode: true }).argv.includes("--settings"));
+  assert.ok(!build("claude", { provider: { ...current, version: "2.1.279" }, model: opus.id, fastMode: true }).argv.includes("--settings"));
+  const fallback = { ...current, version: "2.1.280" };
+  assert.ok(build("claude", { provider: fallback, model: opus.id, fastMode: true }).fastMode);
+  const explicitUnsupported = { ...fallback, modelOptions: [{ ...opus, supportsFastMode: false }] };
+  assert.ok(!build("claude", { provider: explicitUnsupported, model: opus.id, fastMode: true }).argv.includes("--settings"));
 });
 
 for (const id of ["codex", "claude", "agy", "grok"]) test(`${id} resumes only an exact native session and retains permission flags`, () => {
