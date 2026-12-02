@@ -112,29 +112,30 @@ function compactArgvPrompt(prompt, limit = MAX_ARGV_PROMPT_CHARS) {
 }
 
 function killTree(child, platform = process.platform, spawnKiller = spawn) {
-  if (!child || child.exitCode !== null || child.signalCode != null) return;
+  if (!child || child.exitCode !== null || child.signalCode != null) return false;
   if (platform === "win32") {
     // shell(cmd.exe) 경유 실행 시 자식까지 함께 종료해야 합니다.
-    let fallbackTimer;
-    const fallback = () => {
-      clearTimeout(fallbackTimer);
-      try { child.kill(); } catch {}
-    };
-    try {
-      const killer = spawnKiller("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-        windowsHide: true,
-      });
-      // Keep the parent alive until taskkill can enumerate its descendants.
-      fallbackTimer = setTimeout(fallback, 3000);
-      fallbackTimer.unref?.();
-      killer.once("error", fallback);
-      killer.once("close", (code) => {
+    return new Promise((resolve) => {
+      let fallbackTimer;
+      let done = false;
+      const finish = (confirmed) => {
+        if (done) return;
+        done = true;
         clearTimeout(fallbackTimer);
-        if (code !== 0) fallback();
-      });
-    } catch { fallback(); }
+        if (!confirmed) { try { child.kill(); } catch {} }
+        resolve(confirmed);
+      };
+      try {
+        const killer = spawnKiller("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+        // Keep the parent alive until taskkill can enumerate its descendants.
+        fallbackTimer = setTimeout(() => finish(false), 3000);
+        fallbackTimer.unref?.();
+        killer.once("error", () => finish(false));
+        killer.once("close", (code) => finish(code === 0));
+      } catch { finish(false); }
+    });
   } else {
-    child.kill("SIGTERM");
+    return child.kill("SIGTERM");
   }
 }
 
@@ -210,8 +211,9 @@ function runAgentProcess({
     cancellation = (async () => {
       if (!child?.pid) { await cancelCleanup; return; }
       if (platform === "win32") {
-        killTree(child, platform);
+        const confirmed = await killTree(child, platform);
         await closed;
+        if (!confirmed) throw new Error("프로세스 트리 종료를 확인하지 못했습니다.");
       } else {
         const signalGroup = (signal) => {
           try { process.kill(-child.pid, signal); return true; }
@@ -255,7 +257,7 @@ function runAgentProcess({
       result = { status: result.ok ? "completed" : result.text ? "partial" : "failed", ...result };
       if (userCancelled) result = { ...result, ok: false, cancelled: true, status: "cancelled" };
       try { await cancellation; }
-      catch (error) { result = { ...result, ok: false, error: redactSensitiveText(error.message) }; }
+      catch (error) { result = { ...result, ok: false, terminationFailed: true, error: redactSensitiveText(error.message) }; }
       cleanup();
       resolve(result);
     };

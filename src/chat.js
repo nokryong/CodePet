@@ -1,4 +1,4 @@
-/* global chatMarkdown, chatClipboard, CodePetSpriteLayout */
+/* global chatMarkdown, chatClipboard, CodePetSpriteLayout, parseDiffLines */
 const chatScroll = document.getElementById("chat-scroll");
 const messageList = document.getElementById("message-list");
 const typingRow = document.getElementById("typing-row");
@@ -1674,6 +1674,80 @@ async function showFileDiff(sessionId, path, detail) {
   status.setAttribute("role", "status");
   status.hidden = true;
   let selector;
+  const writable = !storeReadOnly && !sessionMeta?.readOnly;
+  let comments = result.comments || [];
+  let commentForm;
+  const commentLabel = ({ oldLine, newLine }) => newLine == null ? `이전 ${oldLine}행` : `${newLine}행`;
+  const openComment = (row, scope, index, location, token) => {
+    commentForm?.remove();
+    const form = workspaceControl("form", "diff-comment-form");
+    const input = workspaceControl("textarea", "diff-comment-input");
+    input.maxLength = 2000;
+    input.rows = 2;
+    input.required = true;
+    input.setAttribute("aria-label", `${commentLabel(location)} 코멘트`);
+    input.placeholder = "코멘트 작성";
+    const save = workspaceControl("button", "diff-action", "저장");
+    save.type = "submit";
+    const cancel = workspaceControl("button", "diff-action", "취소");
+    cancel.type = "button";
+    cancel.addEventListener("click", () => { form.remove(); row.querySelector("button")?.focus(); });
+    form.append(input, save, cancel);
+    row.after(form);
+    commentForm = form;
+    input.focus();
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.disabled || !input.value.trim()) return;
+      save.disabled = true;
+      const response = await call(window.chatApi.commentWorkspaceDiff(sessionId, path, { scope, row: index, text: input.value, token }));
+      if (request !== diffRequest) return;
+      if (response?.comment) comments.push(response.comment);
+      if (!form.isConnected) return;
+      save.disabled = false;
+      if (response?.stale) {
+        status.textContent = "재확인 필요 · 변경 내용이 바뀌었어요. 입력한 코멘트는 복사할 수 있어요.";
+        status.hidden = false;
+      } else if (response?.comment) {
+        form.replaceWith(renderComment(response.comment, false));
+        row.querySelector("button")?.focus();
+      }
+    });
+  };
+  const renderComment = (comment, stale) => {
+    const card = workspaceControl("div", "diff-comment");
+    const label = workspaceControl("strong", "diff-comment-label", `${commentLabel(comment)}${stale ? " · 이전 변경 내용" : ""}`);
+    const body = workspaceControl("p", "diff-comment-text", comment.text);
+    const actions = workspaceControl("div", "diff-comment-actions");
+    if (writable) {
+      const remove = workspaceControl("button", "diff-action", "삭제");
+      remove.type = "button";
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        const response = await call(window.chatApi.commentWorkspaceDiff(sessionId, path, { removeId: comment.id }));
+        if (response?.removed) {
+          comments = comments.filter(({ id }) => id !== comment.id);
+          card.remove();
+        } else remove.disabled = false;
+      });
+      actions.append(remove);
+      if (!stale) {
+        const insert = workspaceControl("button", "diff-action", "채팅 입력에 추가");
+        insert.type = "button";
+        insert.addEventListener("click", () => {
+          const destination = comment.newLine == null ? `이전 ${comment.oldLine}행` : `${comment.newLine}행`;
+          const context = `${path} (${destination}, ${comment.scope === "staged" ? "스테이징됨" : "작업 트리"})\n> ${comment.line}\n${comment.text}`;
+          composerInput.value = [composerInput.value.trimEnd(), context].filter(Boolean).join("\n\n");
+          if (appEl.classList.contains("is-side-panel-full") || chatMainEl.clientWidth < 180) setSidePanelOpen(false);
+          autoresize();
+          composerInput.focus();
+        });
+        actions.prepend(insert);
+      }
+    }
+    card.append(label, body, actions);
+    return card;
+  };
   const applyHunk = async (hunk, action) => {
     if (request !== diffRequest || detail.getAttribute("aria-busy") === "true") return;
     if (action === "revert" && !window.confirm(`‘${path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`)) return;
@@ -1703,6 +1777,11 @@ async function showFileDiff(sessionId, path, detail) {
     const lines = diff.split("\n", MAX_DIFF_LINES + 1);
     if (lines.at(-1) === "") lines.pop();
     const truncated = (showStaged ? result.stagedTruncated : result.truncated) || lines.length > MAX_DIFF_LINES;
+    const scope = showStaged ? "staged" : result.kind;
+    const token = result.commentTokens?.[scope];
+    const anchors = token ? parseDiffLines(lines) : [];
+    const scopedComments = comments.filter((comment) => comment.scope === scope);
+    const appendedComments = new Set();
     const positions = !showStaged && !truncated && !storeReadOnly && !sessionMeta?.readOnly ? result.review?.positions : null;
     const hunks = new Map((positions || []).map((line, hunk) => [line, hunk]));
     let inHunk = false;
@@ -1730,11 +1809,36 @@ async function showFileDiff(sessionId, path, detail) {
       } else if (!inHunk || line.startsWith("\\")) row.classList.add("is-meta");
       else if (line.startsWith("+")) row.classList.add("is-add");
       else if (line.startsWith("-")) row.classList.add("is-del");
-      row.textContent = `${line}\n`;
+      const anchor = anchors[index];
+      if (anchor) {
+        for (const number of [anchor.oldLine, anchor.newLine]) {
+          const gutter = workspaceControl("span", "diff-line-number", number == null ? "" : String(number));
+          gutter.setAttribute("aria-hidden", "true");
+          row.append(gutter);
+        }
+        if (writable) {
+          const button = workspaceControl("button", "diff-comment-trigger", "+");
+          button.type = "button";
+          button.setAttribute("aria-label", `${commentLabel(anchor)}에 코멘트 추가`);
+          button.addEventListener("click", () => openComment(row, scope, index, anchor, token));
+          row.append(button);
+        }
+      }
+      row.append(`${line}\n`);
       rows.append(row);
+      for (const comment of scopedComments) {
+        if (comment.row === index && comment.token === token && anchor) {
+          rows.append(renderComment(comment, false));
+          appendedComments.add(comment.id);
+        }
+      }
     }
     pre.replaceChildren(rows);
     detail.replaceChildren(heading, status, pre);
+    for (const comment of comments) {
+      if (appendedComments.has(comment.id) || (comment.scope !== scope && result.commentTokens?.[comment.scope])) continue;
+      pre.append(renderComment(comment, true));
+    }
     if (truncated) detail.append(changesNotice("변경 내용이 길어 일부만 표시했어요."));
   };
   if (result.stagedDiff) {

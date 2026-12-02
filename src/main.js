@@ -470,6 +470,7 @@ const chatFeature = createChatFeature({
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
   getModelDefaults: () => readSettings().chatModelDefaults,
   getAutoDelegate: () => normalizeAutoDelegate(readSettings().chatAutoDelegate),
+  loadAccountQuota: loadChatAccountQuota,
   getCodexAccountSwitcher: () => codexAccountSwitcher,
   getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher, grok: grokAccountSwitcher })[provider],
   openSettings: openSettingsWindow,
@@ -3827,6 +3828,23 @@ async function loadCodexUsage() {
   } catch {
     return { id: "codex", label: "Codex", error: "조회 불가", gauges: [] };
   }
+}
+
+async function loadChatAccountQuota(providerId, key) {
+  if (providerId === "codex") {
+    return buildUsageBubbleData(await codexAccountSwitcher.fetchProfileUsage(key)).gauges;
+  }
+  if (providerId === "claude") {
+    const profile = claudeAccountSwitcher.store.get(key);
+    if (!profile) return [];
+    const usage = await fetchClaudeUsage({ credentialStore: { read: () => profile.secret }, refreshCredentials: false });
+    return usage.gauges;
+  }
+  if (providerId === "grok") {
+    const profile = grokAccountSwitcher.store.get(key);
+    if (profile) return readGrokUsage({ env: { GROK_HOME: path.join(grokAccountSwitcher.store.root, "chat", profile.key) } }).gauges;
+  }
+  return [];
 }
 
 async function loadAntigravityProvider(forceUsage) {

@@ -166,11 +166,17 @@ async function fileDiff(cwd, file, options = {}) {
     unstagedDiff(root, relative, diffOptions),
     runGit(root, ["diff", "--cached", ...DIFF_ARGS, "--", relative], diffOptions),
   ]);
+  const commentTokens = {};
+  for (const [scope, value] of [["working", working], ["staged", staged]]) {
+    if (value.stdout && !value.truncated && !value.stdout.includes("\ufffd")) {
+      commentTokens[scope] = createHash("sha256").update(JSON.stringify([root, relative, scope, value.stdout])).digest("hex");
+    }
+  }
   if (!working.stdout && !working.truncated) {
-    return { path: relative, diff: staged.stdout, truncated: staged.truncated, kind: "staged" };
+    return { path: relative, diff: staged.stdout, truncated: staged.truncated, kind: "staged", commentTokens };
   }
   const review = reviewSnapshot(root, relative, working);
-  return { path: relative, diff: working.stdout, truncated: working.truncated, kind: "working",
+  return { path: relative, diff: working.stdout, truncated: working.truncated, kind: "working", commentTokens,
     ...(staged.stdout ? { stagedDiff: staged.stdout, stagedTruncated: staged.truncated } : {}),
     ...(review ? { review: { token: review.token, positions: review.positions } } : {}),
   };

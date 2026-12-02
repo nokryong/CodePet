@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -37,6 +38,7 @@ const { codexImageFiles, captureResponseImages } = require("./chat-response-imag
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
 const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git");
+const parseDiffLines = require("../chat-diff-lines");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
 const { normalizeGeneralSettings } = require("../appearance-settings");
 const { createLocalLinkActions } = require("./chat-local-links");
@@ -161,6 +163,60 @@ function createChatFeature(options) {
   const accountProviders = ["codex", "claude", "grok"];
   let usageMini = [];
   let usageMiniKey = "[]";
+  const activeQuotaAccounts = new Map();
+  const savedQuota = new Map();
+
+  function quotaPercent(gauges) {
+    const used = gauges.map((gauge) => gauge.usedPercent).filter(Number.isFinite);
+    return used.length ? Math.round(100 - Math.max(0, Math.min(100, Math.max(...used)))) : null;
+  }
+
+  function quotaAccount(sessionId, agent) {
+    const provider = agent.providerId || agent.id;
+    const profile = store.readMeta(sessionId)?.agents?.[agent.id]?.profileKey;
+    return { provider, profile, key: `${provider}:${profile || activeQuotaAccounts.get(provider) || "live"}` };
+  }
+
+  function refreshSavedQuotas(sessionId, agents) {
+    if (!options.loadAccountQuota) return [];
+    const now = Date.now();
+    const pending = [];
+    let slots = 2 - [...savedQuota.values()].filter((entry) => entry.pending).length;
+    for (const agent of agents) {
+      const { provider, profile, key } = quotaAccount(sessionId, agent);
+      if (!agent.available || !profile || profile === activeQuotaAccounts.get(provider)) continue;
+      const previous = savedQuota.get(key);
+      if (previous?.pending) {
+        pending.push(previous.pending);
+        continue;
+      }
+      if (slots <= 0 || (previous && now - previous.started < 60_000)) continue;
+      slots--;
+      const entry = { started: now, remaining: previous?.remaining ?? null, updated: previous?.updated || 0 };
+      savedQuota.set(key, entry);
+      entry.pending = Promise.resolve().then(() => options.loadAccountQuota(provider, profile)).then((gauges) => {
+        entry.remaining = quotaPercent(gauges || []);
+        entry.updated = Date.now();
+      }).catch(() => { entry.remaining = null; }).finally(() => {
+        entry.pending = null;
+        for (const room of rooms.values()) room.quotaChanged();
+      });
+      pending.push(entry.pending);
+    }
+    for (const [key, entry] of savedQuota) {
+      if (!entry.pending && now - entry.started > 5 * 60_000) savedQuota.delete(key);
+    }
+    return pending;
+  }
+
+  async function prepareSavedQuotas(sessionId, agents) {
+    const pending = refreshSavedQuotas(sessionId, agents);
+    if (pending.length === 0) return;
+    let timer;
+    try {
+      await Promise.race([Promise.all(pending), new Promise((resolve) => { timer = setTimeout(resolve, 1500); })]);
+    } finally { clearTimeout(timer); }
+  }
   function accountService(providerId = "codex") {
     if (!accountProviders.includes(providerId)) return null;
     if (accountServices.has(providerId)) return accountServices.get(providerId);
@@ -285,16 +341,27 @@ function createChatFeature(options) {
   }
 
   function updateUsageMini(snapshot) {
-    const rows = snapshot.providers.map(({ id, label, gauges, stale }) => {
-      const used = gauges.map((gauge) => gauge.usedPercent).filter(Number.isFinite);
-      const remaining = used.length ? Math.round(100 - Math.max(0, Math.min(100, Math.max(...used)))) : null;
+    const accounts = new Map();
+    const rows = snapshot.providers.map(({ id, label, gauges, stale, accountKey }) => {
+      if (accountKey) accounts.set(id, accountKey);
+      const remaining = quotaPercent(gauges);
       return { id, label: id === "agy" ? "Antigravity" : label, remaining, stale: Boolean(stale) };
     });
     const key = JSON.stringify(rows);
-    if (key === usageMiniKey) return;
+    activeQuotaAccounts.clear();
+    for (const [id, account] of accounts) activeQuotaAccounts.set(id, account);
     usageMini = rows;
-    usageMiniKey = key;
-    broadcast("chat:usage-mini", rows);
+    if (options.getAutoDelegate?.()?.enabled) {
+      for (const [sessionId, room] of rooms) {
+        if (!room.quotaWatchers.size) continue;
+        room.quotaChanged();
+        refreshSavedQuotas(sessionId, room.enabledAgents());
+      }
+    }
+    if (key !== usageMiniKey) {
+      usageMiniKey = key;
+      broadcast("chat:usage-mini", rows);
+    }
   }
 
   function sessionsPayload() {
@@ -474,7 +541,7 @@ function createChatFeature(options) {
             });
             if (messages === null) throw new Error("CLI 세션의 대화 연결 위치를 찾지 못했습니다.");
             processPrompt = [buildAgentPrompt({ ...promptContext, messages, maxMessages: Infinity, continued: true }),
-              ...extraLines, traceContext].filter(Boolean).join("\n");
+              promptContext.delegationNote, ...extraLines, traceContext].filter(Boolean).join("\n");
           }
           const continuedInvocation = buildAgentInvocation({ ...invocationInput, cliSessionId: native.cliSessionId });
           if (!continuedInvocation.ok) throw new Error(continuedInvocation.error);
@@ -628,10 +695,15 @@ function createChatFeature(options) {
       }).messages,
       runAgent: makeRunAgent(sessionId),
       delegation: () => options.getAutoDelegate?.() || null,
+      prepareQuota: (agents) => prepareSavedQuotas(sessionId, agents),
+      quotaIdentity: (agent) => quotaAccount(sessionId, agent).key,
       quotaRemaining: (agent) => {
-        // Usage is tracked for each CLI's active account; extra accounts have no reading.
-        if (!agent || agent.id !== (agent.providerId || agent.id)) return null;
-        const row = usageMini.find((item) => item.id === agent.id);
+        const { provider, profile, key } = quotaAccount(sessionId, agent);
+        if (profile && profile !== activeQuotaAccounts.get(provider)) {
+          const entry = savedQuota.get(key);
+          return entry && Date.now() - entry.updated < 90_000 ? entry.remaining : null;
+        }
+        const row = usageMini.find((item) => item.id === provider);
         return row && !row.stale && Number.isFinite(row.remaining) ? row.remaining : null;
       },
       prepareAgent: async (payload) => {
@@ -984,8 +1056,44 @@ function createChatFeature(options) {
       return { isRepo, branch, files, truncated };
     }));
 
-    ipcMain.handle("chat:workspace:diff", wrap(({ sessionId, path: file }) =>
-      fileDiff(listedWorkspace(sessionId, file), file)));
+    ipcMain.handle("chat:workspace:diff", wrap(async ({ sessionId, path: file }) => {
+      const workspace = listedWorkspace(sessionId, file);
+      const diff = await fileDiff(workspace, file);
+      const comments = (store.readMeta(sessionId)?.diffComments || []).filter((comment) =>
+        comment.workspace === workspace && comment.path === diff.path).map(({ workspace: _workspace, ...comment }) => comment);
+      return { ...diff, comments };
+    }));
+
+    ipcMain.handle("chat:workspace:comment", wrap(async ({ sessionId, path: file, scope, token, row, text, removeId }, event) => {
+      requireLocalLinkWindow(event);
+      requireWritableStore();
+      const workspace = listedWorkspace(sessionId, file);
+      const writableMeta = () => {
+        if (listedWorkspace(sessionId, file) !== workspace) throw new Error("작업 폴더가 변경되었습니다.");
+        const meta = store.readMeta(sessionId);
+        if (!meta || meta.readOnly) throw new Error("읽기 전용 세션입니다.");
+        return meta;
+      };
+      if (typeof removeId === "string" && removeId.length === 36) {
+        const comments = writableMeta().diffComments || [];
+        store.updateMeta(sessionId, { diffComments: comments.filter((comment) =>
+          !(comment.id === removeId && comment.path === file && comment.workspace === workspace)) });
+        return { removed: true };
+      }
+      const content = typeof text === "string" ? text.trim() : "";
+      if (!content || content.length > 2000 || !["working", "staged"].includes(scope) ||
+          !Number.isSafeInteger(row) || row < 0 || row >= 2500) throw new Error("코멘트 또는 줄 번호가 올바르지 않습니다.");
+      const diff = await fileDiff(workspace, file);
+      if (!token || diff.commentTokens[scope] !== token) return { stale: true };
+      const lines = (diff.kind === scope ? diff.diff : diff.stagedDiff || "").split("\n", row + 1);
+      const anchor = parseDiffLines(lines)[row];
+      if (!anchor) throw new Error("코멘트를 달 수 있는 줄을 선택해 주세요.");
+      const comments = writableMeta().diffComments || [];
+      if (comments.length >= 200) throw new Error("스레드당 코멘트는 200개까지 저장할 수 있습니다.");
+      const comment = { id: randomUUID(), path: diff.path, scope, token, row, ...anchor, line: lines[row].slice(0, 300), text: content };
+      store.updateMeta(sessionId, { diffComments: [...comments, { ...comment, workspace }] });
+      return { comment };
+    }));
 
     ipcMain.handle("chat:workspace:hunk", wrap(async ({ sessionId, path: file, token, hunk, action }, event) => {
       requireLocalLinkWindow(event);
