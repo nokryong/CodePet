@@ -480,11 +480,16 @@ function doctorStatus(diagnostic) {
   if (diagnostic.provider === "local" && diagnostic.installed === true) {
     return { tone: "warning", label: "접속 미확인", detail: diagnostic.message };
   }
+  if (diagnostic.generalProbe?.status === "failed") {
+    return { tone: "error", label: "일반 셸 시작 실패", detail: diagnostic.generalProbe.message };
+  }
   if (diagnostic.shellProbe?.status === "failed") {
-    return { tone: "error", label: "셸 실행 실패", detail: diagnostic.shellProbe.message };
+    return diagnostic.shellProbe.separate
+      ? { tone: "warning", label: "별도 샌드박스 실패", detail: diagnostic.shellProbe.message }
+      : { tone: "error", label: "셸 실행 실패", detail: diagnostic.shellProbe.message };
   }
   if (diagnostic.shellProbe?.status === "ready" && diagnostic.loggedIn === true && !diagnostic.errorCode) {
-    return { tone: "ready", label: "셸 실행 확인됨", detail: diagnostic.shellProbe.message };
+    return { tone: "ready", label: diagnostic.shellProbe.separate ? "별도 샌드박스 확인됨" : "셸 실행 확인됨", detail: diagnostic.shellProbe.message };
   }
   if (diagnostic.errorCode === "model-catalog-unavailable") {
     return { tone: "error", label: "모델 조회 실패", detail: diagnostic.message };
@@ -542,6 +547,11 @@ function renderDoctor() {
       scope.textContent = diagnostic.shellProbe.message === status.detail ? permission : `${permission} · ${diagnostic.shellProbe.message}`;
       body.append(scope);
     }
+    if (diagnostic.generalProbe) {
+      const general = document.createElement("p");
+      general.textContent = `일반 셸 · ${diagnostic.generalProbe.message}`;
+      body.append(general);
+    }
 
     const actions = document.createElement("div");
     actions.className = "doctor-item-actions";
@@ -567,18 +577,21 @@ function renderDoctor() {
       });
       actions.append(login);
     }
-    if (diagnostic.shellProbe?.supported) {
+    for (const check of ["general", "sandbox"]) {
+      const field = check === "general" ? "generalProbe" : "shellProbe";
+      if (!diagnostic[field]?.supported) continue;
       const probe = document.createElement("button");
       probe.className = "button button-small";
       probe.type = "button";
-      probe.textContent = "셸 실행 확인";
+      probe.textContent = check === "general" ? "일반 셸 확인"
+        : diagnostic.shellProbe.separate ? "샌드박스 확인" : "셸 실행 확인";
       probe.addEventListener("click", async () => {
         const sessionId = activeSessionId;
         probe.disabled = true;
         probe.textContent = "확인 중…";
-        const result = await call(window.chatApi.diagnosticProbe(sessionId, diagnostic.agentId));
+        const result = await call(window.chatApi.diagnosticProbe(sessionId, diagnostic.agentId, check));
         if (sessionId !== activeSessionId || !diagnostics.includes(diagnostic)) return;
-        if (result?.shellProbe) diagnostic.shellProbe = { ...diagnostic.shellProbe, ...result.shellProbe };
+        if (result?.[field]) diagnostic[field] = { ...diagnostic[field], ...result[field] };
         renderDoctor();
       });
       actions.append(probe);

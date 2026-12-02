@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { accountDiagnostic, probeAccountShell } = require("../src/chat/chat-account-diagnostics");
+const { accountDiagnostic, probeAccountShell, probeAccountGeneralShell } = require("../src/chat/chat-account-diagnostics");
 
 const record = { id: "codex-2", providerId: "codex", name: "Codex 2", accountLabel: "Second login",
   status: "cli", authStatus: "authenticated", catalogStatus: "ready", commandPath: "codex" };
@@ -16,7 +16,11 @@ test("account diagnostics identify each login and describe unsupported checks ac
   assert.equal(row.permissionMode, "workspace-write");
   assert.equal(row.shellProbe.supported, true);
   assert.equal(accountDiagnostic(record, {}, "chat", "linux").shellProbe.supported, false);
-  assert.equal(accountDiagnostic(record, { autoApprove: true }, "workspace-write", "win32").shellProbe.supported, false);
+  const approved = accountDiagnostic(record, { autoApprove: true }, "workspace-write", "win32");
+  assert.equal(approved.shellProbe.supported, true);
+  assert.equal(approved.shellProbe.separate, true);
+  assert.equal(approved.generalProbe.supported, true);
+  assert.match(approved.shellProbe.message, /별도로/);
   assert.equal(accountDiagnostic({ ...record, providerId: "claude" }, {}, "chat", "win32").shellProbe.supported, false);
   assert.equal(accountDiagnostic({ ...record, providerId: "local" }, {}, "chat", "win32").loggedIn, null);
   const staleAccount = accountDiagnostic({ ...record, catalogStatus: "unavailable", reason: "Saved login lookup failed" }, {}, "chat", "win32");
@@ -46,6 +50,30 @@ test("shell checks use the account's existing runtime and selected permission wi
   const failed = await probeAccountShell(input);
   assert.equal(failed.status, "failed");
   assert.doesNotMatch(failed.message, /isolated|selected-home|sk-test-private/);
+  const separateFailed = await probeAccountShell({ ...input, separate: true });
+  assert.match(separateFailed.message, /자동 승인 작업의 실패를 뜻하지 않아요/);
+});
+
+test("approved-mode general shell probe runs only a fixed echo in the selected account environment", async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-general-shell-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const input = { runtime: { homeFor: () => home }, sourceHome: "selected", identity: "account-b",
+    cwd: "selected-workspace", env: { ACCOUNT: "B", CODEX_HOME: "source" } };
+  const calls = [];
+  const run = args => { calls.push(args); return { promise: Promise.resolve({ ok: true, text: "CODEPET_SHELL_READY\r\n" }) }; };
+  assert.equal((await probeAccountGeneralShell(input, run)).status, "ready");
+  assert.deepEqual(calls[0].argv, ["/d", "/c", "echo", "CODEPET_SHELL_READY"]);
+  assert.match(calls[0].commandPath, /[\\/]System32[\\/]cmd\.exe$/);
+  assert.equal(calls[0].cwd, "selected-workspace");
+  assert.equal(calls[0].env.CODEX_HOME, home);
+  assert.equal(calls[0].env.ACCOUNT, "B");
+  assert.equal(input.env.CODEX_HOME, "source");
+  assert.equal(calls[0].needsShell, false);
+  assert.equal(calls[0].timeoutMs, 15000);
+  const failed = await probeAccountGeneralShell(input, () => ({ promise: Promise.resolve({ ok: false }) }));
+  assert.equal(failed.status, "failed");
+  assert.match(failed.message, /일반 Windows 셸/);
+  assert.deepEqual(fs.readdirSync(home), []);
 });
 
 test("IPC probes bind saved and default accounts to their own runtime and reject other participants", async t => {
@@ -96,5 +124,7 @@ test("IPC probes bind saved and default accounts to their own runtime and reject
   assert.equal(calls[3].verify[0], defaultHome);
   const forbidden = await invoke("chat:diagnostics:probe", { sessionId, agentId: "codex-99" });
   assert.equal(forbidden.ok, false);
+  assert.equal((await invoke("chat:diagnostics:probe", { sessionId, agentId: "codex", check: "general" })).ok, false);
+  assert.equal((await invoke("chat:diagnostics:probe", { sessionId, agentId: "codex", check: "user-command" })).ok, false);
   assert.equal(calls.length, 4);
 });
