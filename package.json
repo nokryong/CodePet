@@ -27,6 +27,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
+    "postinstall": "node src/prepare-native-terminal.js",
     "test": "node --test",
     "dist": "node scripts/build.js"
   },

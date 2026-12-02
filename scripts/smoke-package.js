@@ -26,7 +26,11 @@ async function smokePackage(file, args = []) {
         reject(new Error(`Package smoke timed out: ${diagnostic}`));
       },60000);
       child.once('error',error=>{clearTimeout(timer);reject(error);});
-      child.once('close',code=>{clearTimeout(timer);code===0?resolve():reject(new Error(`Package exited ${code}`));});
+      child.once('close', (code, signal) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`Package exited ${code ?? signal}: ${diagnostic.trim()}`));
+      });
     });
     const result=JSON.parse(fs.readFileSync(output,'utf8'));
     if (!result.ready || !result.ipc || !result.terminal || result.version!==require('../package.json').version) {
