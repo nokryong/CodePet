@@ -328,6 +328,23 @@ test("direct row drag reorders items without breaking short clicks or button int
   assert.deepEqual(ui.calls, [{ type: "threads", id: "s1", targetId: "s2", before: false }]);
 });
 
+test("a row starts dragging only after clear vertical movement", () => {
+  const ui = createFixture();
+  const row = ui.sessionListEl.querySelector(".session-item");
+  const name = row.querySelector(".session-name");
+  row.dispatch("pointerdown", { button:0, pointerId:1, clientX:32, clientY:15, target:name });
+
+  ui.win.dispatch("pointermove", { pointerId:1, buttons:1, clientX:35, clientY:26 });
+  assert.equal(ui.body.querySelector(".sidebar-drag-preview"), null);
+  ui.win.dispatch("pointermove", { pointerId:1, buttons:1, clientX:50, clientY:28 });
+  assert.equal(ui.body.querySelector(".sidebar-drag-preview"), null);
+
+  ui.win.dispatch("pointermove", { pointerId:1, buttons:1, clientX:35, clientY:27 });
+  assert.ok(ui.body.querySelector(".sidebar-drag-preview"));
+  ui.win.dispatch("keydown", { key:"Escape" });
+  assert.equal(ui.calls.length, 0);
+});
+
 test("project headers reorder by dragging the row while ignoring toggle and action buttons", async () => {
   const ui = createFixture();
   const [firstHead, secondHead] = ui.sessionListEl.querySelectorAll(".project-head");

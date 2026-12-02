@@ -1001,8 +1001,10 @@ function bindSidebarReorder(row, target, type, group, id) {
       if (sidebarDrag.pointerId !== move.pointerId) return;
       if (!(move.buttons & 1)) return finishSidebarDrag();
       const drag = sidebarDrag;
-      if (!drag.active && Math.abs(move.clientY - drag.startY) < 7) return;
       if (!drag.active) {
+        const vertical = Math.abs(move.clientY - drag.startY);
+        const horizontal = Math.abs(move.clientX - drag.startX);
+        if (vertical < 12 || vertical < horizontal) return;
         if (!startSidebarPreview(drag)) return finishSidebarDrag();
         drag.active = true;
         suppressSidebarDragClick();
