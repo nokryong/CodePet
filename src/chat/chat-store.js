@@ -3,6 +3,7 @@ const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const path = require("node:path");
 const { readMessagePage, repairAppendBoundary } = require("./chat-history");
+const { normalizeLayout, updateLayout } = require("../chat-sidebar-layout");
 
 // .code-pet 저장소 스키마 버전. 더 새로운 버전이 만든 데이터를 만나면
 // 데이터를 깨뜨리지 않도록 읽기 전용으로 동작합니다.
@@ -214,6 +215,19 @@ class ChatStore {
 
   getConfig() {
     return this.config;
+  }
+
+  getSidebarLayout() {
+    return normalizeLayout(this.config.sidebarLayout);
+  }
+
+  updateSidebarLayout(action) {
+    if (this.readOnly) throw new Error("읽기 전용 저장소입니다.");
+    const sidebarLayout = updateLayout(this.config.sidebarLayout, action, this.listSessions(), this.listProjects());
+    const config = { ...this.config, sidebarLayout };
+    writeJsonAtomic(this.configPath(), config);
+    this.config = config;
+    return sidebarLayout;
   }
 
   patchConfig(patch) {

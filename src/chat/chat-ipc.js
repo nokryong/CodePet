@@ -357,6 +357,7 @@ function createChatFeature(options) {
     return {
       sessions: list,
       projects: store?.listProjects() || [],
+      sidebarLayout: store?.getSidebarLayout(),
       activeSessionId: getActiveSessionId(),
       readOnly: Boolean(store?.readOnly || storeError),
     };
@@ -1529,6 +1530,11 @@ function createChatFeature(options) {
       }
       store.deleteProject(projectId);
       return sessionsPayload();
+    }));
+
+    ipcMain.handle("chat:sidebar:update", wrap((action) => {
+      requireWritableStore();
+      return { sidebarLayout: store.updateSidebarLayout(action) };
     }));
 
     ipcMain.handle(

@@ -32,6 +32,53 @@ function makeStore(options = {}) {
   return store;
 }
 
+test("sidebar pins and each list order survive restart without changing session data", () => {
+  let time = 1000;
+  const store = makeStore({ now: () => ++time });
+  const first = store.createProject(path.join(store.root, "project-a"));
+  const second = store.createProject(path.join(store.root, "project-b"));
+  const a = store.createSession({ title: "a", projectId: first.id });
+  const b = store.createSession({ title: "b", projectId: first.id });
+  const c = store.createSession({ title: "c", projectId: second.id });
+  const d = store.createSession({ title: "d" });
+  const e = store.createSession({ title: "e" });
+  const worktree = { path: path.join(store.root, "worktree-a"), branch: "codex/a" };
+  store.updateMeta(a.id, { worktree });
+  const original = fs.readFileSync(store.metaPath(a.id));
+  const move = (type, id, targetId, before = true) => store.updateSidebarLayout({ type, id, targetId, before });
+  const pin = (id, pinned) => store.updateSidebarLayout({ type: "pin", id, pinned });
+
+  assert.deepEqual(store.getSidebarLayout(), { pinned: [], projects: [], threads: {} });
+  move("projects", second.id, first.id);
+  move("threads", a.id, b.id);
+  move("threads", d.id, e.id);
+  pin(a.id, true);
+  pin(c.id, true);
+  move("pinned", c.id, a.id);
+  const expected = { pinned: [c.id, a.id], projects: [second.id, first.id],
+    threads: { [first.id]: [a.id, b.id], standalone: [d.id, e.id] } };
+  assert.deepEqual(store.getSidebarLayout(), expected);
+  assert.throws(() => move("threads", b.id, d.id), /같은 목록/);
+  assert.throws(() => move("threads", a.id, b.id), /같은 목록/);
+  assert.throws(() => move("pinned", d.id, a.id), /같은 목록/);
+  assert.throws(() => pin("deleted-thread", true), /대화를 찾지/);
+  assert.deepEqual(store.getSidebarLayout(), expected);
+  assert.deepEqual(fs.readFileSync(store.metaPath(a.id)), original);
+  assert.deepEqual(store.listProjects().map(({ id }) => id), [first.id, second.id]);
+  assert.equal(store.readMeta(a.id).projectId, first.id);
+  assert.deepEqual(store.readMeta(a.id).worktree, worktree);
+  store.close();
+
+  const reopened = makeStore({ root: store.root });
+  try {
+    assert.deepEqual(reopened.getSidebarLayout(), expected);
+    reopened.updateSidebarLayout({ type: "pin", id: a.id, pinned: false });
+    assert.deepEqual(reopened.getSidebarLayout().pinned, [c.id]);
+    assert.deepEqual(reopened.getSidebarLayout().threads[first.id], [a.id, b.id]);
+    assert.equal(reopened.readMeta(a.id).projectId, first.id);
+  } finally { reopened.close(); }
+});
+
 test("append repairs final boundaries without losing valid prefix messages", () => {
   const first = JSON.stringify({ kind: "message", message: { id: "first", text: "Korean" } });
   for (const tail of [Buffer.from(""), Buffer.from(first + "\n"), Buffer.from(first + "\r\n"),
