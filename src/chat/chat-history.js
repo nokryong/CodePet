@@ -72,19 +72,24 @@ function readMessagePage(file, {
 
 // Read only messages not yet delivered to this native session. The end ID fixes
 // the broadcast snapshot even if another participant finishes while preparing.
-function readMessageRange(file, { afterId, throughId, agentId }) {
+function readMessageRange(file, { afterId, throughId, agentId, allowEarlierSnapshot = false }) {
   if (!afterId || !throughId) return null;
   if (afterId === throughId) return [];
   const fd = fs.openSync(file, "r");
   try {
     let within = false;
+    let foundNewerAnchor = false;
     const messages = [];
     for (const line of reverseLines(fd, fs.fstatSync(fd).size)) {
       let event;
       try { event = JSON.parse(line.raw.toString("utf8")); } catch { continue; }
       const message = event?.kind === "message" ? event.message : null;
       if (!message) continue;
-      if (message.id === throughId) within = true;
+      if (!within && message.id === afterId) foundNewerAnchor = true;
+      if (message.id === throughId) {
+        if (foundNewerAnchor && allowEarlierSnapshot) return [];
+        within = true;
+      }
       if (!within) continue;
       if (message.id === afterId) return messages.reverse();
       // This participant's own answers already live in the native session.

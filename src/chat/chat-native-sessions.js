@@ -34,6 +34,8 @@ class NativeSessionLink {
     if (migrating) migrate(previous.cliSessionId); // Failure leaves the original cursor intact.
     this.cliSessionId = (previous?.scope === this.scope || migrating) && UUID.test(previous.cliSessionId) ? previous.cliSessionId : null;
     this.lastMessageId = this.cliSessionId ? previous.lastMessageId || null : null;
+    this.deliveredAhead = new Set(this.cliSessionId && Array.isArray(previous.deliveredAhead)
+      ? previous.deliveredAhead.filter(id => typeof id === "string") : []);
     this.write(true);
   }
 
@@ -55,7 +57,8 @@ class NativeSessionLink {
     // A cancelled/deleted run cannot overwrite a newer run's session cursor.
     if (!begin && links[this.agentId]?.token !== this.token) return false;
     links[this.agentId] = { scope: this.scope, token: this.token,
-      cliSessionId: this.cliSessionId, lastMessageId: this.lastMessageId };
+      cliSessionId: this.cliSessionId, lastMessageId: this.lastMessageId,
+      ...(this.deliveredAhead.size ? { deliveredAhead: [...this.deliveredAhead] } : {}) };
     writeJsonAtomic(this.file, links);
     return true;
   }
@@ -70,9 +73,46 @@ class NativeSessionLink {
   }
 
   delivered(messageId) {
-    if (!this.cliSessionId || !messageId) return;
+    if (!this.cliSessionId || !messageId || messageId === this.lastMessageId) return;
     this.lastMessageId = messageId;
     this.write();
+  }
+
+  deliveredSeparately(id) {
+    if (!id || this.deliveredAhead.has(id) || this.lastMessageId === id) return;
+    this.deliveredAhead.add(id);
+    this.write();
+  }
+
+  // A steered message can leapfrog a queued one. Keep the cursor before the
+  // first unread message and remember only the delivered IDs beyond that gap.
+  planDelivery(history, withheld) {
+    const messages = [];
+    const add = [];
+    const remove = [];
+    let cursor = null;
+    let gap = false;
+    for (const message of history) {
+      const { id } = message;
+      const seen = this.deliveredAhead.has(id);
+      if (!seen && withheld?.has(id)) { gap = true; continue; }
+      if (!seen) messages.push(message);
+      if (gap) {
+        if (!seen) add.push(id);
+      } else {
+        cursor = id;
+        if (seen) remove.push(id);
+      }
+    }
+    let confirmed = false;
+    return { messages, confirm: () => {
+      if (confirmed || !this.cliSessionId) return;
+      confirmed = true;
+      for (const id of add) this.deliveredAhead.add(id);
+      for (const id of remove) this.deliveredAhead.delete(id);
+      if (cursor && cursor !== this.lastMessageId) this.delivered(cursor);
+      else if (add.length || remove.length) this.write();
+    } };
   }
 }
 

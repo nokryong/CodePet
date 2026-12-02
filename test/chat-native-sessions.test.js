@@ -93,7 +93,26 @@ test("deleted chats cannot be recreated by late session callbacks; corrupt curso
   assert.throws(() => new NativeSessionLink(store, other, "codex", {}), /읽지 못했습니다/);
 });
 
-async function setup(t, providerId, behavior, { modelDefaults, modelOptions } = {}) {
+test("a native cursor crosses a queued gap only after delivery, including across restart", t => {
+  const store = temporaryStore(t), room = store.createSession({}).id;
+  const link = new NativeSessionLink(store, room, "codex", {});
+  link.observe(randomUUID());
+  link.delivered("anchor");
+  link.deliveredSeparately("steered");
+  const history = ["queued", "steered", "peer-reply"].map(id => ({ id }));
+  const partial = link.planDelivery(history, new Set(["queued", "steered"]));
+  assert.deepEqual(partial.messages.map(m => m.id), ["peer-reply"]);
+  partial.confirm();
+  const resumed = new NativeSessionLink(store, room, "codex", {});
+  assert.equal(resumed.lastMessageId, "anchor");
+  const remainder = resumed.planDelivery(history, new Set());
+  assert.deepEqual(remainder.messages.map(m => m.id), ["queued"]);
+  remainder.confirm();
+  assert.equal(resumed.lastMessageId, "peer-reply");
+  assert.equal(resumed.deliveredAhead.size, 0);
+});
+
+async function setup(t, providerId, behavior, { modelDefaults, modelOptions, getGeneralSettings } = {}) {
   const store = temporaryStore(t), calls = [];
   const record = { id: providerId, name: providerId, status: "cli", aliases: [providerId], commandPath: "fixture",
     catalogStatus: "ready", modelOptions: modelOptions || [{ id: "fixture" }], permissions: { chat: { supported: true } } };
@@ -109,6 +128,7 @@ async function setup(t, providerId, behavior, { modelDefaults, modelOptions } = 
         : { type: "system", subtype: "init", session_id: id };
     input.parseLine(JSON.stringify(init));
     const result = behavior?.({ input, resumedId, calls, id }) || { ok: true, text: "fixture-own-answer" };
+    if (result.promise) return result;
     return { promise: Promise.resolve(result), cancel() {} };
   });
   const modulePath = require.resolve("../src/chat/chat-ipc");
@@ -116,7 +136,7 @@ async function setup(t, providerId, behavior, { modelDefaults, modelOptions } = 
   t.after(() => { delete require.cache[modulePath]; });
   const { createChatFeature } = require(modulePath);
   const handlers = new Map();
-  const options = { getModelDefaults: () => modelDefaults, store, storeRoot: store.root, platform: "linux", env: { CODEX_HOME: path.join(store.root, "source-codex") }, electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: class {}, shell: {} } };
+  const options = { getGeneralSettings, getModelDefaults: () => modelDefaults, store, storeRoot: store.root, platform: "linux", env: { CODEX_HOME: path.join(store.root, "source-codex") }, electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: class {}, shell: {} } };
   let feature;
   const restart = () => { feature?.shutdown(); feature = createChatFeature(options); feature.registerIpcHandlers(); };
   restart();
@@ -137,6 +157,72 @@ async function setup(t, providerId, behavior, { modelDefaults, modelOptions } = 
   };
   return { store, calls, invoke, send, restart, sessionId, record, refreshCatalog: () => feature.loadModelCatalog(true) };
 }
+
+test("send-now steers one quoted message and resumed CLI turns consume the remaining queue exactly once", async t => {
+  const corrections = [];
+  let start, finish;
+  const started = new Promise(resolve => { start = resolve; });
+  const { store, calls, invoke, send, restart, sessionId } = await setup(t, "codex", ({ calls }) => {
+    if (calls.length > 1) return;
+    start();
+    return {
+      promise: new Promise(resolve => { finish = resolve; }), cancel() {},
+      steer(text) { corrections.push(text); return true; },
+    };
+  });
+  const post = (text, extra) => invoke("chat:send", { sessionId, text, ...extra });
+  await post("@codex original-secret");
+  await started;
+  await post("@codex first-queued-secret");
+  await post("@codex correction-secret", { replyTo: { messageId: "prior", authorType: "agent", author: "codex", excerpt: "quoted words" } });
+  await post("@codex last-queued-secret");
+  const messages = store.readMessages(sessionId);
+  const id = messages.find(m => m.text.includes("correction-secret")).id;
+  const receipt = await invoke("chat:turn:send-now", { sessionId, messageId: id });
+  assert.deepEqual(receipt.delivered, ["codex"]);
+  assert.equal(corrections.length, 1);
+  assert.match(corrections[0], /quoted words.*correction-secret/);
+  assert.deepEqual((await invoke("chat:turn:send-now", { sessionId, messageId: id })).delivered, []);
+  finish({ ok: true, text: "incorporated" });
+  for (let i = 0; i < 200 && (calls.length < 3 || (await invoke("chat:state")).session.turnState.current); i++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(calls.length, 3);
+  assert.match(calls[1].prompt, /first-queued-secret/);
+  assert.doesNotMatch(calls[1].prompt, /last-queued-secret|correction-secret/);
+  assert.match(calls[2].prompt, /last-queued-secret/);
+  assert.doesNotMatch(calls[2].prompt, /first-queued-secret|correction-secret/);
+  restart();
+  await send("after-restart");
+  assert.doesNotMatch(calls.at(-1).prompt, /first-queued-secret|last-queued-secret|correction-secret/);
+});
+
+test("an unconfirmed automatic steer is reported and does not replay through native history", async t => {
+  let start, finish;
+  const started = new Promise(resolve => { start = resolve; });
+  const { store, calls, invoke, send, sessionId } = await setup(t, "claude", ({ calls }) => {
+    if (calls.length !== 1) return;
+    start();
+    return {
+      promise: new Promise(resolve => { finish = resolve; }), cancel() {},
+      async steer() { throw Object.assign(new Error("ack disconnected"), { code: "STEER_DELIVERY_UNKNOWN" }); },
+    };
+  }, { getGeneralSettings: () => ({ busyMessageMode: { claude: "steer" } }) });
+  await invoke("chat:send", { sessionId, text: "@claude begin" });
+  await started;
+  await invoke("chat:send", { sessionId, text: "@claude ambiguous-secret" });
+  for (let i = 0; i < 200 && !store.readMessages(sessionId).some(m => m.authorType === "system"); i++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.ok(store.readMessages(sessionId).some(m => m.authorType === "system" && /전달 확인/.test(m.text)));
+  finish({ ok: true, text: "original done" });
+  for (let i = 0; i < 200 && (await invoke("chat:state")).session.turnState.current; i++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  await send("new-request");
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(calls[1].prompt, /ambiguous-secret/);
+});
 
 const defaultModelOptions = [{ id: "model-a", efforts: ["high"] }, { id: "model-b", efforts: ["low"] }];
 const defaultModelFixture = { modelDefaults: { codex: { model: "model-a", effort: "high" } }, modelOptions: defaultModelOptions };

@@ -3464,6 +3464,7 @@ function registerIpcHandlers() {
       "autoUpdate",
       "notifyOnComplete",
       "sendKey",
+      "busyMessageMode",
       "defaultPermissionMode",
       "defaultWorkspaceMode",
     ];

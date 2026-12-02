@@ -25,6 +25,7 @@ const INVOKE = Object.freeze({
   STOP: "chat:stop",
   TURN_INTERJECT: "chat:turn:interject",
   TURN_CANCEL: "chat:turn:cancel",
+  TURN_SEND_NOW: "chat:turn:send-now",
   DISCUSSION_START: "chat:discussion:start",
   APPROVAL_RESPOND: "chat:approval:respond",
   WORKSPACE_CHOOSE: "chat:workspace:choose",
@@ -86,6 +87,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   turnInterject: (sessionId) => ipcRenderer.invoke(INVOKE.TURN_INTERJECT, { sessionId }),
   turnCancel: (sessionId, turnId) =>
     ipcRenderer.invoke(INVOKE.TURN_CANCEL, { sessionId, turnId }),
+  turnSendNow: (sessionId, messageId) =>
+    ipcRenderer.invoke(INVOKE.TURN_SEND_NOW, { sessionId, messageId }),
   discussionStart: (sessionId, agentIds) =>
     ipcRenderer.invoke(INVOKE.DISCUSSION_START, { sessionId, agentIds }),
   approvalRespond: (sessionId, approvalId, decision) =>
