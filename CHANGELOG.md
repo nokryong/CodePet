@@ -1,17 +1,5 @@
 # Release notes / 릴리즈 노트
 
-## 1.3.8 — 2026-12-02
-
-### 한국어
-
-- Windows 재시작 뒤 프로세스 번호가 재사용돼도 이전 채팅 저장소 잠금을 복구합니다. 기존 대화와 참가자를 다시 불러오고 새 채팅을 만들 수 있습니다.
-- 채팅 저장소를 열 수 없을 때 원인을 계속 표시합니다. 다른 CodePet이 저장소 사용을 끝내면 채팅 창의 **다시 열기**로 연결할 수 있습니다.
-
-### English
-
-- Recover stale chat storage locks on Windows even when a process ID was reused after restart. Saved conversations, participants, and new chats become available again.
-- Chat shows a persistent explanation when storage is unavailable. Use **Reopen** to retry after the other CodePet instance releases the store.
-
 ## 1.3.7 — 2026-12-01
 
 ### 한국어
