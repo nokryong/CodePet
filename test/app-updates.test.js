@@ -126,6 +126,26 @@ test("update check IPC accepts only an explicit boolean refresh and returns cool
   assert.equal(cached.downloadUrl, undefined);
 });
 
+test("disabling automatic update checks leaves explicit checks available", async () => {
+  const handlers = new Map();
+  let calls = 0;
+  let enabled = false;
+  const checker = new AppUpdateChecker({ currentVersion: "1.0.12", fetchImpl: async () => {
+    calls++;
+    return response(release());
+  } });
+  registerUpdateIpc({ checker, autoUpdateEnabled: () => enabled,
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, shell: {} });
+  const check = handlers.get("settings:check-update");
+  assert.equal((await check()).status, "manual-only");
+  assert.equal(calls, 0);
+  assert.equal((await check({}, { force: true })).status, "available");
+  assert.equal(calls, 1);
+  enabled = true;
+  assert.equal((await check()).status, "available");
+  assert.equal(calls, 1);
+});
+
 test("download IPC opens the verified release asset, ignoring renderer-supplied URLs", async () => {
   const handlers = new Map(), opened = [];
   const checker = new AppUpdateChecker({ currentVersion: "1.0.12", platform: "win32", arch: "x64", fetchImpl: async () => response(release()) });

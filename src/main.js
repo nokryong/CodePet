@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor, clipboard } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor, clipboard } = require("electron");
 const { spawn, spawnSync, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -466,6 +466,7 @@ const chatFeature = createChatFeature({
   onWindowReady: () => sendAppearanceToWindows(),
   getAppearance: () => getAppearancePayload(),
   getChatAppearance: getChatAppearancePayload,
+  getGeneralSettings: readGeneralSettings,
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
   getModelDefaults: () => readSettings().chatModelDefaults,
   getAutoDelegate: () => normalizeAutoDelegate(readSettings().chatAutoDelegate),
@@ -485,6 +486,14 @@ const chatFeature = createChatFeature({
     else resumeAutoMovement("chat");
   },
   onChatNotification: (notification) => showChatNotificationBubble(notification),
+  onWindowClose: (event, win) => {
+    if (isQuitting) return;
+    const { closeToTray } = readGeneralSettings();
+    if (nativePetUi && closeToTray) return;
+    event.preventDefault();
+    if (closeToTray) win.hide();
+    else app.quit();
+  },
   grokDockerRuntime,
 });
 let movementTimer = null;
@@ -2703,6 +2712,14 @@ function removeCodexActivityBubble(threadId) {
 
 // 채팅 실행기는 watcher를 우회하므로, 수명주기 알림을 같은 다중 작업 상태에 합칩니다.
 // cancelled는 typing 종료 신호이므로, 작업 상태만 정리하고 별도 취소 말풍선은 만들지 않습니다.
+function suppressSuccessNotification() {
+  if (readGeneralSettings().notifyOnComplete) return false;
+  if (bubbleHideTimer === null && (pendingBubbleData?.activitySource === "active" || currentActivityBubbleData?.activitySource === "active")) {
+    restoreActiveActivityBubble();
+  }
+  return true;
+}
+
 function showChatNotificationBubble(notification) {
   const bubble = buildChatNotificationBubble({ ...notification, text: truncateForBubble(notification?.text) });
   if (!bubble) return;
@@ -2727,6 +2744,7 @@ function showChatNotificationBubble(notification) {
   }
 
   activeActivityBubbles.remove(activityId);
+  if (notification.kind === "completed" && suppressSuccessNotification()) return;
   if (notification.kind === "failed") playReaction("failed");
   else if (notification.kind === "completed") playReaction("jumping");
 
@@ -2785,6 +2803,7 @@ function registerCodexWatcher() {
   codexWatcher.on("task-finished", (result) => {
     removeCodexActivityBubble(result?.threadId);
     const failed = didTaskFail(result);
+    if (!failed && suppressSuccessNotification()) return;
     playReaction(failed ? "failed" : "jumping");
 
     const primaryAction = result?.threadId
@@ -3104,6 +3123,7 @@ function registerExternalWatcher(watcher, providerLabel) {
   watcher.on("task-finished", (result) => {
     activeActivityBubbles.remove(result.threadId);
     const failed = didTaskFail(result);
+    if (!failed && suppressSuccessNotification()) return;
     playReaction(failed ? "failed" : "jumping");
     const visible = showWatcherActivityBubble({
       kind: "activity",
@@ -3340,6 +3360,28 @@ function createWindow() {
 }
 
 // preload가 노출한 API 호출을 main process에서 처리합니다.
+const appUpdateChecker = new AppUpdateChecker({ currentVersion: app.getVersion() });
+let announcedUpdateVersion;
+let updateNotice;
+
+function readGeneralSettings() {
+  return normalizeGeneralSettings(readSettings());
+}
+
+function checkForAutomaticUpdate() {
+  if (isQuitting || process.env.CODEPET_PACKAGE_SMOKE_OUTPUT || !readGeneralSettings().autoUpdate) return;
+  void appUpdateChecker.check().then((result) => {
+    if (result.status !== "available" || result.latestVersion === announcedUpdateVersion || isQuitting
+      || !readGeneralSettings().autoUpdate || !Notification.isSupported()) return;
+    announcedUpdateVersion = result.latestVersion;
+    const notice = new Notification({ title: "CodePet 업데이트", body: `새 버전 ${result.latestVersion}을 사용할 수 있습니다.` });
+    updateNotice = notice;
+    notice.once("click", () => openSettingsWindow());
+    notice.once("close", () => { if (updateNotice === notice) updateNotice = null; });
+    notice.show();
+  }).catch(() => {});
+}
+
 function registerIpcHandlers() {
   ipcMain.handle(IPC_CHANNELS.GET_APP_CONFIG, getRendererConfig);
   ipcMain.on(IPC_CHANNELS.REQUEST_REACTION, (_event, stateName) => {
@@ -3445,7 +3487,7 @@ function registerIpcHandlers() {
   updater.on("progress", (state) => {
     chatFeature.getWindow()?.webContents.send("settings:update-progress", state);
   });
-  registerUpdateIpc({ ipcMain, shell, checker: new AppUpdateChecker({ currentVersion: app.getVersion() }), updater });
+  registerUpdateIpc({ ipcMain, shell, checker: appUpdateChecker, updater, autoUpdateEnabled: () => readGeneralSettings().autoUpdate });
   ipcMain.handle("settings:get", async () => ({
     ok: true,
     data: await getSettingsData(),
@@ -3568,6 +3610,7 @@ function registerIpcHandlers() {
     }
 
     if (!writeSettings(patch)) return { ok: false, error: "설정 파일을 저장하지 못했습니다." };
+    if (patch.autoUpdate === true) checkForAutomaticUpdate();
     if (patch.chatAgentDefaults || patch.chatModelDefaults) chatFeature.refreshAgents();
     if (patch.workMode === true) hidePetWindowToTray();
     else if (patch.workMode === false && previousSettings.workMode && previousSettings.workModeRestorePet !== false) {
@@ -3639,6 +3682,8 @@ if (!relaunchingForX11) app.whenReady().then(() => {
   }
   restoreMovementPreferences();
   registerIpcHandlers();
+  app.on("browser-window-focus", checkForAutomaticUpdate);
+  checkForAutomaticUpdate();
   if (!nativePetUi) {
     registerCodexWatcher();
     registerExternalWatcher(antigravityWatcher, "AGY");
@@ -3746,7 +3791,7 @@ function getAppearancePayload() {
 function getChatAppearancePayload(appearance = getAppearancePayload()) {
   const keys = readSettings().chatPetKeys;
   const sprites = keys && Object.keys(keys).length ? chatPetSprites(keys, listAvailablePets()) : {};
-  return { ...appearance, chatPetSprites: sprites };
+  return { ...appearance, chatPetSprites: sprites, sendKey: readGeneralSettings().sendKey };
 }
 
 function sendAppearanceToWindows() {

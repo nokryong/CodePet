@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { ChatStore, STORE_SCHEMA_VERSION } = require("../src/chat/chat-store");
 const capabilities = require("../src/providers/provider-capabilities");
 
@@ -17,14 +18,14 @@ function fixture(t) {
   return { workspace, storeRoot };
 }
 
-function projectIpc(t, storeRoot, dialog) {
+function projectIpc(t, storeRoot, dialog, getGeneralSettings) {
   t.mock.method(capabilities, "createCapabilityService", () => ({
     defs: [], getRecord: () => null, discover: async () => [],
   }));
   const ipcModule = require.resolve("../src/chat/chat-ipc");
   const { createChatFeature } = require(ipcModule);
   const handlers = new Map();
-  const feature = createChatFeature({ storeRoot, electron: {
+  const feature = createChatFeature({ storeRoot, getGeneralSettings, electron: {
     ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} },
     dialog, BrowserWindow: class {}, shell: {},
   } });
@@ -35,6 +36,33 @@ function projectIpc(t, storeRoot, dialog) {
   feature.registerIpcHandlers();
   return (channel, data) => handlers.get(`chat:${channel}`)({}, data);
 }
+
+test("new threads use live permission and Worktree defaults when a Git project is selected", async (t) => {
+  const { workspace, storeRoot } = fixture(t);
+  const git = (...args) => execFileSync("git", args, { cwd: workspace, stdio: "pipe" });
+  git("init", "-q");
+  const settings = { defaultPermissionMode: "workspace-write", defaultWorkspaceMode: "worktree" };
+  const invoke = projectIpc(t, storeRoot, { async showOpenDialog() { return { filePaths: [workspace] }; } }, () => settings);
+  const { project } = await invoke("projects:create");
+  const unborn = await invoke("sessions:create", { projectId: project.id });
+  assert.match(unborn.worktreeNotice, /첫 커밋/);
+  assert.equal(unborn.session.meta.permissionMode, "chat");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Initial");
+
+  const blank = await invoke("sessions:create");
+  assert.equal(blank.session.meta.permissionMode, "chat");
+  const assigned = await invoke("sessions:set-project", { sessionId: blank.activeSessionId, projectId: project.id });
+  assert.equal(assigned.meta.permissionMode, "workspace-write");
+  assert.equal(path.basename(assigned.meta.workspace), blank.activeSessionId);
+  assert.ok(fs.existsSync(path.join(assigned.meta.workspace, ".git")));
+
+  settings.defaultPermissionMode = "workspace-read";
+  const nested = await invoke("sessions:create", { inheritProject: true });
+  assert.equal(nested.session.meta.permissionMode, "workspace-read");
+  assert.notEqual(nested.session.meta.worktree.branch, assigned.meta.worktree.branch);
+  const older = await invoke("sessions:select", { sessionId: blank.activeSessionId });
+  assert.equal(older.session.meta.permissionMode, "workspace-write");
+});
 
 test("legacy workspaces migrate once by normalized path and survive index rebuild", (t) => {
   const { workspace, storeRoot } = fixture(t);

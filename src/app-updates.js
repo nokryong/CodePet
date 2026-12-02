@@ -94,9 +94,12 @@ class AppUpdateChecker {
   }
 }
 
-function registerUpdateIpc({ ipcMain, shell, checker, updater }) {
+function registerUpdateIpc({ ipcMain, shell, checker, updater, autoUpdateEnabled = () => true }) {
   ipcMain.handle("settings:check-update", async (_event, input) => {
-    const { currentVersion, latestVersion, status, retryAfterMs } = await checker.check({ force: input?.force === true });
+    const force = input?.force === true;
+    const { currentVersion, latestVersion, status, retryAfterMs } = force || autoUpdateEnabled()
+      ? await checker.check({ force })
+      : { currentVersion: checker.currentVersion, status: "manual-only" };
     return { currentVersion, latestVersion, status, ...(retryAfterMs ? { retryAfterMs } : {}),
       automatic: Boolean(updater?.supported), update: updater?.state };
   });
