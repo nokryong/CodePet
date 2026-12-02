@@ -1252,20 +1252,18 @@ async function selectSideTab(tab, focusTerminal = false) {
   if (!panel.childElementCount) {
     if (tab === "files") mountWorkspaceFiles(panel, sessionId);
     if (tab === "terminal") {
-      const loaded = await workspaceTerminal.load().then(() => true, () => false);
-      if (request !== sideTabRequest) return;
       const fallback = () => {
         terminalView = { update: mountWorkspaceCommand(panel, sessionId) };
       };
-      if (loaded) {
-        terminalView = workspaceTerminal.mount(panel, sessionId, fallback, currentAppearance);
-        void terminalView.start();
-      } else fallback();
+      terminalView = workspaceTerminal.mount(panel, sessionId, fallback, currentAppearance);
     }
     if (tab === "browser") browserView = mountWorkspaceBrowser(panel, sessionId);
   }
   if (tab === "browser") browserView?.resize();
-  if (tab === "terminal" && focusTerminal) terminalView?.focus?.();
+  if (tab === "terminal") {
+    if (focusTerminal) terminalView?.focus?.();
+    void terminalView?.start?.();
+  }
 }
 
 for (const button of sideTabs) {

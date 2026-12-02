@@ -1,31 +1,12 @@
-// The terminal emulator and its stylesheet are only requested when the tab opens.
+// Keep xterm's scripts, render caches and buffers in a disposable document.
 const workspaceTerminal = (() => {
-  let assets;
-
-  function loadAsset(tag, url) {
-    return new Promise((resolve, reject) => {
-      const element = document.createElement(tag);
-      element.onload = resolve;
-      element.onerror = () => {
-        element.remove();
-        reject(new Error(`터미널 리소스를 불러오지 못했습니다. ${url}`));
-      };
-      if (tag === "link") {
-        element.rel = "stylesheet";
-        element.href = url;
-      } else element.src = url;
-      document.head.append(element);
-    });
-  }
-
-  function load() {
-    assets ||= Promise.all([
-      loadAsset("link", "../node_modules/@xterm/xterm/css/xterm.css"),
-      loadAsset("script", "../node_modules/@xterm/xterm/lib/xterm.js"),
-      loadAsset("script", "../node_modules/@xterm/addon-fit/lib/addon-fit.js"),
-    ]);
-    return assets;
-  }
+  const terminalDocument = `<!doctype html><html lang="ko"><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'">
+<link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+<style>html, body { margin: 0; height: 100%; overflow: hidden; }</style>
+<script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+</head><body></body></html>`;
 
   function resolveTerminalOptions(appearance) {
     const computed = getComputedStyle(document.documentElement);
@@ -61,48 +42,82 @@ const workspaceTerminal = (() => {
     restart.hidden = true;
     const viewport = document.createElement("div");
     viewport.className = "terminal-viewport";
-    panel.replaceChildren(status, restart, viewport);
+    const frame = document.createElement("iframe");
+    frame.className = "terminal-emulator";
+    frame.title = "터미널";
+    frame.srcdoc = terminalDocument;
 
-    const initialStyle = resolveTerminalOptions(initialAppearance);
-    const terminal = new window.Terminal({
-      scrollback: 1000,
-      fontSize: initialStyle.fontSize,
-      fontFamily: initialStyle.fontFamily,
-      theme: initialStyle.theme,
-      allowProposedApi: false,
-    });
-    const fit = new window.FitAddon.FitAddon();
-    terminal.loadAddon(fit);
-    terminal.open(viewport);
-    terminal.textarea?.setAttribute("aria-label", "터미널 입력");
-
+    let terminal;
+    let fit;
+    let appearance = initialAppearance;
     let id;
     let opening = false;
     let running = false;
     let disposed = false;
+    let attempted = false;
+    let focusWhenReady = false;
+    let resolveReady;
+    const ready = new Promise((resolve) => { resolveReady = resolve; });
     const call = (action, input) => window.chatApi.workspacePty(sessionId, id, action, input).catch(() => null);
     const observer = new ResizeObserver(() => {
-      if (viewport.getBoundingClientRect().width > 0) fit.fit();
+      if (viewport.clientWidth) fit?.fit();
     });
-    observer.observe(viewport);
-    terminal.onResize(({ cols, rows }) => { if (running) void call("resize", { cols, rows }); });
-    terminal.onData((text) => {
-      if (!running) return;
-      // Chunk large pastes without breaking Unicode characters or reordering keys.
-      for (const chunk of text.matchAll(/[\s\S]{1,16384}/gu)) void call("write", { text: chunk[0] });
-    });
+    frame.addEventListener("load", () => resolveReady(true), { once: true });
+    viewport.append(frame);
+    panel.replaceChildren(status, restart, viewport);
 
-    async function start() {
-      if (disposed || running || opening) return;
+    function openEmulator() {
+      const realm = frame.contentWindow;
+      if (!realm?.Terminal || !realm.FitAddon?.FitAddon) return false;
+      terminal = new realm.Terminal({ scrollback: 1000, ...resolveTerminalOptions(appearance), allowProposedApi: false });
+      fit = new realm.FitAddon.FitAddon();
+      terminal.loadAddon(fit);
+      // The addon needs the computed size of the host element's parent.
+      const host = frame.contentDocument.createElement("div");
+      host.style.height = "100%";
+      frame.contentDocument.body.append(host);
+      terminal.open(host);
+      terminal.textarea?.setAttribute("aria-label", "터미널 입력");
+      terminal.onResize(({ cols, rows }) => { if (running) void call("resize", { cols, rows }); });
+      terminal.onData((text) => {
+        if (!running) return;
+        // Chunk large pastes without breaking Unicode characters or reordering keys.
+        for (const chunk of text.matchAll(/[\s\S]{1,16384}/gu)) void call("write", { text: chunk[0] });
+      });
+      observer.observe(viewport);
+      return true;
+    }
+
+    async function start(retry = false) {
+      if (disposed || running || opening || (attempted && !retry)) return;
       opening = true;
+      status.textContent = "터미널 여는 중…";
+      try {
+        if (!await ready || disposed || !viewport.clientWidth) return;
+        if (!terminal && !openEmulator()) {
+          dispose();
+          fallback();
+          return;
+        }
+        attempted = true;
+        await startShell();
+      } catch {
+        if (!disposed) {
+          dispose();
+          fallback();
+        }
+      } finally { opening = false; }
+    }
+
+    async function startShell() {
       id = crypto.randomUUID();
       restart.hidden = true;
-      status.textContent = "터미널 여는 중…";
       terminal.reset();
       fit.fit();
+      if (focusWhenReady) terminal.focus();
+      focusWhenReady = false;
       const { cols, rows } = terminal;
       const result = await call("open", { cols, rows });
-      opening = false;
       if (disposed) return;
       if (result?.fallback) {
         dispose();
@@ -121,33 +136,48 @@ const workspaceTerminal = (() => {
     }
 
     function dispose() {
+      if (disposed) return;
       disposed = true;
       running = false;
+      id = null;
+      resolveReady(false);
       observer.disconnect();
-      terminal.dispose();
+      restart.removeEventListener("click", restartShell);
+      terminal?.dispose();
+      terminal = null;
+      fit = null;
+      frame.remove();
     }
 
-    function applyTheme(appearance) {
-      if (disposed) return;
+    function applyTheme(nextAppearance) {
+      appearance = nextAppearance;
+      if (!terminal) return;
       const next = resolveTerminalOptions(appearance);
-      const sizeChanged = terminal.options.fontSize !== next.fontSize;
+      const metricsChanged = terminal.options.fontSize !== next.fontSize || terminal.options.fontFamily !== next.fontFamily;
       terminal.options.theme = next.theme;
       terminal.options.fontSize = next.fontSize;
       terminal.options.fontFamily = next.fontFamily;
-      if (sizeChanged && viewport.getBoundingClientRect().width > 0) fit.fit();
+      if (metricsChanged && viewport.clientWidth) fit.fit();
     }
 
-    restart.addEventListener("click", () => {
-      terminal.focus();
-      void start();
-    });
+    function focus() {
+      if (terminal) terminal.focus();
+      else focusWhenReady = true;
+    }
+
+    function restartShell() {
+      focus();
+      void start(true);
+    }
+
+    restart.addEventListener("click", restartShell);
     return {
       applyTheme,
       dispose,
-      focus: () => terminal.focus(),
+      focus,
       start,
       update(event) {
-        if (event.id !== id) return;
+        if (!terminal || event.id !== id) return;
         if (event.text) terminal.write(event.text, () => {
           if (!disposed && event.id === id) void call("ack", { sequence: event.sequence });
         });
@@ -160,5 +190,5 @@ const workspaceTerminal = (() => {
     };
   }
 
-  return { load, mount };
+  return { mount };
 })();
