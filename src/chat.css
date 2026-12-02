@@ -14,7 +14,7 @@ body {
   background: var(--page);
   color: var(--ink);
   font-family: var(--user-font, var(--font-body));
-  font-size: 13.5px;
+  font-size: var(--ui-font-size, 13.5px);
   line-height: 1.5;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -79,6 +79,10 @@ summary:focus-visible {
   --sidebar-width: 248px;
   --header-h: 48px;
   --content-max-w: 760px;
+}
+
+:root[data-full-width="true"] .app {
+  --content-max-w: 100%;
 }
 
 .chat-main {
@@ -772,7 +776,7 @@ summary:focus-visible {
   border-radius: var(--radius-s);
   padding: 6px 0;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--code-font-size, 11.5px);
   line-height: 1.5;
   tab-size: 2;
   color: var(--ink-soft);
@@ -793,13 +797,28 @@ summary:focus-visible {
 }
 
 .diff-line.is-add {
-  background: #eef8f2;
-  color: #155d3e;
+  background: var(--diff-add-bg, #eef8f2);
+  color: var(--diff-add-ink, #155d3e);
 }
 
 .diff-line.is-del {
   background: var(--danger-soft);
   color: var(--danger-ink);
+}
+
+:root[data-diff-display="sign"] .diff-line.is-add,
+:root[data-diff-display="sign"] .diff-line.is-del {
+  background: transparent;
+}
+
+:root[data-diff-display="sign"] .diff-line.is-add {
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--ok);
+}
+
+:root[data-diff-display="sign"] .diff-line.is-del {
+  color: var(--muted);
+  box-shadow: inset 2px 0 0 var(--danger);
 }
 
 .diff-line.is-hunk {
@@ -3134,7 +3153,7 @@ button.sidebar-usage-note:hover {
 
 .code-block code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--code-font-size, 12px);
   line-height: 1.6;
   color: var(--ink);
   white-space: pre;

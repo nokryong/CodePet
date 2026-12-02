@@ -36,6 +36,9 @@
   --danger-soft: #fdf0f0;
   --danger-soft-strong: #fbe3e3;
   --danger-ink: #b42318;
+  /* Diff */
+  --diff-add-bg: #eef8f2;
+  --diff-add-ink: #155d3e;
   /* Interaction */
   --focus: #a3a3a3;
   --ring: 0 0 0 1px #d4d4d2, 0 0 0 4px #f1f1f0;
@@ -55,9 +58,84 @@
   --shadow-dialog: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 24px 64px rgba(0, 0, 0, 0.16);
   --ease: cubic-bezier(0.2, 0, 0, 1);
   /* Type */
+  --ui-font-size: 13px;
+  --code-font-size: 12px;
   --font-body: "Pretendard Variable", "Pretendard", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --font-display: "Pretendard Variable", "Pretendard", "Segoe UI Variable Display", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "D2Coding", Consolas, ui-monospace, monospace;
+}
+
+:root[data-color-mode="dark"] {
+  color-scheme: dark;
+  /* Surfaces */
+  --page: #181818;
+  --sidebar: #131313;
+  --surface: #212121;
+  --surface-strong: #262625;
+  --surface-muted: #1c1c1b;
+  --fill: #2a2a29;
+  --fill-strong: #343432;
+  --code-bg: #1e1e1d;
+  /* Text */
+  --ink: #f1f1ef;
+  --ink-soft: #d8d8d4;
+  --muted: #9b9b96;
+  --faint: #70706b;
+  /* Lines */
+  --line: #2b2b29;
+  --line-strong: #3b3b38;
+  /* Accent */
+  --accent: #f1f1ef;
+  --accent-strong: #d8d8d4;
+  --accent-soft: #2c2c2a;
+  --accent-ink: #f1f1ef;
+  --accent-contrast: #171717;
+  /* Status */
+  --ok: #38b87c;
+  --warn: #e6a23c;
+  --warn-soft: #312714;
+  --warn-ink: #f3c46b;
+  --danger: #f06064;
+  --danger-soft: #361d1e;
+  --danger-soft-strong: #472426;
+  --danger-ink: #ff8e91;
+  /* Diff */
+  --diff-add-bg: #162e23;
+  --diff-add-ink: #6ee7b7;
+  /* Interaction */
+  --focus: #7a7a75;
+  --ring: 0 0 0 1px #4b4b47, 0 0 0 4px #2a2a29;
+  --selection: #3a3a37;
+  --highlight: #5a4814;
+  --scrim: rgba(0, 0, 0, 0.56);
+  --scrollbar: #383835;
+  --scrollbar-hover: #4e4e4a;
+  /* Depth */
+  --shadow-sm: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 8px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-dialog: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-full-width="true"] {
+  --content-max-w: 100%;
+}
+
+:root[data-reduced-motion="on"] *,
+:root[data-reduced-motion="on"] *::before,
+:root[data-reduced-motion="on"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-pointer-cursor="false"] button,
+:root[data-pointer-cursor="false"] select,
+:root[data-pointer-cursor="false"] summary,
+:root[data-pointer-cursor="false"] a,
+:root[data-pointer-cursor="false"] label,
+:root[data-pointer-cursor="false"] [role="button"] {
+  cursor: default !important;
 }
 
 /* Window chrome: the title bar melts into the page, no divider. */

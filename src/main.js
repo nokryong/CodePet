@@ -57,7 +57,12 @@ const {
   normalizeWindowSize,
   restoreWindowGeometry,
 } = require("./window-geometry");
-const { normalizeFontFamily, normalizeFontSize } = require("./appearance-settings");
+const {
+  normalizeFontFamily,
+  normalizeFontSize,
+  normalizeThemeSettings,
+  normalizeGeneralSettings,
+} = require("./appearance-settings");
 const { buildAccountSubmenu } = require("./account-submenu");
 const { rateWindowLabel } = require("./codex-usage-label");
 const { commandNeedsShell, selectCommandPath } = require("./command-resolution");
@@ -3492,6 +3497,41 @@ function registerIpcHandlers() {
     if (Object.hasOwn(next, "fontSize")) {
       patch.fontSize = normalizeFontSize(next.fontSize);
     }
+    const themeKeys = [
+      "colorMode",
+      "themePreset",
+      "accentPreset",
+      "accentColor",
+      "bgColor",
+      "fgColor",
+      "uiFontSize",
+      "codeFontSize",
+      "reducedMotion",
+      "contrast",
+      "fullWidth",
+      "diffDisplay",
+      "pointerCursor",
+    ];
+    if (typeof normalizeThemeSettings === "function" && themeKeys.some((key) => Object.hasOwn(next, key))) {
+      const normalizedTheme = normalizeThemeSettings({ ...previousSettings, ...next });
+      for (const key of themeKeys) {
+        if (Object.hasOwn(next, key)) patch[key] = normalizedTheme[key];
+      }
+    }
+    const generalKeys = [
+      "closeToTray",
+      "autoUpdate",
+      "notifyOnComplete",
+      "sendKey",
+      "defaultPermissionMode",
+      "defaultWorkspaceMode",
+    ];
+    if (typeof normalizeGeneralSettings === "function" && generalKeys.some((key) => Object.hasOwn(next, key))) {
+      const normalizedGeneral = normalizeGeneralSettings({ ...previousSettings, ...next });
+      for (const key of generalKeys) {
+        if (Object.hasOwn(next, key)) patch[key] = normalizedGeneral[key];
+      }
+    }
     if (Object.hasOwn(next, "bubbleBgColor")) {
       patch.bubbleBgColor = typeof next.bubbleBgColor === "string" ? next.bubbleBgColor.trim() : "";
     }
@@ -3700,6 +3740,7 @@ app.on("window-all-closed", () => {
 function getAppearancePayload() {
   const settings = readSettings();
   return {
+    ...normalizeThemeSettings(settings),
     workMode: Boolean(settings.workMode),
     fontFamily: settings.fontFamily || "",
     fontSize: normalizeFontSize(settings.fontSize),
@@ -3907,6 +3948,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
 
   return {
     appearance: getAppearancePayload(),
+    general: normalizeGeneralSettings(settings),
     pets: pets.map((pet) => ({ key: pet.key, label: pet.label })),
     petKey: resolveSelectedPet()?.key || "",
     chatPetKeys: settings.chatPetKeys || {},
@@ -3937,7 +3979,11 @@ function showWorkspacePage(page) {
 }
 
 function openSettingsWindow(section = "general") {
-  showWorkspacePage(["general", "accounts", "usage", "instructions", "chat-pets"].includes(section) ? section : "general");
+  showWorkspacePage(
+    ["general", "theme", "pet", "agents", "accounts", "usage", "instructions", "chat-pets"].includes(section)
+      ? section
+      : "general"
+  );
 }
 
 // 채팅 창 열기: 트레이/컨텍스트 메뉴에서 호출됩니다. 실제 구현은 chat/chat-window.js.

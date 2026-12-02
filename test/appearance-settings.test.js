@@ -2,8 +2,16 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  THEME_PRESETS,
+  DEFAULT_THEME_SETTINGS,
+  DEFAULT_GENERAL_SETTINGS,
   normalizeFontFamily,
   normalizeFontSize,
+  normalizeThemeSettings,
+  normalizeGeneralSettings,
+  normalizeHexColor,
+  resolveThemeTokens,
+  applyThemeToDocument,
   quoteFontFamily,
 } = require("../src/appearance-settings");
 
@@ -28,4 +36,118 @@ test("font size accepts integer pixels from 10 through 20", () => {
   assert.equal(normalizeFontSize(9), 12);
   assert.equal(normalizeFontSize(21), 12);
   assert.equal(normalizeFontSize("invalid", 13), 13);
+});
+
+test("hex color normalizer expands 3-digit hex and rejects unsafe input", () => {
+  assert.equal(normalizeHexColor("#ABC"), "#aabbcc");
+  assert.equal(normalizeHexColor(" #1a2B3c "), "#1a2b3c");
+  assert.equal(normalizeHexColor("red; background:url(x)"), "");
+  assert.equal(normalizeHexColor("#12345"), "");
+});
+
+test("theme and general settings normalize safely with defaults", () => {
+  assert.deepEqual(normalizeThemeSettings(null), {
+    colorMode: DEFAULT_THEME_SETTINGS.colorMode,
+    themePreset: "codepet",
+    accentPreset: "default",
+    accentColor: "",
+    bgColor: "",
+    fgColor: "",
+    uiFontSize: 13,
+    fontSize: 12,
+    codeFontSize: 12,
+    reducedMotion: "system",
+    contrast: 50,
+    fullWidth: false,
+    diffDisplay: "color",
+    pointerCursor: true,
+  });
+
+  const custom = normalizeThemeSettings({
+    colorMode: "dark",
+    themePreset: "catppuccin",
+    accentPreset: "custom",
+    accentColor: "#f0a",
+    bgColor: "#111214",
+    fgColor: "#efefef",
+    uiFontSize: 15,
+    fontSize: 16,
+    codeFontSize: 14,
+    reducedMotion: "on",
+    contrast: 150,
+    fullWidth: true,
+    diffDisplay: "sign",
+    pointerCursor: false,
+  });
+  assert.equal(custom.colorMode, "dark");
+  assert.equal(custom.themePreset, "catppuccin");
+  assert.equal(custom.accentColor, "#ff00aa");
+  assert.equal(custom.contrast, 100);
+  assert.equal(custom.fullWidth, true);
+  assert.equal(custom.diffDisplay, "sign");
+  assert.equal(custom.pointerCursor, false);
+
+  assert.deepEqual(normalizeGeneralSettings({}), DEFAULT_GENERAL_SETTINGS);
+  assert.deepEqual(normalizeGeneralSettings({
+    closeToTray: false,
+    autoUpdate: false,
+    notifyOnComplete: false,
+    sendKey: "ctrl-enter",
+    defaultPermissionMode: "workspace-write",
+    defaultWorkspaceMode: "worktree",
+  }), {
+    closeToTray: false,
+    autoUpdate: false,
+    notifyOnComplete: false,
+    sendKey: "ctrl-enter",
+    defaultPermissionMode: "workspace-write",
+    defaultWorkspaceMode: "worktree",
+  });
+});
+
+test("resolveThemeTokens preserves default stylesheet control and computes overrides for presets and dark mode", () => {
+  assert.ok(THEME_PRESETS.length >= 7);
+  const defLight = resolveThemeTokens({ colorMode: "system" }, { prefersDark: false });
+  assert.equal(defLight.resolvedMode, "light");
+  assert.deepEqual(defLight.vars, {});
+
+  const defDark = resolveThemeTokens({ colorMode: "system" }, { prefersDark: true });
+  assert.equal(defDark.resolvedMode, "dark");
+  assert.deepEqual(defDark.vars, {});
+
+  const nordDark = resolveThemeTokens({ colorMode: "dark", themePreset: "nord", accentPreset: "pink" });
+  assert.equal(nordDark.resolvedMode, "dark");
+  assert.equal(nordDark.vars["--page"], "#2e3440");
+  assert.equal(nordDark.vars["--accent"], "#f472b6");
+
+  const props = new Map();
+  const target = {
+    dataset: {},
+    style: {
+      setProperty: (k, v) => props.set(k, v),
+      removeProperty: (k) => props.delete(k),
+    },
+  };
+  applyThemeToDocument(target, {
+    colorMode: "dark",
+    themePreset: "github",
+    uiFontSize: 14,
+    fontSize: 15,
+    codeFontSize: 13,
+    reducedMotion: "on",
+    fullWidth: true,
+    diffDisplay: "sign",
+    pointerCursor: false,
+    fontFamily: "D2Coding",
+  });
+  assert.equal(target.dataset.colorMode, "dark");
+  assert.equal(target.dataset.reducedMotion, "on");
+  assert.equal(target.dataset.fullWidth, "true");
+  assert.equal(target.dataset.diffDisplay, "sign");
+  assert.equal(target.dataset.pointerCursor, "false");
+  assert.equal(props.get("--page"), "#0d1117");
+  assert.equal(props.get("--ui-font-size"), "14px");
+  assert.equal(props.get("--chat-font-size"), "15px");
+  assert.equal(props.get("--code-font-size"), "13px");
+  assert.equal(props.get("--user-font"), '"D2Coding"');
 });

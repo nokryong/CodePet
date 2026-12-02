@@ -343,15 +343,28 @@ function modelLabel(value) {
   return value === "default" ? "CLI 설정" : value || "모델 확인 불가";
 }
 
+let currentAppearance = null;
+const colorSchemeMedia = typeof window.matchMedia === "function"
+  ? window.matchMedia("(prefers-color-scheme: dark)")
+  : null;
+colorSchemeMedia?.addEventListener?.("change", () => {
+  if (currentAppearance) applyAppearance(currentAppearance);
+});
+
 function applyAppearance(appearance) {
+  currentAppearance = appearance || {};
   const root = document.documentElement;
-  const fontFamily = appearance && appearance.fontFamily;
-  if (fontFamily) root.style.setProperty("--user-font", `"${fontFamily}"`);
-  else root.style.removeProperty("--user-font");
-  const size = Number(appearance?.fontSize);
-  root.style.setProperty("--chat-font-size", `${size >= 10 && size <= 20 ? Math.round(size) : 12}px`);
-  root.classList.toggle("work-mode", Boolean(appearance?.workMode));
-  const sprites = appearance?.chatPetSprites || {};
+  if (globalThis.codepetTheme?.applyThemeToDocument) {
+    globalThis.codepetTheme.applyThemeToDocument(root, currentAppearance);
+  } else {
+    const fontFamily = currentAppearance.fontFamily;
+    if (fontFamily) root.style.setProperty("--user-font", `"${fontFamily}"`);
+    else root.style.removeProperty("--user-font");
+    const size = Number(currentAppearance.fontSize);
+    root.style.setProperty("--chat-font-size", `${size >= 10 && size <= 20 ? Math.round(size) : 12}px`);
+  }
+  root.classList.toggle("work-mode", Boolean(currentAppearance.workMode));
+  const sprites = currentAppearance.chatPetSprites || {};
   if (JSON.stringify(sprites) !== JSON.stringify(chatPetSprites)) {
     chatPetSprites = sprites;
     petAvatarImages.clear();
