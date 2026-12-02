@@ -175,7 +175,7 @@ test("read-only project IPC refuses changes before opening the system picker", a
   let pickerCalls = 0;
   const invoke = projectIpc(t, storeRoot, { showOpenDialog() { pickerCalls++; } });
 
-  for (const action of ["create", "rename", "set-collapsed", "delete"]) {
+  for (const action of ["create", "rename", "choose-folder", "set-collapsed", "delete"]) {
     const result = await invoke(`projects:${action}`, { projectId: "p1", name: "test", collapsed: true });
     assert.equal(result.ok, false);
     assert.match(result.error, /읽기 전용/);
@@ -207,4 +207,68 @@ test("an empty thread can select a project in place, and sending locks its works
   const locked = await invoke("sessions:set-project", { sessionId, projectId: project.id });
   assert.equal(locked.ok, false);
   assert.match(locked.error, /메시지/);
+});
+
+test("changing a project folder updates non-worktree threads, preserves worktrees, and rejects duplicates", async (t) => {
+  const { workspace: workspaceA, storeRoot } = fixture(t);
+  const parentDir = path.dirname(workspaceA);
+  const workspaceBDir = path.join(parentDir, "workspace-b");
+  const workspaceOtherDir = path.join(parentDir, "workspace-other");
+  fs.mkdirSync(workspaceBDir, { recursive: true });
+  fs.mkdirSync(workspaceOtherDir, { recursive: true });
+  const workspaceB = fs.realpathSync(workspaceBDir);
+  const workspaceOther = fs.realpathSync(workspaceOtherDir);
+
+  const git = (...args) => execFileSync("git", args, { cwd: workspaceA, stdio: "pipe" });
+  git("init", "-q");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Initial");
+
+  let nextPick = workspaceA;
+  let lastDialogOptions = null;
+  const settings = { defaultPermissionMode: "workspace-read", defaultWorkspaceMode: "local" };
+  const invoke = projectIpc(t, storeRoot, {
+    async showOpenDialog(options) {
+      lastDialogOptions = options;
+      return nextPick ? { filePaths: [nextPick] } : { canceled: true };
+    },
+  }, () => settings);
+
+  const { project } = await invoke("projects:create");
+  nextPick = workspaceOther;
+  const { project: otherProject } = await invoke("projects:create");
+  assert.notEqual(otherProject.id, project.id);
+
+  const localThread = await invoke("sessions:create", { projectId: project.id });
+  assert.equal(localThread.session.meta.workspace, workspaceA);
+
+  settings.defaultWorkspaceMode = "worktree";
+  const wtThread = await invoke("sessions:create", { projectId: project.id });
+  const wtWorkspace = wtThread.session.meta.workspace;
+  assert.ok(wtThread.session.meta.worktree);
+  assert.notEqual(wtWorkspace, workspaceA);
+
+  await invoke("sessions:select", { sessionId: localThread.activeSessionId });
+
+  nextPick = null;
+  assert.deepEqual(await invoke("projects:choose-folder", { projectId: project.id }), { ok: true, canceled: true });
+  assert.equal(lastDialogOptions.defaultPath, workspaceA);
+
+  nextPick = workspaceOther;
+  const duplicate = await invoke("projects:choose-folder", { projectId: project.id });
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.error, /이미 .* 프로젝트에 연결된 폴더/);
+
+  nextPick = workspaceB;
+  const moved = await invoke("projects:choose-folder", { projectId: project.id });
+  assert.equal(moved.ok, true);
+  assert.equal(moved.project.path, workspaceB);
+  assert.equal(moved.meta.id, localThread.activeSessionId);
+  assert.equal(moved.meta.workspace, workspaceB);
+  assert.equal(moved.sessions.find((s) => s.id === localThread.activeSessionId).workspace, workspaceB);
+  assert.equal(moved.sessions.find((s) => s.id === wtThread.activeSessionId).workspace, wtWorkspace);
+
+  const reloaded = await invoke("sessions:select", { sessionId: localThread.activeSessionId });
+  assert.equal(reloaded.session.meta.workspace, workspaceB);
+  const reloadedWt = await invoke("sessions:select", { sessionId: wtThread.activeSessionId });
+  assert.equal(reloadedWt.session.meta.workspace, wtWorkspace);
 });

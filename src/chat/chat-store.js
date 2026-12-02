@@ -323,9 +323,29 @@ class ChatStore {
       next.name = typeof patch.name === "string" ? sanitizeTitle(patch.name) : "";
       if (!next.name) throw new Error("프로젝트 이름을 입력해 주세요.");
     }
+    if (Object.hasOwn(patch, "path")) {
+      if (typeof patch.path !== "string" || !patch.path) throw new Error("프로젝트 폴더를 선택해 주세요.");
+      const key = workspaceKey(patch.path);
+      const duplicate = this.index.projects.find((entry) => entry.id !== id && workspaceKey(entry.path) === key);
+      if (duplicate) throw new Error(`이미 ‘${duplicate.name}’ 프로젝트에 연결된 폴더입니다.`);
+      next.path = patch.path;
+    }
     if (typeof patch.collapsed === "boolean") next.collapsed = patch.collapsed;
-    if (next.name === project.name && next.collapsed === project.collapsed) return project;
+    if (next.name === project.name && next.collapsed === project.collapsed && next.path === project.path) return project;
+    const pathChanged = next.path !== project.path;
     this.setProjects(this.index.projects.map((entry) => entry.id === id ? next : entry), true);
+    if (pathChanged) {
+      this.index.sessions = this.index.sessions.map((entry) => {
+        if (entry.projectId !== id) return entry;
+        const raw = readJsonSafe(this.metaPath(entry.id));
+        if (!raw || raw.id !== entry.id) return entry;
+        const resolved = this.withProject(raw);
+        if (!(Number(raw.schemaVersion) > STORE_SCHEMA_VERSION) && resolved.workspace !== raw.workspace) {
+          writeJsonAtomic(this.metaPath(entry.id), resolved);
+        }
+        return resolved.workspace === entry.workspace ? entry : { ...entry, workspace: resolved.workspace };
+      });
+    }
     this.persistIndex();
     return next;
   }
