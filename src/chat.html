@@ -192,12 +192,12 @@
                   <span>내보내기</span>
                 </button>
                 <div class="header-menu-sep" role="separator"></div>
-                <button class="header-menu-item" id="btn-add-account" type="button" role="menuitem">
+                <button class="header-menu-item" id="btn-add-account" type="button" role="menuitem" title="저장된 다른 계정을 이 스레드에 추가">
                   <svg viewBox="0 0 16 16" aria-hidden="true">
                     <circle cx="6.5" cy="5.5" r="2.25" />
                     <path d="M2.5 12.75a4 4 0 0 1 8 0M12.25 5.25v4M10.25 7.25h4" />
                   </svg>
-                  <span>계정 추가</span>
+                  <span>에이전트 추가</span>
                 </button>
               </div>
             </details>
@@ -262,6 +262,18 @@
                   </svg>
                 </button>
                 <div class="agent-chips" id="agent-chips" aria-label="참가자"></div>
+                <button
+                  class="icon-button agent-add-btn"
+                  id="btn-add-agent"
+                  type="button"
+                  title="에이전트 추가 (저장된 다른 계정 불러오기)"
+                  aria-label="에이전트 추가"
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="6.5" cy="5.5" r="2.25" />
+                    <path d="M2.5 12.75a4 4 0 0 1 8 0M12.25 5.25v4M10.25 7.25h4" />
+                  </svg>
+                </button>
                 <label class="permission-pill" title="권한 모드">
                   <svg class="permission-icon" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M8 2.25 12.75 4v3.8c0 2.9-2 5.15-4.75 6-2.75-.85-4.75-3.1-4.75-6V4L8 2.25Z" />

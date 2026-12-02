@@ -2691,6 +2691,40 @@ button.sidebar-usage-note:hover {
   outline: 1.5px solid var(--agent-color, var(--accent));
 }
 
+.agent-add-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  padding: 0;
+}
+
+.agent-add-btn svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.agent-add-btn:hover:not(:disabled) {
+  background: var(--fill-strong);
+  color: var(--ink);
+}
+
+.agent-add-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
 .permission-pill {
   display: inline-flex;
   align-items: center;
@@ -3742,7 +3776,8 @@ button.sidebar-usage-note:hover {
   gap: 5px;
 }
 
-.app:has(#side-panel:not([hidden])) .composer-attach-btn {
+.app:has(#side-panel:not([hidden])) .composer-attach-btn,
+.app:has(#side-panel:not([hidden])) .agent-add-btn {
   flex: none;
   width: 26px;
   height: 26px;

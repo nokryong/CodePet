@@ -45,6 +45,8 @@ const enforcementHint = document.getElementById("enforcement-hint");
 const discussionButton = document.getElementById("btn-discussion");
 const forkSessionButton = document.getElementById("btn-fork-session");
 const exportSessionButton = document.getElementById("btn-export-session");
+const addAgentButton = document.getElementById("btn-add-agent");
+const addAccountMenuButton = document.getElementById("btn-add-account");
 const headerMenu = document.getElementById("header-menu");
 const headerMenuTrigger = headerMenu?.querySelector("summary");
 const sidePanelButton = document.getElementById("btn-side-panel");
@@ -1077,9 +1079,10 @@ function renderHeader() {
   discussionButton.title = discussable
     ? "활성 에이전트들이 합의나 결론에 도달할 때까지 토론합니다"
     : "토론에는 사용 가능한 에이전트가 두 명 이상 필요합니다";
-  if (forkSessionButton) {
-    forkSessionButton.disabled = !activeSessionId || storeReadOnly || Boolean(sessionMeta?.readOnly);
-  }
+  const canEditSession = Boolean(activeSessionId && !storeReadOnly && !sessionMeta?.readOnly);
+  if (forkSessionButton) forkSessionButton.disabled = !canEditSession;
+  if (addAgentButton) addAgentButton.disabled = !canEditSession;
+  if (addAccountMenuButton) addAccountMenuButton.disabled = !canEditSession;
   exportSessionButton.disabled = !activeSessionId;
 }
 
@@ -1980,27 +1983,31 @@ async function configureAgent(agentId, patch) {
   return result;
 }
 
-document.getElementById("btn-add-account").addEventListener("click", async (event) => {
-  const anchor = event.currentTarget;
+async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
   const sessionId = activeSessionId;
+  if (!sessionId || storeReadOnly || sessionMeta?.readOnly) return;
   anchor.disabled = true;
   let result;
   try { result = await call(window.chatApi.accountsList()); }
-  finally { anchor.disabled = false; }
+  finally { anchor.disabled = !activeSessionId || storeReadOnly || Boolean(sessionMeta?.readOnly); }
   if (!result || activeSessionId !== sessionId) return;
-  openPopover(headerMenuTrigger || anchor, (root) => {
+  openPopover(popoverAnchor, (root) => {
     const heading = document.createElement("strong");
-    heading.textContent = "계정 추가";
+    heading.textContent = "에이전트 추가";
     root.append(heading);
     const accounts = result.accounts.filter((account) => !Object.values(sessionMeta?.agents || {}).some((config) => config.profileKey === account.key && config.providerId === (account.providerId || "codex")));
     if (!accounts.length) {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
-      hint.textContent = "추가할 계정이 없습니다.";
+      hint.textContent = "추가할 저장 계정이 없습니다.";
       const settings = document.createElement("button");
       settings.className = "button";
       settings.textContent = "계정 설정 열기";
-      settings.addEventListener("click", () => { closePopover(); window.chatApi.openSettings(); });
+      settings.addEventListener("click", () => {
+        closePopover();
+        if (window.chatApi.openAccountSettings) window.chatApi.openAccountSettings();
+        else window.chatApi.openSettings();
+      });
       root.append(hint, settings);
       return;
     }
@@ -2030,7 +2037,10 @@ document.getElementById("btn-add-account").addEventListener("click", async (even
     });
     root.append(add);
   });
-});
+}
+
+addAgentButton?.addEventListener("click", () => void openAddAgentPopover(addAgentButton, addAgentButton));
+addAccountMenuButton?.addEventListener("click", () => void openAddAgentPopover(addAccountMenuButton, headerMenuTrigger || addAccountMenuButton));
 
 // --- 토론 팝오버 ---
 discussionButton.addEventListener("click", () => {
