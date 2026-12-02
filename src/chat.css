@@ -3851,6 +3851,130 @@ button.sidebar-usage-note:hover {
   user-select: none;
 }
 
+/* Rich chat content: markdown tables and interactive widget cards. */
+.md-table-wrap {
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m, 12px);
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.md-table th,
+.md-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-table th {
+  background: var(--fill);
+  color: var(--ink-soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.md-table tr:last-child td {
+  border-bottom: none;
+}
+
+.chat-widget {
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l, 14px);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.chat-widget-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 0;
+}
+
+.chat-widget-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.chat-widget-badge {
+  margin-left: auto;
+  flex: none;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.chat-widget-action {
+  flex: none;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.chat-widget-action:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.chat-widget-stage {
+  min-height: 60px;
+}
+
+.chat-widget-stage.is-note {
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chat-widget-frame {
+  display: block;
+  width: 100%;
+  height: 160px;
+  border: 0;
+  background: transparent;
+}
+
+.chat-widget-run {
+  display: block;
+  margin: 14px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chat-widget-code {
+  max-height: 320px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

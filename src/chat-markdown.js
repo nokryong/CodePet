@@ -12,6 +12,8 @@
   const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
   const HEADING = /^(#{1,3})[ \t]+(.+?)\s*$/;
   const QUOTE_LINE = /^\s{0,3}>[ \t]?(.*)$/;
+  const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  const MAX_TABLE_COLUMNS = 20;
   const INLINE_CODE = /(?<!`)(?<ticks>`+)(?!`)(?<code>[^\r\n]+?)(?<!`)\k<ticks>(?!`)/g;
   const INLINE_FORMATS =
     /\[(?<webLabel>[^\]\n]+)\]\((?<webTarget>https?:\/\/[^\s<>"'`()\]]+)\)|\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:|\/(?![/\\]))[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<webUrl>https?:\/\/[^\s<>"'`)\]]+)|(?<mention>@[\p{L}\p{N}_-]+)/u;
@@ -158,6 +160,33 @@
     return source.replace(INLINE_CODE, (match) => " ".repeat(match.length));
   }
 
+  // Splits a GFM table row on unescaped pipes outside inline code.
+  function splitTableRow(line) {
+    let body = line.trim();
+    if (body.startsWith("|")) body = body.slice(1);
+    if (body.endsWith("|") && !body.endsWith("\\|")) body = body.slice(0, -1);
+    const cells = [];
+    let cell = "";
+    let inCode = false;
+    for (let i = 0; i < body.length; i += 1) {
+      const char = body[i];
+      if (char === "\\" && body[i + 1] === "|") { cell += "|"; i += 1; continue; }
+      if (char === "`") inCode = !inCode;
+      if (char === "|" && !inCode) { cells.push(cell.trim()); cell = ""; continue; }
+      cell += char;
+    }
+    cells.push(cell.trim());
+    return cells;
+  }
+
+  function tableAlignments(divider) {
+    return splitTableRow(divider).map((cell) => {
+      const left = cell.startsWith(":");
+      const right = cell.endsWith(":");
+      return left && right ? "center" : right ? "right" : left ? "left" : "";
+    });
+  }
+
   function tokenizeBlocks(text) {
     const lines = String(text || "").split(/\r?\n/);
     const blocks = [];
@@ -185,6 +214,24 @@
         index += 1; // 닫는 펜스(또는 EOF) 건너뛰기
         blocks.push({ type: "fence", lang, code: codeLines.join("\n") });
         continue;
+      }
+
+      if (line.includes("|") && index + 1 < lines.length && TABLE_DIVIDER.test(lines[index + 1])) {
+        const header = splitTableRow(line);
+        const align = tableAlignments(lines[index + 1]);
+        if (header.length === align.length && header.length <= MAX_TABLE_COLUMNS) {
+          flushParagraph();
+          const rows = [];
+          index += 2;
+          while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+            const cells = splitTableRow(lines[index]).slice(0, header.length);
+            while (cells.length < header.length) cells.push("");
+            rows.push(cells.map(tokenizeInline));
+            index += 1;
+          }
+          blocks.push({ type: "table", align, header: header.map(tokenizeInline), rows });
+          continue;
+        }
       }
 
       const listMatch = line.match(LIST_ITEM);

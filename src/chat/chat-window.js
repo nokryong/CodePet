@@ -23,6 +23,10 @@ function createChatWindow({ BrowserWindow, onReady, onClosed }) {
 
   win.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
   win.webContents.on?.("will-navigate", (event) => event.preventDefault());
+  // Chat widgets run in sandboxed srcdoc frames; they may not navigate anywhere else.
+  win.webContents.on?.("will-frame-navigate", (event) => {
+    if (!event.isMainFrame && !/^about:(?:srcdoc|blank)$/.test(event.url)) event.preventDefault();
+  });
   releaseHiddenWindow(win);
 
   win.on("maximize", () => {
