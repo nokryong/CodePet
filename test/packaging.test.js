@@ -56,8 +56,9 @@ test("electron-builder 설정이 유지된다 (portable/dmg/AppImage)", () => {
   assert.ok(packageJson.build.files.includes("src/**/*.js"));
   assert.ok(packageJson.build.files.includes("src/**/*.png"));
   assert.ok(packageJson.build.files.includes("THIRD_PARTY_NOTICES.md"));
-  assert.ok(packageJson.build.files.includes("!node_modules{,/**/*}"));
-  assert.doesNotMatch(packageJson.build.files.join("\n"), /test|README|\.github|scripts/);
+  assert.ok(!packageJson.build.files.includes("!node_modules{,/**/*}"));
+  assert.ok(packageJson.build.asarUnpack.some((pattern) => pattern.includes("node-pty")));
+  assert.doesNotMatch(packageJson.build.files.filter((glob) => !glob.startsWith("!")).join("\n"), /test|README|\.github|scripts/);
 });
 
 test("참조되지 않는 구형 미리보기 자산은 저장소에 없다", () => {

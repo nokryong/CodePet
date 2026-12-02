@@ -50,7 +50,13 @@
       "build/icon.ico",
       "build/icon.png",
       "package.json",
-      "!node_modules{,/**/*}"
+      "!node_modules/electron{,/**/*}",
+      "!node_modules/node-pty/{deps,scripts,src,third_party,typings}/**",
+      "!node_modules/node-pty/**/*.pdb"
+    ],
+    "npmRebuild": false,
+    "asarUnpack": [
+      "node_modules/node-pty/{prebuilds,build/Release}/**"
     ],
     "extraResources": [
       {
@@ -64,6 +70,7 @@
     ],
     "win": {
       "icon": "build/icon.ico",
+      "files": ["!node_modules/node-pty/prebuilds/darwin-*/**"],
       "target": [
         "portable"
       ]
@@ -73,6 +80,8 @@
     },
     "mac": {
       "icon": "build/icon-mac.png",
+      "files": ["!node_modules/node-pty/prebuilds/win32-*/**"],
+      "x64ArchFiles": "**/node_modules/node-pty/prebuilds/darwin-*/**",
       "category": "public.app-category.utilities",
       "target": [
         {
@@ -86,6 +95,7 @@
     },
     "linux": {
       "icon": "build/icon.png",
+      "files": ["!node_modules/node-pty/prebuilds/{win32,darwin}-*/**"],
       "category": "Utility",
       "synopsis": "Desktop companion for Codex, Antigravity, Claude, and Grok",
       "syncDesktopName": true,
@@ -96,9 +106,14 @@
     }
   },
   "optionalDependencies": {
-    "electron": "44.9.3"
+    "electron": "44.9.3",
+    "node-pty": "1.1.0"
   },
   "devDependencies": {
     "electron-builder": "^26.15.3"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0"
   }
 }

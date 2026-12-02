@@ -52,11 +52,19 @@ if (args[0] === 'release' && args[1] === 'view') {
       TEST_NODE: portable(process.execPath), TEST_GH_SCRIPT: portable(mock), TEST_GH_CALLS: calls,
       TEST_GH_STATE: JSON.stringify({ draft: options.draft ?? 'true', target: options.target === 'old' ? old : candidate,
         lookupFails: options.lookupFails, listFails: options.listFails, listed: options.listed }),
+      VERIFY_ONLY: String(Boolean(options.verifyOnly)),
       GITHUB_REF: options.ref || 'refs/heads/main', GITHUB_REF_NAME: options.refName || 'main',
       GITHUB_SHA: candidate, GITHUB_REPOSITORY: 'fixture/codepet', GITHUB_OUTPUT: portable(output) } });
   assert.ifError(result.error);
   return { ...result, output: fs.readFileSync(output, 'utf8'), calls: fs.readFileSync(calls, 'utf8') };
 }
+
+test('verify-only builds never look up or publish a release', t => {
+  const result = runMetadata(t, { verifyOnly: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, 'publish=false\n');
+  assert.equal(result.calls, '');
+});
 
 test('published same-version release skips an advanced main without resolving its old target', t => {
   const result = runMetadata(t, { draft: 'false', tag: 'old', target: 'old' });

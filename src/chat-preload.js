@@ -106,6 +106,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   openWorkspaceFile: (sessionId, id) => ipcRenderer.invoke("chat:tools:open-file", { sessionId, id }),
   runWorkspaceCommand: (sessionId, command) => ipcRenderer.invoke("chat:tools:terminal", { sessionId, command }),
   stopWorkspaceCommand: (sessionId) => ipcRenderer.invoke("chat:tools:terminal-stop", { sessionId }),
+  workspacePty: (sessionId, id, action, { cols, rows, text, sequence } = {}) =>
+    ipcRenderer.invoke("chat:tools:pty", { sessionId, id, action, cols, rows, text, sequence }),
   workspaceBrowser: (sessionId, action, value) => ipcRenderer.invoke("chat:tools:browser", {
     sessionId, action, ...(action === "navigate" ? { url: value } : { bounds: value }),
   }),

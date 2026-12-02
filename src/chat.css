@@ -350,7 +350,21 @@ summary:focus-visible {
   user-select: text;
 }
 
-/* --- 사이드 패널: 터미널 (명령 실행기 · 스트리밍 출력) --- */
+/* --- 사이드 패널: 터미널 --- */
+.terminal-viewport {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: #000;
+  border-radius: var(--radius-s);
+  padding: 6px;
+}
+
+.terminal-status:empty {
+  display: none;
+}
+
 .terminal-form,
 .terminal-bar,
 #side-tab-terminal form {

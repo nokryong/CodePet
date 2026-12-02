@@ -29,8 +29,10 @@ async function smokePackage(file, args = []) {
       child.once('close',code=>{clearTimeout(timer);code===0?resolve():reject(new Error(`Package exited ${code}`));});
     });
     const result=JSON.parse(fs.readFileSync(output,'utf8'));
-    if (!result.ready || !result.ipc || result.version!==require('../package.json').version) throw new Error('Missing package readiness / IPC proof');
-    console.log(`PASS package readiness, IPC and clean exit: ${path.basename(file)}`);
+    if (!result.ready || !result.ipc || !result.terminal || result.version!==require('../package.json').version) {
+      throw new Error('Missing package readiness, IPC or terminal proof');
+    }
+    console.log(`PASS package readiness, IPC, native PTY and clean exit: ${path.basename(file)}`);
   } finally {
     if(mounted) execFileSync('hdiutil',['detach',path.join(root,'mount')]);
     const resolved=fs.realpathSync(root), base=fs.realpathSync(os.tmpdir());

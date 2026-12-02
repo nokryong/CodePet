@@ -1189,6 +1189,7 @@ function setSidePanelOpen(open) {
     sideTabRequest++;
     changesRequest++;
     diffRequest++;
+    terminalView?.dispose?.();
     for (const button of sideTabs) document.getElementById(button.getAttribute("aria-controls"))?.replaceChildren();
     if (!sideTabs.length) sidePanelBody.replaceChildren();
     terminalView = null;
@@ -1198,7 +1199,7 @@ function setSidePanelOpen(open) {
   }
 }
 
-async function selectSideTab(tab) {
+async function selectSideTab(tab, focusTerminal = false) {
   if (!sidePanel || sidePanel.hidden) return;
   sideTab = tab;
   const request = ++sideTabRequest;
@@ -1235,14 +1236,27 @@ async function selectSideTab(tab) {
   }
   if (!panel.childElementCount) {
     if (tab === "files") mountWorkspaceFiles(panel, sessionId);
-    if (tab === "terminal") terminalView = mountWorkspaceTerminal(panel, sessionId);
+    if (tab === "terminal") {
+      const loaded = await workspaceTerminal.load().then(() => true, () => false);
+      if (request !== sideTabRequest) return;
+      const fallback = () => {
+        terminalView = { update: mountWorkspaceCommand(panel, sessionId) };
+      };
+      if (loaded) {
+        terminalView = workspaceTerminal.mount(panel, sessionId, fallback);
+        void terminalView.start();
+      } else fallback();
+    }
     if (tab === "browser") browserView = mountWorkspaceBrowser(panel, sessionId);
   }
   if (tab === "browser") browserView?.resize();
+  if (tab === "terminal" && focusTerminal) terminalView?.focus?.();
 }
 
 for (const button of sideTabs) {
-  button.addEventListener("click", () => { if (sideTab !== button.dataset.tab) void selectSideTab(button.dataset.tab); });
+  button.addEventListener("click", (event) => {
+    if (sideTab !== button.dataset.tab) void selectSideTab(button.dataset.tab, event.detail > 0);
+  });
   button.addEventListener("keydown", (event) => {
     const index = sideTabs.indexOf(button);
     const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: sideTabs.length - 1 }[event.key];
@@ -1434,7 +1448,7 @@ function mountWorkspaceFiles(panel, sessionId) {
   void populate(tree);
 }
 
-function mountWorkspaceTerminal(panel, sessionId) {
+function mountWorkspaceCommand(panel, sessionId) {
   const form = workspaceControl("form", "terminal-form");
   const input = workspaceControl("input", "terminal-input");
   input.placeholder = "작업 폴더에서 명령 실행";
@@ -1446,10 +1460,11 @@ function mountWorkspaceTerminal(panel, sessionId) {
   stop.disabled = true;
   const status = workspaceControl("p", "terminal-status");
   status.setAttribute("role", "status");
+  status.textContent = "대화형 터미널을 사용할 수 없어 명령 실행기를 열었어요.";
   const output = workspaceControl("pre", "terminal-output");
   output.tabIndex = 0;
   form.append(input, run, stop);
-  panel.append(form, status, output);
+  panel.replaceChildren(form, status, output);
   function running(active) {
     run.disabled = active;
     input.disabled = active;
@@ -3343,7 +3358,7 @@ document.addEventListener("workspace-page-open", () => {
 });
 let receivedUsageUpdate = false;
 window.chatApi.onWorkspaceTerminal?.((event) => {
-  if (event.sessionId === activeSessionId) terminalView?.(event);
+  if (event.sessionId === activeSessionId) terminalView?.update(event);
 });
 window.chatApi.onWorkspaceBrowser?.((event) => {
   if (event.sessionId === activeSessionId) browserView?.update(event);

@@ -869,14 +869,21 @@ function createChatFeature(options) {
     return {};
   }
 
-  function requireWorkspaceTool(sessionId, tab, event) {
+  function requireWorkspaceTool(sessionId, tab, event, { allowHidden = false } = {}) {
     requireLocalLinkWindow(event);
     const workspace = activeWorkspace(sessionId);
-    if (!workspaceTools || workspaceTools.sessionId !== sessionId || workspaceTools.workspace !== workspace || workspaceTools.tab !== tab) {
+    if (!workspaceTools || workspaceTools.sessionId !== sessionId || workspaceTools.workspace !== workspace
+      || (!allowHidden && workspaceTools.tab !== tab)) {
       throw new Error("현재 스레드에서 작업 탭을 먼저 열어 주세요.");
     }
     if (tab !== "browser" && !workspace) throw new Error("작업 폴더를 선택해 주세요.");
     return workspaceTools;
+  }
+
+  function terminalWorkspace(workspace) {
+    const real = fs.realpathSync(workspace);
+    if (path.relative(workspace, real)) throw new Error("작업 폴더가 변경되었습니다. 다시 선택해 주세요.");
+    return real;
   }
 
   function registerIpcHandlers() {
@@ -932,15 +939,40 @@ function createChatFeature(options) {
       requireStableWorkspace(sessionId);
       const tools = requireWorkspaceTool(sessionId, "terminal", event);
       if (tools.terminal) throw new Error("실행 중인 명령을 먼저 중지해 주세요.");
-      const real = fs.realpathSync(tools.workspace);
-      if (path.relative(tools.workspace, real)) throw new Error("작업 폴더가 변경되었습니다. 다시 선택해 주세요.");
+      const real = terminalWorkspace(tools.workspace);
       tools.terminal = require("./chat-workspace-tools").startWorkspaceCommand(real, command, (payload) => {
         if (payload.done) tools.terminal = null;
         if (workspaceTools === tools) broadcast("chat:tools:terminal-event", { sessionId, ...payload });
       });
     }));
     ipcMain.handle("chat:tools:terminal-stop", wrap(({ sessionId }, event) => {
-      requireWorkspaceTool(sessionId, "terminal", event).terminal?.stop();
+      const { terminal } = requireWorkspaceTool(sessionId, "terminal", event);
+      if (!terminal?.id) terminal?.stop();
+    }));
+    ipcMain.handle("chat:tools:pty", wrap(({ sessionId, id, action, cols, rows, text, sequence }, event) => {
+      const tools = requireWorkspaceTool(sessionId, "terminal", event, { allowHidden: action === "ack" });
+      const current = tools.terminal;
+      if (action === "open") {
+        requireStableWorkspace(sessionId);
+        if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("터미널 ID가 올바르지 않습니다.");
+        if (current) throw new Error("이미 터미널이 실행 중입니다.");
+        const workspace = terminalWorkspace(tools.workspace);
+        const terminal = require("./chat-workspace-terminal").startWorkspaceTerminal(workspace, { cols, rows }, (payload) => {
+          if (workspaceTools !== tools || tools.terminal?.id !== id) return;
+          if (payload.done) tools.terminal = null;
+          broadcast("chat:tools:terminal-event", { sessionId, id, ...payload });
+        });
+        if (terminal.fallback) return { fallback: true };
+        tools.terminal = { id, ...terminal };
+        return process.platform === "win32" ? {
+          windowsPty: { backend: "conpty", buildNumber: Number(os.release().split(".")[2]) },
+        } : {};
+      }
+      if (!current?.id || current.id !== id) return {};
+      if (action === "write") current.write(text);
+      else if (action === "resize") current.resize(cols, rows);
+      else if (action === "ack") current.acknowledge(sequence);
+      else throw new Error("알 수 없는 터미널 동작입니다.");
     }));
     ipcMain.handle("chat:tools:browser", wrap(async ({ sessionId, action, url, bounds }, event) => {
       const { browser } = requireWorkspaceTool(sessionId, "browser", event);
@@ -1605,6 +1637,10 @@ function createChatFeature(options) {
     });
     chatWindow.on("hide", closeWorkspaceTools);
     chatWindow.on("minimize", closeWorkspaceTools);
+    chatWindow.webContents.on?.("render-process-gone", closeWorkspaceTools);
+    chatWindow.webContents.on?.("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+      if (isMainFrame && !isSameDocument) closeWorkspaceTools();
+    });
     return chatWindow;
   }
 
