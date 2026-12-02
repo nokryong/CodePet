@@ -16,7 +16,7 @@ const RECENT_BYTES = 8 * 1024;
 const UUID = /^[0-9a-f-]{36}$/;
 const AGENTS = new Set(["codex", "claude", "agy", "grok"]);
 function validTraceAgent(id) {
-  return typeof id === "string" && (AGENTS.has(id) || /^(?:codex|claude|agy|grok)-[1-9]\d{0,8}$/.test(id));
+  return typeof id === "string" && (AGENTS.has(id) || /^(?:codex|claude|agy|local|grok)-[1-9]\d{0,8}$/.test(id));
 }
 
 function redactNamedValues(text) {

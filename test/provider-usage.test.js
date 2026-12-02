@@ -8,9 +8,7 @@ const {
   fetchAntigravityUsage,
   fetchClaudeUsage,
   normalizeClaudeUsage,
-  normalizeGrokUsage,
   parseAgyUsage,
-  readGrokUsage,
 } = require("../src/provider-usage");
 
 function jsonResponse(value, status = 200) {
@@ -144,52 +142,6 @@ test("Claude 한도는 전체 및 모델별 창을 표시하고 범위를 보정
   });
   assert.deepEqual(gauges.map((item) => item.label), ["5시간", "7일", "7일 · Sonnet"]);
   assert.deepEqual(gauges.map((item) => item.usedPercent), [50, 100, 25]);
-});
-
-test("Grok billing 로그에서 구독 플랜과 주간 한도를 읽는다", (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-grok-usage-"));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  const logDir = path.join(home, ".grok", "logs");
-  fs.mkdirSync(logDir, { recursive: true });
-  const now = Date.parse("2026-08-08T00:00:00Z");
-  const entry = {
-    ts: "2026-08-07T23:59:30Z",
-    msg: "billing: fetched credits config",
-    ctx: {
-      subscriptionTier: "SuperGrok Plus",
-      config: {
-        creditUsagePercent: 5,
-        currentPeriod: { end: "2026-08-14T00:00:00Z" },
-      },
-    },
-  };
-  fs.writeFileSync(
-    path.join(logDir, "unified.jsonl"),
-    `${JSON.stringify({ msg: "unrelated" })}\n${JSON.stringify(entry)}\n`
-  );
-
-  assert.deepEqual(normalizeGrokUsage(entry), {
-    provider: "grok",
-    plan: "SuperGrok Plus",
-    gauges: [{ label: "주간 한도", usedPercent: 5, resetText: "2026-08-14T00:00:00Z" }],
-  });
-  assert.deepEqual(readGrokUsage({ home, env: {}, now }), normalizeGrokUsage(entry));
-});
-
-test("Grok billing 로그가 오래됐으면 현재 한도로 표시하지 않는다", (t) => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-grok-stale-"));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  const logDir = path.join(home, ".grok", "logs");
-  fs.mkdirSync(logDir, { recursive: true });
-  fs.writeFileSync(path.join(logDir, "unified.jsonl"), JSON.stringify({
-    ts: "2026-08-07T20:00:00Z",
-    msg: "billing: fetched credits config",
-    ctx: { subscriptionTier: "SuperGrok Plus", config: { creditUsagePercent: 5 } },
-  }));
-  assert.throws(
-    () => readGrokUsage({ home, env: {}, now: Date.parse("2026-08-08T00:00:00Z") }),
-    /오래되어/
-  );
 });
 
 test("Claude 사용량 cache는 계정 자격 증명별로 분리한다", async (t) => {

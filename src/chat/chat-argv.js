@@ -123,109 +123,6 @@ function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, has
   return argv;
 }
 
-function grokArgv({ permissionMode, model, effort }) {
-  if (!['chat', 'workspace-read', 'workspace-write'].includes(permissionMode)) return null;
-  const argv = [
-    "--output-format",
-    "streaming-messages-json",
-    "--include-partial-messages",
-    "--disable-web-search",
-    "--no-subagents",
-    "--no-memory",
-  ];
-  if (permissionMode === "chat") {
-    argv.push(
-      "--tools",
-      "todo_write",
-      "--disallowed-tools",
-      "search_tool,use_tool",
-      "--permission-mode",
-      "dontAsk",
-      // Unix 계열에서는 추가 방어층입니다. Windows 1.0.0에서는 실제 쓰기
-      // 경계가 아니므로 capability에는 tool-policy로 정확히 표시합니다.
-      "--sandbox",
-      "read-only"
-    );
-  } else if (permissionMode === "workspace-read") {
-    // Windows 호스트 경계는 Docker의 단일 :ro 마운트가 강제합니다. Grok
-    // 내부에서도 /workspace 아래 읽기 도구만 남기고 인증 볼륨 경로는 명시적으로
-    // 거부해, 모델 도구가 컨테이너 자격 증명을 열지 못하게 방어층을 더 둡니다.
-    argv.push(
-      "--tools",
-      "read_file,grep,list_dir",
-      "--disallowed-tools",
-      "search_tool,use_tool",
-      "--permission-mode",
-      "dontAsk",
-      "--allow",
-      "Read",
-      "--allow",
-      "Grep",
-      "--deny",
-      "Edit",
-      "--deny",
-      "Bash",
-      "--deny",
-      "Read(/home/node/.grok/**)",
-      "--deny",
-      "Grep(/home/node/.grok/**)",
-      "--deny",
-      "MCPTool(*)",
-      "--deny",
-      "WebFetch",
-      "--deny",
-      "WebSearch",
-      "--sandbox",
-      "read-only",
-      "--cwd",
-      "/workspace"
-    );
-  } else {
-    // Writes occur only in the container copy. CodePet captures a bounded
-    // manifest afterward and the main process, not Grok, applies approval.
-    // Bash is deliberately absent: a shell could read the mounted login
-    // volume directly and bypass Grok's Read deny rule. Edits stay useful via
-    // the dedicated write/edit tools without exposing credentials.
-    argv.push(
-      "--tools",
-      "read_file,grep,list_dir,write_file,edit_file",
-      "--disallowed-tools",
-      "search_tool,use_tool",
-      "--permission-mode",
-      "dontAsk",
-      "--allow",
-      "Read",
-      "--allow",
-      "Edit",
-      "--deny",
-      "Bash",
-      "--deny",
-      "Read(/home/node/.grok/**)",
-      "--deny",
-      "Grep(/home/node/.grok/**)",
-      "--deny",
-      "Edit(/home/node/.grok/**)",
-      "--deny",
-      "MCPTool(*)",
-      "--deny",
-      "WebFetch",
-      "--deny",
-      "WebSearch",
-      "--sandbox",
-      // Grok Linux 1.0.0 names its built-in writable profile "workspace".
-      // "workspace-write" is the CodePet permission-mode name, not a Grok
-      // sandbox profile, and Linux correctly refuses that unknown profile.
-      "workspace",
-      "--cwd",
-      "/workspace"
-    );
-  }
-  argv.push("--verbatim");
-  if (model) argv.push("--model", model);
-  if (effort) argv.push("--effort", effort);
-  return argv;
-}
-
 function buildDeliveries({ providerId, permissionMode, attachments }) {
   return attachments.map((attachment) => {
     const kind = attachmentKind(attachment);
@@ -250,10 +147,6 @@ function buildDeliveries({ providerId, permissionMode, attachments }) {
         return { id: attachment.id, method: "unsupported" };
       }
       return { id: attachment.id, method: "path" };
-    }
-    if (providerId === "grok") {
-      if (canInline(attachment)) return { id: attachment.id, method: "inline" };
-      return { id: attachment.id, method: "unsupported" };
     }
     // 그 외 확인되지 않은 CLI: 작은 텍스트 인라인 외에는 전달 불가로 배지 처리합니다.
     if (canInline(attachment)) return { id: attachment.id, method: "inline" };
@@ -358,8 +251,6 @@ function buildAgentInvocation(input = {}) {
       hasPathDeliveries,
       autoApprove,
     });
-  } else if (provider.id === "grok") {
-    argv = grokArgv({ permissionMode, model: normalizedModel, effort: normalizedEffort });
   } else {
     return { ok: false, error: `지원하지 않는 채팅 provider: ${provider.id}` };
   }
@@ -373,13 +264,8 @@ function buildAgentInvocation(input = {}) {
     ok: true,
     argv: assertSafeArgv(argv, { autoApprove }),
     cwd,
-    stdinPrompt: provider.id !== "agy" && (provider.id !== "grok" || permissionMode === "workspace-read"),
-    promptTransport: provider.id === "agy"
-      ? "argv"
-      : provider.id === "grok" && permissionMode === "chat"
-        ? "file"
-        : "stdin",
-    promptFileFlag: provider.id === "grok" && permissionMode === "chat" ? "--prompt-file" : null,
+    stdinPrompt: provider.id !== "agy",
+    promptTransport: provider.id === "agy" ? "argv" : "stdin",
     deliveries,
     ...(fastOption && fastMode === true ? { fastMode: true } : {}),
     enforcement: permissionInfo.enforcement,
@@ -393,5 +279,5 @@ module.exports = {
   assertSafeArgv,
   normalizeChoice,
   attachmentKind,
-  grokArgv,
+  buildDeliveries,
 };

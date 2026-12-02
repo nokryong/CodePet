@@ -575,36 +575,6 @@ function mountSettings(root = document, { embedded = false } = {}) {
     return empty;
   }
 
-  function createGrokDockerRow(provider) {
-    const status = provider.dockerRead;
-    const hostSync = status.loginMode === "host-sync";
-    const row = createElement("article", "list-row docker-runtime-row");
-    const identity = createElement("div", "list-identity");
-    identity.appendChild(createElement("span", "account-avatar", "D"));
-
-    const copy = createElement("div", "list-copy");
-    const titleRow = createElement("span");
-    titleRow.appendChild(createElement("strong", "", "Docker 워크스페이스"));
-    if (status.authenticated) titleRow.appendChild(createElement("span", "active-chip", "연결됨"));
-    copy.append(
-      titleRow,
-      createElement("small", "", status.reason || "프로젝트 하나만 읽기 전용으로 격리합니다.")
-    );
-    identity.appendChild(copy);
-
-    let actionLabel = hostSync ? "인증 동기화" : "Docker 로그인";
-    if (status.available === false) actionLabel = "사용 불가";
-    else if (status.authenticated) actionLabel = hostSync ? "다시 동기화" : "다시 로그인";
-    const button = createElement("button", "button", actionLabel);
-    button.type = "button";
-    button.disabled = status.available === false;
-    button.addEventListener("click", () =>
-      runAccountAction({ provider: provider.id, action: "docker-login" }, button)
-    );
-    row.append(identity, button);
-    return row;
-  }
-
   function createProviderGroup(provider) {
     const group = createElement("section", "provider-group");
     const heading = createElement("header", "provider-heading");
@@ -623,9 +593,6 @@ function mountSettings(root = document, { embedded = false } = {}) {
     group.appendChild(heading);
 
     const list = createElement("div", "stack-list");
-    if (provider.id === "grok" && provider.dockerRead) {
-      list.appendChild(createGrokDockerRow(provider));
-    }
     if (!provider.accounts?.length) {
       list.appendChild(createEmptyState("저장된 계정 없음"));
     }
@@ -743,7 +710,40 @@ function mountSettings(root = document, { embedded = false } = {}) {
     }
   }
 
+  async function changeLocalModel(input, button) {
+    const status = $("#local-model-status");
+    setButtonBusy(button, true);
+    try {
+      const response = await api.localModel(input);
+      if (!response?.ok) throw new Error(response?.error || "로컬 모델 설정을 저장하지 못했습니다.");
+      state.localModels = response.localModels;
+      renderLocalModels();
+      status.textContent = input.action === "add" ? "추가했어요. 채팅방에서 이 모델을 부를 수 있습니다." : "등록을 해제했습니다.";
+      return true;
+    } catch (error) {
+      status.textContent = error.message;
+      return false;
+    } finally { setButtonBusy(button, false); }
+  }
+
+  function renderLocalModels() {
+    const list = $("#local-model-list");
+    list.replaceChildren();
+    for (const profile of state.localModels || []) {
+      const row = document.createElement("li");
+      const name = createElement("span", "", profile.label);
+      name.append(createElement("small", "", profile.model + " · " + profile.baseUrl));
+      const remove = createElement("button", "text-button", "등록 해제");
+      remove.type = "button";
+      remove.setAttribute("aria-label", profile.label + " 등록 해제");
+      remove.addEventListener("click", () => changeLocalModel({ action: "remove", key: profile.key }, remove));
+      row.append(name, remove);
+      list.append(row);
+    }
+  }
+
   function renderAll(options = {}) {
+    renderLocalModels();
     renderGeneral(options);
     renderAccounts();
     renderUsage();
@@ -754,9 +754,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
       ? "전환 중…"
       : input.action === "delete"
         ? "삭제 중…"
-        : input.action === "docker-login"
-          ? "준비 중…"
-          : "여는 중…";
+        : "여는 중…";
     setButtonBusy(sourceButton, true, busyLabel);
     try {
       const response = await api.account(input);
@@ -1207,6 +1205,17 @@ function mountSettings(root = document, { embedded = false } = {}) {
     registerThemeControls();
     registerAppearanceControls();
     registerProviderControls();
+    $("#local-model-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      if (!state || !form.reportValidity()) return;
+      const input = Object.fromEntries(new FormData(form));
+      if (await changeLocalModel({ ...input, action: "add" }, form.querySelector("button"))) {
+        form.elements.model.value = "";
+        form.elements.label.value = "";
+        form.elements.model.focus();
+      }
+    });
     registerAppearanceUpdates();
     registerUpdateControls();
 

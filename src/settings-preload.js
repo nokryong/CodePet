@@ -17,6 +17,7 @@ const CHANNELS = Object.freeze({
 contextBridge.exposeInMainWorld("settingsApi", {
   get: () => ipcRenderer.invoke(CHANNELS.GET),
   save: (value) => ipcRenderer.invoke(CHANNELS.SAVE, value),
+  localModel: (input) => ipcRenderer.invoke("settings:local-model", input),
   fonts: () => ipcRenderer.invoke(CHANNELS.FONTS),
   chatModels: (force = false) => ipcRenderer.invoke(CHANNELS.CHAT_MODELS, { force }),
   account: (value) => ipcRenderer.invoke(CHANNELS.ACCOUNT, value),

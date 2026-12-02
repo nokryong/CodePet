@@ -13,6 +13,7 @@ function concreteModelOptions(record) {
 // capability record + 세션 설정 → 채팅방 참가자.
 // commandPath/needsShell 같은 실행 정보는 여기서 제거되어 방/renderer로 가지 않습니다.
 function roomAgentFromCapability(record, config = {}, permissionMode = "chat", modelDefaults, threadFastMode) {
+  if (record.providerId === "local") modelDefaults = { model: record.models[0] || "default" };
   const inherited = inheritedModelSelection(record, modelDefaults);
   const { model, effort } = resolveModelSelection(record, config, inherited);
   const requested = requestedModelSelection(config, modelDefaults);
@@ -44,9 +45,7 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
     defaultEffort: inherited.effort,
     ...(fastModeSupported ? { fastModeSupported, fastMode: threadFastMode ?? (modelDefaults?.fastMode === true) } : {}),
     unavailableSelection,
-    autoApprove: (record.providerId || record.id) === "grok" && permissionMode === "workspace-write"
-      ? false
-      : Boolean(config.autoApprove),
+    autoApprove: Boolean(config.autoApprove),
   };
 }
 

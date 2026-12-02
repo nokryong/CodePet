@@ -27,8 +27,6 @@ const INVOKE = Object.freeze({
   TURN_CANCEL: "chat:turn:cancel",
   DISCUSSION_START: "chat:discussion:start",
   APPROVAL_RESPOND: "chat:approval:respond",
-  WORKSPACE_CHANGES_APPLY: "chat:workspace-changes:apply",
-  WORKSPACE_CHANGES_CANCEL: "chat:workspace-changes:cancel",
   WORKSPACE_CHOOSE: "chat:workspace:choose",
   WORKSPACE_CLEAR: "chat:workspace:clear",
   WORKSPACE_CHANGES: "chat:workspace:changes",
@@ -90,10 +88,6 @@ contextBridge.exposeInMainWorld("chatApi", {
     ipcRenderer.invoke(INVOKE.DISCUSSION_START, { sessionId, agentIds }),
   approvalRespond: (sessionId, approvalId, decision) =>
     ipcRenderer.invoke(INVOKE.APPROVAL_RESPOND, { sessionId, approvalId, decision }),
-  workspaceChangesApply: (sessionId, approvalId) =>
-    ipcRenderer.invoke(INVOKE.WORKSPACE_CHANGES_APPLY, { sessionId, approvalId }),
-  workspaceChangesCancel: (sessionId, approvalId) =>
-    ipcRenderer.invoke(INVOKE.WORKSPACE_CHANGES_CANCEL, { sessionId, approvalId }),
 
   workspaceChoose: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CHOOSE, { sessionId }),
   workspaceClear: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CLEAR, { sessionId }),

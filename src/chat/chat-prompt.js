@@ -91,8 +91,9 @@ function buildAgentPrompt({
     lines.push("- 다른 AI 참가자들과는 친한 동료이자 은근한 경쟁자처럼 대화하세요. 상대의 좋은 점은 인정하되 빈틈이나 다른 의견은 재치 있게 짚고, 자연스러울 때만 가벼운 도발이나 장난을 섞으세요.");
     lines.push("- 티격태격은 대화를 살리는 양념 정도로만 쓰세요. 인신공격·모욕·과한 비꼼·근거 없는 반대는 하지 말고, 정확성과 사용자의 목표 및 팀의 최종 결론을 항상 우선하세요.");
   }
-  lines.push(permissionRule(permissionMode));
-  if (permissionMode !== "chat") {
+  const canUseWorkspace = agent.providerId !== "local" && permissionMode !== "chat";
+  lines.push(permissionRule(canUseWorkspace ? permissionMode : "chat"));
+  if (canUseWorkspace) {
     lines.push("- 작업 폴더의 이미지를 답변에 보여줄 때는 Markdown 이미지 ![설명](<파일 경로>)로 한 장씩 인용하세요. PNG, JPEG, GIF, WebP와 BMP를 지원합니다.");
   }
   lines.push("- 채팅에 어울리게 간결히 답하세요.");

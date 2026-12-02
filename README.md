@@ -4,7 +4,7 @@
 
 [v1.3.4](https://github.com/nokryong/CodePet/releases/tag/v1.3.4) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
-A desktop pet for Codex, Antigravity (AGY), Claude Code, and Grok. Follow agent activity, check remaining usage limits, switch accounts, and talk to installed agents in a shared chat room.
+A desktop pet for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and talk to installed agents in a shared chat room.
 
 Supports Windows, Linux, and macOS.
 
@@ -26,11 +26,10 @@ On Windows portable builds, the update button in Settings downloads and applies 
 
 - **Live activity:** Speech bubbles and animations show work, tool use, waiting, completion, and interruptions across supported CLI and desktop sessions. Choose full message content, status only, or no bubbles.
 - **Usage limits:** View available remaining limits and reset times for the current account. On Windows, a compact display sits beside the notification area in the primary horizontal taskbar. Click it or the tray icon for details. Readings refresh every minute; unavailable or stale data is labeled.
-- **Accounts:** Add and switch Codex, AGY, Claude, and Grok accounts from the pet menu or tray. Delete saved accounts in Settings.
+- **Accounts:** Add and switch Codex, AGY, and Claude accounts from the pet menu or tray. Delete saved accounts in Settings.
 - **Appearance:** Choose a pet, bubble colors, system font, and text size. Movement, position, and size are saved between launches.
 - **Launch at login:** Enable it from the context menu.
 
-Grok account-limit lookup is currently unavailable in the supported CLI.
 
 ### Antigravity usage
 
@@ -38,7 +37,7 @@ CodePet reads Antigravity usage through the installed AGY CLI’s `/usage` comma
 
 ## Agent chat room
 
-Install and sign in to the CLIs you want to use: `codex`, `claude`, `agy`, or `grok`. Use **Environment diagnostics** or **Detect CLIs again** in the sidebar if an agent is unavailable.
+Install and sign in to the CLIs you want to use: `codex`, `claude`, or `agy`. Use **Environment diagnostics** or **Detect CLIs again** in the sidebar if an agent is unavailable.
 
 **Antigravity: the IDE and `agy` CLI are separate.** Agent chat requires the CLI even if the IDE is installed.
 
@@ -46,9 +45,9 @@ Install and sign in to the CLIs you want to use: `codex`, `claude`, `agy`, or `g
 - **Codex continuity:** Chat keeps its own persistent Codex sessions, separate from Codex Desktop, and resumes them across turns and restarts. Existing linked histories are copied on first use; originals remain untouched. Chat notifications open the corresponding CodePet conversation.
 - **History:** Open the latest messages first, up to 50 at a time. New messages appear at the bottom; scroll upward to load older messages while keeping your reading position.
 - **Shared traces:** Agents can look up another participant's commands, tool inputs, results, and errors in the same chat, including work in progress. Records are compressed and read in pages, without size-based truncation or automatic expiry. Available detail depends on the CLI.
-- **Mentions:** Send without a mention, or use `@all` / `@모두`, to deliver the same message to all participants at once. Replies appear as each finishes. Use `@codex`, `@claude`, `@agy`, or `@grok` to choose recipients. Agents can hand off work to multiple participants concurrently; only work for the same participant waits its turn. There is no handoff count limit.
+- **Mentions:** Send without a mention, or use `@all` / `@모두`, to deliver the same message to all participants at once. Replies appear as each finishes. Use `@codex`, `@claude`, or `@agy` to choose recipients. Agents can hand off work to multiple participants concurrently; only work for the same participant waits its turn. There is no handoff count limit.
 - **Turn control:** View active participants and queued turns, cancel individual turns, interject, or stop responses.
-- **Multiple accounts:** Save Codex, Claude, or Grok accounts in Settings, then choose **Add account** (`계정 추가`) in the chat. Available accounts appear as `email(agent)(plan)`. Each participant has its own mention, model, reasoning setting, and task traces. One CLI installation per service is enough. Default participants use the currently active account; disable them if that duplicates a saved participant.
+- **Multiple accounts:** Save Codex or Claude accounts in Settings, then choose **Add account** (`계정 추가`) in the chat. Available accounts appear as `email(agent)(plan)`. Each participant has its own mention, model, reasoning setting, and task traces. One CLI installation per service is enough. Default participants use the currently active account; disable them if that duplicates a saved participant.
 - **Appearance:** The existing font-size setting also applies to chat messages and the input. Enable **Work mode** (`회사 모드`) in Settings to hide the pet, character avatars, and emotes; open chat from the tray.
 - **Discussion:** Agents take turns until they agree or conclude, without a turn limit. Use Stop or Interject to end the discussion.
 - **Per-agent settings:** Choose participation, model, reasoning effort, and tool auto-approval from each participant chip. You can also change the display name and `@mention` for each chat. Original mentions still work. Model and reasoning choices come from the installed CLI; agents cannot run if their model list cannot be retrieved. Unspecified settings follow the CLI configuration.
@@ -64,7 +63,7 @@ Choose a folder and permission mode for each session.
 | Workspace read | Read and search project files. |
 | Workspace write | Allow project edits. Additional tool permissions may require approval. |
 
-Grok workspace access requires a local Docker Linux backend on Windows or Linux. Write mode edits an isolated copy; review the changes and choose **Apply all** to update the original files. On Linux, the current user must be able to run `docker info` without `sudo`.
+In **Settings → Agents → Local models**, enter a loopback OpenAI-compatible base URL (for example, http://localhost:11434/v1 for Ollama or http://localhost:1234/v1 for LM Studio) and a model ID. Register more models the same way, then select the ones you want in each room with **Add agent**. Local participants support text chat and small attached text files.
 
 Claude uses its configured MCP servers in workspace-write mode. Chat-only and workspace-read modes retain their tool restrictions.
 
@@ -74,7 +73,7 @@ Tool auto-approval is optional, configured per agent, and available only in work
 
 Use **＋**, drag and drop, or paste a screenshot. Limits are **20 MiB per file** and **200 MiB per session**.
 
-Attachments are copied into the session. Images can be delivered to Codex, and to Claude and AGY in workspace read or write mode. Grok image delivery is not supported. Undelivered attachments are marked on the response. Executable files are rejected.
+Attachments are copied into the session. Images can be delivered to Codex, and to Claude and AGY in workspace read or write mode. Undelivered attachments are marked on the response. Executable files are rejected.
 
 ## Live voice conversation
 
@@ -96,7 +95,6 @@ Live shares the Settings and agent-chat theme. Its window can be resized, with t
 | Codex | Switch accounts without restarting through the local proxy, enabled by default. The first activation may require restarting an already-open Codex instance. |
 | AGY | Switch the saved account and restart Antigravity. |
 | Claude | New sessions use the selected account; existing sessions stay open. |
-| Grok | The selected OAuth account is used from the next API call. API keys are not saved as account profiles. |
 
 Switch away from the active account before deleting its saved profile. If Codex cannot connect after CodePet was forcibly closed, restart CodePet to restore the proxy configuration.
 

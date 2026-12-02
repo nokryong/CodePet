@@ -38,8 +38,6 @@ test("npm 팩 대상은 실행 파일, CLI 진입점과 필수 라이선스 고�
     "src/**/*.json",
     "src/**/*.png",
     "src/**/*.webp",
-    "src/docker/grok/Dockerfile",
-    "src/docker/grok/codepet-grok-*",
     "bin/code-pet.js",
     "build/icon.ico",
     "build/icon.png",

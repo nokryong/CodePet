@@ -36,7 +36,6 @@ async function run() {
       ] },
     { id: "claude", label: "Claude", account: "demo@example.com", connected: true, stale: true, error: "조회 불가", updatedAt: Date.now() - 600000,
       gauges: [{ label: "5시간", usedPercent: 92 }, { label: "7일", usedPercent: 59 }] },
-    { id: "grok", label: "Grok", connected: false, error: "로그인 필요", gauges: [] },
   ];
   monitor.snapshot = () => ({ providers: rows, intervalMs: 60000 });
   monitor.start = monitor.stop = () => {};

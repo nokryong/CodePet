@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseClaudeModels, parseAgyModels, parseGrokCatalog, normalizeCatalog } = require("../src/providers/provider-model-catalog");
+const { parseClaudeModels, parseAgyModels, normalizeCatalog } = require("../src/providers/provider-model-catalog");
 const { roomAgentFromCapability } = require("../src/chat/chat-agents");
 const { buildAgentInvocation } = require("../src/chat/chat-argv");
 
@@ -24,15 +24,6 @@ test("AGY 목록의 단독 ID와 표시명 열을 읽되 추론 플래그를 추
   assert.deepEqual(catalog.map((row) => row.id), ["future-flash-high", "future-flash-low", "other-model"]);
   assert.ok(catalog.every((row) => row.efforts.length === 0));
   assert.deepEqual(parseAgyModels("Error: authentication required\n"), []);
-});
-
-test("Grok의 모델 목록과 전역 도움말로 모델별 추론 지원을 추측하지 않는다", () => {
-  const output = "You are logged in.\nAvailable models:\n * future-model (default)\n * other-model\n";
-  assert.deepEqual(parseGrokCatalog(output)[0].efforts, []);
-  const catalog = parseGrokCatalog(output, "  --effort <LEVEL>\n    [possible values: minimal, high, ultra]\n  --model <MODEL>\n");
-  assert.deepEqual(catalog[0].efforts, []);
-  assert.equal(catalog[0].isDefault, true);
-  assert.deepEqual(parseGrokCatalog(output, "  --effort <LEVEL> Choose reasoning effort\n")[0].efforts, []);
 });
 
 test("조회 실패와 삭제된 모델, 다른 모델의 추론을 실행 직전에 차단한다", () => {
