@@ -263,6 +263,19 @@
                     <option value="workspace-write">워크스페이스 쓰기</option>
                   </select>
                 </label>
+                <button
+                  class="icon-button fast-mode-btn"
+                  id="btn-fast-mode"
+                  type="button"
+                  aria-label="Fast 모드"
+                  aria-pressed="false"
+                  title="Fast 모드 켜기 · 사용량·요금이 더 높을 수 있습니다."
+                  disabled
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m13 2-8 12h6l-1 8 9-13h-6l1-7Z" />
+                  </svg>
+                </button>
               </div>
               <button class="button button-primary composer-send-btn" id="btn-send" type="button" aria-label="전송" title="전송 (Enter)">
                 <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -286,9 +299,47 @@
 
       <aside class="side-panel" id="side-panel" aria-label="작업 패널" hidden>
         <header class="side-panel-head">
-          <strong>작업 패널</strong>
+          <div class="side-panel-tabs" role="tablist" aria-label="작업 패널 탭">
+            <button
+              class="side-panel-tab is-active"
+              type="button"
+              role="tab"
+              data-tab="changes"
+              aria-selected="true"
+              aria-controls="side-tab-changes"
+            >변경사항</button>
+            <button
+              class="side-panel-tab"
+              type="button"
+              role="tab"
+              data-tab="files"
+              aria-selected="false"
+              aria-controls="side-tab-files"
+            >파일</button>
+            <button
+              class="side-panel-tab"
+              type="button"
+              role="tab"
+              data-tab="terminal"
+              aria-selected="false"
+              aria-controls="side-tab-terminal"
+            >터미널</button>
+            <button
+              class="side-panel-tab"
+              type="button"
+              role="tab"
+              data-tab="browser"
+              aria-selected="false"
+              aria-controls="side-tab-browser"
+            >브라우저</button>
+          </div>
         </header>
-        <div class="side-panel-body" id="side-panel-body"></div>
+        <div class="side-panel-body" id="side-panel-body">
+          <section class="side-tab-panel" id="side-tab-changes" role="tabpanel" data-tab-panel="changes"></section>
+          <section class="side-tab-panel" id="side-tab-files" role="tabpanel" data-tab-panel="files" hidden></section>
+          <section class="side-tab-panel" id="side-tab-terminal" role="tabpanel" data-tab-panel="terminal" hidden></section>
+          <section class="side-tab-panel" id="side-tab-browser" role="tabpanel" data-tab-panel="browser" hidden></section>
+        </div>
       </aside>
     </div>
 

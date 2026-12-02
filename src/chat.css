@@ -114,10 +114,50 @@ summary:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 14px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--line);
   font-size: 12.5px;
   color: var(--ink-soft);
+}
+
+.side-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.side-panel-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.side-panel-tab {
+  flex: 1 0 auto;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.side-panel-tab:hover {
+  color: var(--ink);
+  background: var(--fill);
+}
+
+.side-panel-tab.is-active,
+.side-panel-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: var(--shadow-sm);
 }
 
 .side-panel-body {
@@ -128,6 +168,389 @@ summary:focus-visible {
   gap: 10px;
   overflow: hidden;
   padding: 10px 12px 12px;
+}
+
+.side-tab-panel {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.side-tab-panel[hidden] {
+  display: none;
+}
+
+/* --- 사이드 패널: 파일 트리 · 미리보기 --- */
+.files-tree,
+#side-tab-files > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 0 1 auto;
+  max-height: 46%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.files-tree:last-child,
+#side-tab-files > ul:last-child,
+.files-tree:has(+ .file-preview:empty),
+#side-tab-files > ul:has(+ .file-preview:empty) {
+  max-height: none;
+  flex: 1 1 auto;
+}
+
+.files-children,
+.file-tree-children,
+#side-tab-files ul ul {
+  list-style: none;
+  margin: 1px 0 2px 11px;
+  padding: 0 0 0 8px;
+  border-left: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.files-children[hidden],
+.file-tree-children[hidden],
+#side-tab-files ul ul[hidden] {
+  display: none;
+}
+
+.file-node,
+.file-item,
+.file-row,
+.file-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.file-node:hover,
+.file-item:hover,
+.file-row:hover,
+.file-tree-row:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.file-node.is-active,
+.file-item.is-active,
+.file-row.is-active,
+.file-node:has([aria-pressed="true"]),
+.file-item:has([aria-pressed="true"]),
+.file-row:has([aria-pressed="true"]),
+.file-node[aria-current="true"],
+.file-item[aria-current="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.file-node-btn,
+.file-tree-btn,
+.file-item > button,
+.file-row > button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-node-toggle,
+.file-tree-toggle {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.file-preview,
+.file-preview-box {
+  flex: 1 1 0;
+  min-height: 120px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.file-preview:empty,
+.file-preview[hidden] {
+  display: none;
+}
+
+.file-preview-head,
+.file-preview-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  background: var(--code-bg);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.file-preview-head span,
+.file-preview-bar span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-code,
+#side-tab-files pre {
+  margin: 0;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  tab-size: 2;
+  color: var(--ink);
+  white-space: pre;
+  user-select: text;
+}
+
+/* --- 사이드 패널: 터미널 (명령 실행기 · 스트리밍 출력) --- */
+.terminal-form,
+.terminal-bar,
+#side-tab-terminal form {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.terminal-input,
+#side-tab-terminal input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.terminal-input::placeholder,
+#side-tab-terminal input::placeholder {
+  color: var(--faint);
+}
+
+.terminal-run,
+.terminal-stop,
+.terminal-clear {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.terminal-run {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.terminal-run:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+.terminal-stop {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.terminal-stop:hover:not(:disabled) {
+  background: var(--danger-soft-strong);
+}
+
+.terminal-clear:hover:not(:disabled) {
+  background: var(--fill-strong);
+}
+
+.terminal-run:disabled,
+.terminal-stop:disabled,
+.terminal-clear:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.terminal-meta,
+.terminal-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.terminal-output,
+#side-tab-terminal pre {
+  margin: 0;
+  flex: 1 1 0;
+  min-height: 120px;
+  overflow: auto;
+  padding: 10px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--code-bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.terminal-stderr,
+.terminal-line.is-stderr {
+  color: var(--danger-ink);
+}
+
+/* --- 사이드 패널: 브라우저 주소창 · 프리뷰 --- */
+.browser-bar,
+.browser-toolbar,
+#side-tab-browser form {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.browser-nav-btn {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 0;
+}
+
+.browser-nav-btn:hover:not(:disabled) {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.browser-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.browser-url,
+#side-tab-browser input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.browser-url::placeholder,
+#side-tab-browser input::placeholder {
+  color: var(--faint);
+}
+
+.browser-go {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.browser-go:hover:not(:disabled) {
+  background: var(--fill-strong);
+  color: var(--ink);
+}
+
+.browser-status {
+  flex: none;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-viewport,
+.browser-stage,
+#side-tab-browser webview {
+  flex: 1 1 0;
+  min-height: 140px;
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  overflow: hidden;
 }
 
 /* --- 사이드 패널: 변경 파일 · Diff 뷰 --- */
@@ -1523,6 +1946,42 @@ button.sidebar-usage-note:hover {
   color: var(--faint);
 }
 
+.fast-mode-badge,
+.message-fast-badge,
+.message-fast-mode,
+.name-fast {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: none;
+  height: 16px;
+  min-width: 16px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.fast-mode-badge svg,
+.message-fast-badge svg,
+.message-fast-mode svg,
+.name-fast svg {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  fill: var(--warn);
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .message-reply {
   flex: none;
   margin-left: auto;
@@ -2182,6 +2641,51 @@ button.sidebar-usage-note:hover {
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* --- Fast 모드 번개 토글 --- */
+.fast-mode-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  padding: 0;
+}
+
+.fast-mode-btn svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fast-mode-btn:hover:not(:disabled) {
+  background: var(--fill-strong);
+  color: var(--ink);
+}
+
+.fast-mode-btn[aria-pressed="true"] {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 42%, transparent);
+}
+
+.fast-mode-btn[aria-pressed="true"] svg {
+  fill: var(--warn);
+}
+
+.fast-mode-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
 }
 
 .composer-send-btn {
@@ -3095,6 +3599,12 @@ button.sidebar-usage-note:hover {
   padding: 0;
   justify-content: center;
   overflow: hidden;
+}
+
+.app:has(#side-panel:not([hidden])) .fast-mode-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
 }
 
 .app:has(#side-panel:not([hidden])) .permission-pill:focus-within {
