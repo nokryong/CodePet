@@ -1,5 +1,17 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.0 — 2026-12-02
+
+### 한국어
+
+- 새 그림 팩을 선택하면 GPT·Claude·Gemini의 채팅 프로필에 새 캐릭터 그림에서 잘라낸 얼굴이 표시됩니다. 설정의 로컬 모델 캐릭터 미리보기에도 반영됩니다.
+- 클래식 팩의 기존 프로필과 이전 Grok 대화의 프로필은 그대로 유지됩니다.
+
+### English
+
+- The new artwork pack now uses cropped faces from the new character art for GPT, Claude, and Gemini chat avatars and the local model character preview in Settings.
+- The classic pack keeps its existing profiles, and older Grok conversations retain their original avatar.
+
 ## 1.3.11 — 2026-12-02
 
 ### 한국어
