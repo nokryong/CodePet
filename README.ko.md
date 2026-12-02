@@ -2,17 +2,52 @@
 
 [English](README.md) | **한국어**
 
-[v1.3.4](https://github.com/nokryong/CodePet/releases/tag/v1.3.4) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.3.10](https://github.com/nokryong/CodePet/releases/tag/v1.3.10) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 대화할 수 있습니다.
 
 Windows, Linux, macOS를 지원합니다.
 
-## 1.3.4 업데이트
+## 스크린샷
 
-- 채팅방, 설정, 사용량 팝업, Live 창을 단색 테마로 개편했습니다. 에이전트 응답은 말풍선 없이 본문에 표시하며, 채팅방은 시스템의 동작 줄이기 설정을 따릅니다.
-- 에이전트 채팅방에서 Ctrl/Cmd+N으로 새 채팅을 열고 Ctrl/Cmd+K로 세션 검색에 초점을 맞춥니다. 이전 대화를 읽다가 **최신 메시지**를 누르면 맨 아래로 돌아갑니다.
-- 메시지에는 확인된 모델과 추론 강도만 표시합니다. 모양 설정을 불러오는 동안 말풍선 색상 미리보기에는 기본 색상이 표시됩니다.
+[![프로젝트 사이드바와 에이전트 채팅방, 데스크톱 펫이 보이는 CodePet 메인 화면](리드미%20추가%20이미지/main.png)](리드미%20추가%20이미지/main.png)
+
+**작업 패널 · Live 음성 대화**
+
+<p>
+  <a href="리드미%20추가%20이미지/right-side.png"><img src="리드미%20추가%20이미지/right-side.png" width="60%" alt="채팅 오른쪽에 변경사항, 파일, 터미널, 브라우저 탭이 열리는 작업 패널"></a>
+  <a href="리드미%20추가%20이미지/live.png"><img src="리드미%20추가%20이미지/live.png" width="37%" alt="대화 목록과 캐릭터가 있는 Live 음성 대화 화면"></a>
+</p>
+
+<details>
+<summary>설정 화면 더 보기</summary>
+
+**에이전트 기본값 · 전역 지침**
+
+<p>
+  <a href="리드미%20추가%20이미지/setting-agent-1.png"><img src="리드미%20추가%20이미지/setting-agent-1.png" width="48%" alt="CLI별 기본값, 로컬 모델, 한도 자동 위임 설정"></a>
+  <a href="리드미%20추가%20이미지/setting-agent-2.png"><img src="리드미%20추가%20이미지/setting-agent-2.png" width="48%" alt="Claude Code, Codex, Antigravity의 전역 지침 편집 화면"></a>
+</p>
+
+**계정 · 사용량**
+
+<p>
+  <a href="리드미%20추가%20이미지/setting-auth.png"><img src="리드미%20추가%20이미지/setting-auth.png" width="48%" alt="서비스별 연결 계정 관리 화면"></a>
+  <a href="리드미%20추가%20이미지/setting-usage.png"><img src="리드미%20추가%20이미지/setting-usage.png" width="48%" alt="Codex, AGY, Claude의 남은 한도와 초기화 시각"></a>
+</p>
+
+**펫 · 테마**
+
+<p>
+  <a href="리드미%20추가%20이미지/setting-pet.png"><img src="리드미%20추가%20이미지/setting-pet.png" width="48%" alt="데스크톱 펫, Live 캐릭터, 채팅 이모티콘, 말풍선 설정"></a>
+  <a href="리드미%20추가%20이미지/setting-theme.png"><img src="리드미%20추가%20이미지/setting-theme.png" width="48%" alt="색상 모드, 테마 프리셋, 글꼴과 글자 크기 설정"></a>
+</p>
+
+</details>
+
+## 1.3.10 업데이트
+
+프로젝트의 `⋯` 메뉴에서 현재 폴더를 확인하고 작업 폴더를 바꿀 수 있습니다. 일반 스레드는 새 폴더를 사용하고 Git 워크트리 스레드는 각자의 작업 폴더를 유지합니다. 이름 입력란과 저장 버튼이 겹치던 문제도 고쳤습니다.
 
 ## 시작하기
 
@@ -42,7 +77,9 @@ Windows 포터블 버전은 설정의 업데이트 버튼을 누르면 새 버�
 
 **Antigravity IDE와 `agy` CLI는 별개입니다.** IDE가 설치되어 있어도 채팅에는 CLI가 필요합니다.
 
-- **세션:** 대화를 만들고 이름을 바꾸거나 전환합니다. 메시지 내용 검색과 전체 대화의 Markdown 내보내기를 지원합니다. 삭제한 세션은 휴지통에 30일간 보관합니다.
+- **프로젝트와 세션:** 작업 폴더별로 스레드를 묶습니다. 대화를 만들고 이름을 바꾸거나 전환하며, 메시지를 검색하고 전체 대화를 Markdown으로 내보낼 수 있습니다. 삭제한 세션은 휴지통에 30일간 보관합니다.
+- **채팅 단축키:** Ctrl/Cmd+N으로 새 대화를 열고 Ctrl/Cmd+K로 검색에 초점을 맞춥니다. 이전 대화를 읽다가 **최신 메시지**를 누르면 맨 아래로 돌아갑니다.
+- **작업 패널:** 변경 파일과 diff를 확인하고, 작업 폴더의 파일 미리보기, 터미널, 내장 브라우저를 사용합니다.
 - **대화 기록:** 최근 메시지부터 최대 50개씩 표시합니다. 새 메시지는 아래에 쌓이고, 위로 스크롤하면 읽던 위치를 유지하며 이전 대화를 불러옵니다.
 - **작업 기록 공유:** 에이전트가 필요할 때 같은 대화방의 실행 명령·도구 입력·결과·오류를 조회합니다. 실행 중인 기록도 확인할 수 있으며, 용량에 따른 생략이나 자동 만료 없이 압축 저장하고 나눠 읽습니다. 기록의 상세 범위는 CLI에 따라 다릅니다.
 - **멘션:** 멘션 없이 보내거나 `@모두`, `@all`을 쓰면 참여 중인 에이전트 모두가 같은 메시지를 동시에 받아 작업합니다. 답변은 완료 순서대로 표시됩니다. `@codex`, `@claude`, `@agy`로 대상을 지정할 수 있습니다. 에이전트끼리도 여러 명에게 동시에 후속 작업을 전달하며, 같은 참가자의 작업만 순서를 기다립니다. 호출 횟수 제한은 없습니다.
