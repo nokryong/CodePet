@@ -37,6 +37,7 @@ const {
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
 const { listChanges, fileDiff } = require("./chat-workspace-git");
+const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
 const { createLocalLinkActions } = require("./chat-local-links");
 
 const workspaceGitOptions = {
@@ -59,6 +60,7 @@ function publicMeta(meta) {
     title: meta.title,
     workspace: meta.workspace || null,
     projectId: meta.projectId ?? null,
+    ...(meta.worktree ? { worktree: { branch: meta.worktree.branch } } : {}),
     permissionMode: meta.permissionMode || "chat",
     agents: meta.agents || {},
     status: meta.status || "idle",
@@ -154,6 +156,7 @@ function createChatFeature(options) {
 
   let store = null;
   let workspaceTools = null;
+  const worktreeJobs = new Set();
   const pendingProcesses = new Set();
   let codexRuntime = null;
   const codexRooms = new Map();
@@ -767,12 +770,32 @@ function createChatFeature(options) {
     if (store.readOnly) throw new Error("읽기 전용 저장소입니다.");
   }
 
+  function requireStableWorkspace(sessionId) {
+    if (worktreeJobs.has(sessionId)) throw new Error("Worktree를 정리하는 중입니다. 잠시 후 다시 시도해 주세요.");
+  }
+
+  function requireEmptyThread(sessionId) {
+    const queue = rooms.get(sessionId)?.turnState();
+    if (queue?.current || queue?.queue.length || queue?.deferred.length || store.readMessagesPage(sessionId, { limit: 1 }).messages.length) {
+      throw new Error("메시지를 보내기 전 빈 스레드에서만 작업 환경을 바꿀 수 있습니다.");
+    }
+  }
+
+  function updateThreadWorkspace(sessionId, patch) {
+    if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
+    const meta = store.updateMeta(sessionId, patch);
+    grokDockerRuntime.discardSessionChanges(sessionId);
+    refreshRoomAgents(sessionId);
+    return { meta: publicMeta(meta), ...sessionsPayload() };
+  }
+
   function requireIndependentWorkspace(sessionId) {
     requireWritableStore();
     requireSession(sessionId);
+    requireStableWorkspace(sessionId);
     const meta = store.readMeta(sessionId);
     if (meta?.readOnly) throw new Error("읽기 전용 세션입니다.");
-    if (meta?.projectId) throw new Error("프로젝트 스레드는 프로젝트 폴더를 사용합니다.");
+    if (meta?.projectId || meta?.worktree) throw new Error("이 스레드는 프로젝트나 Worktree 폴더를 사용합니다.");
   }
 
   async function chooseWorkspaceFolder(title) {
@@ -891,6 +914,7 @@ function createChatFeature(options) {
       return localLinks.open(file, getWindow());
     }));
     ipcMain.handle("chat:tools:terminal", wrap(({ sessionId, command }, event) => {
+      requireStableWorkspace(sessionId);
       const tools = requireWorkspaceTool(sessionId, "terminal", event);
       if (tools.terminal) throw new Error("실행 중인 명령을 먼저 중지해 주세요.");
       const real = fs.realpathSync(tools.workspace);
@@ -953,19 +977,55 @@ function createChatFeature(options) {
     ipcMain.handle("chat:sessions:set-project", wrap(({ sessionId, projectId = null }) => {
       requireWritableStore();
       requireSession(sessionId);
+      requireStableWorkspace(sessionId);
       const meta = store.readMeta(sessionId);
       if (!meta || meta.readOnly || sessionId !== getActiveSessionId()) throw new Error("현재 스레드를 변경할 수 없습니다.");
       if (meta.projectId === projectId) return { meta: publicMeta(meta), ...sessionsPayload() };
-      const queue = rooms.get(sessionId)?.turnState();
-      if (queue?.current || queue?.queue.length || queue?.deferred.length || store.readMessagesPage(sessionId, { limit: 1 }).messages.length) {
-        throw new Error("아직 메시지를 보내지 않은 스레드에서 프로젝트를 선택할 수 있습니다.");
-      }
+      requireEmptyThread(sessionId);
+      if (meta.worktree) throw new Error("작업 환경을 로컬로 바꾼 뒤 프로젝트를 선택해 주세요.");
       if (projectId !== null) store.updateProject(projectId, { collapsed: false });
-      if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
-      const next = store.updateMeta(sessionId, { projectId, workspace: null, permissionMode: "chat" });
-      grokDockerRuntime.discardSessionChanges(sessionId);
-      refreshRoomAgents(sessionId);
-      return { meta: publicMeta(next), ...sessionsPayload() };
+      return updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" });
+    }));
+
+    ipcMain.handle("chat:worktree:availability", wrap(async ({ sessionId }, event) => {
+      requireLocalLinkWindow(event);
+      activeWorkspace(sessionId);
+      const meta = store.readMeta(sessionId);
+      const project = store.listProjects().find(({ id }) => id === meta.projectId);
+      const { isRepo, canCreate } = await worktreeAvailability(project?.path);
+      return { isRepo, canCreate };
+    }));
+
+    ipcMain.handle("chat:worktree:set", wrap(async ({ sessionId, mode }, event) => {
+      requireLocalLinkWindow(event);
+      requireWritableStore();
+      activeWorkspace(sessionId);
+      requireStableWorkspace(sessionId);
+      requireEmptyThread(sessionId);
+      const meta = store.readMeta(sessionId);
+      if (meta.readOnly || !["local", "worktree"].includes(mode)) throw new Error("작업 환경을 바꿀 수 없습니다.");
+      if (Boolean(meta.worktree) === (mode === "worktree")) return { meta: publicMeta(meta), ...sessionsPayload() };
+      if (workspaceTools?.sessionId === sessionId && workspaceTools.terminal) throw new Error("터미널 명령을 중지한 뒤 작업 환경을 바꿔 주세요.");
+      worktreeJobs.add(sessionId);
+      try {
+        if (mode === "local") {
+          if (!await removeThreadWorktree(store.root, sessionId, meta.worktree)) {
+            throw new Error("Worktree에 저장하지 않은 변경이 있거나 폴더를 확인할 수 없습니다. 기존 Worktree를 유지했습니다.");
+          }
+          return updateThreadWorkspace(sessionId, { worktree: null, workspace: null });
+        }
+        const project = store.listProjects().find(({ id }) => id === meta.projectId);
+        if (!project) throw new Error("Git 프로젝트를 먼저 선택해 주세요.");
+        const worktree = await createThreadWorktree(store.root, sessionId, project.path);
+        try {
+          return updateThreadWorkspace(sessionId, { worktree, workspace: worktree.path });
+        } catch (error) {
+          if (!store.readMeta(sessionId)?.worktree) await removeThreadWorktree(store.root, sessionId, worktree);
+          throw error;
+        }
+      } finally {
+        worktreeJobs.delete(sessionId);
+      }
     }));
 
     ipcMain.handle("chat:sessions:fast-mode", wrap(({ sessionId, enabled }) => {
@@ -1006,6 +1066,9 @@ function createChatFeature(options) {
 
     ipcMain.handle("chat:projects:delete", wrap(({ projectId }) => {
       requireWritableStore();
+      for (const id of worktreeJobs) {
+        if (store.readMeta(id)?.projectId === projectId) requireStableWorkspace(id);
+      }
       store.deleteProject(projectId);
       return sessionsPayload();
     }));
@@ -1043,22 +1106,40 @@ function createChatFeature(options) {
       "chat:sessions:delete",
       wrap(async ({ sessionId }) => {
         requireSession(sessionId);
-        if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error("읽기 전용 저장소입니다.");
+        requireStableWorkspace(sessionId);
+        const meta = store.readMeta(sessionId);
+        if (store.readOnly || meta?.readOnly) throw new Error("읽기 전용 저장소입니다.");
         const room = rooms.get(sessionId);
+        const tools = workspaceTools?.sessionId === sessionId ? workspaceTools : null;
+        const wasInUse = Boolean(room?.turnState().current || tools?.terminal);
         if (room) {
           room.stopAllSilently();
           rooms.delete(sessionId);
         }
         pendingAttachments.delete(sessionId);
         grokDockerRuntime.discardSessionChanges(sessionId);
-        store.deleteSession(sessionId);
+        if (tools) closeWorkspaceTools();
+        let worktreeNotice;
+        worktreeJobs.add(sessionId);
+        try {
+          if (meta?.worktree) {
+            if (!wasInUse && await removeThreadWorktree(store.root, sessionId, meta.worktree)) {
+              store.updateMeta(sessionId, { worktree: null, workspace: null });
+            } else {
+              worktreeNotice = `변경이 남아 있거나 사용 중인 Worktree를 보존했습니다. ${meta.worktree.path}`;
+            }
+          }
+          store.deleteSession(sessionId);
+        } finally {
+          worktreeJobs.delete(sessionId);
+        }
         await traceStore?.discard(sessionId).catch(() => {});
         let nextId = getActiveSessionId();
         if (!nextId && !store.readOnly) {
           nextId = store.createSession({}).id;
         }
         if (nextId) setActiveSessionId(nextId);
-        return { ...sessionsPayload(), session: nextId ? sessionState(nextId) : null };
+        return { ...sessionsPayload(), session: nextId ? sessionState(nextId) : null, worktreeNotice };
       })
     );
 
@@ -1092,6 +1173,7 @@ function createChatFeature(options) {
       "chat:send",
       wrap(async ({ sessionId, text, attachmentIds, replyTo }) => {
         requireSession(sessionId);
+        requireStableWorkspace(sessionId);
         const room = getRoom(sessionId);
         const pending = pendingFor(sessionId);
         const attachments = [];
@@ -1140,6 +1222,7 @@ function createChatFeature(options) {
       "chat:discussion:start",
       wrap(async ({ sessionId, agentIds }) => {
         requireSession(sessionId);
+        requireStableWorkspace(sessionId);
         const room = getRoom(sessionId);
         const cleanIds = Array.isArray(agentIds)
           ? agentIds.filter((id) => typeof id === "string")

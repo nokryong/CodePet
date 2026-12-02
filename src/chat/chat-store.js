@@ -278,7 +278,7 @@ class ChatStore {
   withProject(meta) {
     const project = this.projectsById.get(meta.projectId);
     const projectId = project?.id ?? null;
-    const workspace = project?.path ?? meta.workspace ?? null;
+    const workspace = meta.worktree?.path ?? project?.path ?? meta.workspace ?? null;
     return projectId === meta.projectId && workspace === meta.workspace ? meta : { ...meta, projectId, workspace };
   }
 

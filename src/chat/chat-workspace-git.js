@@ -10,12 +10,12 @@ const MAX_FILES = 500;
 // Git's well-known empty tree: diff base for repositories without a first commit.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-function runGit(cwd, args, { maxBuffer = MAX_STATUS_BYTES, okCodes = [], execFileImpl = execFile } = {}) {
+function runGit(cwd, args, { maxBuffer = MAX_STATUS_BYTES, okCodes = [], execFileImpl = execFile, timeout = GIT_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     execFileImpl(
       "git",
       ["-c", "core.quotepath=off", "--no-optional-locks", ...args],
-      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer, windowsHide: true, encoding: "utf8" },
+      { cwd, timeout, maxBuffer, windowsHide: true, encoding: "utf8" },
       (error, stdout) => {
         if (error) {
           if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
@@ -137,4 +137,4 @@ async function fileDiff(cwd, file, options = {}) {
   return { path: relative, diff: result.stdout, truncated: result.truncated };
 }
 
-module.exports = { listChanges, fileDiff, parseStatus, parseNumstat, MAX_DIFF_BYTES };
+module.exports = { listChanges, fileDiff, parseStatus, parseNumstat, runGit, MAX_DIFF_BYTES };
