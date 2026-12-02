@@ -409,7 +409,7 @@ class ChatRoom extends EventEmitter {
           unknown = error?.code === "STEER_DELIVERY_UNKNOWN";
         }
         if (unknown && item.generation === this.generation) {
-          this.cancelTurn(item.turnId);
+          this.removeQueuedTurn(item.turnId, true);
           const excerpt = String(item.context.userMessage.text || "첨부 메시지").replace(/\s+/gu, " ").slice(0, 100);
           this.appendSystem(`@${agentMention(item.agent)}에게 보낸 메시지의 전달 확인이 끊겼어요. 중복 실행을 막기 위해 자동으로 다시 보내지 않았어요. 원하면 메시지를 확인한 뒤 다시 보내 주세요. (${excerpt})`);
           return "uncertain";
@@ -418,7 +418,7 @@ class ChatRoom extends EventEmitter {
           active.promptContext.steeredMessageIds.add(messageId);
           if (!this.steeredMessages.has(item.agent.id)) this.steeredMessages.set(item.agent.id, new Map());
           this.steeredMessages.get(item.agent.id).set(messageId, item.context.userMessage);
-          this.cancelTurn(item.turnId);
+          this.removeQueuedTurn(item.turnId, true);
           this.pruneSteeredMessages();
           return "delivered";
         }
@@ -476,9 +476,14 @@ class ChatRoom extends EventEmitter {
 
   // 발언 큐 UI에서 대기 중인 턴 하나를 콕 집어 취소합니다.
   cancelTurn(turnId) {
+    return this.removeQueuedTurn(turnId, false);
+  }
+
+  removeQueuedTurn(turnId, deliverySettled) {
     for (const queue of [this.turnQueue, this.deferredTurnQueue]) {
       const index = queue.findIndex((item) => item.turnId === turnId);
       if (index < 0) continue;
+      if (queue[index].sendingNow && !deliverySettled) return false;
       const [item] = queue.splice(index, 1);
       if (item.dedupeKey && this.pendingTurns.get(item.dedupeKey) === item) {
         this.pendingTurns.delete(item.dedupeKey);
@@ -499,10 +504,15 @@ class ChatRoom extends EventEmitter {
     this.pumping = true;
     try {
       const busy = new Set(this.currentTurns.map((item) => item.agent.id));
+      // The recipient's native history still belongs to the old turn until
+      // its final steering receipt is recorded, even if its answer arrived.
+      for (const item of [...this.turnQueue, ...this.deferredTurnQueue]) {
+        if (item.sendingNow) busy.add(item.agent.id);
+      }
       const ready = [];
       for (let index = 0; index < this.turnQueue.length;) {
         const item = this.turnQueue[index];
-        if (busy.has(item.agent.id) || item.sendingNow) { index += 1; continue; }
+        if (busy.has(item.agent.id)) { index += 1; continue; }
         this.turnQueue.splice(index, 1);
         busy.add(item.agent.id);
         const batchId = item.context.parallelBatch;

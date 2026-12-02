@@ -20,7 +20,7 @@ const { ChatActivity } = require("./chat-activity");
 const { CodexChatAccounts, FILE_AUTH_ARGS } = require("./codex-chat-accounts");
 const { CodexChatRuntime } = require("./codex-chat-runtime");
 const { SavedChatAccounts } = require("./saved-chat-accounts");
-const { buildAgentInvocation, buildDeliveries, PERMISSION_MODES, INLINE_TEXT_LIMIT } = require("./chat-argv");
+const { buildAgentInvocation, buildDeliveries, supportsLiveInput, PERMISSION_MODES, INLINE_TEXT_LIMIT } = require("./chat-argv");
 const { createLineParser } = require("./chat-events");
 const { runAgentProcess } = require("./chat-agent-runner");
 const { withRealPwshPath } = require("./windows-pwsh-path");
@@ -494,6 +494,7 @@ function createChatFeature(options) {
       if (extraLines.length > 0) fullPrompt = `${prompt}\n${extraLines.join("\n")}`;
 
       const permissionMode = meta.permissionMode || "chat";
+      const canDeliverDuringRun = providerId === "codex" || Boolean(invocation.createInputSession);
       const nativeImages = new Set();
       let native = null;
       let cancelled = false;
@@ -563,6 +564,7 @@ function createChatFeature(options) {
             env: runtime?.env || (providerId === "claude" ? withRealPwshPath(env) : account?.env),
             prompt: processPrompt,
             promptTransport: continuedInvocation.promptTransport,
+            createInputSession: continuedInvocation.createInputSession,
             cwd: continuedInvocation.cwd,
             outputFile,
             parseLine: createLineParser(providerId, (event) => {
@@ -643,15 +645,15 @@ function createChatFeature(options) {
           };
         }),
         cancel: () => { cancelled = true; run.cancel(); },
-        get canSteer() { return run.canSteer; },
+        get canSteer() { return canDeliverDuringRun && run.canSteer; },
         async steer(message) {
-          if (cancelled || message?.authorType !== "user") return false;
+          if (!canDeliverDuringRun || cancelled || message?.authorType !== "user") return false;
           const files = (message.attachments || []).map(file => ({ ...file, path: path.join(attachmentsDir, file.fileName) }));
-          const deliveries = buildDeliveries({ providerId, permissionMode, attachments: files });
-          // A workspace CLI can read an attachment directory only when that
-          // directory was granted on startup. Keep the intact input queued otherwise.
-          if (providerId !== "codex" && deliveries.some(item => item.method === "path") &&
-              !invocation.deliveries.some(item => item.method === "path")) return false;
+          // An already running workspace CLI can receive inline text without
+          // extending the attachment directory access it was granted at startup.
+          const deliveryMode = providerId !== "codex" && !invocation.deliveries.some(item => item.method === "path")
+            ? "chat" : permissionMode;
+          const deliveries = buildDeliveries({ providerId, permissionMode: deliveryMode, attachments: files });
           const lines = attachmentContextLines({ attachments: files, deliveries, attachmentsDir });
           if (deliveries.some(item => item.method === "unsupported")) return false;
           const imagePaths = files.filter((_, index) => deliveries[index].method === "native-image").map(file => file.path);
@@ -705,7 +707,11 @@ function createChatFeature(options) {
       }).messages,
       runAgent: makeRunAgent(sessionId),
       busyMessageMode: id => generalSettings().busyMessageMode[room.findAgent(id)?.providerId || id] || "queue",
-      canSteerAgent: id => ["codex", "claude", "agy"].includes(room.findAgent(id)?.providerId || id),
+      canSteerAgent: id => {
+        const agent = room.findAgent(id);
+        const providerId = agent?.providerId || id;
+        return providerId === "codex" || supportsLiveInput({ id: providerId, version: agent?.version });
+      },
       delegation: () => options.getAutoDelegate?.() || null,
       prepareQuota: (agents) => prepareSavedQuotas(sessionId, agents),
       quotaIdentity: (agent) => quotaAccount(sessionId, agent).key,

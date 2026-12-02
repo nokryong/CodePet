@@ -268,16 +268,17 @@ function runCodexLive(options) {
     async steer(text, { imagePaths = [] } = {}) {
       if (settled || finishing || cancelled || !String(text || "").trim()) return false;
       if (!(await ready) || !threadId || !turnId || settled || finishing || cancelled) return false;
+      const expectedTurnId = turnId;
       try {
-        await request("turn/steer", { threadId, expectedTurnId: turnId, input: [{ type: "text", text: String(text), text_elements: [] },
+        const receipt = await request("turn/steer", { threadId, expectedTurnId, input: [{ type: "text", text: String(text), text_elements: [] },
           ...imagePaths.map(path => ({ type: "localImage", path }))] });
-        return true;
+        if (receipt?.turnId === expectedTurnId) return true;
       } catch (error) {
         if (error.providerRejected) return false;
-        const uncertain = new Error("Codex에 메시지가 전달되었는지 확인하지 못했습니다. 중복 전송을 막기 위해 자동 재전송하지 않았습니다.");
-        uncertain.code = "STEER_DELIVERY_UNKNOWN";
-        throw uncertain;
       }
+      const uncertain = new Error("Codex에 메시지가 전달되었는지 확인하지 못했습니다. 중복 전송을 막기 위해 자동 재전송하지 않았습니다.");
+      uncertain.code = "STEER_DELIVERY_UNKNOWN";
+      throw uncertain;
     },
   };
 }

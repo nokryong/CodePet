@@ -41,6 +41,32 @@ function build(id, input = {}) {
   });
 }
 
+test("Claude mid-turn input keeps the selected tools, model and exact session", () => {
+  const id = "40f342d9-091f-448e-9f33-a4b294da3e52";
+  const config = { permissionMode: "workspace-read", workspace: WORKSPACE, model: "fixture", effort: "high", cliSessionId: id };
+  const old = build("claude", { ...config, provider: provider("claude", { version: "2.1.285 (Claude Code)" }) });
+  const live = build("claude", { ...config, provider: provider("claude", { version: "2.1.286 (Claude Code)" }) });
+  assert.equal(old.promptTransport, "stdin");
+  assert.equal(live.promptTransport, "protocol");
+  assert.equal(typeof live.createInputSession, "function");
+  assert.deepEqual(live.argv, [...old.argv.slice(0, -2), "--input-format", "stream-json", "--replay-user-messages", "--resume", id]);
+});
+
+test("AGY mid-turn input uses sandboxed ACP and only the requested workspace and attachment grants", () => {
+  const modern = provider("agy", { version: "agy v1.5.0" });
+  const config = { provider: modern, attachmentsDir: ATTACH_DIR, workspace: WORKSPACE };
+  const chat = build("agy", config);
+  assert.equal(chat.promptTransport, "protocol");
+  assert.deepEqual(chat.argv, ["acp", "--stdio", "--sandbox"]);
+  const write = build("agy", { ...config, permissionMode: "workspace-write", autoApprove: true,
+    attachments: [{ id: "a1", kind: "image", size: 200 }] });
+  assert.deepEqual(write.argv, ["acp", "--stdio", "--sandbox", "--add-dir", WORKSPACE,
+    "--dangerously-skip-permissions", "--add-dir", ATTACH_DIR]);
+  const read = build("agy", { ...config, permissionMode: "workspace-read" });
+  assert.deepEqual(read.argv, ["acp", "--stdio", "--sandbox", "--add-dir", WORKSPACE]);
+  assert.equal(build("agy", { provider: provider("agy", { version: "agy 1.4.99" }) }).promptTransport, "argv");
+});
+
 test("fast mode maps catalog priority to the Codex config and sets standard explicitly", () => {
   const codex = provider("codex", { modelOptions: [{ id: "slow-model" }, { id: "fast-model", isDefault: true, serviceTiers: ["priority"] }] });
   const fast = build("codex", { provider: codex, model: "fast-model", fastMode: true });

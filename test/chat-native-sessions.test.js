@@ -200,7 +200,7 @@ test("send-now steers one quoted message and resumed CLI turns consume the remai
 test("an unconfirmed automatic steer is reported and does not replay through native history", async t => {
   let start, finish;
   const started = new Promise(resolve => { start = resolve; });
-  const { store, calls, invoke, send, sessionId } = await setup(t, "claude", ({ calls }) => {
+  const { store, calls, invoke, send, sessionId, record } = await setup(t, "claude", ({ calls }) => {
     if (calls.length !== 1) return;
     start();
     return {
@@ -208,6 +208,7 @@ test("an unconfirmed automatic steer is reported and does not replay through nat
       async steer() { throw Object.assign(new Error("ack disconnected"), { code: "STEER_DELIVERY_UNKNOWN" }); },
     };
   }, { getGeneralSettings: () => ({ busyMessageMode: { claude: "steer" } }) });
+  record.version = "2.1.323";
   await invoke("chat:send", { sessionId, text: "@claude begin" });
   await started;
   await invoke("chat:send", { sessionId, text: "@claude ambiguous-secret" });

@@ -6,6 +6,8 @@
 
 const PERMISSION_MODES = Object.freeze(["chat", "workspace-read", "workspace-write"]);
 const { selectionError, fastModeOption } = require("../providers/provider-model-catalog");
+const { createClaudeInputSession } = require("./claude-input-session");
+const { createAgyInputSession } = require("./agy-input-session");
 const INLINE_TEXT_LIMIT = 16 * 1024;
 
 const SAFE_OPTION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
@@ -41,6 +43,19 @@ function attachmentKind(attachment) {
 
 function canInline(attachment) {
   return attachmentKind(attachment) === "text" && Number(attachment.size) <= INLINE_TEXT_LIMIT;
+}
+
+// Claude added priority user input in 2.1.286. AGY added concurrent ACP
+// session/prompt steering in 1.5.0. Older CLIs retain their one-shot transport.
+function supportsLiveInput(provider) {
+  const minimum = { claude: [2, 1, 286], agy: [1, 5, 0] }[provider.id];
+  const version = String(provider.version || "").match(/\bv?(\d+)\.(\d+)\.(\d+)\b/i);
+  if (!minimum || !version) return false;
+  const parts = version.slice(1).map(Number);
+  for (let i = 0; i < minimum.length; i++) {
+    if (parts[i] !== minimum[i]) return parts[i] > minimum[i];
+  }
+  return true;
 }
 
 function claudeArgv({ permissionMode, workspace, model, effort, fastMode, attachmentsDir, hasPathDeliveries, autoApprove }) {
@@ -101,25 +116,18 @@ function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile,
 // - chat: plan 모드(수정 불가) + 샌드박스 + 슬래시 명령 차단
 // - workspace-read: plan 모드 + 샌드박스 + add-dir
 // - workspace-write: accept-edits 모드 + 샌드박스 + add-dir
-function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove }) {
-  // agy 1.1.10의 --print는 다음 argv를 필수 프롬프트로 소비합니다. 실제
-  // 프롬프트는 runner가 모든 옵션 뒤에 붙입니다.
-  const argv = ["--sandbox", "--disable-slash-commands", "--output-format", "stream-json"];
-  if (model) argv.push("--model", model);
-  if (effort) argv.push("--effort", effort);
-
-  if (permissionMode === "chat") {
-    argv.push("--mode", "plan");
-    return argv;
+function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, acp }) {
+  const argv = acp ? ["acp", "--stdio", "--sandbox"] : ["--sandbox", "--disable-slash-commands", "--output-format", "stream-json"];
+  if (!acp) {
+    if (model) argv.push("--model", model);
+    if (effort) argv.push("--effort", effort);
+    argv.push("--mode", permissionMode === "workspace-write" ? "accept-edits" : "plan");
   }
-  if (permissionMode === "workspace-read") {
-    argv.push("--mode", "plan", "--add-dir", workspace);
+  if (permissionMode !== "chat") {
+    argv.push("--add-dir", workspace);
+    if (autoApprove) argv.push("--dangerously-skip-permissions");
     if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
-    return argv;
   }
-  argv.push("--mode", "accept-edits", "--add-dir", workspace);
-  if (autoApprove) argv.push("--dangerously-skip-permissions");
-  if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
   return argv;
 }
 
@@ -215,7 +223,8 @@ function buildAgentInvocation(input = {}) {
     .map((attachment) => attachment.path);
   const hasPathDeliveries = deliveries.some((delivery) => delivery.method === "path");
 
-  let argv;
+  let argv, createInputSession;
+  const liveInput = supportsLiveInput(provider);
   const cwd = permissionMode === "chat" ? chatCwd : workspace;
   if (provider.id === "claude") {
     argv = claudeArgv({
@@ -228,6 +237,10 @@ function buildAgentInvocation(input = {}) {
       hasPathDeliveries,
       autoApprove,
     });
+    if (liveInput) {
+      argv.push("--input-format", "stream-json", "--replay-user-messages");
+      createInputSession = createClaudeInputSession;
+    }
   } else if (provider.id === "codex") {
     argv = codexArgv({
       permissionMode,
@@ -250,13 +263,19 @@ function buildAgentInvocation(input = {}) {
       attachmentsDir,
       hasPathDeliveries,
       autoApprove,
+      acp: liveInput,
     });
+    if (liveInput) {
+      createInputSession = io => createAgyInputSession(io, {
+        cwd, permissionMode, model: normalizedModel, effort: normalizedEffort, cliSessionId,
+      });
+    }
   } else {
     return { ok: false, error: `지원하지 않는 채팅 provider: ${provider.id}` };
   }
 
   if (!argv) return { ok: false, error: `${provider.name}는 "${permissionMode}" 권한 모드를 지원하지 않습니다.` };
-  if (cliSessionId && provider.id !== "codex") {
+  if (cliSessionId && provider.id !== "codex" && !(provider.id === "agy" && liveInput)) {
     argv.push(provider.id === "agy" ? "--conversation" : "--resume", cliSessionId);
   }
 
@@ -264,8 +283,9 @@ function buildAgentInvocation(input = {}) {
     ok: true,
     argv: assertSafeArgv(argv, { autoApprove }),
     cwd,
-    stdinPrompt: provider.id !== "agy",
-    promptTransport: provider.id === "agy" ? "argv" : "stdin",
+    stdinPrompt: provider.id !== "agy" || liveInput,
+    promptTransport: liveInput ? "protocol" : provider.id === "agy" ? "argv" : "stdin",
+    ...(createInputSession && { createInputSession }),
     deliveries,
     ...(fastOption && fastMode === true ? { fastMode: true } : {}),
     enforcement: permissionInfo.enforcement,
@@ -276,6 +296,7 @@ module.exports = {
   PERMISSION_MODES,
   INLINE_TEXT_LIMIT,
   buildAgentInvocation,
+  supportsLiveInput,
   assertSafeArgv,
   normalizeChoice,
   attachmentKind,
