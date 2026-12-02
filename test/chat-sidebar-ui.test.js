@@ -41,10 +41,10 @@ class Element {
     this.classList = new ClassList();
     this.listeners = [];
     this.className = "";
-    this.textContent = "";
+    this._textContent = "";
     this.parent = null;
     this.isConnected = true;
-    this.scrollTop = 0;
+    this._scrollTop = 0;
     this.rect = { left: 0, top: 0, right: 220, bottom: 40, width: 220, height: 40 };
     const style = new Map();
     this.style = {
@@ -52,6 +52,13 @@ class Element {
       getPropertyValue: (name) => style.get(name),
       removeProperty: (name) => style.delete(name),
     };
+  }
+  get scrollTop() { return this._scrollTop; }
+  set scrollTop(value) { this._scrollTop = Math.max(0, Number(value) || 0); }
+  get textContent() { return this._textContent; }
+  set textContent(value) {
+    this._textContent = String(value);
+    this.children = [];
   }
   append(...nodes) {
     for (const node of nodes) {
@@ -348,7 +355,10 @@ test("a row starts dragging only after clear vertical movement", () => {
 test("project headers reorder by dragging the row while ignoring toggle and action buttons", async () => {
   const ui = createFixture();
   const [firstHead, secondHead] = ui.sessionListEl.querySelectorAll(".project-head");
+  firstHead.parent.rect = { left: 0, top: 0, right: 220, bottom: 76, width: 220, height: 76 };
+  firstHead.rect = { left: 0, top: 0, right: 220, bottom: 30, width: 220, height: 30 };
   secondHead.parent.rect = { left: 0, top: 80, right: 220, bottom: 110, width: 220, height: 30 };
+  secondHead.rect = { left: 0, top: 80, right: 220, bottom: 110, width: 220, height: 30 };
 
   // Toggle and action buttons should not start a drag
   firstHead.dispatch("pointerdown", { button: 0, pointerId: 10, clientX: 10, clientY: 10, target: firstHead.querySelector(".project-toggle") });
@@ -364,6 +374,59 @@ test("project headers reorder by dragging the row while ignoring toggle and acti
   ui.win.dispatch("pointerup", { button: 0, pointerId: 12, clientX: 40, clientY: 100 });
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(ui.calls, [{ type: "projects", id: "p1", targetId: "p2", before: false }]);
+});
+
+test("expanded project drop threshold follows its header row rather than full group height", async () => {
+  const ui = createFixture();
+  const [firstHead, secondHead] = ui.sessionListEl.querySelectorAll(".project-head");
+  const firstGroup = firstHead.parent;
+  const secondGroup = secondHead.parent;
+
+  // Second project is expanded with many threads: header [120..150] (mid 135), group [120..420] (mid 270)
+  firstGroup.rect = { left: 0, top: 0, right: 220, bottom: 116, width: 220, height: 116 };
+  firstHead.rect = { left: 0, top: 0, right: 220, bottom: 30, width: 220, height: 30 };
+  secondGroup.rect = { left: 0, top: 120, right: 220, bottom: 420, width: 220, height: 300 };
+  secondHead.rect = { left: 0, top: 120, right: 220, bottom: 150, width: 220, height: 30 };
+  ui.sessionListEl.rect = { left: 0, top: 0, right: 240, bottom: 500, width: 240, height: 500 };
+
+  // Upper half of second project's header (y=130 < 135) keeps original order
+  firstHead.dispatch("pointerdown", { button: 0, pointerId: 20, clientX: 40, clientY: 15, target: firstHead.querySelector(".project-name") });
+  ui.win.dispatch("pointermove", { pointerId: 20, buttons: 1, clientX: 40, clientY: 130 });
+  assert.equal(secondGroup.style.getPropertyValue("--sidebar-preview-offset"), "0px");
+  assert.equal(ui.context.sidebarDrag.placement, null);
+
+  // Lower half of second project's header (y=144 > 135, well above group mid 270) previews & drops after second project
+  ui.win.dispatch("pointermove", { pointerId: 20, buttons: 1, clientX: 40, clientY: 144 });
+  assert.equal(secondGroup.style.getPropertyValue("--sidebar-preview-offset"), "-120px");
+  assert.equal(firstGroup.style.getPropertyValue("--sidebar-preview-offset"), "304px");
+  assert.deepEqual({ ...ui.context.sidebarDrag.placement }, { targetId: "p2", before: false });
+  ui.win.dispatch("pointerup", { button: 0, pointerId: 20, clientX: 40, clientY: 144 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(ui.calls, [{ type: "projects", id: "p1", targetId: "p2", before: false }]);
+
+  // Re-rendered order is now [p2, p1]; dragging lower project (p1) up onto p2's header
+  const [topHead, bottomHead] = ui.sessionListEl.querySelectorAll(".project-head");
+  const topGroup = topHead.parent;
+  const bottomGroup = bottomHead.parent;
+  topGroup.rect = { left: 0, top: 0, right: 220, bottom: 300, width: 220, height: 300 };
+  topHead.rect = { left: 0, top: 0, right: 220, bottom: 30, width: 220, height: 30 };
+  bottomGroup.rect = { left: 0, top: 304, right: 220, bottom: 420, width: 220, height: 116 };
+  bottomHead.rect = { left: 0, top: 304, right: 220, bottom: 334, width: 220, height: 30 };
+
+  bottomHead.dispatch("pointerdown", { button: 0, pointerId: 21, clientX: 40, clientY: 318, target: bottomHead.querySelector(".project-name") });
+  // Lower half of top project's header (y=22 > 15) stays after top project
+  ui.win.dispatch("pointermove", { pointerId: 21, buttons: 1, clientX: 40, clientY: 22 });
+  assert.equal(topGroup.style.getPropertyValue("--sidebar-preview-offset"), "0px");
+  assert.equal(ui.context.sidebarDrag.placement, null);
+
+  // Upper half of top project's header (y=10 < 15) previews & drops before top project
+  ui.win.dispatch("pointermove", { pointerId: 21, buttons: 1, clientX: 40, clientY: 10 });
+  assert.equal(topGroup.style.getPropertyValue("--sidebar-preview-offset"), "120px");
+  assert.equal(bottomGroup.style.getPropertyValue("--sidebar-preview-offset"), "-304px");
+  assert.deepEqual({ ...ui.context.sidebarDrag.placement }, { targetId: "p2", before: true });
+  ui.win.dispatch("pointerup", { button: 0, pointerId: 21, clientX: 40, clientY: 10 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(ui.calls[1], { type: "projects", id: "p1", targetId: "p2", before: true });
 });
 
 test("Escape cancels an active sidebar drag and read-only mode disables drag attributes", () => {
