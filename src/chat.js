@@ -184,6 +184,7 @@ function setSidePanelFullWidth(full, persist = true) {
   }
   sidePanelFullWidth = next;
   appEl.classList.toggle("is-side-panel-full", next);
+  sidePanel?.classList.toggle("is-full-width", next);
   if (next) {
     appEl.classList.remove("is-side-panel-wide");
     sidePanelResizer?.setAttribute("aria-valuenow", String(Math.round(appEl.getBoundingClientRect().width || 0)));
@@ -203,6 +204,7 @@ function applySidePanelWidth(value, persist = true) {
   }
   sidePanelFullWidth = false;
   appEl.classList.remove("is-side-panel-full");
+  sidePanel?.classList.remove("is-full-width");
   updateSidePanelExpandButton();
   if (value == null || value === "") {
     appEl.style.removeProperty("--side-panel-width");
@@ -215,6 +217,7 @@ function applySidePanelWidth(value, persist = true) {
   if (width >= appWidth - SIDE_PANEL_FULL_SNAP_PX) {
     sidePanelFullWidth = true;
     appEl.classList.add("is-side-panel-full");
+    sidePanel?.classList.add("is-full-width");
     appEl.classList.remove("is-side-panel-wide");
     sidePanelResizer?.setAttribute("aria-valuenow", String(appWidth));
     if (persist) localStorage.setItem(SIDE_PANEL_WIDTH_KEY, "full");
@@ -241,20 +244,25 @@ if (sidePanelResizer) {
       ? Math.round(appEl.getBoundingClientRect().width || window.innerWidth || 900)
       : document.getElementById("side-panel")?.getBoundingClientRect().width || 340
   );
+  let dragWidth = null;
   sidePanelResizer.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
     event.preventDefault();
+    dragWidth = sidePanelFullWidth ? "full" : currentWidth();
     sidePanelResizer.setPointerCapture(event.pointerId);
     appEl.classList.add("is-panel-resizing");
   });
   sidePanelResizer.addEventListener("pointermove", (event) => {
     if (!sidePanelResizer.hasPointerCapture(event.pointerId)) return;
-    applySidePanelWidth(appEl.getBoundingClientRect().right - event.clientX, false);
+    dragWidth = appEl.getBoundingClientRect().right - event.clientX;
+    applySidePanelWidth(dragWidth, false);
   });
   const finish = (event) => {
     if (!sidePanelResizer.hasPointerCapture(event.pointerId)) return;
     sidePanelResizer.releasePointerCapture(event.pointerId);
     appEl.classList.remove("is-panel-resizing");
-    applySidePanelWidth(sidePanelFullWidth ? "full" : currentWidth());
+    applySidePanelWidth(sidePanelFullWidth ? "full" : dragWidth);
+    dragWidth = null;
   };
   sidePanelResizer.addEventListener("pointerup", finish);
   sidePanelResizer.addEventListener("pointercancel", finish);
@@ -1273,6 +1281,7 @@ function setSidePanelOpen(open) {
   if (open) {
     if (sidePanelFullWidth) {
       appEl.classList.add("is-side-panel-full");
+      sidePanel.classList.add("is-full-width");
       appEl.classList.remove("is-side-panel-wide");
     } else if (appEl.style.getPropertyValue("--side-panel-width")) {
       applySidePanelWidth(parseFloat(appEl.style.getPropertyValue("--side-panel-width")), false);
@@ -1281,6 +1290,7 @@ function setSidePanelOpen(open) {
     void selectSideTab(sideTab);
   } else {
     appEl.classList.remove("is-side-panel-full", "is-side-panel-wide");
+    sidePanel.classList.remove("is-full-width");
     sideTabRequest++;
     changesRequest++;
     diffRequest++;

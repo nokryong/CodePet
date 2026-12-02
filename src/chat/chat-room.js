@@ -622,7 +622,7 @@ class ChatRoom extends EventEmitter {
           autoApprove: agent.autoApprove || approvedRetry,
         });
         this.cancels.add(run.cancel);
-        if (!context.delegatedFrom && !context.discussion && this.delegationPolicy()) {
+        if (run.canCancelForHandoff !== false && !context.delegatedFrom && !context.discussion && this.delegationPolicy()) {
           this.quotaWatchers.add(checkQuota);
           checkQuota();
         }
@@ -647,7 +647,12 @@ class ChatRoom extends EventEmitter {
           this.appendSystem("기존 실행의 종료를 확인하지 못해 자동 위임을 중단했어요.");
           return { ok: false };
         }
-        return this.delegate(agent, { ...context, delegationProgress: { partial, lastStatus } }, generation, "running", pendingHandoff);
+        const next = this.delegationTarget(agent, context, "exhausted");
+        if (!next) {
+          this.appendSystem("기존 실행은 중지됐어요. 지금 이어받을 참가자가 없습니다.");
+          return { ok: false };
+        }
+        return this.delegate(agent, { ...context, delegationProgress: { partial, lastStatus } }, generation, "running", { ...next, own: pendingHandoff.own });
       }
       if (result?.cancelled) return;
       emitEvent({ kind: "run-end", ok: Boolean(result?.ok) });
