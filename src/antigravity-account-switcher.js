@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -27,7 +28,7 @@ class AntigravityAccountSwitcher {
   async snapshotCurrent(meta = {}) {
     const secret = await this.read();
     if (!secret?.token?.refresh_token) {
-      throw new Error("AGY 로그인 정보를 찾지 못했습니다.");
+      throw new Error(uiText("AGY 로그인 정보를 찾지 못했습니다."));
     }
     return this.store.save({
       secret,
@@ -85,7 +86,7 @@ class AntigravityAccountSwitcher {
   async switchToProfile(key) {
     const profile = this.store.get(key);
     if (!profile?.secret?.token?.refresh_token) {
-      throw new Error("저장된 AGY 계정을 찾지 못했습니다.");
+      throw new Error(uiText("저장된 AGY 계정을 찾지 못했습니다."));
     }
     try {
       await this.snapshotCurrent();

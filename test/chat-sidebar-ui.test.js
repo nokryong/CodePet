@@ -193,6 +193,7 @@ function createFixture({ readOnly = false } = {}) {
   };
 
   const context = vm.createContext({
+    uiText: require("../src/ui-i18n").t,
     AbortController,
     CSS: { escape: (value) => value },
     Set,

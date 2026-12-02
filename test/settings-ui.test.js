@@ -99,8 +99,8 @@ test("클릭·작업 상태·정지 랜덤·2차원 배회를 동작 규칙대�
   assert.match(mainJs, /createRoamingVector\(\)/);
   assert.match(mainJs, /advanceRoamingPosition\(\{/);
   assert.doesNotMatch(mainJs, /targetWorkArea/);
-  assert.match(mainJs, /label: "왼쪽 둘러보기"[^\n]+lookRow10/);
-  assert.match(mainJs, /label: "오른쪽 둘러보기"[^\n]+lookRow9/);
+  assert.match(mainJs, /label: uiText\("왼쪽 둘러보기"\)[^\n]+lookRow10/);
+  assert.match(mainJs, /label: uiText\("오른쪽 둘러보기"\)[^\n]+lookRow9/);
   assert.match(mainJs, /playManualReaction\("lookRow9"\)/);
   assert.match(mainJs, /playManualReaction\("lookRow10"\)/);
   assert.match(rendererJs, /scanSpriteFrameOccupancy/);
@@ -153,9 +153,9 @@ test("Codex 프록시 계정 전환은 새 프로필을 확정한 뒤 기존 Web
 });
 
 test("메뉴에서 사용량 보기와 활동 말풍선 항목을 제거하고 수동 모션을 세 번 재생한다", () => {
-  assert.doesNotMatch(mainJs, /label:\s*"Codex 사용량 보기"/);
-  assert.doesNotMatch(mainJs, /label:\s*"활동 말풍선"/);
-  assert.match(mainJs, /label:\s*"설정…"/);
+  assert.doesNotMatch(mainJs, /label:\s*(?:uiText\()?"Codex 사용량 보기"/);
+  assert.doesNotMatch(mainJs, /label:\s*(?:uiText\()?"활동 말풍선"/);
+  assert.match(mainJs, /label:\s*uiText\("설정…"\)/);
   assert.match(mainJs, /let remaining = 2/);
   assert.match(rendererJs, /window\.petApi\.showCodexStatus\(\)/);
   assert.match(mainJs, /SHOW_CODEX_STATUS[\s\S]*void showUsageBubble\(\)/);

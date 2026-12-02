@@ -17,7 +17,7 @@ test("settings shows the icon only for an available update, labels it, and handl
   const version = {};
   const elements = updateElements(button, version);
   let result = { status: "up-to-date", currentVersion: "1.0.12" }, downloadCalls = 0;
-  const context = { $: elements.select,
+  const context = { $: elements.select, uiText: require("../src/ui-i18n").t,
     window: { addEventListener: (name, handler) => { windowEvents[name] = handler; } },
     api: { checkUpdate: async () => result, downloadUpdate: async () => { downloadCalls++; assert.equal(button.disabled, true); return { ok: true }; } },
     showError: text => errors.push(text), responseError: (response, fallback) => response?.error || fallback };
@@ -51,7 +51,7 @@ test("automatic update UI shows progress, prevents duplicate clicks and stays bu
   const version = {};
   const elements = updateElements(button, version);
   let progress, finish, calls = 0;
-  const context = { $: elements.select,
+  const context = { $: elements.select, uiText: require("../src/ui-i18n").t,
     window: { addEventListener: (name, handler) => { windowEvents[name] = handler; } },
     api: { checkUpdate: async () => ({ status: "available", currentVersion: "1.0.12", latestVersion: "1.0.13", automatic: true }),
       onUpdateProgress: handler => { progress = handler; },
@@ -80,7 +80,7 @@ test("visible manual check refreshes without installing and prevents duplicate i
   const source = fs.readFileSync(require.resolve("../src/settings.js"), "utf8");
   const elements = updateElements({ hidden: true, addEventListener() {}, setAttribute() {} }, {});
   let calls = 0, finish, downloads = 0;
-  const context = { $: elements.select, window: { addEventListener() {} },
+  const context = { $: elements.select, uiText: require("../src/ui-i18n").t, window: { addEventListener() {} },
     api: { checkUpdate: force => {
       calls++;
       if (calls === 1) { assert.equal(force, false); return Promise.resolve({ status: "unavailable" }); }
@@ -103,6 +103,7 @@ test("visible manual check refreshes without installing and prevents duplicate i
 test("preload forwards only a boolean manual-check flag", async () => {
   let api; const calls = [];
   vm.runInNewContext(fs.readFileSync(require.resolve("../src/settings-preload.js"), "utf8"), {
+    process: { argv: [] },
     require: name => { assert.equal(name, "electron"); return {
       contextBridge: { exposeInMainWorld: (_name, value) => { api = value; } },
       ipcRenderer: { invoke: (...args) => { calls.push(args); } },

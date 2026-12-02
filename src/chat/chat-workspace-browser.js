@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 function webUrl(value) {
   if (typeof value !== "string" || value.length > 4096 || !/^https?:\/\//i.test(value)) return null;
   try {
@@ -20,7 +21,7 @@ function inputUrl(value) {
 }
 
 function createWorkspaceBrowser(win, onEvent, View = require("electron").WebContentsView) {
-  if (!View || !win.contentView) throw new Error("이 환경에서는 내장 브라우저를 열 수 없습니다.");
+  if (!View || !win.contentView) throw new Error(uiText("이 환경에서는 내장 브라우저를 열 수 없습니다."));
   const view = new View({
     webPreferences: {
       partition: "codepet-workspace-browser",
@@ -75,11 +76,11 @@ function createWorkspaceBrowser(win, onEvent, View = require("electron").WebCont
   return {
     async navigate(input) {
       const url = inputUrl(input);
-      if (!url) throw new Error("올바른 HTTP 또는 HTTPS 주소를 입력하세요.");
+      if (!url) throw new Error(uiText("올바른 HTTP 또는 HTTPS 주소를 입력하세요."));
       try {
         await contents.loadURL(url);
       } catch (failure) {
-        if (!closed && failure.code !== "ERR_ABORTED") throw new Error("페이지를 열 수 없습니다.");
+        if (!closed && failure.code !== "ERR_ABORTED") throw new Error(uiText("페이지를 열 수 없습니다."));
       }
     },
     action(action) {

@@ -13,6 +13,7 @@ function declaration(name) {
 function setup({ petVisible, taskbarVisible }) {
   const calls = { settings: [], toggle: 0, live: 0, petMenus: [] };
   const context = {
+    uiText: require("../src/ui-i18n").t,
     Menu: { buildFromTemplate: (items) => ({ items, popup: (options) => calls.petMenus.push({ items, options }) }) },
     petWindow: { isDestroyed: () => false, isVisible: () => petVisible },
     tray: { getBounds: () => ({ x: 10, y: 20, width: 24, height: 24 }), setToolTip() {}, setContextMenu: (menu) => { calls.trayMenu = menu; } },

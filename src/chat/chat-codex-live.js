@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const { spawn } = require("node:child_process");
 const { StringDecoder } = require("node:string_decoder");
 const { killTree, quoteForShell, quoteArgForShell, matchApprovalHint } = require("./chat-agent-runner");
@@ -27,7 +28,7 @@ function liveInvocation(argv, cwd) {
       thread.sandbox = "danger-full-access";
       continue;
     }
-    throw new Error(`Codex 실시간 전달에서 지원하지 않는 인자입니다: ${arg}`);
+    throw new Error(uiText`Codex 실시간 전달에서 지원하지 않는 인자입니다: ${arg}`);
   }
   return { serverArgv, thread, input, resumeId };
 }
@@ -95,17 +96,17 @@ function runCodexLive(options) {
   function rejectPending() {
     for (const request of pending.values()) {
       clearTimeout(request.timer);
-      request.reject(new Error("Codex 연결이 종료되었습니다."));
+      request.reject(new Error(uiText("Codex 연결이 종료되었습니다.")));
     }
     pending.clear();
   }
   function request(method, params) {
-    if (settled || finishing || cancelled || !child?.stdin?.writable) return Promise.reject(new Error("Codex 연결이 종료되었습니다."));
+    if (settled || finishing || cancelled || !child?.stdin?.writable) return Promise.reject(new Error(uiText("Codex 연결이 종료되었습니다.")));
     const id = ++sequence;
     return new Promise((resolve, reject) => {
       const requestTimer = setTimeout(() => {
         pending.delete(id);
-        reject(new Error(`Codex ${method} 응답 시간이 초과되었습니다.`));
+        reject(new Error(uiText`Codex ${method} 응답 시간이 초과되었습니다.`));
       }, requestTimeoutMs);
       requestTimer.unref?.();
       pending.set(id, { resolve, reject, timer: requestTimer });
@@ -133,7 +134,7 @@ function runCodexLive(options) {
       }
       if (child?.pid && child.exitCode === null && child.signalCode == null) {
         if (platform === "win32") {
-          if (!(await killTree(child, platform))) throw new Error("Codex 프로세스 트리 종료를 확인하지 못했습니다.");
+          if (!(await killTree(child, platform))) throw new Error(uiText("Codex 프로세스 트리 종료를 확인하지 못했습니다."));
         } else {
           const signalGroup = signal => {
             try { process.kill(-child.pid, signal); }
@@ -159,7 +160,7 @@ function runCodexLive(options) {
     return finishing;
   }
   function failure(error) {
-    const message = redactSensitiveText(String(error?.message || error || lastError || "Codex 실행 실패"));
+    const message = redactSensitiveText(String(error?.message || error || lastError || uiText("Codex 실행 실패")));
     const hint = matchApprovalHint(`${message}\n${stderr.slice(-4000)}`);
     const liveUnavailable = !turnRequested && (error?.rpcCode === -32601
       || /(?:unrecognized|unknown|unexpected).{0,40}app-server|app-server.{0,40}(?:unrecognized|unknown|unexpected)/i.test(`${message}\n${stderr}`));
@@ -178,7 +179,7 @@ function runCodexLive(options) {
     }
     if (message.method === "item/agentMessage/delta") emit({ kind: "delta", text: String(params.delta || "") });
     if (message.method === "error") {
-      lastError = params.error?.message || params.message || "Codex 실행 오류";
+      lastError = params.error?.message || params.message || uiText("Codex 실행 오류");
       synthetic({ type: "error", message: lastError });
     }
     if (message.method === "turn/completed") {
@@ -186,7 +187,7 @@ function runCodexLive(options) {
       const turn = params.turn;
       if (turn?.status === "completed") {
         finish({ ok: true, exitCode: 0, text: finalText || deltaText });
-      } else failure(turn?.error?.message || (turn?.status === "interrupted" ? "중지됨" : lastError || "Codex 실행 실패"));
+      } else failure(turn?.error?.message || (turn?.status === "interrupted" ? uiText("중지됨") : lastError || uiText("Codex 실행 실패")));
     }
   }
   function receive(message) {
@@ -196,7 +197,7 @@ function runCodexLive(options) {
       pending.delete(message.id);
       clearTimeout(entry.timer);
       if (message.error) {
-        const error = new Error(message.error.message || "Codex 요청 실패");
+        const error = new Error(message.error.message || uiText("Codex 요청 실패"));
         error.providerRejected = true;
         error.rpcCode = message.error.code;
         entry.reject(error);
@@ -227,10 +228,10 @@ function runCodexLive(options) {
         while ((index = buffer.indexOf("\n")) >= 0) {
           const line = buffer.slice(0, index).trim();
           buffer = buffer.slice(index + 1);
-          if (Buffer.byteLength(line) > 8 * 1024 * 1024) throw new Error("Codex 실행 이벤트가 너무 큽니다.");
+          if (Buffer.byteLength(line) > 8 * 1024 * 1024) throw new Error(uiText("Codex 실행 이벤트가 너무 큽니다."));
           if (line) receive(JSON.parse(line));
         }
-        if (Buffer.byteLength(buffer) > 8 * 1024 * 1024) throw new Error("Codex 실행 이벤트가 너무 큽니다.");
+        if (Buffer.byteLength(buffer) > 8 * 1024 * 1024) throw new Error(uiText("Codex 실행 이벤트가 너무 큽니다."));
         const traceWrites = parseLine?.flushTraces?.();
         if (traceWrites) {
           child.stdout.pause();
@@ -240,9 +241,9 @@ function runCodexLive(options) {
     });
     child.stderr.on("data", chunk => { stderr = (stderr + stderrDecoder.write(chunk)).slice(-256 * 1024); });
     child.on("error", error => { if (!child.pid) closeResolve(); failure(error); });
-    child.on("close", () => { closeResolve(); if (!finishing) failure(lastError || stderr.trim().split(/\r?\n/).slice(-3).join(" ") || "Codex 연결이 종료되었습니다."); });
+    child.on("close", () => { closeResolve(); if (!finishing) failure(lastError || stderr.trim().split(/\r?\n/).slice(-3).join(" ") || uiText("Codex 연결이 종료되었습니다.")); });
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
-      timer = setTimeout(() => failure(`시간 초과 (${Math.round(timeoutMs / 1000)}초)`), timeoutMs);
+      timer = setTimeout(() => failure(uiText`시간 초과 (${Math.round(timeoutMs / 1000)}초)`), timeoutMs);
       timer.unref?.();
     }
     (async () => {
@@ -252,7 +253,7 @@ function runCodexLive(options) {
         ...invocation.thread, ...(invocation.resumeId ? { threadId: invocation.resumeId, excludeTurns: true } : {}),
       });
       threadId = response.thread?.id;
-      if (!threadId) throw new Error("Codex 대화 식별자가 없습니다.");
+      if (!threadId) throw new Error(uiText("Codex 대화 식별자가 없습니다."));
       synthetic({ type: "thread.started", thread_id: threadId });
       turnRequested = true;
       const responseTurn = await request("turn/start", { threadId, input: [{ type: "text", text: String(prompt), text_elements: [] }, ...invocation.input] });
@@ -263,7 +264,7 @@ function runCodexLive(options) {
 
   return {
     promise,
-    cancel() { if (settled || finishing) return; cancelled = true; finish({ ok: false, error: "중지됨", text: finalText || deltaText }); },
+    cancel() { if (settled || finishing) return; cancelled = true; finish({ ok: false, error: uiText("중지됨"), text: finalText || deltaText }); },
     get canSteer() { return !settled && !finishing && !cancelled; },
     async steer(text, { imagePaths = [] } = {}) {
       if (settled || finishing || cancelled || !String(text || "").trim()) return false;
@@ -276,7 +277,7 @@ function runCodexLive(options) {
       } catch (error) {
         if (error.providerRejected) return false;
       }
-      const uncertain = new Error("Codex에 메시지가 전달되었는지 확인하지 못했습니다. 중복 전송을 막기 위해 자동 재전송하지 않았습니다.");
+      const uncertain = new Error(uiText("Codex에 메시지가 전달되었는지 확인하지 못했습니다. 중복 전송을 막기 위해 자동 재전송하지 않았습니다."));
       uncertain.code = "STEER_DELIVERY_UNKNOWN";
       throw uncertain;
     },

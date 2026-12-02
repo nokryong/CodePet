@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
@@ -17,7 +18,7 @@ function isInside(root, file) {
 
 function createWorkspaceFiles(workspace) {
   // The JS realpath keeps 8.3 short names but resolves links, so it detects a swapped workspace.
-  if (path.relative(workspace, fs.realpathSync(workspace))) throw new Error("작업 폴더가 변경되었습니다. 다시 선택해 주세요.");
+  if (path.relative(workspace, fs.realpathSync(workspace))) throw new Error(uiText("작업 폴더가 변경되었습니다. 다시 선택해 주세요."));
   // Entries are compared with fs.promises.realpath (native), which expands 8.3 short names.
   const root = fs.realpathSync.native(workspace);
   const handles = new Map();
@@ -25,13 +26,13 @@ function createWorkspaceFiles(workspace) {
 
   async function resolve(id, directory = false) {
     const target = id == null && directory ? { file: root, directory: true } : handles.get(id);
-    if (!target || target.directory !== directory) throw new Error("목록에서 항목을 선택하세요.");
+    if (!target || target.directory !== directory) throw new Error(uiText("목록에서 항목을 선택하세요."));
     const real = await fs.promises.realpath(target.file);
     if (!isInside(root, real) || path.relative(target.file, real)) {
-      throw new Error("작업 폴더 안의 일반 파일과 폴더만 열 수 있습니다.");
+      throw new Error(uiText("작업 폴더 안의 일반 파일과 폴더만 열 수 있습니다."));
     }
     const stat = await fs.promises.lstat(real);
-    if (!(directory ? stat.isDirectory() : stat.isFile())) throw new Error("목록에 표시된 항목이 변경됐습니다.");
+    if (!(directory ? stat.isDirectory() : stat.isFile())) throw new Error(uiText("목록에 표시된 항목이 변경됐습니다."));
     return { file: real, stat };
   }
 
@@ -62,7 +63,7 @@ function createWorkspaceFiles(workspace) {
     const handle = await fs.promises.open(file, flags);
     try {
       const opened = await handle.stat();
-      if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino) throw new Error("파일이 변경됐습니다.");
+      if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino) throw new Error(uiText("파일이 변경됐습니다."));
       const buffer = Buffer.alloc(PREVIEW_BYTES + 1);
       let total = 0;
       while (total < buffer.length) {
@@ -72,12 +73,12 @@ function createWorkspaceFiles(workspace) {
       }
       const text = buffer.subarray(0, Math.min(total, PREVIEW_BYTES));
       const truncated = total > PREVIEW_BYTES;
-      if (text.includes(0)) throw new Error("텍스트 파일만 미리 볼 수 있습니다.");
+      if (text.includes(0)) throw new Error(uiText("텍스트 파일만 미리 볼 수 있습니다."));
       try {
         const decoder = new TextDecoder("utf-8", { fatal: true });
         return { text: decoder.decode(text, { stream: truncated }), truncated };
       } catch {
-        throw new Error("UTF-8 텍스트 파일만 미리 볼 수 있습니다.");
+        throw new Error(uiText("UTF-8 텍스트 파일만 미리 볼 수 있습니다."));
       }
     } finally {
       await handle.close();
@@ -89,7 +90,7 @@ function createWorkspaceFiles(workspace) {
 
 function startWorkspaceCommand(workspace, command, onEvent, { platform = process.platform, env = process.env } = {}) {
   if (typeof command !== "string" || !command.trim() || command.length > 8000 || command.includes("\0")) {
-    throw new Error("실행할 명령을 입력하세요.");
+    throw new Error(uiText("실행할 명령을 입력하세요."));
   }
   const windows = platform === "win32";
   const shell = windows ? env.ComSpec || "cmd.exe" : env.SHELL || "/bin/sh";
@@ -117,7 +118,7 @@ function startWorkspaceCommand(workspace, command, onEvent, { platform = process
       const bytes = chunk.subarray(0, remaining);
       output += decoder.write(bytes);
       sentBytes += bytes.length;
-      if (sentBytes >= OUTPUT_BYTES) output += "\n[출력 표시 한도에 도달했습니다.]\n";
+      if (sentBytes >= OUTPUT_BYTES) output += uiText("\n[출력 표시 한도에 도달했습니다.]\n");
       flushTimer ||= setTimeout(flush, 25);
     });
     return decoder;

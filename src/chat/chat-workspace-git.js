@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const { execFile } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const path = require("node:path");
@@ -184,11 +185,11 @@ async function fileDiff(cwd, file, options = {}) {
 
 async function applyFileHunk(cwd, file, { token, hunk, action }, assertCurrent, options = {}) {
   if (!Number.isSafeInteger(hunk) || hunk < 0 || typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)
-    || !["stage", "revert"].includes(action)) throw new Error("변경 묶음이나 작업이 올바르지 않습니다.");
+    || !["stage", "revert"].includes(action)) throw new Error(uiText("변경 묶음이나 작업이 올바르지 않습니다."));
   const relative = assertRelativePath(file);
   const root = await gitRoot(cwd, options);
   const key = process.platform === "win32" ? root.toLowerCase() : root;
-  if (applying.has(key)) throw new Error("다른 변경 묶음을 반영하고 있습니다. 잠시 후 다시 시도해 주세요.");
+  if (applying.has(key)) throw new Error(uiText("다른 변경 묶음을 반영하고 있습니다. 잠시 후 다시 시도해 주세요."));
   applying.add(key);
   try {
     const diffOptions = { ...options, maxBuffer: MAX_DIFF_BYTES };
@@ -196,7 +197,7 @@ async function applyFileHunk(cwd, file, { token, hunk, action }, assertCurrent, 
     const review = await read();
     if (review?.token !== token) return { stale: true };
     const start = review.positions[hunk];
-    if (start === undefined) throw new Error("변경 묶음을 찾을 수 없습니다.");
+    if (start === undefined) throw new Error(uiText("변경 묶음을 찾을 수 없습니다."));
     const patch = [...review.lines.slice(0, review.positions[0]), ...review.lines.slice(start, review.positions[hunk + 1])].join("\n");
     const input = patch.endsWith("\n") ? patch : `${patch}\n`;
     assertCurrent();
@@ -204,7 +205,7 @@ async function applyFileHunk(cwd, file, { token, hunk, action }, assertCurrent, 
       await runGit(root, ["-c", "apply.ignoreWhitespace=no", "apply", "--whitespace=nowarn", action === "stage" ? "--cached" : "--reverse", "-"], { ...options, input });
     } catch {
       if ((await read())?.token !== token) return { stale: true };
-      throw new Error("Git이 변경 묶음을 반영하지 못했습니다. 변경 상태와 파일 형식을 확인해 주세요.");
+      throw new Error(uiText("Git이 변경 묶음을 반영하지 못했습니다. 변경 상태와 파일 형식을 확인해 주세요."));
     }
     return { changed: true };
   } finally {

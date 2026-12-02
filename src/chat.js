@@ -32,7 +32,7 @@ if (!newProjectButton.id) {
   newProjectButton.id = "btn-new-project";
   newProjectButton.type = "button";
   newProjectButton.className = "button";
-  newProjectButton.textContent = "프로젝트 추가";
+  newProjectButton.textContent = uiText("프로젝트 추가");
   document.querySelector(".sidebar-head")?.append(newProjectButton);
 }
 const refreshProvidersButton = document.getElementById("btn-refresh-providers");
@@ -145,8 +145,8 @@ function setSidebarCollapsed(collapsed, persist = true) {
   appEl.classList.toggle("is-sidebar-collapsed", collapsed);
   sidebarToggle.textContent = collapsed ? "›" : "‹";
   sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
-  sidebarToggle.setAttribute("aria-label", collapsed ? "세션 사이드바 펼치기" : "세션 사이드바 접기");
-  sidebarToggle.title = collapsed ? "사이드바 펼치기" : "사이드바 접기";
+  sidebarToggle.setAttribute("aria-label", collapsed ? uiText("세션 사이드바 펼치기") : uiText("세션 사이드바 접기"));
+  sidebarToggle.title = collapsed ? uiText("사이드바 펼치기") : uiText("사이드바 접기");
   if (persist) localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
 }
 
@@ -172,9 +172,9 @@ function updateSidePanelExpandButton() {
   sidePanelExpandButton.setAttribute("aria-pressed", String(sidePanelFullWidth));
   sidePanelExpandButton.setAttribute(
     "aria-label",
-    sidePanelFullWidth ? "작업 패널 원래 크기로 복원" : "작업 패널 전체 너비로 펼치기"
+    sidePanelFullWidth ? uiText("작업 패널 원래 크기로 복원") : uiText("작업 패널 전체 너비로 펼치기")
   );
-  sidePanelExpandButton.title = sidePanelFullWidth ? "원래 크기로 복원" : "전체 너비로 펼치기";
+  sidePanelExpandButton.title = sidePanelFullWidth ? uiText("원래 크기로 복원") : uiText("전체 너비로 펼치기");
 }
 
 function setSidePanelFullWidth(full, persist = true) {
@@ -348,13 +348,13 @@ window.addEventListener("resize", () => {
 });
 
 const ENFORCEMENT_LABEL = {
-  "chat-only": "대화 전용",
-  "container-copy-approval": "Docker 격리 복제본 · 승인 필요",
-  sandbox: "샌드박스",
-  container: "Docker 격리",
-  "tool-policy": "도구 정책",
-  "prompt-only": "프롬프트 안내만",
-  unavailable: "미지원",
+  "chat-only": uiText("대화 전용"),
+  "container-copy-approval": uiText("Docker 격리 복제본 · 승인 필요"),
+  sandbox: uiText("샌드박스"),
+  container: uiText("Docker 격리"),
+  "tool-policy": uiText("도구 정책"),
+  "prompt-only": uiText("프롬프트 안내만"),
+  unavailable: uiText("미지원"),
 };
 
 const AGENT_AVATAR_BACKGROUNDS = Object.freeze({
@@ -380,7 +380,7 @@ function makeMessageEmoticon(providerId, emoticon) {
   image.className = "message-emoticon";
   image.dataset.emoticonProvider = emoticon.folder === "default" ? "default" : providerId;
   image.dataset.emoticonFile = emoticon.file || "";
-  image.alt = emoticon.key || "이모티콘";
+  image.alt = emoticon.key || uiText("이모티콘");
   image.title = emoticon.key || "";
   image.loading = "lazy";
   image.draggable = false;
@@ -413,7 +413,7 @@ function renderAgentMessageContent(bubble, message) {
     if (!emoticonRow) {
       emoticonRow = document.createElement("div");
       emoticonRow.className = "message-emoticons";
-      emoticonRow.setAttribute("aria-label", "에이전트 이모티콘");
+      emoticonRow.setAttribute("aria-label", uiText("에이전트 이모티콘"));
       bubble.append(emoticonRow);
     }
     emoticonRow.append(image);
@@ -426,7 +426,7 @@ function renderAgentMessageContent(bubble, message) {
 const { effortLabel } = globalThis.chatModelLabels;
 
 function modelLabel(value) {
-  return value === "default" ? "CLI 설정" : value || "모델 확인 불가";
+  return value === "default" ? uiText("CLI 설정") : value || uiText("모델 확인 불가");
 }
 
 let currentAppearance = null;
@@ -484,36 +484,36 @@ function providerById(id) {
 
 function doctorStatus(diagnostic) {
   if (diagnostic.provider === "local" && diagnostic.installed === true) {
-    return { tone: "warning", label: "접속 미확인", detail: diagnostic.message };
+    return { tone: "warning", label: uiText("접속 미확인"), detail: diagnostic.message };
   }
   if (diagnostic.generalProbe?.status === "failed") {
-    return { tone: "error", label: "일반 셸 시작 실패", detail: diagnostic.generalProbe.message };
+    return { tone: "error", label: uiText("일반 셸 시작 실패"), detail: diagnostic.generalProbe.message };
   }
   if (diagnostic.shellProbe?.status === "failed") {
     return diagnostic.shellProbe.separate
-      ? { tone: "warning", label: "별도 샌드박스 실패", detail: diagnostic.shellProbe.message }
-      : { tone: "error", label: "셸 실행 실패", detail: diagnostic.shellProbe.message };
+      ? { tone: "warning", label: uiText("별도 샌드박스 실패"), detail: diagnostic.shellProbe.message }
+      : { tone: "error", label: uiText("셸 실행 실패"), detail: diagnostic.shellProbe.message };
   }
   if (diagnostic.shellProbe?.status === "ready" && diagnostic.loggedIn === true && !diagnostic.errorCode) {
-    return { tone: "ready", label: diagnostic.shellProbe.separate ? "별도 샌드박스 확인됨" : "셸 실행 확인됨", detail: diagnostic.shellProbe.message };
+    return { tone: "ready", label: diagnostic.shellProbe.separate ? uiText("별도 샌드박스 확인됨") : uiText("셸 실행 확인됨"), detail: diagnostic.shellProbe.message };
   }
   if (diagnostic.errorCode === "model-catalog-unavailable") {
-    return { tone: "error", label: "모델 조회 실패", detail: diagnostic.message };
+    return { tone: "error", label: uiText("모델 조회 실패"), detail: diagnostic.message };
   }
   if (diagnostic.installed !== true) {
     return {
       tone: "error",
-      label: diagnostic.errorCode === "gui-only" ? "CLI 필요" : diagnostic.installed === null ? "실행 오류" : "설치 필요",
-      detail: diagnostic.message || "CLI를 사용할 수 없습니다.",
+      label: diagnostic.errorCode === "gui-only" ? uiText("CLI 필요") : diagnostic.installed === null ? uiText("실행 오류") : uiText("설치 필요"),
+      detail: diagnostic.message || uiText("CLI를 사용할 수 없습니다."),
     };
   }
   if (diagnostic.loggedIn === false) {
-    return { tone: "error", label: "로그인 필요", detail: diagnostic.message || "로그인이 필요합니다." };
+    return { tone: "error", label: uiText("로그인 필요"), detail: diagnostic.message || uiText("로그인이 필요합니다.") };
   }
   if (diagnostic.loggedIn === null) {
-    return { tone: "warning", label: "CLI 확인됨", detail: diagnostic.message || "로그인 상태는 자동 확인할 수 없습니다." };
+    return { tone: "warning", label: uiText("CLI 확인됨"), detail: diagnostic.message || uiText("로그인 상태는 자동 확인할 수 없습니다.") };
   }
-  return { tone: "ready", label: "준비됨", detail: diagnostic.version || "CLI와 로그인을 확인했습니다." };
+  return { tone: "ready", label: uiText("준비됨"), detail: diagnostic.version || uiText("CLI와 로그인을 확인했습니다.") };
 }
 
 function renderDoctor() {
@@ -521,8 +521,8 @@ function renderDoctor() {
   const readyCount = diagnostics.filter((diagnostic) => doctorStatus(diagnostic).tone === "ready").length;
   const attentionCount = diagnostics.length - readyCount;
   doctorSummary.textContent = attentionCount > 0
-    ? `${readyCount}개 준비됨 · ${attentionCount}개 확인이 필요해요.`
-    : `${readyCount}개 에이전트가 모두 준비됐어요.`;
+    ? uiText`${readyCount}개 준비됨 · ${attentionCount}개 확인이 필요해요.`
+    : uiText`${readyCount}개 에이전트가 모두 준비됐어요.`;
 
   for (const diagnostic of diagnostics) {
     const status = doctorStatus(diagnostic);
@@ -548,14 +548,14 @@ function renderDoctor() {
     body.append(title, detail);
     if (diagnostic.shellProbe) {
       const scope = document.createElement("p");
-      const permissions = { chat: "대화", "workspace-read": "작업 폴더 읽기", "workspace-write": "작업 폴더 쓰기" };
-      const permission = permissions[diagnostic.permissionMode] || "현재 권한";
+      const permissions = { chat: uiText("대화"), "workspace-read": uiText("작업 폴더 읽기"), "workspace-write": uiText("작업 폴더 쓰기") };
+      const permission = permissions[diagnostic.permissionMode] || uiText("현재 권한");
       scope.textContent = diagnostic.shellProbe.message === status.detail ? permission : `${permission} · ${diagnostic.shellProbe.message}`;
       body.append(scope);
     }
     if (diagnostic.generalProbe) {
       const general = document.createElement("p");
-      general.textContent = `일반 셸 · ${diagnostic.generalProbe.message}`;
+      general.textContent = uiText`일반 셸 · ${diagnostic.generalProbe.message}`;
       body.append(general);
     }
 
@@ -565,20 +565,20 @@ function renderDoctor() {
       const install = document.createElement("button");
       install.className = "button button-small";
       install.type = "button";
-      install.textContent = "설치 안내";
+      install.textContent = uiText("설치 안내");
       install.addEventListener("click", () => call(window.chatApi.openExternal(diagnostic.installUrl)));
       actions.append(install);
     } else if (diagnostic.loggedIn === false && diagnostic.loginCommand) {
       const login = document.createElement("button");
       login.className = "button button-small";
       login.type = "button";
-      login.textContent = "로그인 명령 복사";
+      login.textContent = uiText("로그인 명령 복사");
       login.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(diagnostic.loginCommand);
-          flashNotice(`${diagnostic.loginCommand} 명령을 복사했습니다.`, false);
+          flashNotice(uiText`${diagnostic.loginCommand} 명령을 복사했습니다.`, false);
         } catch {
-          flashNotice(`터미널에서 ${diagnostic.loginCommand} 명령을 실행해 주세요.`);
+          flashNotice(uiText`터미널에서 ${diagnostic.loginCommand} 명령을 실행해 주세요.`);
         }
       });
       actions.append(login);
@@ -589,12 +589,12 @@ function renderDoctor() {
       const probe = document.createElement("button");
       probe.className = "button button-small";
       probe.type = "button";
-      probe.textContent = check === "general" ? "일반 셸 확인"
-        : diagnostic.shellProbe.separate ? "샌드박스 확인" : "셸 실행 확인";
+      probe.textContent = check === "general" ? uiText("일반 셸 확인")
+        : diagnostic.shellProbe.separate ? uiText("샌드박스 확인") : uiText("셸 실행 확인");
       probe.addEventListener("click", async () => {
         const sessionId = activeSessionId;
         probe.disabled = true;
-        probe.textContent = "확인 중…";
+        probe.textContent = uiText("확인 중…");
         const result = await call(window.chatApi.diagnosticProbe(sessionId, diagnostic.agentId, check));
         if (sessionId !== activeSessionId || !diagnostics.includes(diagnostic)) return;
         if (result?.[field]) diagnostic[field] = { ...diagnostic[field], ...result[field] };
@@ -645,7 +645,7 @@ function setAgentAvatarImage(avatar, src, crop = "") {
     const image = document.createElement("img");
     image.src = src;
     image.style.objectViewBox = crop;
-    image.alt = `${avatar.dataset.profileName} 프로필`;
+    image.alt = uiText`${avatar.dataset.profileName} 프로필`;
     image.draggable = false;
     avatar.append(image);
   } else {
@@ -722,10 +722,10 @@ function normalizeSessionSearchQuery(value) {
 function formatRelativeTime(ts) {
   if (!ts) return "";
   const diff = Date.now() - ts;
-  if (diff < 60_000) return "방금";
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}분 전`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}시간 전`;
-  return new Date(ts).toLocaleDateString();
+  if (diff < 60_000) return uiText("방금");
+  if (diff < 3_600_000) return uiText`${Math.floor(diff / 60_000)}분 전`;
+  if (diff < 86_400_000) return uiText`${Math.floor(diff / 3_600_000)}시간 전`;
+  return new Date(ts).toLocaleDateString(globalThis.codepetI18n.locale);
 }
 
 function baseName(dirPath) {
@@ -766,18 +766,18 @@ function renderSessionSearchState(text) {
 }
 
 function renderSessionSearchResults() {
-  sessionListEl.setAttribute("aria-label", "세션 검색 결과");
+  sessionListEl.setAttribute("aria-label", uiText("세션 검색 결과"));
   sessionListEl.setAttribute("aria-busy", String(sessionSearchLoading));
   if (sessionSearchLoading) {
-    renderSessionSearchState("검색 중…");
+    renderSessionSearchState(uiText("검색 중…"));
     return;
   }
   if (sessionSearchFailed) {
-    renderSessionSearchState("검색하지 못했습니다.");
+    renderSessionSearchState(uiText("검색하지 못했습니다."));
     return;
   }
   if (sessionSearchResults.length === 0) {
-    renderSessionSearchState("일치하는 메시지가 없습니다.");
+    renderSessionSearchState(uiText("일치하는 메시지가 없습니다."));
     return;
   }
 
@@ -792,7 +792,7 @@ function renderSessionSearchResults() {
     const titleLine = document.createElement("span");
     titleLine.className = "session-search-result-title";
     const title = document.createElement("strong");
-    title.textContent = result.title || "세션";
+    title.textContent = result.title || uiText("세션");
     const time = document.createElement("span");
     time.textContent = formatRelativeTime(result.ts);
     titleLine.append(title, time);
@@ -818,7 +818,7 @@ function renderSessions() {
     renderSessionSearchResults();
     return;
   }
-  sessionListEl.setAttribute("aria-label", "세션 목록");
+  sessionListEl.setAttribute("aria-label", uiText("세션 목록"));
   sessionListEl.removeAttribute("aria-busy");
   const { STANDALONE, orderEntries, threadGroup } = sidebarOrdering;
   const projectById = new Map(projects.map((project) => [project.id, project]));
@@ -831,16 +831,16 @@ function renderSessions() {
   }
   const fragment = document.createDocumentFragment();
   if (pinnedThreads.length) {
-    fragment.append(makeSidebarSection("고정한 대화"));
+    fragment.append(makeSidebarSection(uiText("고정한 대화")));
     for (const entry of orderEntries(pinnedThreads, sidebarLayout.pinned)) {
       fragment.append(makeSessionItem(entry, "pinned", projectById.get(entry.projectId)));
     }
   }
-  fragment.append(makeSidebarSection("프로젝트"));
+  fragment.append(makeSidebarSection(uiText("프로젝트")));
   for (const project of orderEntries(projects, sidebarLayout.projects)) {
     fragment.append(makeProjectGroup(project, orderEntries(threadsByGroup.get(project.id), sidebarLayout.threads[project.id])));
   }
-  fragment.append(makeSidebarSection("채팅"));
+  fragment.append(makeSidebarSection(uiText("채팅")));
   for (const entry of orderEntries(threadsByGroup.get(STANDALONE), sidebarLayout.threads[STANDALONE])) {
     fragment.append(makeSessionItem(entry, STANDALONE));
   }
@@ -1114,7 +1114,7 @@ function makeProjectGroup(project, threads) {
   newThread.type = "button";
   newThread.className = "project-new-thread";
   newThread.textContent = "+";
-  newThread.title = `${project.name}에 새 스레드`;
+  newThread.title = uiText`${project.name}에 새 스레드`;
   newThread.setAttribute("aria-label", newThread.title);
   newThread.disabled = storeReadOnly;
   newThread.addEventListener("click", () => createThread(project.id, newThread));
@@ -1123,7 +1123,7 @@ function makeProjectGroup(project, threads) {
   menu.type = "button";
   menu.className = "project-action";
   menu.textContent = "⋯";
-  menu.title = `${project.name} 프로젝트 관리`;
+  menu.title = uiText`${project.name} 프로젝트 관리`;
   menu.setAttribute("aria-label", menu.title);
   menu.disabled = storeReadOnly;
   menu.addEventListener("click", () => openProjectMenu(menu, project));
@@ -1166,7 +1166,7 @@ function openProjectMenu(anchor, project) {
     const head = document.createElement("div");
     head.className = "popover-head";
     const heading = document.createElement("strong");
-    heading.textContent = "프로젝트 관리";
+    heading.textContent = uiText("프로젝트 관리");
     head.append(heading);
 
     const form = document.createElement("form");
@@ -1176,12 +1176,12 @@ function openProjectMenu(anchor, project) {
     input.maxLength = 80;
     input.required = true;
     input.value = project.name;
-    const nameField = makeField("프로젝트 이름", input);
+    const nameField = makeField(uiText("프로젝트 이름"), input);
     nameField.classList.add("is-stacked");
     const save = document.createElement("button");
     save.type = "submit";
     save.className = "button button-primary popover-submit";
-    save.textContent = "이름 저장";
+    save.textContent = uiText("이름 저장");
     form.append(nameField, save);
     form.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && event.isComposing) event.preventDefault();
@@ -1203,7 +1203,7 @@ function openProjectMenu(anchor, project) {
     folderSection.className = "project-folder-section";
     const folderLabel = document.createElement("span");
     folderLabel.className = "project-section-label";
-    folderLabel.textContent = "프로젝트 폴더";
+    folderLabel.textContent = uiText("프로젝트 폴더");
     const folderPath = document.createElement("div");
     folderPath.className = "project-folder-path";
     folderPath.textContent = project.path || "";
@@ -1211,7 +1211,7 @@ function openProjectMenu(anchor, project) {
     const changeFolder = document.createElement("button");
     changeFolder.type = "button";
     changeFolder.className = "button popover-submit";
-    changeFolder.textContent = "폴더 변경";
+    changeFolder.textContent = uiText("폴더 변경");
     changeFolder.addEventListener("click", async () => {
       changeFolder.disabled = true;
       const result = await call(window.chatApi.projectsChooseFolder(project.id));
@@ -1219,11 +1219,11 @@ function openProjectMenu(anchor, project) {
       if (!result || result.canceled) return;
       if (popover.contains(folderSection)) closePopover();
       applyProjectState(result);
-      flashNotice("프로젝트 폴더를 변경했습니다.");
+      flashNotice(uiText("프로젝트 폴더를 변경했습니다."));
     });
     const folderHint = document.createElement("p");
     folderHint.className = "popover-hint";
-    folderHint.textContent = "이 프로젝트의 일반 스레드 작업 폴더도 함께 바뀝니다.";
+    folderHint.textContent = uiText("이 프로젝트의 일반 스레드 작업 폴더도 함께 바뀝니다.");
     folderSection.append(folderLabel, folderPath, changeFolder, folderHint);
 
     const removeDivider = document.createElement("hr");
@@ -1232,9 +1232,9 @@ function openProjectMenu(anchor, project) {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "button button-danger popover-submit";
-    remove.textContent = "프로젝트 제거";
+    remove.textContent = uiText("프로젝트 제거");
     remove.addEventListener("click", async () => {
-      if (!window.confirm(`‘${project.name}’ 프로젝트를 제거할까요? 스레드는 채팅으로 이동하고 작업 폴더는 유지됩니다.`)) return;
+      if (!window.confirm(uiText`‘${project.name}’ 프로젝트를 제거할까요? 스레드는 채팅으로 이동하고 작업 폴더는 유지됩니다.`)) return;
       remove.disabled = true;
       const result = await call(window.chatApi.projectsDelete(project.id));
       remove.disabled = false;
@@ -1264,12 +1264,12 @@ function makeSessionItem(entry, group, project = null) {
   if (entry.status === "running") {
     const dot = document.createElement("i");
     dot.className = "session-status is-running";
-    dot.title = "실행 중";
+    dot.title = uiText("실행 중");
     titleLine.append(dot);
   } else if (entry.status === "interrupted") {
     const dot = document.createElement("i");
     dot.className = "session-status is-interrupted";
-    dot.title = "이전 실행이 중단되었습니다";
+    dot.title = uiText("이전 실행이 중단되었습니다");
     titleLine.append(dot);
   }
   const titleText = document.createElement("span");
@@ -1305,8 +1305,8 @@ function makeSessionItem(entry, group, project = null) {
   const pinBtn = document.createElement("button");
   pinBtn.type = "button";
   pinBtn.className = "session-action session-pin-action";
-  pinBtn.title = pinned ? "대화 고정 해제" : "대화 고정";
-  pinBtn.setAttribute("aria-label", "대화 고정");
+  pinBtn.title = pinned ? uiText("대화 고정 해제") : uiText("대화 고정");
+  pinBtn.setAttribute("aria-label", uiText("대화 고정"));
   pinBtn.setAttribute("aria-pressed", String(pinned));
   pinBtn.append(document.getElementById("session-pin-icon").content.cloneNode(true));
   pinBtn.disabled = storeReadOnly;
@@ -1317,8 +1317,8 @@ function makeSessionItem(entry, group, project = null) {
   const renameBtn = document.createElement("button");
   renameBtn.type = "button";
   renameBtn.className = "session-action session-rename-action";
-  renameBtn.title = "이름 바꾸기";
-  renameBtn.setAttribute("aria-label", "이름 바꾸기");
+  renameBtn.title = uiText("이름 바꾸기");
+  renameBtn.setAttribute("aria-label", uiText("이름 바꾸기"));
   renameBtn.append(document.getElementById("session-rename-icon").content.cloneNode(true));
   renameBtn.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -1327,13 +1327,13 @@ function makeSessionItem(entry, group, project = null) {
   const deleteBtn = document.createElement("button");
   deleteBtn.type = "button";
   deleteBtn.className = "session-action session-delete-action";
-  deleteBtn.title = "휴지통으로 이동 (30일 후 정리)";
-  deleteBtn.setAttribute("aria-label", "휴지통으로 이동");
+  deleteBtn.title = uiText("휴지통으로 이동 (30일 후 정리)");
+  deleteBtn.setAttribute("aria-label", uiText("휴지통으로 이동"));
   deleteBtn.append(document.getElementById("session-delete-icon").content.cloneNode(true));
   deleteBtn.addEventListener("click", async (event) => {
     event.stopPropagation();
     const yes = window.confirm(
-      `"${entry.title}" 세션을 휴지통으로 옮길까요?\n첨부 사본도 함께 이동하며 30일 후 정리됩니다.`
+      uiText`"${entry.title}" 세션을 휴지통으로 옮길까요?\n첨부 사본도 함께 이동하며 30일 후 정리됩니다.`
     );
     if (!yes) return;
     const result = await call(window.chatApi.sessionsDelete(entry.id));
@@ -1454,8 +1454,8 @@ function renderFastMode() {
   fastModeButton.disabled = updatingFastMode || storeReadOnly || Boolean(sessionMeta?.readOnly) || !capable.length;
   fastModeButton.setAttribute("aria-pressed", String(on));
   fastModeButton.title = capable.length
-    ? `고속 모드 ${on ? "켜짐" : "켜기"} · 사용량·요금이 더 높을 수 있습니다.`
-    : "참여 중인 Codex 또는 Claude에 고속 모드를 지원하는 모델을 선택하세요.";
+    ? uiText`고속 모드 ${on ? uiText("켜짐") : uiText("켜기")} · 사용량·요금이 더 높을 수 있습니다.`
+    : uiText("참여 중인 Codex 또는 Claude에 고속 모드를 지원하는 모델을 선택하세요.");
 }
 
 fastModeButton?.addEventListener("click", async () => {
@@ -1477,25 +1477,25 @@ function renderHeader() {
   renderFastMode();
   sendButton.disabled = providersLoading && !agents.some((agent) => agent.available && agent.enabled);
   const entry = activeSessionEntry();
-  sessionTitleEl.textContent = sessionMeta?.title || entry?.title || "세션";
+  sessionTitleEl.textContent = sessionMeta?.title || entry?.title || uiText("세션");
 
   const workspace = sessionMeta?.workspace || null;
   const worktree = sessionMeta?.worktree;
-  workspaceLabel.textContent = worktree ? "Worktree" : workspace ? baseName(workspace) : "워크스페이스 없음";
+  workspaceLabel.textContent = worktree ? "Worktree" : workspace ? baseName(workspace) : uiText("워크스페이스 없음");
   const projectWorkspace = Boolean(sessionMeta?.projectId && !worktree);
   workspaceButton.setAttribute("aria-disabled", String(Boolean(worktree || (projectWorkspace && storeReadOnly))));
   if (worktree) workspaceButton.title = `${workspace}\n${worktree.branch}`;
-  else if (projectWorkspace) workspaceButton.title = `${workspace}\n프로젝트 폴더 · 클릭해 변경`;
+  else if (projectWorkspace) workspaceButton.title = uiText`${workspace}\n프로젝트 폴더 · 클릭해 변경`;
   else workspaceButton.title = workspace
-    ? `${workspace}\n클릭해 변경 · 우클릭으로 해제`
-    : "세션에서 사용할 폴더를 선택합니다";
+    ? uiText`${workspace}\n클릭해 변경 · 우클릭으로 해제`
+    : uiText("세션에서 사용할 폴더를 선택합니다");
 
   const mode = sessionMeta?.permissionMode || "chat";
   permissionSelect.value = mode;
   for (const option of permissionSelect.options) {
     if (option.value !== "chat") {
       option.disabled = !workspace;
-      option.title = workspace ? "" : "먼저 워크스페이스를 선택하세요";
+      option.title = workspace ? "" : uiText("먼저 워크스페이스를 선택하세요");
     }
   }
 
@@ -1507,13 +1507,13 @@ function renderHeader() {
       hints.push(`${agentById(provider.id)?.name || provider.name}: ${ENFORCEMENT_LABEL[info.enforcement] || info.enforcement}`);
     }
   }
-  enforcementHint.textContent = hints.length > 0 ? `적용 방식 — ${hints.join(" · ")}` : "";
+  enforcementHint.textContent = hints.length > 0 ? uiText`적용 방식 — ${hints.join(" · ")}` : "";
 
   const discussable = agents.filter((agent) => agent.available && agent.enabled).length >= 2;
   discussionButton.disabled = !discussable;
   discussionButton.title = discussable
-    ? "활성 에이전트들이 합의나 결론에 도달할 때까지 토론합니다"
-    : "토론에는 사용 가능한 에이전트가 두 명 이상 필요합니다";
+    ? uiText("활성 에이전트들이 합의나 결론에 도달할 때까지 토론합니다")
+    : uiText("토론에는 사용 가능한 에이전트가 두 명 이상 필요합니다");
   const canEditSession = Boolean(activeSessionId && !storeReadOnly && !sessionMeta?.readOnly);
   if (forkSessionButton) forkSessionButton.disabled = !canEditSession;
   if (addAgentButton) addAgentButton.disabled = !canEditSession;
@@ -1545,7 +1545,7 @@ function renderUsageMini(rows) {
     const value = document.createElement("span");
     value.className = "usage-mini-val";
     value.textContent = remaining === null ? "—" : `${remaining}%`;
-    row.title = remaining === null ? `${label} 한도 정보 없음` : `${label} ${remaining}% 남음${stale ? " · 이전 조회값" : ""}`;
+    row.title = remaining === null ? uiText`${label} 한도 정보 없음` : uiText`${label} ${remaining}% 남음${stale ? uiText(" · 이전 조회값") : ""}`;
     row.append(dot, name, track, value);
     fragment.append(row);
   }
@@ -1577,7 +1577,7 @@ function renderWorkspaceChoice() {
   emptyThreadWorkspace.hidden = !sessionMeta.worktree && !worktreeAvailability?.isRepo;
   emptyThreadWorkspace.value = sessionMeta.worktree ? "worktree" : "local";
   emptyThreadWorkspace.options[1].disabled = !sessionMeta.worktree && !worktreeAvailability?.canCreate;
-  emptyThreadWorkspace.title = emptyThreadWorkspace.options[1].disabled ? "첫 커밋이 있는 Git 프로젝트에서 Worktree를 만들 수 있어요." : "";
+  emptyThreadWorkspace.title = emptyThreadWorkspace.options[1].disabled ? uiText("첫 커밋이 있는 Git 프로젝트에서 Worktree를 만들 수 있어요.") : "";
   emptyThreadWorkspace.disabled = changingWorkspace || changingProject || storeReadOnly || Boolean(sessionMeta.readOnly);
 }
 
@@ -1593,7 +1593,7 @@ function renderEmptyThread() {
   const key = JSON.stringify(projects.map(({ id, name }) => [id, name]));
   if (key !== projectPickerKey) {
     const choices = projects.map((project) => new Option(project.name, project.id));
-    emptyThreadProject.replaceChildren(new Option("프로젝트 없음", ""), ...choices, new Option("+ 프로젝트 추가", "add-project"));
+    emptyThreadProject.replaceChildren(new Option(uiText("프로젝트 없음"), ""), ...choices, new Option(uiText("+ 프로젝트 추가"), "add-project"));
     projectPickerKey = key;
   }
   emptyThreadProject.value = sessionMeta.projectId || "";
@@ -1680,13 +1680,13 @@ async function selectSideTab(tab, focusTerminal = false) {
   }
   const panel = document.getElementById(`side-tab-${tab}`);
   if (!sessionId) {
-    panel.replaceChildren(changesNotice("먼저 스레드를 열어 주세요."));
+    panel.replaceChildren(changesNotice(uiText("먼저 스레드를 열어 주세요.")));
     return;
   }
   const result = await window.chatApi.activateWorkspaceTool(sessionId, tab).catch(() => null);
   if (request !== sideTabRequest) return;
   if (!result?.ok) {
-    panel.replaceChildren(changesNotice(result?.error || "작업 탭을 열지 못했습니다."));
+    panel.replaceChildren(changesNotice(result?.error || uiText("작업 탭을 열지 못했습니다.")));
     return;
   }
   if (tab === "changes") {
@@ -1694,7 +1694,7 @@ async function selectSideTab(tab, focusTerminal = false) {
     return;
   }
   if ((tab === "files" || tab === "terminal") && !sessionMeta?.workspace) {
-    panel.replaceChildren(changesNotice("스레드의 작업 폴더를 선택해 주세요."));
+    panel.replaceChildren(changesNotice(uiText("스레드의 작업 폴더를 선택해 주세요.")));
     return;
   }
   if (!panel.childElementCount) {
@@ -1745,32 +1745,32 @@ async function refreshWorkspaceChanges(selectedPath) {
   const request = ++changesRequest;
   diffRequest++;
   if (!sessionId || !sessionMeta?.workspace) {
-    sidePanelBody.replaceChildren(changesNotice("작업 폴더를 선택하면 변경사항을 볼 수 있어요."));
+    sidePanelBody.replaceChildren(changesNotice(uiText("작업 폴더를 선택하면 변경사항을 볼 수 있어요.")));
     return;
   }
-  sidePanelBody.replaceChildren(changesNotice("변경사항 확인 중…"));
+  sidePanelBody.replaceChildren(changesNotice(uiText("변경사항 확인 중…")));
   const result = await window.chatApi.workspaceChanges(sessionId).catch(() => null);
   if (request !== changesRequest) return;
 
   if (!result?.ok) {
-    sidePanelBody.replaceChildren(changesNotice("변경사항을 불러오지 못했어요."));
+    sidePanelBody.replaceChildren(changesNotice(uiText("변경사항을 불러오지 못했어요.")));
     return;
   }
   if (!result.isRepo) {
-    sidePanelBody.replaceChildren(changesNotice("작업 폴더에서 Git 저장소를 찾지 못했어요."));
+    sidePanelBody.replaceChildren(changesNotice(uiText("작업 폴더에서 Git 저장소를 찾지 못했어요.")));
     return;
   }
 
   const summary = document.createElement("p");
   summary.className = "changes-summary";
   const branch = document.createElement("code");
-  branch.textContent = result.branch || "브랜치 없음";
+  branch.textContent = result.branch || uiText("브랜치 없음");
   branch.title = branch.textContent;
   const count = document.createElement("span");
-  count.textContent = `변경 파일 ${result.files.length}${result.truncated ? "+" : ""}개`;
+  count.textContent = uiText`변경 파일 ${result.files.length}${result.truncated ? "+" : ""}개`;
   summary.append(branch, count);
   if (result.files.length === 0) {
-    sidePanelBody.replaceChildren(summary, changesNotice("변경된 파일이 없어요."));
+    sidePanelBody.replaceChildren(summary, changesNotice(uiText("변경된 파일이 없어요.")));
     return;
   }
 
@@ -1840,7 +1840,7 @@ function mountWorkspaceFiles(panel, sessionId) {
     selected?.removeAttribute("aria-pressed");
     selected = button;
     button.setAttribute("aria-pressed", "true");
-    const open = workspaceControl("button", "text-button", "외부에서 열기");
+    const open = workspaceControl("button", "text-button", uiText("외부에서 열기"));
     open.type = "button";
     open.addEventListener("click", () => call(window.chatApi.openWorkspaceFile(sessionId, entry.id)));
     const head = workspaceControl("div", "file-preview-head");
@@ -1848,23 +1848,23 @@ function mountWorkspaceFiles(panel, sessionId) {
     name.textContent = entry.name;
     name.title = entry.name;
     head.append(name, open);
-    const content = workspaceControl("pre", "file-preview-code", "불러오는 중…");
+    const content = workspaceControl("pre", "file-preview-code", uiText("불러오는 중…"));
     content.tabIndex = 0;
     preview.replaceChildren(head, content);
     const reading = ++request;
     const result = await window.chatApi.workspaceFilePreview(sessionId, entry.id).catch(() => null);
     if (reading !== request || !preview.isConnected) return;
     content.textContent = result?.ok
-      ? result.text + (result.truncated ? "\n\n[미리보기 한도에 도달했습니다.]" : "")
-      : result?.error || "미리보기를 불러오지 못했습니다.";
+      ? result.text + (result.truncated ? uiText("\n\n[미리보기 한도에 도달했습니다.]") : "")
+      : result?.error || uiText("미리보기를 불러오지 못했습니다.");
   }
 
   async function populate(list, id = null) {
-    list.replaceChildren(workspaceControl("li", "changes-empty", "불러오는 중…"));
+    list.replaceChildren(workspaceControl("li", "changes-empty", uiText("불러오는 중…")));
     const result = await window.chatApi.workspaceFiles(sessionId, id).catch(() => null);
     if (!list.isConnected) return false;
     if (!result?.ok || !result.entries.length) {
-      list.replaceChildren(workspaceControl("li", "changes-empty", result?.ok ? "표시할 항목이 없습니다." : result?.error || "폴더를 열지 못했습니다."));
+      list.replaceChildren(workspaceControl("li", "changes-empty", result?.ok ? uiText("표시할 항목이 없습니다.") : result?.error || uiText("폴더를 열지 못했습니다.")));
       return Boolean(result?.ok);
     }
     const fragment = document.createDocumentFragment();
@@ -1902,7 +1902,7 @@ function mountWorkspaceFiles(panel, sessionId) {
       }
       fragment.append(item);
     }
-    if (result.truncated) fragment.append(workspaceControl("li", "changes-empty", "일부 항목만 표시됩니다."));
+    if (result.truncated) fragment.append(workspaceControl("li", "changes-empty", uiText("일부 항목만 표시됩니다.")));
     list.replaceChildren(fragment);
     return true;
   }
@@ -1912,16 +1912,16 @@ function mountWorkspaceFiles(panel, sessionId) {
 function mountWorkspaceCommand(panel, sessionId) {
   const form = workspaceControl("form", "terminal-form");
   const input = workspaceControl("input", "terminal-input");
-  input.placeholder = "작업 폴더에서 명령 실행";
-  input.setAttribute("aria-label", "실행할 명령");
+  input.placeholder = uiText("작업 폴더에서 명령 실행");
+  input.setAttribute("aria-label", uiText("실행할 명령"));
   input.maxLength = 8000;
-  const run = workspaceControl("button", "terminal-run", "실행");
-  const stop = workspaceControl("button", "terminal-stop", "중지");
+  const run = workspaceControl("button", "terminal-run", uiText("실행"));
+  const stop = workspaceControl("button", "terminal-stop", uiText("중지"));
   stop.type = "button";
   stop.disabled = true;
   const status = workspaceControl("p", "terminal-status");
   status.setAttribute("role", "status");
-  status.textContent = "대화형 터미널을 사용할 수 없어 명령 실행기를 열었어요.";
+  status.textContent = uiText("대화형 터미널을 사용할 수 없어 명령 실행기를 열었어요.");
   const output = workspaceControl("pre", "terminal-output");
   output.tabIndex = 0;
   form.append(input, run, stop);
@@ -1935,11 +1935,11 @@ function mountWorkspaceCommand(panel, sessionId) {
     event.preventDefault();
     if (run.disabled || !input.value.trim()) return;
     output.textContent = `$ ${input.value}\n`;
-    status.textContent = "실행 중…";
+    status.textContent = uiText("실행 중…");
     running(true);
     const result = await window.chatApi.runWorkspaceCommand(sessionId, input.value).catch(() => null);
     if (!result?.ok) {
-      status.textContent = result?.error || "명령을 실행하지 못했습니다.";
+      status.textContent = result?.error || uiText("명령을 실행하지 못했습니다.");
       running(false);
     }
   });
@@ -1951,7 +1951,7 @@ function mountWorkspaceCommand(panel, sessionId) {
       if (nearBottom) output.scrollTop = output.scrollHeight;
     }
     if (!event.done) return;
-    status.textContent = event.error || (event.stopped ? "중지됨" : `종료 코드 ${event.code ?? "—"}`);
+    status.textContent = event.error || (event.stopped ? uiText("중지됨") : uiText`종료 코드 ${event.code ?? "—"}`);
     running(false);
   };
 }
@@ -1960,12 +1960,12 @@ function mountWorkspaceBrowser(panel, sessionId) {
   const form = workspaceControl("form", "browser-toolbar");
   const address = workspaceControl("input", "browser-url");
   address.placeholder = "http://localhost:3000";
-  address.setAttribute("aria-label", "브라우저 주소");
+  address.setAttribute("aria-label", uiText("브라우저 주소"));
   const status = workspaceControl("p", "browser-status");
   status.setAttribute("role", "status");
   const viewport = workspaceControl("div", "browser-viewport");
   const controls = new Map();
-  for (const [action, label, icon] of [["back", "뒤로", "←"], ["forward", "앞으로", "→"], ["reload", "새로고침", "↻"]]) {
+  for (const [action, label, icon] of [["back", uiText("뒤로"), "←"], ["forward", uiText("앞으로"), "→"], ["reload", uiText("새로고침"), "↻"]]) {
     const button = workspaceControl("button", "browser-nav-btn", icon);
     button.type = "button";
     button.title = label;
@@ -1975,12 +1975,12 @@ function mountWorkspaceBrowser(panel, sessionId) {
     controls.set(action, button);
     form.append(button);
   }
-  form.append(address, workspaceControl("button", "browser-go", "이동"));
+  form.append(address, workspaceControl("button", "browser-go", uiText("이동")));
   panel.append(form, status, viewport);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const result = await window.chatApi.workspaceBrowser(sessionId, "navigate", address.value).catch(() => null);
-    if (!result?.ok) status.textContent = result?.error || "페이지를 열 수 없습니다.";
+    if (!result?.ok) status.textContent = result?.error || uiText("페이지를 열 수 없습니다.");
   });
 
   let frame = null;
@@ -2011,7 +2011,7 @@ function mountWorkspaceBrowser(panel, sessionId) {
       controls.get("back").disabled = !event.back;
       controls.get("forward").disabled = !event.forward;
       controls.get("reload").disabled = !event.url;
-      status.textContent = event.error || (event.loading ? "불러오는 중…" : "");
+      status.textContent = event.error || (event.loading ? uiText("불러오는 중…") : "");
     },
     dispose() {
       sizeObserver.disconnect();
@@ -2024,20 +2024,20 @@ function mountWorkspaceBrowser(panel, sessionId) {
 
 async function showFileDiff(sessionId, path, detail) {
   const request = ++diffRequest;
-  const notice = changesNotice("파일 변경 내용 확인 중…");
+  const notice = changesNotice(uiText("파일 변경 내용 확인 중…"));
   detail.replaceChildren(notice);
   const result = await window.chatApi.workspaceDiff(sessionId, path).catch(() => null);
   if (request !== diffRequest) return;
   if (!result?.ok || !result.diff) {
-    notice.textContent = result?.ok ? "표시할 변경 내용이 없어요." : "파일 변경 내용을 불러오지 못했어요.";
+    notice.textContent = result?.ok ? uiText("표시할 변경 내용이 없어요.") : uiText("파일 변경 내용을 불러오지 못했어요.");
     return;
   }
 
   const pre = document.createElement("pre");
   pre.className = "diff-view";
   pre.tabIndex = 0;
-  pre.setAttribute("aria-label", `${path} 변경 내용`);
-  const heading = workspaceControl("div", "diff-heading", result.kind === "staged" ? "스테이징됨" : "작업 트리");
+  pre.setAttribute("aria-label", uiText`${path} 변경 내용`);
+  const heading = workspaceControl("div", "diff-heading", result.kind === "staged" ? uiText("스테이징됨") : uiText("작업 트리"));
   const status = workspaceControl("div", "diff-status");
   status.setAttribute("role", "status");
   status.hidden = true;
@@ -2045,7 +2045,7 @@ async function showFileDiff(sessionId, path, detail) {
   const writable = !storeReadOnly && !sessionMeta?.readOnly;
   let comments = result.comments || [];
   let commentForm;
-  const commentLabel = ({ oldLine, newLine }) => newLine == null ? `이전 ${oldLine}행` : `${newLine}행`;
+  const commentLabel = ({ oldLine, newLine }) => newLine == null ? uiText`이전 ${oldLine}행` : uiText`${newLine}행`;
   const openComment = (row, scope, index, location, token) => {
     commentForm?.remove();
     const form = workspaceControl("form", "diff-comment-form");
@@ -2053,11 +2053,11 @@ async function showFileDiff(sessionId, path, detail) {
     input.maxLength = 2000;
     input.rows = 2;
     input.required = true;
-    input.setAttribute("aria-label", `${commentLabel(location)} 코멘트`);
-    input.placeholder = "코멘트 작성";
-    const save = workspaceControl("button", "diff-action", "저장");
+    input.setAttribute("aria-label", uiText`${commentLabel(location)} 코멘트`);
+    input.placeholder = uiText("코멘트 작성");
+    const save = workspaceControl("button", "diff-action", uiText("저장"));
     save.type = "submit";
-    const cancel = workspaceControl("button", "diff-action", "취소");
+    const cancel = workspaceControl("button", "diff-action", uiText("취소"));
     cancel.type = "button";
     cancel.addEventListener("click", () => { form.remove(); row.querySelector("button")?.focus(); });
     form.append(input, save, cancel);
@@ -2074,7 +2074,7 @@ async function showFileDiff(sessionId, path, detail) {
       if (!form.isConnected) return;
       save.disabled = false;
       if (response?.stale) {
-        status.textContent = "재확인 필요 · 변경 내용이 바뀌었어요. 입력한 코멘트는 복사할 수 있어요.";
+        status.textContent = uiText("재확인 필요 · 변경 내용이 바뀌었어요. 입력한 코멘트는 복사할 수 있어요.");
         status.hidden = false;
       } else if (response?.comment) {
         form.replaceWith(renderComment(response.comment, false));
@@ -2084,11 +2084,11 @@ async function showFileDiff(sessionId, path, detail) {
   };
   const renderComment = (comment, stale) => {
     const card = workspaceControl("div", "diff-comment");
-    const label = workspaceControl("strong", "diff-comment-label", `${commentLabel(comment)}${stale ? " · 이전 변경 내용" : ""}`);
+    const label = workspaceControl("strong", "diff-comment-label", `${commentLabel(comment)}${stale ? uiText(" · 이전 변경 내용") : ""}`);
     const body = workspaceControl("p", "diff-comment-text", comment.text);
     const actions = workspaceControl("div", "diff-comment-actions");
     if (writable) {
-      const remove = workspaceControl("button", "diff-action", "삭제");
+      const remove = workspaceControl("button", "diff-action", uiText("삭제"));
       remove.type = "button";
       remove.addEventListener("click", async () => {
         remove.disabled = true;
@@ -2100,11 +2100,11 @@ async function showFileDiff(sessionId, path, detail) {
       });
       actions.append(remove);
       if (!stale) {
-        const insert = workspaceControl("button", "diff-action", "채팅 입력에 추가");
+        const insert = workspaceControl("button", "diff-action", uiText("채팅 입력에 추가"));
         insert.type = "button";
         insert.addEventListener("click", () => {
-          const destination = comment.newLine == null ? `이전 ${comment.oldLine}행` : `${comment.newLine}행`;
-          const context = `${path} (${destination}, ${comment.scope === "staged" ? "스테이징됨" : "작업 트리"})\n> ${comment.line}\n${comment.text}`;
+          const destination = comment.newLine == null ? uiText`이전 ${comment.oldLine}행` : uiText`${comment.newLine}행`;
+          const context = `${path} (${destination}, ${comment.scope === "staged" ? uiText("스테이징됨") : uiText("작업 트리")})\n> ${comment.line}\n${comment.text}`;
           composerInput.value = [composerInput.value.trimEnd(), context].filter(Boolean).join("\n\n");
           if (appEl.classList.contains("is-side-panel-full") || chatMainEl.clientWidth < 180) setSidePanelOpen(false);
           autoresize();
@@ -2118,7 +2118,7 @@ async function showFileDiff(sessionId, path, detail) {
   };
   const applyHunk = async (hunk, action) => {
     if (request !== diffRequest || detail.getAttribute("aria-busy") === "true") return;
-    if (action === "revert" && !window.confirm(`‘${path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`)) return;
+    if (action === "revert" && !window.confirm(uiText`‘${path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`)) return;
     const controls = [...pre.querySelectorAll("button"), ...(selector ? [selector] : [])];
     for (const button of controls) button.disabled = true;
     detail.setAttribute("aria-busy", "true");
@@ -2130,10 +2130,10 @@ async function showFileDiff(sessionId, path, detail) {
       return;
     }
     if (applied?.stale) {
-      const reload = workspaceControl("button", "diff-action", "다시 불러오기");
+      const reload = workspaceControl("button", "diff-action", uiText("다시 불러오기"));
       reload.type = "button";
       reload.addEventListener("click", () => refreshWorkspaceChanges(path));
-      status.replaceChildren("재확인 필요 · 변경 내용이 바뀌었어요.", reload);
+      status.replaceChildren(uiText("재확인 필요 · 변경 내용이 바뀌었어요."), reload);
       status.hidden = false;
       reload.focus();
       return;
@@ -2158,11 +2158,11 @@ async function showFileDiff(sessionId, path, detail) {
       if (hunks.has(index)) {
         const hunk = hunks.get(index);
         const controls = workspaceControl("span", "diff-hunk-actions");
-        for (const [action, label] of [["stage", "스테이징"], ["revert", "되돌리기"]]) {
+        for (const [action, label] of [["stage", uiText("스테이징")], ["revert", uiText("되돌리기")]]) {
           const button = workspaceControl("button", "diff-action", label);
           button.type = "button";
           button.dataset.hunkAction = action;
-          button.setAttribute("aria-label", `변경 묶음 ${hunk + 1} ${label}`);
+          button.setAttribute("aria-label", uiText`변경 묶음 ${hunk + 1} ${label}`);
           button.addEventListener("click", () => applyHunk(hunk, action));
           controls.append(button);
         }
@@ -2187,7 +2187,7 @@ async function showFileDiff(sessionId, path, detail) {
         if (writable) {
           const button = workspaceControl("button", "diff-comment-trigger", "+");
           button.type = "button";
-          button.setAttribute("aria-label", `${commentLabel(anchor)}에 코멘트 추가`);
+          button.setAttribute("aria-label", uiText`${commentLabel(anchor)}에 코멘트 추가`);
           button.addEventListener("click", () => openComment(row, scope, index, anchor, token));
           row.append(button);
         }
@@ -2207,12 +2207,12 @@ async function showFileDiff(sessionId, path, detail) {
       if (appendedComments.has(comment.id) || (comment.scope !== scope && result.commentTokens?.[comment.scope])) continue;
       pre.append(renderComment(comment, true));
     }
-    if (truncated) detail.append(changesNotice("변경 내용이 길어 일부만 표시했어요."));
+    if (truncated) detail.append(changesNotice(uiText("변경 내용이 길어 일부만 표시했어요.")));
   };
   if (result.stagedDiff) {
     selector = workspaceControl("select", "diff-action");
-    selector.setAttribute("aria-label", "Git 변경 범위");
-    selector.append(new Option("작업 트리", "working"), new Option("스테이징됨", "staged"));
+    selector.setAttribute("aria-label", uiText("Git 변경 범위"));
+    selector.append(new Option(uiText("작업 트리"), "working"), new Option(uiText("스테이징됨"), "staged"));
     selector.addEventListener("change", () => render(selector.value === "staged"));
     heading.replaceChildren(selector);
   }
@@ -2232,9 +2232,9 @@ function renderAgents() {
     if (typingAgents.has(agent.id)) chip.classList.add("is-typing");
     chip.title = agent.available
       ? agent.enabled
-        ? `${agent.name} · 클릭해 이름/모델/추론 설정`
-        : "이 세션에서 비활성화됨 · 클릭해 설정"
-      : agent.reason || "CLI를 찾지 못했습니다";
+        ? uiText`${agent.name} · 클릭해 이름/모델/추론 설정`
+        : uiText("이 세션에서 비활성화됨 · 클릭해 설정")
+      : agent.reason || uiText("CLI를 찾지 못했습니다");
 
     const avatar = makeAgentAvatar(agent, "agent-avatar");
     const label = document.createElement("span");
@@ -2315,11 +2315,11 @@ function openAgentPopover(anchor, agentId) {
     const status = document.createElement("p");
     status.className = "popover-status";
     if (provider.available) {
-      status.textContent = agent.providerId === "local" ? "로컬 모델 · 대화 전용" : `CLI 확인됨 · ${provider.version || ""}`;
+      status.textContent = agent.providerId === "local" ? uiText("로컬 모델 · 대화 전용") : uiText`CLI 확인됨 · ${provider.version || ""}`;
       if (agent.reason) status.textContent += ` · ${agent.reason}`;
     } else {
       status.classList.add("is-warning");
-      status.textContent = provider.reason || "CLI를 사용할 수 없습니다.";
+      status.textContent = provider.reason || uiText("CLI를 사용할 수 없습니다.");
     }
     root.append(status);
     if (agent.accountLabel) {
@@ -2345,8 +2345,8 @@ function openAgentPopover(anchor, agentId) {
     const saveIdentity = document.createElement("button");
     saveIdentity.type = "submit";
     saveIdentity.className = "button popover-submit";
-    saveIdentity.textContent = "이름 저장";
-    identityForm.append(makeField("표시 이름", nameInput), makeField("호출명 (@)", mentionInput), saveIdentity);
+    saveIdentity.textContent = uiText("이름 저장");
+    identityForm.append(makeField(uiText("표시 이름"), nameInput), makeField(uiText("호출명 (@)"), mentionInput), saveIdentity);
     identityForm.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && event.isComposing) event.preventDefault();
     });
@@ -2379,7 +2379,7 @@ function openAgentPopover(anchor, agentId) {
       if (!(await configureAgent(agentId, { enabled }))) enableToggle.checked = !enabled;
       enableToggle.disabled = !enableToggle.checked && !provider.available;
     });
-    root.append(makeField("이 세션에 참여", enableToggle));
+    root.append(makeField(uiText("이 세션에 참여"), enableToggle));
 
     // 모델 선택
     const modelSelect = document.createElement("select");
@@ -2387,10 +2387,10 @@ function openAgentPopover(anchor, agentId) {
     const inheritedModel = agent.defaultModel || "default";
     const inheritedEffort = agent.defaultEffort || "default";
     const inheritedModelLabel = modelOptions.find(({ id }) => id === inheritedModel)?.label || modelLabel(inheritedModel);
-    modelSelect.append(new Option(`앱 기본값 따름 · ${inheritedModelLabel}`, ""));
+    modelSelect.append(new Option(uiText`앱 기본값 따름 · ${inheritedModelLabel}`, ""));
     const defaultModel = document.createElement("option");
     defaultModel.value = "default";
-    defaultModel.textContent = provider.available ? "CLI 설정 따름" : "모델 목록 확인 불가";
+    defaultModel.textContent = provider.available ? uiText("CLI 설정 따름") : uiText("모델 목록 확인 불가");
     modelSelect.append(defaultModel);
     for (const model of modelOptions) {
       const option = document.createElement("option");
@@ -2403,13 +2403,13 @@ function openAgentPopover(anchor, agentId) {
     if (savedModel && savedModel !== "default" && !modelOptions.some((option) => option.id === savedModel)) {
       const legacyOption = document.createElement("option");
       legacyOption.value = savedModel;
-      legacyOption.textContent = `${savedModel} (현재 설정 · 목록에 없음)`;
+      legacyOption.textContent = uiText`${savedModel} (현재 설정 · 목록에 없음)`;
       legacyOption.disabled = true;
       modelSelect.append(legacyOption);
     }
     modelSelect.value = savedModel;
     modelSelect.disabled = !provider.available;
-    if (agent.providerId !== "local") root.append(makeField("모델", modelSelect));
+    if (agent.providerId !== "local") root.append(makeField(uiText("모델"), modelSelect));
 
     // 추론 단계 선택
     const effortSelect = document.createElement("select");
@@ -2422,10 +2422,10 @@ function openAgentPopover(anchor, agentId) {
       const effectiveModel = modelId || inheritedModel;
       const efforts = effortsForModel(effectiveModel);
       const defaultValue = effectiveModel === inheritedModel ? inheritedEffort : "default";
-      effortSelect.append(new Option(`앱 기본값 따름 · ${effortLabel(defaultValue)}`, ""));
+      effortSelect.append(new Option(uiText`앱 기본값 따름 · ${effortLabel(defaultValue)}`, ""));
       const cliDefault = document.createElement("option");
       cliDefault.value = "default";
-      cliDefault.textContent = provider.available ? "CLI 설정 따름" : "조회 불가";
+      cliDefault.textContent = provider.available ? uiText("CLI 설정 따름") : uiText("조회 불가");
       effortSelect.append(cliDefault);
       for (const effort of efforts) {
         const option = document.createElement("option");
@@ -2436,13 +2436,13 @@ function openAgentPopover(anchor, agentId) {
       if (selected && selected !== "default" && !efforts.includes(selected)) {
         const stale = document.createElement("option");
         stale.value = selected;
-        stale.textContent = `${effortLabel(selected)} (지원 확인 불가)`;
+        stale.textContent = uiText`${effortLabel(selected)} (지원 확인 불가)`;
         stale.disabled = true;
         effortSelect.append(stale);
       }
       effortSelect.value = selected;
       effortSelect.disabled = !provider.available || (efforts.length === 0 && !selected);
-      effortSelect.title = efforts.length === 0 ? "이 모델에서 CLI가 제공한 추론 선택지가 없습니다" : "";
+      effortSelect.title = efforts.length === 0 ? uiText("이 모델에서 CLI가 제공한 추론 선택지가 없습니다") : "";
     }
     populateEfforts(savedModel, savedEffort);
     modelSelect.addEventListener("change", async () => {
@@ -2465,29 +2465,29 @@ function openAgentPopover(anchor, agentId) {
       modelSelect.disabled = !provider.available;
       populateEfforts(savedModel, savedEffort);
     });
-    if (agent.providerId !== "local") root.append(makeField("추론", effortSelect));
+    if (agent.providerId !== "local") root.append(makeField(uiText("추론"), effortSelect));
 
     const autoApproveToggle = document.createElement("input");
     autoApproveToggle.type = "checkbox";
     autoApproveToggle.checked = Boolean(config.autoApprove);
     autoApproveToggle.disabled = !provider.available || agent.providerId === "local" || sessionMeta?.permissionMode !== "workspace-write";
-    autoApproveToggle.title = agent.providerId === "local" ? "로컬 모델은 대화 전용입니다"
-      : autoApproveToggle.disabled ? "워크스페이스 쓰기 권한에서만 사용할 수 있습니다"
-      : "이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다";
+    autoApproveToggle.title = agent.providerId === "local" ? uiText("로컬 모델은 대화 전용입니다")
+      : autoApproveToggle.disabled ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
+      : uiText("이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다");
     autoApproveToggle.addEventListener("change", async () => {
       if (autoApproveToggle.checked) {
         const confirmed = window.confirm(
-          `${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`
+          uiText`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`
         );
         if (!confirmed) { autoApproveToggle.checked = false; return; }
       }
       await configureAgent(agentId, { autoApprove: autoApproveToggle.checked });
     });
-    if (agent.providerId !== "local") root.append(makeField("도구 자동 승인", autoApproveToggle));
+    if (agent.providerId !== "local") root.append(makeField(uiText("도구 자동 승인"), autoApproveToggle));
     const petSettings = document.createElement("button");
     petSettings.type = "button";
     petSettings.className = "button";
-    petSettings.textContent = "CLI별 채팅 기본값 설정";
+    petSettings.textContent = uiText("CLI별 채팅 기본값 설정");
     petSettings.addEventListener("click", () => {
       closePopover();
       window.chatApi.openPetSettings();
@@ -2497,7 +2497,7 @@ function openAgentPopover(anchor, agentId) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "button";
-      remove.textContent = "참가자 삭제";
+      remove.textContent = uiText("참가자 삭제");
       remove.disabled = Boolean(turnState.current);
       remove.addEventListener("click", async () => {
         const sessionId = activeSessionId;
@@ -2512,8 +2512,8 @@ function openAgentPopover(anchor, agentId) {
       hint.className = "popover-hint";
       hint.textContent =
         provider.status === "gui-only"
-          ? "GUI 앱은 감지되었지만 CLI가 없어 채팅에는 참여할 수 없습니다."
-          : "CLI가 설치되어 있지 않습니다.";
+          ? uiText("GUI 앱은 감지되었지만 CLI가 없어 채팅에는 참여할 수 없습니다.")
+          : uiText("CLI가 설치되어 있지 않습니다.");
       root.append(hint);
     }
   });
@@ -2539,16 +2539,16 @@ async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
   if (!result || activeSessionId !== sessionId) return;
   openPopover(popoverAnchor, (root) => {
     const heading = document.createElement("strong");
-    heading.textContent = "에이전트 추가";
+    heading.textContent = uiText("에이전트 추가");
     root.append(heading);
     const accounts = result.accounts.filter((account) => !Object.values(sessionMeta?.agents || {}).some((config) => config.profileKey === account.key && config.providerId === (account.providerId || "codex")));
     if (!accounts.length) {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
-      hint.textContent = "추가할 계정이나 로컬 모델이 없습니다. 로컬 모델은 설정 → 에이전트에서 등록하세요.";
+      hint.textContent = uiText("추가할 계정이나 로컬 모델이 없습니다. 로컬 모델은 설정 → 에이전트에서 등록하세요.");
       const settings = document.createElement("button");
       settings.className = "button";
-      settings.textContent = "계정 설정 열기";
+      settings.textContent = uiText("계정 설정 열기");
       settings.addEventListener("click", () => {
         closePopover();
         if (window.chatApi.openAccountSettings) window.chatApi.openAccountSettings();
@@ -2560,7 +2560,7 @@ async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
     const select = document.createElement("select");
     for (const [index, account] of accounts.entries()) {
       if (account.providerId === "local") {
-        select.append(new Option(account.label + " · 로컬 모델", String(index)));
+        select.append(new Option(account.label + uiText(" · 로컬 모델"), String(index)));
         continue;
       }
       const provider = providerById(account.providerId || "codex");
@@ -2569,21 +2569,21 @@ async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
     const name = document.createElement("input");
     name.type = "text";
     name.maxLength = 40;
-    name.placeholder = "예: 검토 담당";
-    const accountField = makeField("계정 또는 모델", select);
+    name.placeholder = uiText("예: 검토 담당");
+    const accountField = makeField(uiText("계정 또는 모델"), select);
     accountField.classList.add("account-picker");
-    root.append(accountField, makeField("참가자 이름 (선택)", name));
+    root.append(accountField, makeField(uiText("참가자 이름 (선택)"), name));
     const add = document.createElement("button");
     add.className = "button button-primary";
-    add.textContent = "추가";
+    add.textContent = uiText("추가");
     add.addEventListener("click", async () => {
       add.disabled = true;
-      add.textContent = "모델 확인 중…";
+      add.textContent = uiText("모델 확인 중…");
       const account = accounts[Number(select.value)];
       const added = await call(window.chatApi.agentAdd(sessionId, account.key, name.value, account.providerId || "codex"));
       if (added && activeSessionId === sessionId) { closePopover(); applyFullState(added); }
       add.disabled = false;
-      add.textContent = "추가";
+      add.textContent = uiText("추가");
     });
     root.append(add);
   });
@@ -2598,13 +2598,13 @@ discussionButton.addEventListener("click", () => {
     const head = document.createElement("div");
     head.className = "popover-head";
     const title = document.createElement("strong");
-    title.textContent = "에이전트 토론";
+    title.textContent = uiText("에이전트 토론");
     head.append(title);
     root.append(head);
 
     const desc = document.createElement("p");
     desc.className = "popover-status";
-    desc.textContent = "한 턴씩 차례로 말하고, 합의·결론·패스가 이어지면 스스로 끝냅니다.";
+    desc.textContent = uiText("한 턴씩 차례로 말하고, 합의·결론·패스가 이어지면 스스로 끝냅니다.");
     root.append(desc);
 
     const checkboxes = [];
@@ -2621,13 +2621,13 @@ discussionButton.addEventListener("click", () => {
     const startBtn = document.createElement("button");
     startBtn.type = "button";
     startBtn.className = "button button-primary popover-submit";
-    startBtn.textContent = "토론 시작";
+    startBtn.textContent = uiText("토론 시작");
     startBtn.addEventListener("click", async () => {
       const agentIds = checkboxes
         .filter((checkbox) => checkbox.checked)
         .map((checkbox) => checkbox.dataset.agentId);
       if (agentIds.length < 2) {
-        flashNotice("토론에는 두 명 이상을 선택해야 합니다.");
+        flashNotice(uiText("토론에는 두 명 이상을 선택해야 합니다."));
         return;
       }
       closePopover();
@@ -2761,7 +2761,7 @@ const widgetObserver = typeof IntersectionObserver === "function"
 function widgetTitle(code) {
   const comment = /^\s*<!--\s*title:\s*([^\n]{1,80}?)\s*-->/i.exec(code)?.[1];
   const tag = /<title>([^<]{1,80})<\/title>/i.exec(code)?.[1];
-  return (comment || tag || "인터랙티브 위젯").trim();
+  return (comment || tag || uiText("인터랙티브 위젯")).trim();
 }
 
 function currentWidgetThemePayload() {
@@ -2831,15 +2831,15 @@ function renderWidgetBlock(container, block) {
   title.textContent = widgetTitle(block.code);
   const badge = document.createElement("span");
   badge.className = "chat-widget-badge";
-  badge.textContent = "실시간 렌더링";
+  badge.textContent = uiText("실시간 렌더링");
   const codeToggle = document.createElement("button");
   codeToggle.type = "button";
   codeToggle.className = "chat-widget-action";
-  codeToggle.textContent = "코드";
+  codeToggle.textContent = uiText("코드");
   const rerun = document.createElement("button");
   rerun.type = "button";
   rerun.className = "chat-widget-action";
-  rerun.textContent = "다시 실행";
+  rerun.textContent = uiText("다시 실행");
   bar.append(title, badge, codeToggle, rerun);
   const stage = document.createElement("div");
   stage.className = "chat-widget-stage";
@@ -2856,7 +2856,7 @@ function renderWidgetBlock(container, block) {
   const start = (force = false) => {
     if (!card.isConnected || frame) return;
     if (new Blob([block.code]).size > WIDGET_MAX_BYTES) {
-      stage.textContent = "위젯 코드가 너무 커서 실행하지 않았어요. 코드 보기에서 확인할 수 있어요.";
+      stage.textContent = uiText("위젯 코드가 너무 커서 실행하지 않았어요. 코드 보기에서 확인할 수 있어요.");
       stage.classList.add("is-note");
       return;
     }
@@ -2865,7 +2865,7 @@ function renderWidgetBlock(container, block) {
       const run = document.createElement("button");
       run.type = "button";
       run.className = "chat-widget-run";
-      run.textContent = "위젯 실행";
+      run.textContent = uiText("위젯 실행");
       run.addEventListener("click", () => start(true), { once: true });
       stage.replaceChildren(run);
       return;
@@ -2882,7 +2882,7 @@ function renderWidgetBlock(container, block) {
   card.codepetStart = start;
   codeToggle.addEventListener("click", () => {
     pre.hidden = !pre.hidden;
-    codeToggle.textContent = pre.hidden ? "코드" : "코드 숨기기";
+    codeToggle.textContent = pre.hidden ? uiText("코드") : uiText("코드 숨기기");
   });
   rerun.addEventListener("click", () => {
     if (!frame) return start(true);
@@ -2943,13 +2943,13 @@ function renderRichText(container, text) {
       const copyBtn = document.createElement("button");
       copyBtn.type = "button";
       copyBtn.className = "code-copy";
-      copyBtn.textContent = "복사";
+      copyBtn.textContent = uiText("복사");
       copyBtn.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(block.code);
-          copyBtn.textContent = "복사됨";
+          copyBtn.textContent = uiText("복사됨");
           setTimeout(() => {
-            copyBtn.textContent = "복사";
+            copyBtn.textContent = uiText("복사");
           }, 1500);
         } catch {}
       });
@@ -3038,7 +3038,7 @@ function makeAttachmentPill(attachment, { removable = false } = {}) {
     remove.type = "button";
     remove.className = "attachment-remove";
     remove.textContent = "×";
-    remove.title = "첨부 제거";
+    remove.title = uiText("첨부 제거");
     remove.addEventListener("click", async () => {
       const result = await call(window.chatApi.attachmentsRemove(activeSessionId, attachment.id));
       if (result) {
@@ -3077,7 +3077,7 @@ function normalizeReplySnapshot(value) {
 }
 
 function replyAuthorLabel(replyTo) {
-  if (replyTo.authorType === "user") return "나";
+  if (replyTo.authorType === "user") return uiText("나");
   const agent = agentById(replyTo.author);
   return agent ? `${agent.name} · @${agentMention(agent)}` : `@${replyTo.author}`;
 }
@@ -3097,7 +3097,7 @@ function makeReplyContext(replyTo) {
 
 function renderReplyPreview() {
   replyPreview.hidden = !pendingReplyTo;
-  replyPreviewAuthor.textContent = pendingReplyTo ? `${replyAuthorLabel(pendingReplyTo)}에게 답장` : "";
+  replyPreviewAuthor.textContent = pendingReplyTo ? uiText`${replyAuthorLabel(pendingReplyTo)}에게 답장` : "";
   replyPreviewExcerpt.textContent = pendingReplyTo?.excerpt || "";
 }
 
@@ -3149,7 +3149,7 @@ function renderMessageLabel(nameEl, message, live = false) {
   const effort = saved.effort || agent?.effort;
   if (model) details.push(modelLabel(model));
   if (effort && (saved.providerId || agent?.providerId) !== "local") details.push(effortLabel(effort));
-  if (live) details.push("응답 중");
+  if (live) details.push(uiText("응답 중"));
   const detail = document.createElement("span");
   detail.className = "name-detail";
   detail.textContent = details.join(" · ");
@@ -3158,9 +3158,9 @@ function renderMessageLabel(nameEl, message, live = false) {
     const mark = document.createElement("span");
     mark.className = "message-fast-mode";
     mark.textContent = "↯";
-    mark.setAttribute("aria-label", "고속 모드");
+    mark.setAttribute("aria-label", uiText("고속 모드"));
     nameEl.append(mark);
-    details.push("고속 모드");
+    details.push(uiText("고속 모드"));
   }
   nameEl.title = [name, ...details].join(" · ");
 }
@@ -3184,11 +3184,11 @@ function refreshMessageLabels() {
         updateAgentAvatarPet(avatar);
       }
       const image = avatar.querySelector("img");
-      if (image) image.alt = `${name} 프로필`;
+      if (image) image.alt = uiText`${name} 프로필`;
       else avatar.textContent = avatar.dataset.initial;
     }
-    item.querySelector(".message-reply")?.setAttribute("aria-label", `${name}의 메시지 인용`);
-    item.querySelector(".message-fork")?.setAttribute("aria-label", `${name}의 메시지에서 분기`);
+    item.querySelector(".message-reply")?.setAttribute("aria-label", uiText`${name}의 메시지 인용`);
+    item.querySelector(".message-fork")?.setAttribute("aria-label", uiText`${name}의 메시지에서 분기`);
   }
   for (const label of messageList.querySelectorAll("[data-reply-author]")) {
     label.textContent = replyAuthorLabel({ author: label.dataset.replyAuthor, authorType: label.dataset.replyAuthorType });
@@ -3215,7 +3215,7 @@ function renderMessage(message) {
   if (message.error) item.classList.add("is-error");
 
   const agent = isUser ? null : agentById(message.author);
-  const name = isUser ? "나" : agent ? agent.name : message.agentMeta?.name || message.author;
+  const name = isUser ? uiText("나") : agent ? agent.name : message.agentMeta?.name || message.author;
   const color = isUser ? "var(--accent)" : agent ? agent.color : "#52525b";
 
   const body = document.createElement("div");
@@ -3236,7 +3236,7 @@ function renderMessage(message) {
   if (!isUser && Number.isFinite(message.durationMs)) {
     const worked = document.createElement("span");
     worked.className = "work-time";
-    worked.textContent = `${formatWorkTime(message.durationMs)} 작업`;
+    worked.textContent = uiText`${formatWorkTime(message.durationMs)} 작업`;
     meta.append(worked);
   }
 
@@ -3246,8 +3246,8 @@ function renderMessage(message) {
     const replyButton = document.createElement("button");
     replyButton.type = "button";
     replyButton.className = "message-reply";
-    replyButton.textContent = "인용";
-    replyButton.setAttribute("aria-label", `${name}의 메시지 인용`);
+    replyButton.textContent = uiText("인용");
+    replyButton.setAttribute("aria-label", uiText`${name}의 메시지 인용`);
     replyButton.addEventListener("click", () => quoteMessage(message));
     actions.append(replyButton);
   }
@@ -3255,9 +3255,9 @@ function renderMessage(message) {
     const forkButton = document.createElement("button");
     forkButton.type = "button";
     forkButton.className = "message-fork";
-    forkButton.textContent = "여기서 분기";
-    forkButton.title = "이 메시지까지 복사해 새 스레드로 분기";
-    forkButton.setAttribute("aria-label", `${name}의 메시지에서 분기`);
+    forkButton.textContent = uiText("여기서 분기");
+    forkButton.title = uiText("이 메시지까지 복사해 새 스레드로 분기");
+    forkButton.setAttribute("aria-label", uiText`${name}의 메시지에서 분기`);
     forkButton.disabled = storeReadOnly || Boolean(sessionMeta?.readOnly);
     forkButton.addEventListener("click", () => forkThread(activeSessionId, message.id, forkButton));
     actions.append(forkButton);
@@ -3291,7 +3291,7 @@ function renderMessage(message) {
   if (message.skippedImages > 0) {
     const status = document.createElement("div");
     status.className = "delivery-badge";
-    status.textContent = `이미지 ${message.skippedImages}장을 첨부하지 못했어요.`;
+    status.textContent = uiText`이미지 ${message.skippedImages}장을 첨부하지 못했어요.`;
     bubble.append(status);
   }
 
@@ -3301,7 +3301,7 @@ function renderMessage(message) {
     if (failed.length > 0) {
       const badge = document.createElement("div");
       badge.className = "delivery-badge";
-      badge.textContent = `⚠ 첨부 ${failed.length}개는 이 에이전트에 전달되지 않았습니다`;
+      badge.textContent = uiText`⚠ 첨부 ${failed.length}개는 이 에이전트에 전달되지 않았습니다`;
       bubble.append(badge);
     }
   }
@@ -3311,15 +3311,15 @@ function renderMessage(message) {
     const review = document.createElement("section");
     review.className = "workspace-change-review";
     const title = document.createElement("strong");
-    title.textContent = "이전 대화의 변경 내역";
+    title.textContent = uiText("이전 대화의 변경 내역");
     const files = document.createElement("ul");
     for (const change of (changeSet.changes || []).slice(0, 32)) {
       const row = document.createElement("li");
-      row.textContent = `${change.op === "delete" ? "삭제" : "변경"}: ${change.path}`;
+      row.textContent = `${change.op === "delete" ? uiText("삭제") : uiText("변경")}: ${change.path}`;
       files.append(row);
     }
     const diff = document.createElement("pre");
-    diff.textContent = changeSet.diff || "표시용 diff가 없습니다. 적용에는 검증된 파일 스냅숏을 사용합니다.";
+    diff.textContent = changeSet.diff || uiText("표시용 diff가 없습니다. 적용에는 검증된 파일 스냅숏을 사용합니다.");
     review.append(title, files, diff);
     bubble.append(review);
   }
@@ -3379,8 +3379,8 @@ function renderAllMessages(messages, history = {}) {
 function updateHistoryButton(failed = false) {
   historyLoadButton.hidden = !historyHasMore;
   historyLoadButton.disabled = historyLoading;
-  historyLoadButton.textContent = historyLoading ? "불러오는 중…"
-    : failed ? "이전 대화 다시 불러오기" : "이전 대화 불러오기";
+  historyLoadButton.textContent = historyLoading ? uiText("불러오는 중…")
+    : failed ? uiText("이전 대화 다시 불러오기") : uiText("이전 대화 불러오기");
 }
 
 async function loadOlderMessages() {
@@ -3431,7 +3431,7 @@ window.ChatInvocations.init({
       target = [...messageList.children].find((item) => item.dataset.messageId === messageId);
       if (before === historyBefore) break;
     }
-    if (!target) { flashNotice("연결된 메시지를 불러오지 못했어요."); return; }
+    if (!target) { flashNotice(uiText("연결된 메시지를 불러오지 못했어요.")); return; }
     target.scrollIntoView({ block: "center" });
     target.classList.add("is-invocation-target");
     setTimeout(() => target.classList.remove("is-invocation-target"), 2000);
@@ -3554,7 +3554,7 @@ function renderTyping() {
     const dots = document.createElement("span");
     dots.className = "dots";
     dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
-    pill.append(makeStatusAgentAvatar(agent), dots, document.createTextNode(`${agent.name} 입력 중`));
+    pill.append(makeStatusAgentAvatar(agent), dots, document.createTextNode(uiText`${agent.name} 입력 중`));
     typingRow.append(pill);
   }
   renderAgents();
@@ -3567,8 +3567,8 @@ function formatWorkTime(ms) {
   const seconds = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours) return `${hours}시간 ${minutes}분`;
-  return minutes ? `${minutes}분 ${seconds % 60}초` : `${seconds}초`;
+  if (hours) return uiText`${hours}시간 ${minutes}분`;
+  return minutes ? uiText`${minutes}분 ${seconds % 60}초` : uiText`${seconds}초`;
 }
 
 let workTimer = null;
@@ -3582,7 +3582,7 @@ function updateWorkTimes() {
   const now = Date.now();
   for (const element of running) {
     const text = formatWorkTime(now - Number(element.dataset.startedAt));
-    element.textContent = element.classList.contains("is-compact") ? text : `${text}째 작업 중`;
+    element.textContent = element.classList.contains("is-compact") ? text : uiText`${text}째 작업 중`;
   }
   workTimer = setTimeout(updateWorkTimes, 1000);
 }
@@ -3621,17 +3621,17 @@ function renderQueuedMessageAction(item, body = item.querySelector(".body")) {
   action.className = "queued-message-action";
   const status = document.createElement("span");
   const labels = queued.agentIds.map((id) => agentById(id)?.name || id).join(", ");
-  status.textContent = `${labels} 전달 대기`;
+  status.textContent = uiText`${labels} 전달 대기`;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "queued-message-send-now";
   const requestKey = `${activeSessionId}:${messageId}`;
   const sending = Boolean(queued.sendingNow || sendingQueuedMessages.has(requestKey));
   const supported = Boolean(queued.steerableAgentIds?.length);
-  button.textContent = sending ? "보내는 중…" : "지금 보내기";
+  button.textContent = sending ? uiText("보내는 중…") : uiText("지금 보내기");
   button.disabled = sending || !supported || storeReadOnly || Boolean(sessionMeta?.readOnly);
-  button.title = supported ? "실행 중인 작업에 이 메시지 전달" : "현재 실행은 작업 중 전달을 지원하지 않아 응답 후 전달해요";
-  button.setAttribute("aria-label", `${labels}에게 지금 보내기`);
+  button.title = supported ? uiText("실행 중인 작업에 이 메시지 전달") : uiText("현재 실행은 작업 중 전달을 지원하지 않아 응답 후 전달해요");
+  button.setAttribute("aria-label", uiText`${labels}에게 지금 보내기`);
   button.addEventListener("click", async () => {
     const sessionId = activeSessionId;
     sendingQueuedMessages.add(requestKey);
@@ -3646,10 +3646,10 @@ function renderQueuedMessageAction(item, body = item.querySelector(".body")) {
           : message).filter((message) => message.agentIds.length);
       }
       if (sessionId === activeSessionId && !result?.ok && !result?.uncertain?.length && !result?.requested?.length) {
-        flashNotice(result?.error || "지금 전달하지 못해 대기열에 남겼어요.", Boolean(result?.error));
+        flashNotice(result?.error || uiText("지금 전달하지 못해 대기열에 남겼어요."), Boolean(result?.error));
       }
     } catch (error) {
-      if (sessionId === activeSessionId) flashNotice(error?.message || "메시지를 전달하지 못했어요.");
+      if (sessionId === activeSessionId) flashNotice(error?.message || uiText("메시지를 전달하지 못했어요."));
     } finally {
       sendingQueuedMessages.delete(requestKey);
       if (sessionId === activeSessionId) renderQueuedMessageActions();
@@ -3699,7 +3699,7 @@ function renderTurnQueue() {
       workEl.dataset.startedAt = String(run.startedAt);
       turnCurrent.append(workEl);
     });
-    turnCurrent.append(document.createTextNode(" 작업 중"));
+    turnCurrent.append(document.createTextNode(uiText(" 작업 중")));
     updateWorkTimes();
   }
 
@@ -3714,16 +3714,16 @@ function renderTurnQueue() {
     chip.setAttribute("role", "listitem");
     if (turn.deferred) chip.classList.add("is-deferred");
     chip.title = turn.deferred
-      ? `${agentLabel} · 토론이 끝난 뒤 대기`
-      : `${agentLabel}${turn.discussion ? " · 토론" : ""}`;
+      ? uiText`${agentLabel} · 토론이 끝난 뒤 대기`
+      : `${agentLabel}${turn.discussion ? uiText(" · 토론") : ""}`;
 
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "turn-cancel";
     cancel.textContent = "×";
     cancel.disabled = Boolean(turn.sendingNow);
-    cancel.title = `${agentLabel} 턴 취소`;
-    cancel.setAttribute("aria-label", `${agentLabel} 대기 턴 취소`);
+    cancel.title = uiText`${agentLabel} 턴 취소`;
+    cancel.setAttribute("aria-label", uiText`${agentLabel} 대기 턴 취소`);
     cancel.addEventListener("click", async () => {
       cancel.disabled = true;
       const result = await call(window.chatApi.turnCancel(activeSessionId, turn.turnId));
@@ -3805,7 +3805,10 @@ function mentionTargets() {
     label: agent.name,
     color: agent.color,
   }));
-  if (targets.length) targets.push({ alias: "모두", label: "참여 중인 에이전트", color: "#52525b" });
+  if (targets.length) {
+    const alias = globalThis.codepetI18n.locale === "ko" ? "모두" : "all";
+    targets.push({ alias, label: uiText("참여 중인 에이전트"), color: "#52525b" });
+  }
   return targets;
 }
 
@@ -3974,8 +3977,8 @@ clearTurnsButton.addEventListener("click", async () => {
   if (!activeSessionId) return;
   const hasCurrent = Boolean(turnState.current);
   const prompt = hasCurrent
-    ? "현재 응답과 대기 중인 모든 턴을 중지할까요?"
-    : "대기 중인 모든 턴을 비울까요?";
+    ? uiText("현재 응답과 대기 중인 모든 턴을 중지할까요?")
+    : uiText("대기 중인 모든 턴을 비울까요?");
   if (!window.confirm(prompt)) return;
   const sessionId = activeSessionId;
   clearTurnsButton.disabled = true;
@@ -4069,7 +4072,7 @@ async function forkThread(sessionId, untilMessageId = null, button = null) {
     if (result) {
       resetSessionSearchState();
       applyFullState(result);
-      flashNotice("스레드를 분기했습니다.", false);
+      flashNotice(uiText("스레드를 분기했습니다."), false);
     }
   } finally {
     forkingThread = false;
@@ -4085,7 +4088,7 @@ exportSessionButton.addEventListener("click", async () => {
   exportSessionButton.disabled = true;
   const result = await call(window.chatApi.sessionExport(sessionId));
   if (result && !result.canceled) {
-    flashNotice(`${result.fileName || "세션"} 파일로 내보냈습니다.`, false);
+    flashNotice(uiText`${result.fileName || uiText("세션")} 파일로 내보냈습니다.`, false);
   }
   exportSessionButton.disabled = !activeSessionId;
 });
@@ -4102,7 +4105,7 @@ async function refreshProviders({ quiet = false } = {}) {
     if (result?.providers) {
       providers = result.providers;
       diagnostics = result.diagnostics || diagnostics;
-      if (!quiet) flashNotice("CLI 탐지를 새로 고쳤습니다.", false);
+      if (!quiet) flashNotice(uiText("CLI 탐지를 새로 고쳤습니다."), false);
       renderHeader();
       if (!doctorBackdrop.hidden) renderDoctor();
     }
@@ -4137,14 +4140,14 @@ doctorBackdrop.addEventListener("click", (event) => {
 });
 doctorRefresh.addEventListener("click", async () => {
   doctorRefresh.disabled = true;
-  doctorRefresh.textContent = "진단 중…";
+  doctorRefresh.textContent = uiText("진단 중…");
   const result = await call(window.chatApi.providersRefresh());
   if (result?.providers) providers = result.providers;
   if (result?.diagnostics) diagnostics = result.diagnostics;
   renderDoctor();
   renderHeader();
   doctorRefresh.disabled = false;
-  doctorRefresh.textContent = "다시 진단";
+  doctorRefresh.textContent = uiText("다시 진단");
 });
 
 sessionTitleEl.addEventListener("dblclick", () => {
@@ -4209,8 +4212,8 @@ function applyFullState(full) {
 
   if (Object.hasOwn(full, "error")) {
     const message = full.error
-      ? `채팅 저장소를 열 수 없습니다. ${full.error}`
-      : full.readOnly ? "이 .code-pet 저장소는 더 새로운 버전이 만든 것이라 읽기 전용으로 열렸습니다." : "";
+      ? uiText`채팅 저장소를 열 수 없습니다. ${full.error}`
+      : full.readOnly ? uiText("이 .code-pet 저장소는 더 새로운 버전이 만든 것이라 읽기 전용으로 열렸습니다.") : "";
     storeStatus.hidden = !message;
     storeStatusMessage.textContent = message;
     retryStoreButton.hidden = !full.error;
@@ -4310,7 +4313,7 @@ function showNextApproval() {
   activeApproval = approvalQueue.shift();
   const agent = agentById(activeApproval.agentId);
   approvalSummary.textContent = `${agent?.name || activeApproval.agentId}: ${activeApproval.summary}`;
-  approvalDetail.textContent = activeApproval.detail || "세부 정보가 없습니다.";
+  approvalDetail.textContent = activeApproval.detail || uiText("세부 정보가 없습니다.");
   approvalBackdrop.hidden = false;
 }
 async function answerApproval(decision) {

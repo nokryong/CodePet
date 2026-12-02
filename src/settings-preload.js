@@ -1,4 +1,5 @@
 const { contextBridge, ipcRenderer } = require("electron");
+const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
 
 const CHANNELS = Object.freeze({
   GET: "settings:get",
@@ -15,6 +16,7 @@ const CHANNELS = Object.freeze({
 });
 
 contextBridge.exposeInMainWorld("settingsApi", {
+  locale: systemLocale?.split("=")[1] || "ko",
   get: () => ipcRenderer.invoke(CHANNELS.GET),
   save: (value) => ipcRenderer.invoke(CHANNELS.SAVE, value),
   localModel: (input) => ipcRenderer.invoke("settings:local-model", input),

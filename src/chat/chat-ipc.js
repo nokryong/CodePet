@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const os = require("node:os");
@@ -221,7 +222,7 @@ function createChatFeature(options) {
     const profile = service.list().find((entry) => entry.key === config.profileKey);
     return {
       ...service.record(config.profileKey, provider), id, providerId: config.providerId,
-      name: `${provider.name} ${id.slice(config.providerId.length + 1)}`, aliases: [id], accountLabel: profile?.label || "계정 없음",
+      name: `${provider.name} ${id.slice(config.providerId.length + 1)}`, aliases: [id], accountLabel: profile?.label || uiText("계정 없음"),
     };
   }
 
@@ -437,7 +438,7 @@ function createChatFeature(options) {
       const providerId = agent.providerId || agent.id;
       if (!record || !meta) {
         return {
-          promise: Promise.resolve({ ok: false, error: "세션 정보를 읽지 못했습니다." }),
+          promise: Promise.resolve({ ok: false, error: uiText("세션 정보를 읽지 못했습니다.") }),
           cancel: () => {},
         };
       }
@@ -450,7 +451,7 @@ function createChatFeature(options) {
 
       if (providerId === "local") {
         const profile = options.getLocalModels?.().find((entry) => entry.key === config.profileKey);
-        if (!profile) throw new Error("등록된 로컬 모델을 찾지 못했습니다.");
+        if (!profile) throw new Error(uiText("등록된 로컬 모델을 찾지 못했습니다."));
         const deliveries = buildDeliveries({ providerId, permissionMode: meta.permissionMode, attachments: enriched });
         const lines = attachmentContextLines({ attachments: enriched, deliveries, attachmentsDir });
         const run = runLocalModel(profile, localChatMessages(promptContext, lines), deliveries);
@@ -544,7 +545,7 @@ function createChatFeature(options) {
             const history = native.lastMessageId ? readMessageRange(store.transcriptPath(sessionId), {
               afterId: native.lastMessageId, throughId, agentId: agent.id, allowEarlierSnapshot: true,
             }) : historyWindow;
-            if (history === null) throw new Error("CLI 세션의 대화 연결 위치를 찾지 못했습니다.");
+            if (history === null) throw new Error(uiText("CLI 세션의 대화 연결 위치를 찾지 못했습니다."));
             delivery = native.planDelivery(history, promptContext.withheldMessageIds);
             if (continued) {
               processPrompt = [buildAgentPrompt({ ...promptContext, messages: delivery.messages, maxMessages: Infinity, continued: true }),
@@ -669,7 +670,7 @@ function createChatFeature(options) {
           } finally {
             if (excludeFromReplay) {
               try { native?.deliveredSeparately(message.id); }
-              catch { emitEvent({ kind: "status", label: "전달한 메시지의 대화 기록 저장 실패" }); }
+              catch { emitEvent({ kind: "status", label: uiText("전달한 메시지의 대화 기록 저장 실패") }); }
             }
           }
         },
@@ -782,7 +783,7 @@ function createChatFeature(options) {
     });
     room.on("agents", (agents) => broadcast("chat:agents", { sessionId, agents }));
     room.on("approval-request", (payload) => {
-      notifyChat(sessionId, payload.agentId, "waiting", "작업 승인을 기다리고 있습니다.");
+      notifyChat(sessionId, payload.agentId, "waiting", uiText("작업 승인을 기다리고 있습니다."));
       broadcast("chat:approval-request", { sessionId, ...payload });
     });
     room.on("busy", (busy) => {
@@ -962,31 +963,31 @@ function createChatFeature(options) {
   }
 
   function requireSession(sessionId) {
-    if (!ensureStore()) throw new Error(storeError || "저장소를 사용할 수 없습니다.");
-    if (!sessionId || !store.hasSession(sessionId)) throw new Error("세션을 찾을 수 없습니다.");
+    if (!ensureStore()) throw new Error(storeError || uiText("저장소를 사용할 수 없습니다."));
+    if (!sessionId || !store.hasSession(sessionId)) throw new Error(uiText("세션을 찾을 수 없습니다."));
   }
 
   function activeWorkspace(sessionId) {
     requireSession(sessionId);
-    if (sessionId !== getActiveSessionId()) throw new Error("현재 스레드의 변경사항만 볼 수 있습니다.");
+    if (sessionId !== getActiveSessionId()) throw new Error(uiText("현재 스레드의 변경사항만 볼 수 있습니다."));
     return store.readMeta(sessionId)?.workspace || null;
   }
 
   function listedWorkspace(sessionId, file) {
     const workspace = activeWorkspace(sessionId);
     if (!workspace || changeListing?.sessionId !== sessionId || changeListing.workspace !== workspace || !changeListing.files.has(file)) {
-      throw new Error("변경 목록에서 파일을 선택해 주세요.");
+      throw new Error(uiText("변경 목록에서 파일을 선택해 주세요."));
     }
     return workspace;
   }
 
   function requireWritableStore() {
-    if (!ensureStore()) throw new Error(storeError || "저장소를 사용할 수 없습니다.");
-    if (store.readOnly) throw new Error("읽기 전용 저장소입니다.");
+    if (!ensureStore()) throw new Error(storeError || uiText("저장소를 사용할 수 없습니다."));
+    if (store.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
   }
 
   function requireStableWorkspace(sessionId) {
-    if (workspaceJobs.has(sessionId)) throw new Error("작업 폴더에 변경을 반영하는 중입니다. 잠시 후 다시 시도해 주세요.");
+    if (workspaceJobs.has(sessionId)) throw new Error(uiText("작업 폴더에 변경을 반영하는 중입니다. 잠시 후 다시 시도해 주세요."));
   }
 
   function isEmptyThread(sessionId) {
@@ -996,7 +997,7 @@ function createChatFeature(options) {
 
   function requireEmptyThread(sessionId) {
     if (!isEmptyThread(sessionId)) {
-      throw new Error("메시지를 보내기 전 빈 스레드에서만 작업 환경을 바꿀 수 있습니다.");
+      throw new Error(uiText("메시지를 보내기 전 빈 스레드에서만 작업 환경을 바꿀 수 있습니다."));
     }
   }
 
@@ -1013,7 +1014,7 @@ function createChatFeature(options) {
 
   function requireProject(projectId) {
     const project = store.listProjects().find(({ id }) => id === projectId);
-    if (!project) throw new Error("프로젝트를 찾을 수 없습니다.");
+    if (!project) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
     return project;
   }
 
@@ -1044,7 +1045,7 @@ function createChatFeature(options) {
         requireProject(projectId);
         return {
           ...updateThreadWorkspace(sessionId, { ...patch, permissionMode: "chat" }),
-          worktreeNotice: `기본 Worktree를 준비하지 못해 대화만 모드로 열었습니다. ${error.message}`,
+          worktreeNotice: uiText`기본 Worktree를 준비하지 못해 대화만 모드로 열었습니다. ${error.message}`,
         };
       }
     } finally {
@@ -1057,8 +1058,8 @@ function createChatFeature(options) {
     requireSession(sessionId);
     requireStableWorkspace(sessionId);
     const meta = store.readMeta(sessionId);
-    if (meta?.readOnly) throw new Error("읽기 전용 세션입니다.");
-    if (meta?.projectId || meta?.worktree) throw new Error("이 스레드는 프로젝트나 Worktree 폴더를 사용합니다.");
+    if (meta?.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
+    if (meta?.projectId || meta?.worktree) throw new Error(uiText("이 스레드는 프로젝트나 Worktree 폴더를 사용합니다."));
   }
 
   function requireStableProject(projectId) {
@@ -1070,10 +1071,10 @@ function createChatFeature(options) {
       const meta = store.readMeta(entry.id);
       if (meta?.worktree) continue;
       if (rooms.get(entry.id)?.turnState().current) {
-        throw new Error("진행 중인 작업을 마친 뒤 프로젝트 폴더를 변경해 주세요.");
+        throw new Error(uiText("진행 중인 작업을 마친 뒤 프로젝트 폴더를 변경해 주세요."));
       }
       if (workspaceTools?.sessionId === entry.id && workspaceTools.terminal) {
-        throw new Error("터미널 명령을 중지한 뒤 프로젝트 폴더를 변경해 주세요.");
+        throw new Error(uiText("터미널 명령을 중지한 뒤 프로젝트 폴더를 변경해 주세요."));
       }
     }
   }
@@ -1094,7 +1095,7 @@ function createChatFeature(options) {
       const workspace = fs.realpathSync(result.filePaths[0]);
       if (fs.statSync(workspace).isDirectory()) return workspace;
     } catch {}
-    throw new Error("선택한 폴더를 확인할 수 없습니다.");
+    throw new Error(uiText("선택한 폴더를 확인할 수 없습니다."));
   }
 
   function wrap(handler) {
@@ -1112,7 +1113,7 @@ function createChatFeature(options) {
     const win = getWindow();
     if (!win || event?.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame
       || event.senderFrame?.url !== chatPageUrl) {
-      throw new Error("채팅창에서만 이 기능을 사용할 수 있습니다.");
+      throw new Error(uiText("채팅창에서만 이 기능을 사용할 수 있습니다."));
     }
     return win;
   }
@@ -1130,7 +1131,7 @@ function createChatFeature(options) {
       closeWorkspaceTools();
       return {};
     }
-    if (!["changes", "files", "terminal", "browser"].includes(tab)) throw new Error("알 수 없는 작업 탭입니다.");
+    if (!["changes", "files", "terminal", "browser"].includes(tab)) throw new Error(uiText("알 수 없는 작업 탭입니다."));
     const workspace = activeWorkspace(sessionId);
     if (workspaceTools && (workspaceTools.sessionId !== sessionId || workspaceTools.workspace !== workspace)) {
       closeWorkspaceTools();
@@ -1155,15 +1156,15 @@ function createChatFeature(options) {
     const workspace = activeWorkspace(sessionId);
     if (!workspaceTools || workspaceTools.sessionId !== sessionId || workspaceTools.workspace !== workspace
       || (!allowHidden && workspaceTools.tab !== tab)) {
-      throw new Error("현재 스레드에서 작업 탭을 먼저 열어 주세요.");
+      throw new Error(uiText("현재 스레드에서 작업 탭을 먼저 열어 주세요."));
     }
-    if (tab !== "browser" && !workspace) throw new Error("작업 폴더를 선택해 주세요.");
+    if (tab !== "browser" && !workspace) throw new Error(uiText("작업 폴더를 선택해 주세요."));
     return workspaceTools;
   }
 
   function terminalWorkspace(workspace) {
     const real = fs.realpathSync(workspace);
-    if (path.relative(workspace, real)) throw new Error("작업 폴더가 변경되었습니다. 다시 선택해 주세요.");
+    if (path.relative(workspace, real)) throw new Error(uiText("작업 폴더가 변경되었습니다. 다시 선택해 주세요."));
     return real;
   }
 
@@ -1210,9 +1211,9 @@ function createChatFeature(options) {
       requireWritableStore();
       const workspace = listedWorkspace(sessionId, file);
       const writableMeta = () => {
-        if (listedWorkspace(sessionId, file) !== workspace) throw new Error("작업 폴더가 변경되었습니다.");
+        if (listedWorkspace(sessionId, file) !== workspace) throw new Error(uiText("작업 폴더가 변경되었습니다."));
         const meta = store.readMeta(sessionId);
-        if (!meta || meta.readOnly) throw new Error("읽기 전용 세션입니다.");
+        if (!meta || meta.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
         return meta;
       };
       if (typeof removeId === "string" && removeId.length === 36) {
@@ -1223,14 +1224,14 @@ function createChatFeature(options) {
       }
       const content = typeof text === "string" ? text.trim() : "";
       if (!content || content.length > 2000 || !["working", "staged"].includes(scope) ||
-          !Number.isSafeInteger(row) || row < 0 || row >= 2500) throw new Error("코멘트 또는 줄 번호가 올바르지 않습니다.");
+          !Number.isSafeInteger(row) || row < 0 || row >= 2500) throw new Error(uiText("코멘트 또는 줄 번호가 올바르지 않습니다."));
       const diff = await fileDiff(workspace, file);
       if (!token || diff.commentTokens[scope] !== token) return { stale: true };
       const lines = (diff.kind === scope ? diff.diff : diff.stagedDiff || "").split("\n", row + 1);
       const anchor = parseDiffLines(lines)[row];
-      if (!anchor) throw new Error("코멘트를 달 수 있는 줄을 선택해 주세요.");
+      if (!anchor) throw new Error(uiText("코멘트를 달 수 있는 줄을 선택해 주세요."));
       const comments = writableMeta().diffComments || [];
-      if (comments.length >= 200) throw new Error("스레드당 코멘트는 200개까지 저장할 수 있습니다.");
+      if (comments.length >= 200) throw new Error(uiText("스레드당 코멘트는 200개까지 저장할 수 있습니다."));
       const comment = { id: randomUUID(), path: diff.path, scope, token, row, ...anchor, line: lines[row].slice(0, 300), text: content };
       store.updateMeta(sessionId, { diffComments: [...comments, { ...comment, workspace }] });
       return { comment };
@@ -1241,11 +1242,11 @@ function createChatFeature(options) {
       requireWritableStore();
       const workspace = listedWorkspace(sessionId, file);
       requireStableWorkspace(sessionId);
-      if (store.readMeta(sessionId)?.readOnly) throw new Error("읽기 전용 세션입니다.");
+      if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
       workspaceJobs.add(sessionId);
       try {
         return await applyFileHunk(workspace, file, { token, hunk, action }, () => {
-          if (listedWorkspace(sessionId, file) !== workspace) throw new Error("작업 폴더가 변경되었습니다.");
+          if (listedWorkspace(sessionId, file) !== workspace) throw new Error(uiText("작업 폴더가 변경되었습니다."));
         });
       } finally {
         workspaceJobs.delete(sessionId);
@@ -1266,7 +1267,7 @@ function createChatFeature(options) {
     ipcMain.handle("chat:tools:terminal", wrap(({ sessionId, command }, event) => {
       requireStableWorkspace(sessionId);
       const tools = requireWorkspaceTool(sessionId, "terminal", event);
-      if (tools.terminal) throw new Error("실행 중인 명령을 먼저 중지해 주세요.");
+      if (tools.terminal) throw new Error(uiText("실행 중인 명령을 먼저 중지해 주세요."));
       const real = terminalWorkspace(tools.workspace);
       tools.terminal = require("./chat-workspace-tools").startWorkspaceCommand(real, command, (payload) => {
         if (payload.done) tools.terminal = null;
@@ -1282,8 +1283,8 @@ function createChatFeature(options) {
       const current = tools.terminal;
       if (action === "open") {
         requireStableWorkspace(sessionId);
-        if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("터미널 ID가 올바르지 않습니다.");
-        if (current) throw new Error("이미 터미널이 실행 중입니다.");
+        if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) throw new Error(uiText("터미널 ID가 올바르지 않습니다."));
+        if (current) throw new Error(uiText("이미 터미널이 실행 중입니다."));
         const workspace = terminalWorkspace(tools.workspace);
         const terminal = require("./chat-workspace-terminal").startWorkspaceTerminal(workspace, { cols, rows }, (payload) => {
           if (workspaceTools !== tools || tools.terminal?.id !== id) return;
@@ -1300,7 +1301,7 @@ function createChatFeature(options) {
       if (action === "write") current.write(text);
       else if (action === "resize") current.resize(cols, rows);
       else if (action === "ack") current.acknowledge(sequence);
-      else throw new Error("알 수 없는 터미널 동작입니다.");
+      else throw new Error(uiText("알 수 없는 터미널 동작입니다."));
     }));
     ipcMain.handle("chat:tools:browser", wrap(async ({ sessionId, action, url, bounds }, event) => {
       const { browser } = requireWorkspaceTool(sessionId, "browser", event);
@@ -1323,18 +1324,18 @@ function createChatFeature(options) {
 
     ipcMain.handle("chat:diagnostics:probe", wrap(async ({ sessionId, agentId, check = "sandbox" }) => {
       requireSession(sessionId);
-      if (sessionId !== getActiveSessionId()) throw new Error("현재 스레드의 참가자만 검사할 수 있습니다.");
+      if (sessionId !== getActiveSessionId()) throw new Error(uiText("현재 스레드의 참가자만 검사할 수 있습니다."));
       const meta = store.readMeta(sessionId);
       const diagnostic = sessionDiagnostics(sessionId).find(item => item.agentId === agentId);
-      if (!["sandbox", "general"].includes(check)) throw new Error("지원하지 않는 검사입니다.");
+      if (!["sandbox", "general"].includes(check)) throw new Error(uiText("지원하지 않는 검사입니다."));
       const field = check === "general" ? "generalProbe" : "shellProbe";
-      if (!diagnostic?.[field]?.supported) throw new Error(diagnostic?.[field]?.message || "검사할 참가자를 찾지 못했습니다.");
+      if (!diagnostic?.[field]?.supported) throw new Error(diagnostic?.[field]?.message || uiText("검사할 참가자를 찾지 못했습니다."));
       const key = `${sessionId}:${agentId}:${check}`;
       if (diagnosticProbes.has(key)) return diagnosticProbes.get(key);
-      if (diagnosticProbes.size >= 2) throw new Error("다른 계정의 검사가 끝나면 다시 시도해 주세요.");
+      if (diagnosticProbes.size >= 2) throw new Error(uiText("다른 계정의 검사가 끝나면 다시 시도해 주세요."));
       const config = meta.agents?.[agentId] || {};
       const account = config.profileKey ? accountService("codex")?.environment(config.profileKey) : null;
-      if (config.profileKey && !account) throw new Error("이 계정의 실행 환경을 확인할 수 없습니다.");
+      if (config.profileKey && !account) throw new Error(uiText("이 계정의 실행 환경을 확인할 수 없습니다."));
       const env = account?.env || options.env || process.env;
       const sourceHome = env.CODEX_HOME || path.join(os.homedir(), ".codex");
       const probe = check === "general" ? probeAccountGeneralShell : probeAccountShell;
@@ -1358,7 +1359,7 @@ function createChatFeature(options) {
         const allowedUrls = new Set(
           ensureCapabilityService().defs.map((def) => def.installUrl).filter(Boolean)
         );
-        if (!allowedUrls.has(url)) throw new Error("허용되지 않은 외부 주소입니다.");
+        if (!allowedUrls.has(url)) throw new Error(uiText("허용되지 않은 외부 주소입니다."));
         await shell.openExternal(url);
         return {};
       })
@@ -1368,7 +1369,7 @@ function createChatFeature(options) {
     ipcMain.handle("chat:web-link:open", wrap(async ({ url }, event) => {
       requireLocalLinkWindow(event);
       const href = normalizeWebUrl(url);
-      if (!href) throw new Error("허용되지 않은 외부 주소입니다.");
+      if (!href) throw new Error(uiText("허용되지 않은 외부 주소입니다."));
       await shell.openExternal(href);
       return {};
     }));
@@ -1414,10 +1415,10 @@ function createChatFeature(options) {
       requireSession(sessionId);
       requireStableWorkspace(sessionId);
       const meta = store.readMeta(sessionId);
-      if (!meta || meta.readOnly || sessionId !== getActiveSessionId()) throw new Error("현재 스레드를 변경할 수 없습니다.");
+      if (!meta || meta.readOnly || sessionId !== getActiveSessionId()) throw new Error(uiText("현재 스레드를 변경할 수 없습니다."));
       if (meta.projectId === projectId) return { meta: publicMeta(meta), ...sessionsPayload() };
       requireEmptyThread(sessionId);
-      if (meta.worktree) throw new Error("작업 환경을 로컬로 바꾼 뒤 프로젝트를 선택해 주세요.");
+      if (meta.worktree) throw new Error(uiText("작업 환경을 로컬로 바꾼 뒤 프로젝트를 선택해 주세요."));
       if (projectId !== null) store.updateProject(projectId, { collapsed: false });
       if (projectId && !meta.workspace) return setInitialProjectWorkspace(sessionId, projectId);
       return updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" });
@@ -1439,19 +1440,19 @@ function createChatFeature(options) {
       requireStableWorkspace(sessionId);
       requireEmptyThread(sessionId);
       const meta = store.readMeta(sessionId);
-      if (meta.readOnly || !["local", "worktree"].includes(mode)) throw new Error("작업 환경을 바꿀 수 없습니다.");
+      if (meta.readOnly || !["local", "worktree"].includes(mode)) throw new Error(uiText("작업 환경을 바꿀 수 없습니다."));
       if (Boolean(meta.worktree) === (mode === "worktree")) return { meta: publicMeta(meta), ...sessionsPayload() };
-      if (workspaceTools?.sessionId === sessionId && workspaceTools.terminal) throw new Error("터미널 명령을 중지한 뒤 작업 환경을 바꿔 주세요.");
+      if (workspaceTools?.sessionId === sessionId && workspaceTools.terminal) throw new Error(uiText("터미널 명령을 중지한 뒤 작업 환경을 바꿔 주세요."));
       workspaceJobs.add(sessionId);
       try {
         if (mode === "local") {
           if (!await removeThreadWorktree(store.root, sessionId, meta.worktree)) {
-            throw new Error("Worktree에 저장하지 않은 변경이 있거나 폴더를 확인할 수 없습니다. 기존 Worktree를 유지했습니다.");
+            throw new Error(uiText("Worktree에 저장하지 않은 변경이 있거나 폴더를 확인할 수 없습니다. 기존 Worktree를 유지했습니다."));
           }
           return updateThreadWorkspace(sessionId, { worktree: null, workspace: null });
         }
         const project = store.listProjects().find(({ id }) => id === meta.projectId);
-        if (!project) throw new Error("Git 프로젝트를 먼저 선택해 주세요.");
+        if (!project) throw new Error(uiText("Git 프로젝트를 먼저 선택해 주세요."));
         return await useProjectWorktree(sessionId, project);
       } finally {
         workspaceJobs.delete(sessionId);
@@ -1463,10 +1464,10 @@ function createChatFeature(options) {
       requireSession(sessionId);
       const meta = store.readMeta(sessionId);
       if (!meta || meta.readOnly || sessionId !== getActiveSessionId() || typeof enabled !== "boolean") {
-        throw new Error("현재 스레드의 고속 모드를 바꿀 수 없습니다.");
+        throw new Error(uiText("현재 스레드의 고속 모드를 바꿀 수 없습니다."));
       }
       if (enabled && !buildRoomAgents(meta).some((agent) => agent.enabled && agent.fastModeSupported)) {
-        throw new Error("참여 중인 에이전트가 사용하는 모델에서 고속 모드를 확인할 수 없습니다.");
+        throw new Error(uiText("참여 중인 에이전트가 사용하는 모델에서 고속 모드를 확인할 수 없습니다."));
       }
       store.updateMeta(sessionId, { fastMode: enabled });
       refreshRoomAgents(sessionId);
@@ -1475,7 +1476,7 @@ function createChatFeature(options) {
 
     ipcMain.handle("chat:projects:create", wrap(async () => {
       requireWritableStore();
-      const workspace = await chooseWorkspaceFolder("프로젝트 폴더 선택");
+      const workspace = await chooseWorkspaceFolder(uiText("프로젝트 폴더 선택"));
       if (!workspace) return { canceled: true };
       const project = store.createProject(workspace);
       return { ...sessionsPayload(), project };
@@ -1491,7 +1492,7 @@ function createChatFeature(options) {
       requireWritableStore();
       const current = requireProject(projectId);
       requireStableProject(projectId);
-      const workspace = await chooseWorkspaceFolder("프로젝트 폴더 변경", current.path);
+      const workspace = await chooseWorkspaceFolder(uiText("프로젝트 폴더 변경"), current.path);
       if (!workspace) return { canceled: true };
       requireWritableStore();
       const latest = requireProject(projectId);
@@ -1518,7 +1519,7 @@ function createChatFeature(options) {
 
     ipcMain.handle("chat:projects:set-collapsed", wrap(({ projectId, collapsed }) => {
       requireWritableStore();
-      if (typeof collapsed !== "boolean") throw new Error("프로젝트 접기 상태가 올바르지 않습니다.");
+      if (typeof collapsed !== "boolean") throw new Error(uiText("프로젝트 접기 상태가 올바르지 않습니다."));
       const project = store.updateProject(projectId, { collapsed });
       return { project };
     }));
@@ -1572,7 +1573,7 @@ function createChatFeature(options) {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
         const meta = store.readMeta(sessionId);
-        if (store.readOnly || meta?.readOnly) throw new Error("읽기 전용 저장소입니다.");
+        if (store.readOnly || meta?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
         const room = rooms.get(sessionId);
         const tools = workspaceTools?.sessionId === sessionId ? workspaceTools : null;
         const wasInUse = Boolean(room?.turnState().current || tools?.terminal);
@@ -1590,7 +1591,7 @@ function createChatFeature(options) {
             if (!wasInUse && await removeThreadWorktree(store.root, sessionId, meta.worktree)) {
               store.updateMeta(sessionId, { worktree: null, workspace: null });
             } else {
-              worktreeNotice = `변경이 남아 있거나 사용 중인 Worktree를 보존했습니다. ${meta.worktree.path}`;
+              worktreeNotice = uiText`변경이 남아 있거나 사용 중인 Worktree를 보존했습니다. ${meta.worktree.path}`;
             }
           }
           store.deleteSession(sessionId);
@@ -1613,9 +1614,9 @@ function createChatFeature(options) {
         requireSession(sessionId);
         const meta = store.readMeta(sessionId);
         const saveOptions = {
-          title: "채팅 세션 내보내기",
+          title: uiText("채팅 세션 내보내기"),
           defaultPath: safeExportFileName(meta?.title),
-          buttonLabel: "내보내기",
+          buttonLabel: uiText("내보내기"),
           filters: [{ name: "Markdown", extensions: ["md"] }],
           properties: ["createDirectory", "showOverwriteConfirmation"],
         };
@@ -1626,7 +1627,7 @@ function createChatFeature(options) {
         if (result.canceled || !result.filePath) return { canceled: true };
 
         const session = store.getSession(sessionId);
-        if (!session) throw new Error("세션을 찾을 수 없습니다.");
+        if (!session) throw new Error(uiText("세션을 찾을 수 없습니다."));
         const markdown = formatSessionMarkdown(session.meta, session.messages);
         await fs.promises.writeFile(result.filePath, markdown, "utf8");
         return { canceled: false, fileName: path.basename(result.filePath) };
@@ -1649,7 +1650,7 @@ function createChatFeature(options) {
           }
         }
         const entry = room.sendUserMessage({ text, attachments, replyTo });
-        if (!entry) throw new Error("보낼 내용이 없습니다.");
+        if (!entry) throw new Error(uiText("보낼 내용이 없습니다."));
         return {};
       })
     );
@@ -1669,8 +1670,8 @@ function createChatFeature(options) {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
         requireWritableStore();
-        if (store.readMeta(sessionId)?.readOnly) throw new Error("읽기 전용 세션입니다.");
-        if (typeof messageId !== "string" || !messageId || messageId.length > 160) throw new Error("대기 메시지를 찾지 못했습니다.");
+        if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
+        if (typeof messageId !== "string" || !messageId || messageId.length > 160) throw new Error(uiText("대기 메시지를 찾지 못했습니다."));
         return getRoom(sessionId).sendQueuedNow(messageId);
       })
     );
@@ -1688,7 +1689,7 @@ function createChatFeature(options) {
       wrap(async ({ sessionId, turnId }) => {
         requireSession(sessionId);
         if (!getRoom(sessionId).cancelTurn(String(turnId || ""))) {
-          throw new Error("이미 시작되었거나 존재하지 않는 턴입니다.");
+          throw new Error(uiText("이미 시작되었거나 존재하지 않는 턴입니다."));
         }
         return {};
       })
@@ -1720,7 +1721,7 @@ function createChatFeature(options) {
       wrap(async ({ sessionId, approvalId, decision }) => {
         requireSession(sessionId);
         if (!getRoom(sessionId)?.resolveApproval(approvalId, decision)) {
-          throw new Error("이미 처리되었거나 존재하지 않는 권한 요청입니다.");
+          throw new Error(uiText("이미 처리되었거나 존재하지 않는 권한 요청입니다."));
         }
         return {};
       })
@@ -1730,7 +1731,7 @@ function createChatFeature(options) {
       "chat:workspace:choose",
       wrap(async ({ sessionId }) => {
         requireIndependentWorkspace(sessionId);
-        const workspace = await chooseWorkspaceFolder("세션 워크스페이스 선택");
+        const workspace = await chooseWorkspaceFolder(uiText("세션 워크스페이스 선택"));
         if (!workspace) return { canceled: true };
         requireIndependentWorkspace(sessionId);
         const firstWorkspace = !store.readMeta(sessionId).workspace && isEmptyThread(sessionId);
@@ -1757,10 +1758,10 @@ function createChatFeature(options) {
       "chat:permission:set",
       wrap(async ({ sessionId, mode }) => {
         requireSession(sessionId);
-        if (!PERMISSION_MODES.includes(mode)) throw new Error("알 수 없는 권한 모드입니다.");
+        if (!PERMISSION_MODES.includes(mode)) throw new Error(uiText("알 수 없는 권한 모드입니다."));
         const meta = store.readMeta(sessionId);
         if (mode !== "chat" && !meta.workspace) {
-          throw new Error("먼저 워크스페이스 폴더를 선택해 주세요.");
+          throw new Error(uiText("먼저 워크스페이스 폴더를 선택해 주세요."));
         }
         store.updateMeta(sessionId, { permissionMode: mode });
         refreshRoomAgents(sessionId);
@@ -1773,9 +1774,9 @@ function createChatFeature(options) {
       wrap(async ({ sessionId, agentId, patch }) => {
         requireSession(sessionId);
         const meta = store.readMeta(sessionId);
-        if (store.readOnly || meta.readOnly) throw new Error("읽기 전용 저장소입니다.");
+        if (store.readOnly || meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
         const record = participantRecord(meta, agentId);
-        if (!record) throw new Error("알 수 없는 에이전트입니다.");
+        if (!record) throw new Error(uiText("알 수 없는 에이전트입니다."));
         const current = meta.agents?.[agentId] || {};
         const next = { ...current };
         Object.assign(next, identityPatch(patch, agentId, buildRoomAgents(meta)));
@@ -1794,9 +1795,9 @@ function createChatFeature(options) {
           if (invalidSelection) throw new Error(invalidSelection);
         }
         if (typeof patch?.autoApprove === "boolean") {
-          if (patch.autoApprove && record.providerId === "local") throw new Error("로컬 모델에는 실행 도구가 없습니다.");
+          if (patch.autoApprove && record.providerId === "local") throw new Error(uiText("로컬 모델에는 실행 도구가 없습니다."));
           if (patch.autoApprove && meta.permissionMode !== "workspace-write") {
-            throw new Error("자동 승인은 워크스페이스 쓰기 권한에서만 켤 수 있습니다.");
+            throw new Error(uiText("자동 승인은 워크스페이스 쓰기 권한에서만 켤 수 있습니다."));
           }
           next.autoApprove = patch.autoApprove;
         }
@@ -1832,20 +1833,20 @@ function createChatFeature(options) {
 
     ipcMain.handle("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex" }) => {
       requireSession(sessionId);
-      if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error("읽기 전용 저장소입니다.");
+      if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
       const service = accountService(providerId);
       const localProfile = providerId === "local" && options.getLocalModels?.().find((entry) => entry.key === profileKey);
-      if (!localProfile && !service?.list().some((profile) => profile.key === profileKey)) throw new Error("저장된 계정을 선택해 주세요.");
+      if (!localProfile && !service?.list().some((profile) => profile.key === profileKey)) throw new Error(uiText("저장된 계정을 선택해 주세요."));
       const duplicate = (config) => config.profileKey === profileKey && config.providerId === providerId;
       const meta = store.readMeta(sessionId);
-      if (Object.values(meta.agents || {}).some(duplicate)) throw new Error("이 계정은 이미 참여 중입니다.");
+      if (Object.values(meta.agents || {}).some(duplicate)) throw new Error(uiText("이 계정은 이미 참여 중입니다."));
       if (!localProfile) await ensureCapabilityService().discover();
       const record = localProfile ? localModelRecord(localProfile) : await service.discover(profileKey, ensureCapabilityService().getRecord(providerId));
       if (record.catalogStatus !== "ready") throw new Error(record.reason || record.catalogReason);
       // Re-read after async discovery to preserve other configuration edits.
       const latest = store.readMeta(sessionId);
-      if (!latest || latest.readOnly) throw new Error("세션을 수정할 수 없습니다.");
-      if (Object.values(latest.agents || {}).some(duplicate)) throw new Error("이 계정은 이미 참여 중입니다.");
+      if (!latest || latest.readOnly) throw new Error(uiText("세션을 수정할 수 없습니다."));
+      if (Object.values(latest.agents || {}).some(duplicate)) throw new Error(uiText("이 계정은 이미 참여 중입니다."));
       const firstIndex = localProfile ? 1 : 2;
       let index = Math.max(firstIndex, Number(latest.nextAccountAgentIndex?.[providerId]) || firstIndex,
         providerId === "codex" ? Number(latest.nextCodexAgentIndex) || 2 : firstIndex);
@@ -1862,11 +1863,11 @@ function createChatFeature(options) {
 
     ipcMain.handle("chat:agent:remove", wrap(async ({ sessionId, agentId }) => {
       requireSession(sessionId);
-      if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error("읽기 전용 저장소입니다.");
+      if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
       const meta = store.readMeta(sessionId);
-      if (!meta.agents?.[agentId]?.profileKey) throw new Error("추가한 계정 참가자만 삭제할 수 있습니다.");
+      if (!meta.agents?.[agentId]?.profileKey) throw new Error(uiText("추가한 계정 참가자만 삭제할 수 있습니다."));
       const room = getRoom(sessionId);
-      if (room.turnActive || room.discussionRequested) throw new Error("진행 중인 작업을 마치거나 중지한 후 삭제해 주세요.");
+      if (room.turnActive || room.discussionRequested) throw new Error(uiText("진행 중인 작업을 마치거나 중지한 후 삭제해 주세요."));
       const next = { ...meta.agents };
       delete next[agentId];
       store.updateMeta(sessionId, { agents: next });
@@ -1880,7 +1881,7 @@ function createChatFeature(options) {
         requireSession(sessionId);
         const result = await dialog.showOpenDialog(chatWindow || undefined, {
           properties: ["openFile", "multiSelections"],
-          title: "첨부할 파일 선택",
+          title: uiText("첨부할 파일 선택"),
         });
         if (result.canceled) return { attachments: [], errors: [] };
         return importPaths(sessionId, result.filePaths || []);
@@ -1923,13 +1924,13 @@ function createChatFeature(options) {
         const cleanId = String(attachmentId || "");
         if (cleanId.startsWith("legacy-img:")) {
           const legacyEntry = legacyGeneratedImages.get(sessionId)?.get(cleanId);
-          if (!legacyEntry) throw new Error("원본 이미지가 삭제되었어요.");
+          if (!legacyEntry) throw new Error(uiText("원본 이미지가 삭제되었어요."));
           const preview = readVerifiedImageFile(legacyEntry.filePath, { raw: raw === true });
           if (!preview.ok) throw new Error(preview.error);
           return raw === true ? { bytes: preview.bytes, mime: preview.mime } : { dataUrl: preview.dataUrl };
         }
         const record = findAttachmentRecord(sessionId, cleanId);
-        if (!record || !record.fileName) throw new Error("첨부를 찾을 수 없습니다.");
+        if (!record || !record.fileName) throw new Error(uiText("첨부를 찾을 수 없습니다."));
         const preview = readImagePreview({
           attachmentsDir: store.attachmentsDir(sessionId),
           fileName: record.fileName,

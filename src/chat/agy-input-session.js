@@ -1,8 +1,9 @@
+const { t: uiText } = require("../ui-i18n");
 const { version } = require("../../package.json");
 const { textTail } = require("./chat-agent-runner");
 
 function deliveryUnknown() {
-  const error = new Error("AGY가 추가 메시지를 수신했는지 확인할 수 없습니다.");
+  const error = new Error(uiText("AGY가 추가 메시지를 수신했는지 확인할 수 없습니다."));
   error.code = "STEER_DELIVERY_UNKNOWN";
   return error;
 }
@@ -23,12 +24,12 @@ function createAgyInputSession(io, options = {}) {
   const requestTimeoutMs = options.requestTimeoutMs || 15000;
 
   function request(method, params, kind = "setup") {
-    if (closed) return Promise.reject(new Error("AGY 입력 연결이 닫혔습니다."));
+    if (closed) return Promise.reject(new Error(uiText("AGY 입력 연결이 닫혔습니다.")));
     const id = ++sequence;
     return new Promise((resolve, reject) => {
       const timer = kind === "setup" ? setTimeout(() => {
         requests.delete(id);
-        reject(new Error(`AGY ${method} 응답 시간이 초과됐습니다.`));
+        reject(new Error(uiText`AGY ${method} 응답 시간이 초과됐습니다.`));
       }, requestTimeoutMs) : null;
       timer?.unref?.();
       requests.set(id, { resolve, reject, timer, kind });
@@ -49,7 +50,7 @@ function createAgyInputSession(io, options = {}) {
     ended = true;
     for (const pending of requests.values()) {
       clearTimeout(pending.timer);
-      pending.reject(pending.kind === "steer" ? deliveryUnknown() : new Error("AGY 입력 연결이 닫혔습니다."));
+      pending.reject(pending.kind === "steer" ? deliveryUnknown() : new Error(uiText("AGY 입력 연결이 닫혔습니다.")));
     }
     requests.clear();
     tools.clear();
@@ -63,8 +64,8 @@ function createAgyInputSession(io, options = {}) {
 
   async function configure(result) {
     sessionId = result.sessionId || options.cliSessionId;
-    if (!sessionId) throw new Error("AGY 세션 ID를 받지 못했습니다.");
-    if (options.cliSessionId && sessionId !== options.cliSessionId) throw new Error("AGY가 요청한 대화와 다른 세션을 반환했습니다.");
+    if (!sessionId) throw new Error(uiText("AGY 세션 ID를 받지 못했습니다."));
+    if (options.cliSessionId && sessionId !== options.cliSessionId) throw new Error(uiText("AGY가 요청한 대화와 다른 세션을 반환했습니다."));
     const modeId = options.permissionMode === "workspace-write" ? "accept-edits" : "plan";
     await request("session/set_mode", { sessionId, modeId });
     if (options.model && options.model !== "default") {
@@ -84,7 +85,7 @@ function createAgyInputSession(io, options = {}) {
     active = false;
     ended = true;
     if (lastResult?.stopReason === "cancelled") {
-      io.emit({ event: "result", result: { status: "ERROR", error: "AGY 실행이 취소됐습니다." } });
+      io.emit({ event: "result", result: { status: "ERROR", error: uiText("AGY 실행이 취소됐습니다.") } });
     } else {
       io.emit({ event: "result", result: { status: "SUCCESS", response: text } });
     }
@@ -123,9 +124,9 @@ function createAgyInputSession(io, options = {}) {
       event: "step_update",
       step_update: {
         id: update.toolCallId,
-        tool_name: update.title || update.kind || "도구",
+        tool_name: update.title || update.kind || uiText("도구"),
         state: update.status === "failed" ? "ERROR" : update.status === "completed" ? "DONE" : "ACTIVE",
-        tool_info: { name: update.title || update.kind || "도구", arguments: update.rawInput,
+        tool_info: { name: update.title || update.kind || uiText("도구"), arguments: update.rawInput,
           output: update.rawOutput || update.content?.flatMap(item => item?.content?.type === "text" ? [item.content.text] : []).join("\n") },
       },
     });
@@ -137,8 +138,8 @@ function createAgyInputSession(io, options = {}) {
     if (row.method === "session/request_permission" && row.id !== undefined) {
       io.write({ jsonrpc: "2.0", id: row.id, result: { outcome: { outcome: "cancelled" } } });
       io.emit({ event: "step_update", step_update: {
-        state: "ERROR", tool_name: row.params?.toolCall?.title || "도구",
-        error: { message: "도구 실행에 권한 승인이 필요합니다." },
+        state: "ERROR", tool_name: row.params?.toolCall?.title || uiText("도구"),
+        error: { message: uiText("도구 실행에 권한 승인이 필요합니다.") },
       } });
       return;
     }
@@ -165,7 +166,7 @@ function createAgyInputSession(io, options = {}) {
     requests.delete(row.id);
     clearTimeout(pending.timer);
     if (row.error) {
-      const error = new Error(row.error.message || "AGY 요청이 거절됐습니다.");
+      const error = new Error(row.error.message || uiText("AGY 요청이 거절됐습니다."));
       error.code = row.error.code;
       pending.reject(error);
     } else pending.resolve(row.result || {});

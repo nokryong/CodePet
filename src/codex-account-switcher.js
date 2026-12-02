@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -108,7 +109,7 @@ class CodexAccountSwitcher {
     const home = path.resolve(this.homeDir);
     const homePrefix = home.endsWith(path.sep) ? home : `${home}${path.sep}`;
     if (!resolved.toLowerCase().startsWith(homePrefix.toLowerCase())) {
-      throw new Error(`홈 디렉터리 밖 경로는 삭제하지 않습니다: ${resolved}`);
+      throw new Error(uiText`홈 디렉터리 밖 경로는 삭제하지 않습니다: ${resolved}`);
     }
 
     fs.rmSync(resolved, { recursive: true, force: true });
@@ -227,7 +228,7 @@ class CodexAccountSwitcher {
         planType: null,
         organization: null,
         authMode: "unknown",
-        label: "로그인 정보 없음",
+        label: uiText("로그인 정보 없음"),
         error: error.message || String(error),
       };
     }
@@ -238,7 +239,7 @@ class CodexAccountSwitcher {
   }
 
   formatProfileLabel(displayId, planType) {
-    const id = displayId || "Codex 계정";
+    const id = displayId || uiText("Codex 계정");
     return planType ? `${id} (${planType})` : id;
   }
 
@@ -470,7 +471,7 @@ class CodexAccountSwitcher {
   saveCurrentAccount() {
     const summary = this.readCurrentAuthSummary();
     if (!summary.hasAuth || !fs.existsSync(this.targetAuthPath)) {
-      throw new Error("현재 ~/.codex/auth.json에 로그인 정보가 없습니다.");
+      throw new Error(uiText("현재 ~/.codex/auth.json에 로그인 정보가 없습니다."));
     }
 
     const profileKey = this.ensureUniqueProfileName(this.profileNameForSummary(summary), summary);
@@ -519,7 +520,7 @@ class CodexAccountSwitcher {
       id: "new-login",
       homePath,
       pending: true,
-      label: "새 Codex 로그인",
+      label: uiText("새 Codex 로그인"),
     };
   }
 
@@ -530,8 +531,8 @@ class CodexAccountSwitcher {
   // 저장소 안의 auth 사본만 지웁니다. live ~/.codex/auth.json은 절대 삭제하지 않습니다.
   deleteProfile(profileKey) {
     const profile = this.getProfile(profileKey);
-    if (!profile) throw new Error("저장된 Codex 계정을 찾지 못했습니다.");
-    if (profile.active) throw new Error("현재 사용 중인 계정은 삭제할 수 없습니다.");
+    if (!profile) throw new Error(uiText("저장된 Codex 계정을 찾지 못했습니다."));
+    if (profile.active) throw new Error(uiText("현재 사용 중인 계정은 삭제할 수 없습니다."));
     this.removePathIfInsideHome(profile.profilePath);
     return profile;
   }
@@ -540,7 +541,7 @@ class CodexAccountSwitcher {
   switchToProfile(profileKey) {
     const profile = this.getProfile(profileKey);
     if (!profile) {
-      throw new Error("저장된 Codex 계정을 찾지 못했습니다.");
+      throw new Error(uiText("저장된 Codex 계정을 찾지 못했습니다."));
     }
 
     // 전환 전 현재 계정도 저장소에 갱신합니다. 그래야 되돌아갈 계정이 사라지지 않습니다.
@@ -548,7 +549,7 @@ class CodexAccountSwitcher {
 
     const source = this.profileAuthPath(profile.key);
     if (!fs.existsSync(source)) {
-      throw new Error(`선택한 프로필에 auth.json이 없습니다: ${profile.key}`);
+      throw new Error(uiText`선택한 프로필에 auth.json이 없습니다: ${profile.key}`);
     }
 
     const backupId = this.createBackup(new Date());
@@ -732,7 +733,7 @@ class CodexAccountSwitcher {
     if (Array.isArray(additional)) {
       additional.forEach((item, index) => {
         if (!item || typeof item !== "object") return;
-        const limitName = String(item.limit_name ?? item.limitName ?? "추가 사용량").trim() || "추가 사용량";
+        const limitName = String(item.limit_name ?? item.limitName ?? uiText("추가 사용량")).trim() || uiText("추가 사용량");
         add(this.normalizeRateLimitWindows(item.rate_limit ?? item.rateLimit, {
           source: `additional:${index}:${limitName}`,
           scope: limitName,
@@ -741,7 +742,7 @@ class CodexAccountSwitcher {
     }
     add(this.normalizeRateLimitWindows(payload.code_review_rate_limit ?? payload.codeReviewRateLimit, {
       source: "code-review",
-      scope: "코드 리뷰",
+      scope: uiText("코드 리뷰"),
     }));
     return windows;
   }
@@ -753,17 +754,17 @@ class CodexAccountSwitcher {
 
   async fetchProfileUsage(profileKey) {
     const profile = this.getProfile(profileKey);
-    if (!profile?.hasAuth) throw new Error("저장된 Codex 계정을 찾지 못했습니다.");
+    if (!profile?.hasAuth) throw new Error(uiText("저장된 Codex 계정을 찾지 못했습니다."));
     return this.fetchUsage(this.readAuthSummaryFromFile(path.join(profile.homePath, AUTH_FILE)));
   }
 
   async fetchUsage(current) {
     if (typeof fetch !== "function") {
-      throw new Error("이 Electron 런타임에서 fetch를 사용할 수 없습니다.");
+      throw new Error(uiText("이 Electron 런타임에서 fetch를 사용할 수 없습니다."));
     }
 
     if (!current.hasAuth || !current.accessToken) {
-      throw new Error("현재 Codex 로그인 정보가 없습니다.");
+      throw new Error(uiText("현재 Codex 로그인 정보가 없습니다."));
     }
 
     const headers = {
@@ -790,7 +791,7 @@ class CodexAccountSwitcher {
     }
 
     if (!response.ok) {
-      throw new Error(`사용량 API가 HTTP ${response.status}를 반환했습니다.`);
+      throw new Error(uiText`사용량 API가 HTTP ${response.status}를 반환했습니다.`);
     }
 
     const payload = await response.json();

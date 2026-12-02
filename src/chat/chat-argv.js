@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 // 프로바이더별 실행 인자를 만드는 순수 모듈입니다.
 // - 사용자 프롬프트는 stdin 또는 임시 파일로 전달합니다. argv 전달은 stdin을
 //   지원하지 않는 AGY의 호환 경로에서만 길이를 제한해 사용합니다.
@@ -27,7 +28,7 @@ function assertSafeArgv(argv, { autoApprove = false } = {}) {
   for (const arg of argv) {
     const text = String(arg);
     if (/dangerously|bypass/i.test(text) && !(autoApprove && AUTO_APPROVE_FLAGS.has(text))) {
-      throw new Error(`금지된 실행 플래그가 생성되었습니다: ${arg}`);
+      throw new Error(uiText`금지된 실행 플래그가 생성되었습니다: ${arg}`);
     }
   }
   return argv;
@@ -179,36 +180,36 @@ function buildAgentInvocation(input = {}) {
   } = input;
 
   if (!provider || provider.status !== "cli") {
-    return { ok: false, error: provider?.reason || "CLI를 사용할 수 없습니다." };
+    return { ok: false, error: provider?.reason || uiText("CLI를 사용할 수 없습니다.") };
   }
   if (!PERMISSION_MODES.includes(permissionMode)) {
-    return { ok: false, error: `알 수 없는 권한 모드: ${permissionMode}` };
+    return { ok: false, error: uiText`알 수 없는 권한 모드: ${permissionMode}` };
   }
   if (permissionMode !== "chat" && !workspace) {
-    return { ok: false, error: "워크스페이스가 선택되지 않았습니다." };
+    return { ok: false, error: uiText("워크스페이스가 선택되지 않았습니다.") };
   }
   if (autoApprove && permissionMode !== "workspace-write") {
-    return { ok: false, error: "자동 승인은 workspace-write 모드에서만 사용할 수 있습니다." };
+    return { ok: false, error: uiText("자동 승인은 workspace-write 모드에서만 사용할 수 있습니다.") };
   }
   if (!chatCwd) {
-    return { ok: false, error: "채팅 전용 작업 디렉터리가 없습니다." };
+    return { ok: false, error: uiText("채팅 전용 작업 디렉터리가 없습니다.") };
   }
   if (cliSessionId !== null && (typeof cliSessionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cliSessionId))) {
-    return { ok: false, error: "CLI 세션 ID가 올바르지 않습니다." };
+    return { ok: false, error: uiText("CLI 세션 ID가 올바르지 않습니다.") };
   }
 
   const permissionInfo = provider.permissions?.[permissionMode];
   if (!permissionInfo || !permissionInfo.supported) {
     return {
       ok: false,
-      error: `${provider.name}는 "${permissionMode}" 권한 모드를 지원하지 않습니다.`,
+      error: uiText`${provider.name}는 "${permissionMode}" 권한 모드를 지원하지 않습니다.`,
     };
   }
 
   const normalizedModel = normalizeChoice(model);
-  if (normalizedModel === undefined) return { ok: false, error: "모델 이름 형식이 올바르지 않습니다." };
+  if (normalizedModel === undefined) return { ok: false, error: uiText("모델 이름 형식이 올바르지 않습니다.") };
   const normalizedEffort = normalizeChoice(effort);
-  if (normalizedEffort === undefined) return { ok: false, error: "추론 값 형식이 올바르지 않습니다." };
+  if (normalizedEffort === undefined) return { ok: false, error: uiText("추론 값 형식이 올바르지 않습니다.") };
   const invalidSelection = selectionError(provider, normalizedModel, normalizedEffort);
   if (invalidSelection) return { ok: false, error: invalidSelection };
   const fastOption = fastModeOption(provider, normalizedModel);
@@ -271,10 +272,10 @@ function buildAgentInvocation(input = {}) {
       });
     }
   } else {
-    return { ok: false, error: `지원하지 않는 채팅 provider: ${provider.id}` };
+    return { ok: false, error: uiText`지원하지 않는 채팅 provider: ${provider.id}` };
   }
 
-  if (!argv) return { ok: false, error: `${provider.name}는 "${permissionMode}" 권한 모드를 지원하지 않습니다.` };
+  if (!argv) return { ok: false, error: uiText`${provider.name}는 "${permissionMode}" 권한 모드를 지원하지 않습니다.` };
   if (cliSessionId && provider.id !== "codex" && !(provider.id === "agy" && liveInput)) {
     argv.push(provider.id === "agy" ? "--conversation" : "--resume", cliSessionId);
   }

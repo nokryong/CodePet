@@ -1568,7 +1568,7 @@ input[type="text"]::placeholder {
 }
 
 .provider-groups:empty::after {
-  content: "계정 정보를 불러오는 중이에요.";
+  content: var(--ui-loading-accounts);
   display: block;
   padding: 28px 0;
   color: var(--faint);
@@ -1640,7 +1640,7 @@ input[type="text"]::placeholder {
 }
 
 .usage-grid:empty::after {
-  content: "사용량을 불러오는 중이에요.";
+  content: var(--ui-loading-usage);
   grid-column: 1 / -1;
   padding: 28px 0;
   color: var(--faint);

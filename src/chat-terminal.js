@@ -1,6 +1,6 @@
 // Keep xterm's scripts, render caches and buffers in a disposable document.
 const workspaceTerminal = (() => {
-  const terminalDocument = `<!doctype html><html lang="ko"><head><meta charset="UTF-8">
+  const terminalDocument = `<!doctype html><html lang="${globalThis.codepetI18n.locale}"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'">
 <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
 <style>html, body { margin: 0; height: 100%; overflow: hidden; }</style>
@@ -38,13 +38,13 @@ const workspaceTerminal = (() => {
     const restart = document.createElement("button");
     restart.className = "terminal-run";
     restart.type = "button";
-    restart.textContent = "터미널 다시 열기";
+    restart.textContent = uiText("터미널 다시 열기");
     restart.hidden = true;
     const viewport = document.createElement("div");
     viewport.className = "terminal-viewport";
     const frame = document.createElement("iframe");
     frame.className = "terminal-emulator";
-    frame.title = "터미널";
+    frame.title = uiText("터미널");
     frame.srcdoc = terminalDocument;
 
     let terminal;
@@ -79,7 +79,7 @@ const workspaceTerminal = (() => {
       host.style.height = "100%";
       frame.contentDocument.body.append(host);
       terminal.open(host);
-      terminal.textarea?.setAttribute("aria-label", "터미널 입력");
+      terminal.textarea?.setAttribute("aria-label", uiText("터미널 입력"));
       terminal.onResize(({ cols, rows }) => { if (running) void call("resize", { cols, rows }); });
       terminal.onData((text) => {
         if (!running) return;
@@ -93,7 +93,7 @@ const workspaceTerminal = (() => {
     async function start(retry = false) {
       if (disposed || running || opening || (attempted && !retry)) return;
       opening = true;
-      status.textContent = "터미널 여는 중…";
+      status.textContent = uiText("터미널 여는 중…");
       try {
         if (!await ready || disposed || !viewport.clientWidth) return;
         if (!terminal && !openEmulator()) {
@@ -132,7 +132,7 @@ const workspaceTerminal = (() => {
         status.textContent = "";
         void call("resize", { cols: terminal.cols, rows: terminal.rows });
       } else {
-        status.textContent = result?.error || "터미널을 열지 못했습니다.";
+        status.textContent = result?.error || uiText("터미널을 열지 못했습니다.");
         restart.hidden = false;
       }
     }
@@ -192,7 +192,7 @@ const workspaceTerminal = (() => {
         });
         if (event.done) {
           running = false;
-          status.textContent = `터미널 종료 · 코드 ${event.code ?? "—"}`;
+          status.textContent = uiText`터미널 종료 · 코드 ${event.code ?? "—"}`;
           restart.hidden = false;
         }
       },

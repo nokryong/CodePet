@@ -1,3 +1,4 @@
+const { t: uiText } = require("./ui-i18n");
 const { spawn } = require("node:child_process");
 const { providerCliEnv } = require("./providers/cli-env");
 const { probeAgyModelCatalog } = require("./providers/provider-capabilities");
@@ -72,7 +73,7 @@ function parseAgyUsage(text) {
     const remaining = Number(match[3]);
     if (!Number.isFinite(remaining)) continue;
     gauges.push({
-      label: label || "사용 한도",
+      label: label || uiText("사용 한도"),
       usedPercent: clampPercent(100 - remaining),
       resetText: (match[4] || "").trim(),
     });
@@ -82,10 +83,10 @@ function parseAgyUsage(text) {
 
 function normalizeClaudeUsage(data) {
   const windows = [
-    ["5시간", data?.five_hour],
-    ["7일", data?.seven_day],
-    ["7일 · Sonnet", data?.seven_day_sonnet],
-    ["7일 · Opus", data?.seven_day_opus],
+    [uiText("5시간"), data?.five_hour],
+    [uiText("7일"), data?.seven_day],
+    [uiText("7일 · Sonnet"), data?.seven_day_sonnet],
+    [uiText("7일 · Opus"), data?.seven_day_opus],
   ];
   return windows.flatMap(([label, value]) => {
     if (value?.utilization == null || value.utilization === "") return [];
@@ -105,7 +106,7 @@ async function json(url, options, timeout = 8000) {
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
     if (!response.ok) {
-      throw new HttpError(`사용량 서버가 HTTP ${response.status}를 반환했습니다.`, response.status);
+      throw new HttpError(uiText`사용량 서버가 HTTP ${response.status}를 반환했습니다.`, response.status);
     }
     return response.json();
   } finally {
@@ -115,7 +116,7 @@ async function json(url, options, timeout = 8000) {
 
 async function refreshClaudeOAuth(credentials, store) {
   const oauth = credentials.claudeAiOauth;
-  if (!oauth?.refreshToken) throw new Error("Claude 로그인 정보가 만료됐습니다.");
+  if (!oauth?.refreshToken) throw new Error(uiText("Claude 로그인 정보가 만료됐습니다."));
   const refresh = await json("https://platform.claude.com/v1/oauth/token", {
     method: "POST",
     headers: {
@@ -145,9 +146,9 @@ async function refreshClaudeOAuth(credentials, store) {
 async function fetchClaudeUsage({ home = os.homedir(), force = false, credentialStore, refreshCredentials = true } = {}) {
   const store = credentialStore || createClaudeFileStore(home);
   const credentials = store.read();
-  if (!credentials) throw new Error("Claude 로그인 정보가 없습니다.");
+  if (!credentials) throw new Error(uiText("Claude 로그인 정보가 없습니다."));
   let oauth = credentials.claudeAiOauth;
-  if (!oauth?.accessToken) throw new Error("Claude 로그인 정보가 없습니다.");
+  if (!oauth?.accessToken) throw new Error(uiText("Claude 로그인 정보가 없습니다."));
   const key = tokenKey(refreshCredentials ? "claude" : "claude-saved", oauth.refreshToken || oauth.accessToken);
 
   return cached(key, async () => {
@@ -198,8 +199,8 @@ async function readAuthenticatedAgyUsage(commandPath, needsShell, probeModels, r
     }
     // "models" checks the saved session without starting interactive OAuth.
     const catalog = await probeModels(commandPath, needsShell, undefined, env);
-    if (catalog.authenticationRequired) throw new HttpError("AGY 로그인이 필요합니다.", 401);
-    if (!catalog.models.length) throw new Error("AGY 로그인 상태를 확인하지 못했습니다.");
+    if (catalog.authenticationRequired) throw new HttpError(uiText("AGY 로그인이 필요합니다."), 401);
+    if (!catalog.models.length) throw new Error(uiText("AGY 로그인 상태를 확인하지 못했습니다."));
     return await runCli(commandPath, needsShell, env);
   } finally {
     if (helperDir) await fs.promises.rm(helperDir, { recursive: true, force: true });
@@ -256,24 +257,24 @@ async function fetchAntigravityUsage({
   ttl = AGY_CACHE_TTL_MS,
 } = {}) {
   if (!commandPath) {
-    throw new Error("AGY CLI가 설치되어 있지 않습니다.");
+    throw new Error(uiText("AGY CLI가 설치되어 있지 않습니다."));
   }
   const key = tokenKey("agy", accountHint || commandPath);
   return cached(key, async () => {
     const result = await readAuthenticatedAgyUsage(commandPath, needsShell, probeModels, runCli);
     if (result?.error) {
-      throw new Error("AGY CLI를 실행하지 못했습니다.");
+      throw new Error(uiText("AGY CLI를 실행하지 못했습니다."));
     }
     const combined = `${result?.stdout || ""}\n${result?.stderr || ""}`;
     if (AGY_SIGNED_OUT.test(combined)) {
-      throw new HttpError("AGY 로그인이 필요합니다.", 401);
+      throw new HttpError(uiText("AGY 로그인이 필요합니다."), 401);
     }
     if (result?.timedOut || result?.code !== 0) {
-      throw new Error("AGY 사용 한도 정보를 조회하지 못했습니다.");
+      throw new Error(uiText("AGY 사용 한도 정보를 조회하지 못했습니다."));
     }
     const gauges = parseAgyUsage(result.stdout);
     if (!gauges.length) {
-      throw new Error("AGY CLI가 표시할 사용 한도 정보를 반환하지 않았습니다.");
+      throw new Error(uiText("AGY CLI가 표시할 사용 한도 정보를 반환하지 않았습니다."));
     }
     return { provider: "agy", gauges };
   }, { ttl, force, rememberAuthFailure: true });

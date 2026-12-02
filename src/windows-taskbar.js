@@ -2,6 +2,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
+const { t: uiText } = require("./ui-i18n");
+
+function taskbarTooltip(rows) {
+  const lines = rows.map((row) => {
+    const remaining = row.remainingPercent === null ? uiText("조회 불가") : uiText`${row.remainingPercent}% 남음`;
+    return `${row.label}: ${remaining}${row.stale ? uiText(" (이전 조회값)") : ""}`;
+  });
+  return [uiText("CodePet · 남은 한도 · 클릭하여 전체 보기"), ...lines].join("\n");
+}
 
 function taskbarRows(snapshot) {
   return (snapshot?.providers || []).filter((row) => row.connected).slice(0, 4).map((row) => {
@@ -13,7 +22,7 @@ function taskbarRows(snapshot) {
 function createTaskbar({ onClick, onStatus = () => {}, onDiagnostic = () => {}, icon, platform = process.platform,
   visible = true, spawnProcess = spawn }) {
   let child, retryTimer, stopped = false, closing = false, failures = 0, bounds = null;
-  let state = { visible, offset: 0, rows: [], icon: icon?.toString("base64") };
+  let state = { visible, offset: 0, rows: [], tooltip: taskbarTooltip([]), icon: icon?.toString("base64") };
   const send = () => { if (child?.stdin.writable) child.stdin.write(`${JSON.stringify(state)}\n`); };
   function stopHost() {
     clearTimeout(retryTimer);
@@ -59,7 +68,11 @@ function createTaskbar({ onClick, onStatus = () => {}, onDiagnostic = () => {}, 
   }
   launch();
   return {
-    update(snapshot) { state = { ...state, rows: taskbarRows(snapshot) }; send(); },
+    update(snapshot) {
+      const rows = taskbarRows(snapshot);
+      state = { ...state, rows, tooltip: taskbarTooltip(rows) };
+      send();
+    },
     setVisible(visible) {
       state = { ...state, visible };
       if (!visible) stopHost();

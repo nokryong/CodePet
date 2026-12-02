@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const { selectionError, fastModeOption } = require("../providers/provider-model-catalog");
 
 function inheritedModelSelection(record, defaults = {}) {
@@ -38,12 +39,12 @@ function updateModelDefaults(saved, changes, { defs, getRecord }) {
       continue;
     }
     if (typeof model !== "string" || !model || typeof effort !== "string" || !effort) {
-      throw new Error(`${name} · 모델과 추론 설정을 확인해 주세요.`);
+      throw new Error(uiText`${name} · 모델과 추론 설정을 확인해 주세요.`);
     }
     const error = selectionError(getRecord(id) || {}, model, effort);
     if (error) throw new Error(`${name} · ${error}`);
     if (typeof fastMode !== "boolean" || (fastMode && !fastModeOption(getRecord(id) || {}, model))) {
-      throw new Error(`${name} · 고속 모드를 지원하는 모델을 선택해 주세요.`);
+      throw new Error(uiText`${name} · 고속 모드를 지원하는 모델을 선택해 주세요.`);
     }
     defaults[id] = { model, effort, ...(fastMode ? { fastMode } : {}) };
   }

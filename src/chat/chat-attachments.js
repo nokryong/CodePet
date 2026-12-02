@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -113,17 +114,17 @@ function persistAttachmentContent({
   if (size > maxFileBytes) {
     return {
       ok: false,
-      error: `파일이 너무 큽니다. (최대 ${Math.floor(maxFileBytes / 1024 / 1024)}MiB)`,
+      error: uiText`파일이 너무 큽니다. (최대 ${Math.floor(maxFileBytes / 1024 / 1024)}MiB)`,
     };
   }
   const extension = path.extname(String(name || "")).toLowerCase();
   if (DANGEROUS_EXTENSIONS.has(extension) || isExecutableMagic(content)) {
-    return { ok: false, error: "실행 파일 형식은 첨부할 수 없습니다." };
+    return { ok: false, error: uiText("실행 파일 형식은 첨부할 수 없습니다.") };
   }
 
   const { mime, kind } = detectMime(content, extension);
   if (requireImage && kind !== "image") {
-    return { ok: false, error: "클립보드 데이터가 지원되는 이미지 형식이 아닙니다." };
+    return { ok: false, error: uiText("클립보드 데이터가 지원되는 이미지 형식이 아닙니다.") };
   }
 
   const hash = crypto.createHash("sha256").update(content).digest("hex");
@@ -139,7 +140,7 @@ function persistAttachmentContent({
       if (currentSessionBytes + size > maxSessionBytes) {
         return {
           ok: false,
-          error: `세션 첨부 용량 한도를 초과합니다. (최대 ${Math.floor(maxSessionBytes / 1024 / 1024)}MiB)`,
+          error: uiText`세션 첨부 용량 한도를 초과합니다. (최대 ${Math.floor(maxSessionBytes / 1024 / 1024)}MiB)`,
         };
       }
       // 임시 파일에 쓴 뒤 rename: 복사 도중 종료돼도 깨진 첨부가 남지 않습니다.
@@ -149,7 +150,7 @@ function persistAttachmentContent({
       addedBytes = size;
     }
   } catch {
-    return { ok: false, error: "첨부 파일을 저장하지 못했습니다." };
+    return { ok: false, error: uiText("첨부 파일을 저장하지 못했습니다.") };
   }
 
   return {
@@ -176,7 +177,7 @@ function importAttachmentBuffer({ data, ...options }) {
   } else if (ArrayBuffer.isView(data)) {
     content = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   } else {
-    return { ok: false, error: "첨부 데이터를 읽을 수 없습니다." };
+    return { ok: false, error: uiText("첨부 데이터를 읽을 수 없습니다.") };
   }
   return persistAttachmentContent({ ...options, content });
 }
@@ -195,27 +196,27 @@ function importAttachment({
   try {
     stat = fsApi.statSync(sourcePath);
   } catch {
-    return { ok: false, error: "파일을 읽을 수 없습니다." };
+    return { ok: false, error: uiText("파일을 읽을 수 없습니다.") };
   }
   if (!stat.isFile()) {
-    return { ok: false, error: "일반 파일만 첨부할 수 있습니다." };
+    return { ok: false, error: uiText("일반 파일만 첨부할 수 있습니다.") };
   }
   if (stat.size > maxFileBytes) {
     return {
       ok: false,
-      error: `파일이 너무 큽니다. (최대 ${Math.floor(maxFileBytes / 1024 / 1024)}MiB)`,
+      error: uiText`파일이 너무 큽니다. (최대 ${Math.floor(maxFileBytes / 1024 / 1024)}MiB)`,
     };
   }
   const extension = path.extname(sourcePath).toLowerCase();
   if (DANGEROUS_EXTENSIONS.has(extension)) {
-    return { ok: false, error: "실행 파일 형식은 첨부할 수 없습니다." };
+    return { ok: false, error: uiText("실행 파일 형식은 첨부할 수 없습니다.") };
   }
 
   let content;
   try {
     content = fsApi.readFileSync(sourcePath);
   } catch {
-    return { ok: false, error: "파일을 읽을 수 없습니다." };
+    return { ok: false, error: uiText("파일을 읽을 수 없습니다.") };
   }
   return persistAttachmentContent({
     name,
@@ -233,24 +234,24 @@ function importAttachment({
 // renderer에 파일 경로나 file:// 접근을 열지 않습니다.
 function readImagePreview({ attachmentsDir, fileName, raw = false, fsApi = fs }) {
   const clean = String(fileName || "");
-  if (!COPY_NAME_PATTERN.test(clean)) return { ok: false, error: "잘못된 첨부 이름입니다." };
+  if (!COPY_NAME_PATTERN.test(clean)) return { ok: false, error: uiText("잘못된 첨부 이름입니다.") };
   const filePath = path.join(attachmentsDir, clean);
   if (path.dirname(filePath) !== path.normalize(attachmentsDir)) {
-    return { ok: false, error: "잘못된 첨부 경로입니다." };
+    return { ok: false, error: uiText("잘못된 첨부 경로입니다.") };
   }
   let content;
   const limit = raw ? MAX_FILE_BYTES : PREVIEW_MAX_BYTES;
   try {
     const stat = fsApi.lstatSync(filePath);
-    if (!stat.isFile()) return { ok: false, error: "첨부 파일이 없습니다." };
-    if (stat.size > limit) return { ok: false, error: "미리보기 용량 초과" };
+    if (!stat.isFile()) return { ok: false, error: uiText("첨부 파일이 없습니다.") };
+    if (stat.size > limit) return { ok: false, error: uiText("미리보기 용량 초과") };
     content = fsApi.readFileSync(filePath);
   } catch {
-    return { ok: false, error: "첨부 파일이 없습니다." };
+    return { ok: false, error: uiText("첨부 파일이 없습니다.") };
   }
-  if (content.length > limit) return { ok: false, error: "미리보기 용량 초과" };
+  if (content.length > limit) return { ok: false, error: uiText("미리보기 용량 초과") };
   const mime = sniffImageMime(content);
-  if (!mime) return { ok: false, error: "이미지 형식이 아닙니다." };
+  if (!mime) return { ok: false, error: uiText("이미지 형식이 아닙니다.") };
   if (raw) return { ok: true, mime, bytes: new Uint8Array(content) };
   return { ok: true, dataUrl: `data:${mime};base64,${content.toString("base64")}` };
 }

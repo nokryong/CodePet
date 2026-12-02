@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -72,7 +73,7 @@ class SavedChatAccounts {
 
   prepare(key) {
     const profile = this.switcher.store.get(key);
-    if (!profile) throw new Error(`저장된 ${this.label} 계정이 없습니다. 설정에서 다시 로그인해 주세요.`);
+    if (!profile) throw new Error(uiText`저장된 ${this.label} 계정이 없습니다. 설정에서 다시 로그인해 주세요.`);
     const dir = path.join(this.switcher.store.root, "chat", profile.key);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     let credentials = this.credentials.get(key);
@@ -82,7 +83,7 @@ class SavedChatAccounts {
     const seed = readJson(seedFile);
     // Preserve CLI token rotation across processes and application restarts.
     if (seed?.sourceHash !== sourceHash || !this.valid(credentials.read())) {
-      if (!this.valid(profile.secret)) throw new Error(`${this.label} 로그인 정보가 만료됐습니다. 설정에서 다시 로그인해 주세요.`);
+      if (!this.valid(profile.secret)) throw new Error(uiText`${this.label} 로그인 정보가 만료됐습니다. 설정에서 다시 로그인해 주세요.`);
       credentials.write(profile.secret);
       atomicWrite(seedFile, { sourceHash });
     }
@@ -106,7 +107,7 @@ class SavedChatAccounts {
     const pending = (async () => {
       let models = [], reason = "", defaultSupportsFastMode;
       try {
-        if (!base?.commandPath || base.status !== "cli") throw new Error(`${this.label} CLI를 먼저 설치해 주세요.`);
+        if (!base?.commandPath || base.status !== "cli") throw new Error(uiText`${this.label} CLI를 먼저 설치해 주세요.`);
         const account = this.prepare(key);
         try {
           const result = await this.probe(base.commandPath, base.needsShell, 15000, { env: account.env });
@@ -126,8 +127,8 @@ class SavedChatAccounts {
   }
 
   record(key, base) {
-    if (this.switcher.store.get(key)) return this.cache.get(key)?.record || { ...base, models: [], modelOptions: [], catalogStatus: "unavailable", reason: "이 계정의 모델 목록을 다시 확인해 주세요." };
-    return { ...base, models: [], modelOptions: [], catalogStatus: "unavailable", reason: "저장된 계정이 삭제되었습니다. 참가자를 다시 추가해 주세요." };
+    if (this.switcher.store.get(key)) return this.cache.get(key)?.record || { ...base, models: [], modelOptions: [], catalogStatus: "unavailable", reason: uiText("이 계정의 모델 목록을 다시 확인해 주세요.") };
+    return { ...base, models: [], modelOptions: [], catalogStatus: "unavailable", reason: uiText("저장된 계정이 삭제되었습니다. 참가자를 다시 추가해 주세요.") };
   }
 }
 

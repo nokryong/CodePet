@@ -39,7 +39,7 @@ public sealed class CodePetTaskbar : Form {
   [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BlendFunction { public byte Operation, Flags, Alpha, Format; }
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
   public class Row { public string label; public double? remainingPercent; public bool stale; }
-  public class State { public bool visible = true; public int offset; public string icon; public Row[] rows = new Row[0]; }
+  public class State { public bool visible = true; public int offset; public string icon, tooltip; public Row[] rows = new Row[0]; }
   static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
   readonly IntPtr taskbar;
   State state = new State();
@@ -56,7 +56,7 @@ public sealed class CodePetTaskbar : Form {
   public CodePetTaskbar(IntPtr parent) {
     taskbar = parent;
     Text = "CodePet taskbar usage";
-    AccessibleName = "CodePet 남은 한도: 클릭하여 전체 한도 보기";
+    AccessibleName = Text;
     FormBorderStyle = FormBorderStyle.None;
     TopLevel = false;
     ShowInTaskbar = false;
@@ -94,8 +94,7 @@ public sealed class CodePetTaskbar : Form {
         }
       } catch { }
     }
-    string hint = "CodePet · 남은 한도 · 클릭하여 전체 보기";
-    foreach (Row row in state.rows) hint += "\n" + row.label + ": " + (row.remainingPercent.HasValue ? Math.Round(row.remainingPercent.Value) + "% 남음" : "조회 불가") + (row.stale ? " (이전 조회값)" : "");
+    string hint = state.tooltip ?? Text;
     tooltip.SetToolTip(this, hint);
     AccessibleName = hint;
     needsRender = true;

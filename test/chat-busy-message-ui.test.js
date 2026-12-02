@@ -46,6 +46,7 @@ function fixture(steer = async () => ({ ok: true })) {
   const notices = [];
   const calls = [];
   const context = vm.createContext({
+    uiText: require("../src/ui-i18n").t,
     document: { createElement: tag => new Element(tag) },
     messageList: { querySelectorAll: () => [item] },
     turnState: { queuedUserMessages: [{ messageId: "message-1", agentIds: ["codex"], steerableAgentIds: ["codex"] }] },
@@ -140,6 +141,7 @@ test("changing multiple provider preferences while save is in flight preserves t
   const complete = [];
   const state = { general: { busyMessageMode: { codex: "queue", claude: "queue", agy: "queue" } }, appearance: {}, petKey: "" };
   const context = vm.createContext({
+    uiText: require("../src/ui-i18n").t,
     state, busyMessageModeDraft: drafts, themeDraft: {}, themeApi: require("../src/appearance-settings"),
     generalDraft: {}, selectedFont: "", selectedFontSize: 12, themeAutoSaveTimer: null,
     clearTimeout, setButtonBusy() {}, setSegmentedValue() {}, hideError() {}, applyAppearance() {},

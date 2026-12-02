@@ -15,6 +15,8 @@ if (nativePetUi) process.stdout.on("error", () => {}); // The native launcher ca
 // 한 번 재실행합니다. Ozone 백엔드는 main.js가 실행되기 전에 고르므로
 // app.commandLine.appendSwitch로는 너무 늦습니다.
 const relaunchingForX11 = prepareX11Relaunch(app);
+const { setLocale, rendererArguments, t: uiText } = require("./ui-i18n");
+setLocale(app.getPreferredSystemLanguages());
 const instanceReady = relaunchingForX11 ? null : require("./app-instance").claimInstance(
   app, require("./chat/chat-store").defaultRoot(), (argv) => {
     if (argv.includes("--chat")) openChatWindow();
@@ -324,19 +326,19 @@ function buildActivityBubbleModeSubmenu() {
   const currentMode = getActivityBubbleMode();
   return [
     {
-      label: "전체 내용",
+      label: uiText("전체 내용"),
       type: "radio",
       checked: currentMode === ACTIVITY_BUBBLE_MODES.FULL,
       click: () => setActivityBubbleMode(ACTIVITY_BUBBLE_MODES.FULL),
     },
     {
-      label: "상태만",
+      label: uiText("상태만"),
       type: "radio",
       checked: currentMode === ACTIVITY_BUBBLE_MODES.STATUS,
       click: () => setActivityBubbleMode(ACTIVITY_BUBBLE_MODES.STATUS),
     },
     {
-      label: "끄기",
+      label: uiText("끄기"),
       type: "radio",
       checked: currentMode === ACTIVITY_BUBBLE_MODES.OFF,
       click: () => setActivityBubbleMode(ACTIVITY_BUBBLE_MODES.OFF),
@@ -549,7 +551,7 @@ function listCodexProxyAccounts() {
     (right.key === activeKey ? 1 : 0) - (left.key === activeKey ? 1 : 0)
   );
   if (accounts.length === 0 && fs.existsSync(codexAccountSwitcher.targetAuthPath)) {
-    accounts.push({ key: "live", label: "현재 계정", authPath: codexAccountSwitcher.targetAuthPath });
+    accounts.push({ key: "live", label: uiText("현재 계정"), authPath: codexAccountSwitcher.targetAuthPath });
   }
 
   cachedProxyAccounts = accounts;
@@ -579,7 +581,7 @@ const codexProxy = new CodexProxy({
       }
       appendDebugLog(`codex auto-switch to ${account.key} (${reason})`);
       showCodexAccountBubble(
-        `Codex 한도가 소진돼 "${account.label}" 계정으로 자동 전환했습니다.\n재시작 없이 바로 적용됐어요.`
+        uiText`Codex 한도가 소진돼 "${account.label}" 계정으로 자동 전환했습니다.\n재시작 없이 바로 적용됐어요.`
       );
     });
   },
@@ -631,7 +633,7 @@ async function ensureCodexProxyReadyForRun() {
         disableProxyInConfig();
       } catch {}
       codexProxy.stop();
-      throw new Error(`Codex 로컬 프록시 복구 실패: ${error?.message || String(error)}`);
+      throw new Error(uiText`Codex 로컬 프록시 복구 실패: ${error?.message || String(error)}`);
     }
   })().finally(() => {
     codexProxyRecoveryPromise = null;
@@ -652,7 +654,7 @@ async function setCodexProxyMode(enabled) {
       codexProxyLastError = null;
       writeSettings({ codexProxyMode: true });
       showCodexAccountBubble(
-        "재시작 없는 전환(프록시)을 켰습니다.\n실행 중인 Codex CLI/앱은 한 번만 다시 시작하면 이후 전환부터는 재시작이 필요 없습니다."
+        uiText("재시작 없는 전환(프록시)을 켰습니다.\n실행 중인 Codex CLI/앱은 한 번만 다시 시작하면 이후 전환부터는 재시작이 필요 없습니다.")
       );
     } else {
       disableProxyInConfig();
@@ -660,11 +662,11 @@ async function setCodexProxyMode(enabled) {
       codexProxyActive = false;
       codexProxyLastError = null;
       writeSettings({ codexProxyMode: false });
-      showCodexAccountBubble("재시작 없는 전환(프록시)을 껐습니다.\nCodex는 원래 방식으로 되돌아갑니다.");
+      showCodexAccountBubble(uiText("재시작 없는 전환(프록시)을 껐습니다.\nCodex는 원래 방식으로 되돌아갑니다."));
     }
   } catch (error) {
     appendDebugLog(`codex proxy toggle failed: ${error.message || String(error)}`);
-    showCodexAccountBubble(`프록시 모드 전환에 실패했습니다.\n${error.message || String(error)}`);
+    showCodexAccountBubble(uiText`프록시 모드 전환에 실패했습니다.\n${error.message || String(error)}`);
     if (enabled) {
       // 주입이 실패했으면 Codex가 반쯤 걸린 상태가 되지 않도록 config를 원복하고 완전히 끕니다.
       codexProxyActive = false;
@@ -1223,7 +1225,7 @@ function buildPetSelectionSubmenu() {
   if (pets.length === 0) {
     return [
       {
-        label: "사용 가능한 스프라이트 없음",
+        label: uiText("사용 가능한 스프라이트 없음"),
         enabled: false,
       },
     ];
@@ -1242,8 +1244,8 @@ function buildPetSelectionSubmenu() {
 function formatCodexAccountLabel(profile) {
   const label = profile.hasAuth
     ? profile.label || `Codex ${profile.shortId || "unknown"}`
-    : `${profile.id || profile.key} (로그인 필요)`;
-  return profile.active ? `${label} (현재)` : label;
+    : uiText`${profile.id || profile.key} (로그인 필요)`;
+  return profile.active ? uiText`${label} (현재)` : label;
 }
 
 // PowerShell 명령 문자열에 파일 경로를 안전하게 넣기 위한 작은 helper입니다.
@@ -1378,7 +1380,7 @@ function writeCodexLoginScript(profile) {
 // 대신 pending profile CODEX_HOME을 만든 뒤 별도 터미널에서 `codex login`을 한 번만 실행합니다.
 async function openCodexLoginTerminal() {
   if (codexLoginLaunchInProgress) {
-    showCodexAccountBubble("이미 Codex 로그인 터미널을 여는 중입니다.");
+    showCodexAccountBubble(uiText("이미 Codex 로그인 터미널을 여는 중입니다."));
     return false;
   }
 
@@ -1387,14 +1389,14 @@ async function openCodexLoginTerminal() {
   try {
     codexAccountSwitcher.ensureCurrentAccountProfile();
     if (!["win32", "darwin", "linux"].includes(process.platform)) {
-      throw new Error(`CodePet 로그인 실행기는 ${process.platform}을 지원하지 않습니다.`);
+      throw new Error(uiText`CodePet 로그인 실행기는 ${process.platform}을 지원하지 않습니다.`);
     }
 
     const profile = codexAccountSwitcher.createLoginProfile();
     const scriptPath = writeCodexLoginScript(profile);
 
     showCodexAccountBubble(
-      "새 Codex 로그인 터미널을 여는 중입니다."
+      uiText("새 Codex 로그인 터미널을 여는 중입니다.")
     );
 
     // 여러 launcher를 순차 시도하면 실패 판정이 애매해서 터미널이 여러 개 뜹니다.
@@ -1404,18 +1406,18 @@ async function openCodexLoginTerminal() {
 
     if (error) {
       showCodexAccountBubble(
-        `Codex 로그인 터미널을 열지 못했어요.\n직접 이 파일을 실행해 주세요:\n${scriptPath}\n\n${error}`
+        uiText`Codex 로그인 터미널을 열지 못했어요.\n직접 이 파일을 실행해 주세요:\n${scriptPath}\n\n${error}`
       );
       return false;
     }
 
     showCodexAccountBubble(
-      "Codex 로그인 터미널을 열었어요.\n로그인이 끝나면 '전환' 목록에 실제 계정명으로 나타납니다."
+      uiText("Codex 로그인 터미널을 열었어요.\n로그인이 끝나면 '전환' 목록에 실제 계정명으로 나타납니다.")
     );
     return true;
   } catch (error) {
     showCodexAccountBubble(
-      `Codex 로그인 터미널을 열지 못했어요.\n${error.message || String(error)}`
+      uiText`Codex 로그인 터미널을 열지 못했어요.\n${error.message || String(error)}`
     );
     return false;
   } finally {
@@ -1570,7 +1572,7 @@ function quitMacApp(appName, timeoutMs = 15000) {
 async function restartAntigravityApp() {
   if (process.platform === "darwin") {
     const executable = resolveAntigravityExecutable();
-    if (!executable) throw new Error("AGY 실행 파일을 찾지 못했습니다.");
+    if (!executable) throw new Error(uiText("AGY 실행 파일을 찾지 못했습니다."));
     await quitMacApp("Antigravity");
     await new Promise((resolve) => setTimeout(resolve, 700));
     const child = spawn("open", ["-a", executable], { detached: true, stdio: "ignore" });
@@ -1580,7 +1582,7 @@ async function restartAntigravityApp() {
 
   if (process.platform === "linux") {
     const executable = resolveAntigravityExecutable();
-    if (!executable) throw new Error("AGY 실행 파일을 찾지 못했습니다.");
+    if (!executable) throw new Error(uiText("AGY 실행 파일을 찾지 못했습니다."));
     spawnSync("pkill", ["-x", path.basename(executable)], {
       stdio: "ignore",
       timeout: 5000,
@@ -1592,7 +1594,7 @@ async function restartAntigravityApp() {
   }
 
   const executable = resolveAntigravityExecutable();
-  if (!executable) throw new Error("AGY 실행 파일을 찾지 못했습니다.");
+  if (!executable) throw new Error(uiText("AGY 실행 파일을 찾지 못했습니다."));
   const executablePath = quotePowerShellString(path.resolve(executable));
   const directoryPath = quotePowerShellString(`${path.dirname(path.resolve(executable))}${path.sep}`);
   const command = `
@@ -1610,7 +1612,7 @@ Write-Output "Stopped $($processes.Count) AGY process(es)."
 `.trim();
   const result = await runHiddenPowerShell(command, 15000);
   if (!result.ok) {
-    throw new Error(result.stderr || result.stdout || "AGY를 종료하지 못했습니다.");
+    throw new Error(result.stderr || result.stdout || uiText("AGY를 종료하지 못했습니다."));
   }
   const child = spawn(executable, [], { detached: true, stdio: "ignore", windowsHide: true });
   child.unref();
@@ -1619,7 +1621,7 @@ Write-Output "Stopped $($processes.Count) AGY process(es)."
 
 function writeClaudeLoginScript() {
   const claudeCommand = resolveClaudeCommand();
-  if (!claudeCommand) throw new Error("Claude 명령을 찾지 못했습니다.");
+  if (!claudeCommand) throw new Error(uiText("Claude 명령을 찾지 못했습니다."));
 
   if (["darwin", "linux"].includes(process.platform)) {
     const fileName = process.platform === "darwin"
@@ -1651,7 +1653,7 @@ function getClaudeAuthStatus() {
   return new Promise((resolve, reject) => {
     const command = resolveClaudeCommand();
     if (!command) {
-      reject(new Error("Claude 명령을 찾지 못했습니다."));
+      reject(new Error(uiText("Claude 명령을 찾지 못했습니다.")));
       return;
     }
     execFile(
@@ -1666,13 +1668,13 @@ function getClaudeAuthStatus() {
       },
       (error, stdout) => {
         if (error) {
-          reject(new Error("Claude 로그인 상태를 확인하지 못했습니다."));
+          reject(new Error(uiText("Claude 로그인 상태를 확인하지 못했습니다.")));
           return;
         }
         try {
           resolve(normalizeClaudeAccountMetadata(JSON.parse(stdout)));
         } catch {
-          reject(new Error("Claude 로그인 상태 형식이 올바르지 않습니다."));
+          reject(new Error(uiText("Claude 로그인 상태 형식이 올바르지 않습니다.")));
         }
       }
     );
@@ -1691,7 +1693,7 @@ async function stopCodexDesktopApp() {
     // osascript 실패(자동화 권한 거부/타임아웃)를 성공으로 보고하면, 실제로는 멈추지 않은 앱을
     // 멈춘 것으로 오인해 사용자에게 "전환됨"이라고 잘못 알립니다. 실제 결과를 그대로 전달합니다.
     if (!result.ok) {
-      throw new Error(result.stderr || "Codex Desktop 종료에 실패했습니다. (자동화 권한을 확인하세요)");
+      throw new Error(result.stderr || uiText("Codex Desktop 종료에 실패했습니다. (자동화 권한을 확인하세요)"));
     }
     return { ok: true, skipped: false, stdout: result.stderr || "Codex Desktop quit requested." };
   }
@@ -1769,12 +1771,12 @@ async function restartCodexDesktopApp() {
 
 async function restartCurrentCodexDesktopApp() {
   try {
-    showCodexAccountBubble("Codex Desktop App을 다시 실행하는 중입니다.");
+    showCodexAccountBubble(uiText("Codex Desktop App을 다시 실행하는 중입니다."));
     await restartCodexDesktopApp();
-    showCodexAccountBubble("Codex Desktop App 재실행을 요청했습니다.");
+    showCodexAccountBubble(uiText("Codex Desktop App 재실행을 요청했습니다."));
   } catch (error) {
     showCodexAccountBubble(
-      `Codex Desktop App 재실행에 실패했습니다.\n${error.message || String(error)}`
+      uiText`Codex Desktop App 재실행에 실패했습니다.\n${error.message || String(error)}`
     );
   }
 }
@@ -1787,15 +1789,15 @@ function buildCodexAccountActions() {
   return [
     {
       id: BUBBLE_ACTIONS.LOGIN_CODEX_ACCOUNT,
-      label: "계정 추가",
+      label: uiText("계정 추가"),
     },
     {
       id: BUBBLE_ACTIONS.SAVE_CODEX_ACCOUNT,
-      label: "현재 저장",
+      label: uiText("현재 저장"),
     },
     {
       id: BUBBLE_ACTIONS.SWITCH_CODEX_ACCOUNT,
-      label: readyCount > 0 ? `전환 (${readyCount})` : "전환",
+      label: readyCount > 0 ? uiText`전환 (${readyCount})` : uiText("전환"),
     },
   ];
 }
@@ -1808,7 +1810,7 @@ function showCodexAccountBubble(text) {
   showPetWindowFromTray();
   showBubble({
     kind: "activity",
-    title: "Codex 계정",
+    title: uiText("Codex 계정"),
     busy: false,
     text,
   });
@@ -1825,11 +1827,11 @@ function saveCurrentCodexAccount() {
     invalidateProxyAccountsCache();
     refreshTrayMenu();
     showCodexAccountBubble(
-      `"${profile.label}" 계정을 저장했습니다.\n전환 목록에는 로그인된 계정만 표시됩니다.`
+      uiText`"${profile.label}" 계정을 저장했습니다.\n전환 목록에는 로그인된 계정만 표시됩니다.`
     );
   } catch (error) {
     showCodexAccountBubble(
-      `현재 Codex 계정을 저장하지 못했어요.\n${error.message || String(error)}`
+      uiText`현재 Codex 계정을 저장하지 못했어요.\n${error.message || String(error)}`
     );
   }
 }
@@ -1844,7 +1846,7 @@ function showCodexAccountSwitchMenu() {
 
   if (profiles.length === 0) {
     showCodexAccountBubble(
-      "저장된 Codex 계정이 없습니다.\n먼저 '현재 저장'을 누르거나 '계정 추가'로 새 계정에 로그인하세요."
+      uiText("저장된 Codex 계정이 없습니다.\n먼저 '현재 저장'을 누르거나 '계정 추가'로 새 계정에 로그인하세요.")
     );
     return;
   }
@@ -1874,9 +1876,9 @@ async function switchCodexAccount(profileKey) {
   }
 
   if (proxyModeRequested && !codexProxyActive) {
-    const reason = codexProxyLastError?.message || "프록시가 아직 활성화되지 않았습니다.";
+    const reason = codexProxyLastError?.message || uiText("프록시가 아직 활성화되지 않았습니다.");
     showCodexAccountBubble(
-      `Codex 계정을 전환하지 않았습니다.\n재시작 없는 프록시 모드 시작에 실패했습니다.\n${reason}`
+      uiText`Codex 계정을 전환하지 않았습니다.\n재시작 없는 프록시 모드 시작에 실패했습니다.\n${reason}`
     );
     return false;
   }
@@ -1894,18 +1896,18 @@ async function switchCodexAccount(profileKey) {
       appendDebugLog(`codex account switch disconnected ${disconnectedTunnels} websocket tunnel(s)`);
       refreshTrayMenu();
       showCodexAccountBubble(
-        `"${result.profile.label}" 계정으로 전환했습니다.\n프록시 모드: 재시작 없이 다음 요청부터 바로 적용됩니다.`
+        uiText`"${result.profile.label}" 계정으로 전환했습니다.\n프록시 모드: 재시작 없이 다음 요청부터 바로 적용됩니다.`
       );
       return true;
     } catch (error) {
-      showCodexAccountBubble(`Codex auth 전환에 실패했습니다.\n${error.message || String(error)}`);
+      showCodexAccountBubble(uiText`Codex auth 전환에 실패했습니다.\n${error.message || String(error)}`);
       return false;
     }
   }
 
   try {
     showCodexAccountBubble(
-      "Codex Desktop App을 멈추고 계정 전환을 준비하는 중입니다."
+      uiText("Codex Desktop App을 멈추고 계정 전환을 준비하는 중입니다.")
     );
 
     let stopError = null;
@@ -1921,34 +1923,34 @@ async function switchCodexAccount(profileKey) {
       void usageMonitor?.invalidate();
       refreshTrayMenu();
 
-      let launchText = "Codex Desktop App 재실행을 요청했습니다.";
+      let launchText = uiText("Codex Desktop App 재실행을 요청했습니다.");
       try {
         const restartResult = await launchCodexDesktopApp();
         launchText = restartResult.skipped
-          ? "재시작 설정이 꺼져 있어 auth만 교체했습니다."
-          : "Codex Desktop App 재실행을 요청했습니다.";
+          ? uiText("재시작 설정이 꺼져 있어 auth만 교체했습니다.")
+          : uiText("Codex Desktop App 재실행을 요청했습니다.");
       } catch (launchError) {
-        launchText = `auth 교체는 완료됐지만 Codex Desktop 재실행은 실패했습니다.\n${launchError.message || String(launchError)}`;
+        launchText = uiText`auth 교체는 완료됐지만 Codex Desktop 재실행은 실패했습니다.\n${launchError.message || String(launchError)}`;
         appendDebugLog(`Codex Desktop launch failed after switch: ${launchError.message || String(launchError)}`);
       }
 
       const stopText = stopError
-        ? `Codex Desktop 종료 확인은 실패했지만 auth 교체는 진행했습니다.\n${stopError.message || String(stopError)}\n`
+        ? uiText`Codex Desktop 종료 확인은 실패했지만 auth 교체는 진행했습니다.\n${stopError.message || String(stopError)}\n`
         : "";
 
       showCodexAccountBubble(
-        `"${result.profile.label}" 계정으로 전환했습니다.\n${stopText}${launchText}\n열려 있던 Codex CLI 터미널은 새로 시작해야 적용됩니다.`
+        uiText`"${result.profile.label}" 계정으로 전환했습니다.\n${stopText}${launchText}\n열려 있던 Codex CLI 터미널은 새로 시작해야 적용됩니다.`
       );
       return true;
     } catch (switchError) {
       showCodexAccountBubble(
-        `Codex auth 전환에 실패했습니다.\n${switchError.message || String(switchError)}`
+        uiText`Codex auth 전환에 실패했습니다.\n${switchError.message || String(switchError)}`
       );
       return false;
     }
   } catch (error) {
     showCodexAccountBubble(
-      `Codex 계정을 전환하지 못했어요.\n${error.message || String(error)}`
+      uiText`Codex 계정을 전환하지 못했어요.\n${error.message || String(error)}`
     );
     return false;
   }
@@ -1970,63 +1972,63 @@ function buildAppMenu() {
   const isPetVisible = Boolean(petWindow && !petWindow.isDestroyed() && petWindow.isVisible());
 
   return Menu.buildFromTemplate([
-    { label: "남은 한도 보기…", click: () => openSettingsWindow("usage") },
-    { label: "작업표시줄에 표시", type: "checkbox", checked: readSettings().taskbarUsageVisible !== false,
+    { label: uiText("남은 한도 보기…"), click: () => openSettingsWindow("usage") },
+    { label: uiText("작업표시줄에 표시"), type: "checkbox", checked: readSettings().taskbarUsageVisible !== false,
       click: () => usageWindows?.toggleBar() },
     { type: "separator" },
     {
-      label: "설정…",
+      label: uiText("설정…"),
       click: openSettingsWindow,
     },
     {
-      label: "에이전트 채팅방…",
+      label: uiText("에이전트 채팅방…"),
       click: openChatWindow,
     },
     {
-      label: "Live 음성 대화…",
+      label: uiText("Live 음성 대화…"),
       click: () => liveFeature.openWindow(),
     },
     { type: "separator" },
     {
-      label: "CodePet 보이기",
+      label: uiText("CodePet 보이기"),
       enabled: !isPetVisible,
       click: showPetWindowFromTray,
     },
     {
-      label: "CodePet 숨기기",
+      label: uiText("CodePet 숨기기"),
       enabled: isPetVisible,
       click: hidePetWindowToTray,
     },
     { type: "separator" },
-    { label: "계정", submenu: buildProviderAccountSubmenu() },
+    { label: uiText("계정"), submenu: buildProviderAccountSubmenu() },
     {
-      label: "Codex 재시작 없는 전환 (프록시)",
+      label: uiText("Codex 재시작 없는 전환 (프록시)"),
       type: "checkbox",
       checked: isCodexProxyModeEnabled(),
       click: () => setCodexProxyMode(!isCodexProxyModeEnabled()),
     },
     {
-      label: "펫 바꾸기",
+      label: uiText("펫 바꾸기"),
       submenu: buildPetSelectionSubmenu(),
     },
     { type: "separator" },
     {
-      label: runtime.manualPaused ? "이동 다시 시작" : "이동 일시 정지",
+      label: runtime.manualPaused ? uiText("이동 다시 시작") : uiText("이동 일시 정지"),
       click: toggleManualPause,
     },
     {
-      label: "모션 실행",
+      label: uiText("모션 실행"),
       submenu: buildManualMotionSubmenu(),
     },
     {
-      label: "로그인 시 자동 실행",
+      label: uiText("로그인 시 자동 실행"),
       type: "checkbox",
       checked: isAutoLaunchEnabled(),
       click: toggleAutoLaunch,
     },
     { type: "separator" },
     {
-      label: "완전 종료",
+      label: uiText("완전 종료"),
       click: quitApp,
     },
   ]);
@@ -2108,22 +2110,22 @@ function quitApp() {
 
 function buildManualMotionSubmenu() {
   const motions = [
-    { label: "기본 대기", click: () => playManualReaction("idle") },
-    { label: "인사", click: () => playManualReaction("waving") },
-    { label: "점프", click: () => playManualReaction("jumping") },
-    { label: "축 처짐", click: () => playManualReaction("failed") },
-    { label: "대기", click: () => playManualReaction("waiting") },
-    { label: "검토 중", click: () => playManualReaction("review") },
-    { label: "작업 중", click: () => playManualReaction("running") },
-    { label: "오른쪽 이동", click: () => playManualReaction("runningRight") },
-    { label: "왼쪽 이동", click: () => playManualReaction("runningLeft") },
+    { label: uiText("기본 대기"), click: () => playManualReaction("idle") },
+    { label: uiText("인사"), click: () => playManualReaction("waving") },
+    { label: uiText("점프"), click: () => playManualReaction("jumping") },
+    { label: uiText("축 처짐"), click: () => playManualReaction("failed") },
+    { label: uiText("대기"), click: () => playManualReaction("waiting") },
+    { label: uiText("검토 중"), click: () => playManualReaction("review") },
+    { label: uiText("작업 중"), click: () => playManualReaction("running") },
+    { label: uiText("오른쪽 이동"), click: () => playManualReaction("runningRight") },
+    { label: uiText("왼쪽 이동"), click: () => playManualReaction("runningLeft") },
   ];
 
   if (detectPetSpriteRows() === V2_SPRITE_ROWS) {
     motions.push(
       { type: "separator" },
-      { label: "왼쪽 둘러보기", click: () => playManualReaction("lookRow10") },
-      { label: "오른쪽 둘러보기", click: () => playManualReaction("lookRow9") }
+      { label: uiText("왼쪽 둘러보기"), click: () => playManualReaction("lookRow10") },
+      { label: uiText("오른쪽 둘러보기"), click: () => playManualReaction("lookRow9") }
     );
   }
 
@@ -2439,7 +2441,7 @@ async function openCodexThread(threadId) {
   } catch (error) {
     showBubble({
       kind: "activity",
-      title: "Codex 작업 열기 실패",
+      title: uiText("Codex 작업 열기 실패"),
       busy: false,
       text: error.message || String(error),
     });
@@ -2478,7 +2480,7 @@ function hideBubble() {
 // 완벽한 파싱이 아니라 자주 쓰이는 기호(코드블록/백틱/볼드/헤더/링크)만 걷어냅니다.
 function stripMarkdown(text) {
   return String(text ?? "")
-    .replace(/```[\s\S]*?```/g, " [코드] ")
+    .replace(/```[\s\S]*?```/g, uiText(" [코드] "))
     .replace(/`([^`]*)`/g, "$1")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
@@ -2497,23 +2499,23 @@ function truncateForBubble(text) {
 // window_minutes를 "5시간 한도", "주간 한도" 같은 라벨로 바꿉니다.
 // reset_at/resets_at(unix 초)을 "7/3 14:22 (3시간 12분 후 초기화)" 형태로 만듭니다.
 function formatResetInfo(resetsAtSec) {
-  if (!Number.isFinite(resetsAtSec)) return "초기화 정보 없음";
+  if (!Number.isFinite(resetsAtSec)) return uiText("초기화 정보 없음");
 
   const resetDate = new Date(resetsAtSec * 1000);
   const diffMinutes = Math.round((resetDate.getTime() - Date.now()) / 60000);
 
   let relative;
   if (diffMinutes <= 0) {
-    relative = "곧 초기화";
+    relative = uiText("곧 초기화");
   } else {
     const days = Math.floor(diffMinutes / 1440);
     const hours = Math.floor((diffMinutes % 1440) / 60);
     const minutes = diffMinutes % 60;
     const parts = [];
-    if (days > 0) parts.push(`${days}일`);
-    if (hours > 0) parts.push(`${hours}시간`);
-    if (minutes > 0 && days === 0) parts.push(`${minutes}분`);
-    relative = `${parts.join(" ") || "1분 미만"} 후 초기화`;
+    if (days > 0) parts.push(uiText`${days}일`);
+    if (hours > 0) parts.push(uiText`${hours}시간`);
+    if (minutes > 0 && days === 0) parts.push(uiText`${minutes}분`);
+    relative = uiText`${parts.join(" ") || uiText("1분 미만")} 후 초기화`;
   }
 
   const pad = (n) => String(n).padStart(2, "0");
@@ -2553,17 +2555,17 @@ function buildUsageBubbleData(usage) {
     const recorded = new Date(recordedAt);
     if (!Number.isNaN(recorded.getTime())) {
       const pad = (n) => String(n).padStart(2, "0");
-      footerParts.push(`${pad(recorded.getHours())}:${pad(recorded.getMinutes())} 기준`);
+      footerParts.push(uiText`${pad(recorded.getHours())}:${pad(recorded.getMinutes())} 기준`);
     }
   }
 
   footerParts.push(
-    account.hasAuth === false ? "계정 없음" : `${account.displayId || account.shortId || account.label}`
+    account.hasAuth === false ? uiText("계정 없음") : `${account.displayId || account.shortId || account.label}`
   );
 
   return {
     kind: "usage",
-    title: "Codex 사용량",
+    title: uiText("Codex 사용량"),
     gauges,
     footer: footerParts.join(" · "),
     actions: [],
@@ -2574,9 +2576,9 @@ function buildUsageBubbleData(usage) {
 async function showUsageBubble() {
   showBubble({
     kind: "activity",
-    title: "Codex 사용량",
+    title: uiText("Codex 사용량"),
     busy: true,
-    text: "현재 선택된 Codex 프로필의 사용량을 조회하는 중입니다.",
+    text: uiText("현재 선택된 Codex 프로필의 사용량을 조회하는 중입니다."),
     actions: [],
   });
 
@@ -2589,9 +2591,9 @@ async function showUsageBubble() {
     const current = codexAccountSwitcher.getCurrentAccountSummary();
     showBubble({
       kind: "activity",
-      title: "Codex 사용량",
+      title: uiText("Codex 사용량"),
       busy: false,
-      text: `현재 프로필: ${current.label}\n사용량을 직접 조회하지 못했습니다.\n${error.message || String(error)}`,
+      text: uiText`현재 프로필: ${current.label}\n사용량을 직접 조회하지 못했습니다.\n${error.message || String(error)}`,
       actions: [],
     });
   }
@@ -2684,10 +2686,10 @@ function registerCodexWatcher() {
       }
       showCodexActivityBubble({
         kind: "activity",
-        title: "Codex 작업 중",
+        title: uiText("Codex 작업 중"),
         busy: true,
-        text: "Codex가 작업을 시작했어요.",
-        statusText: "Codex가 작업 중입니다.",
+        text: uiText("Codex가 작업을 시작했어요."),
+        statusText: uiText("Codex가 작업 중입니다."),
       }, context);
       return;
     }
@@ -2717,14 +2719,14 @@ function registerCodexWatcher() {
 
     const completionVisible = showWatcherActivityBubble({
       kind: "activity",
-      title: formatActivityTitle(failed ? "작업 실패" : "작업 완료", result),
+      title: formatActivityTitle(failed ? uiText("작업 실패") : uiText("작업 완료"), result),
       busy: false,
       text: failed
-        ? "작업 중 문제가 발생했어요."
-        : truncateForBubble(result?.message) || "Codex 작업이 끝났어요.",
-      statusText: failed ? "Codex 작업 중 문제가 발생했습니다." : "Codex 작업이 완료됐습니다.",
+        ? uiText("작업 중 문제가 발생했어요.")
+        : truncateForBubble(result?.message) || uiText("Codex 작업이 끝났어요."),
+      statusText: failed ? uiText("Codex 작업 중 문제가 발생했습니다.") : uiText("Codex 작업이 완료됐습니다."),
       primaryAction,
-      clickHint: primaryAction ? "클릭해서 Codex에서 열기" : null,
+      clickHint: primaryAction ? uiText("클릭해서 Codex에서 열기") : null,
     });
 
     if (completionVisible) {
@@ -2739,10 +2741,10 @@ function registerCodexWatcher() {
     pauseAutoMovement("codex", "review");
     showCodexActivityBubble({
       kind: "activity",
-      title: "요청 확인 중",
+      title: uiText("요청 확인 중"),
       busy: true,
-      text: `요청: ${truncateForBubble(message)}`,
-      statusText: "사용자 요청을 확인하고 있습니다.",
+      text: uiText`요청: ${truncateForBubble(message)}`,
+      statusText: uiText("사용자 요청을 확인하고 있습니다."),
     }, context);
   });
 
@@ -2751,10 +2753,10 @@ function registerCodexWatcher() {
     pauseAutoMovement("codex", "running");
     showCodexActivityBubble({
       kind: "activity",
-      title: "응답 작성 중",
+      title: uiText("응답 작성 중"),
       busy: true,
       text: truncateForBubble(message),
-      statusText: "Codex가 응답을 작성하고 있습니다.",
+      statusText: uiText("Codex가 응답을 작성하고 있습니다."),
     }, context);
   });
 
@@ -2767,40 +2769,40 @@ function registerCodexWatcher() {
     let statusText;
     let petState = "review";
     if (activity.kind === "patch") {
-      const prefix = activity.success ? "파일 수정" : "파일 수정 실패";
-      title = activity.success ? "파일 수정 중" : "파일 수정 실패";
+      const prefix = activity.success ? uiText("파일 수정") : uiText("파일 수정 실패");
+      title = activity.success ? uiText("파일 수정 중") : uiText("파일 수정 실패");
       text = `${prefix}: ${truncateForBubble(activity.files.join(", "))}`;
       statusText = activity.success
-        ? "Codex가 파일을 수정하고 있습니다."
-        : "Codex가 파일을 수정하지 못했습니다.";
+        ? uiText("Codex가 파일을 수정하고 있습니다.")
+        : uiText("Codex가 파일을 수정하지 못했습니다.");
       petState = activity.success ? "running" : "failed";
     } else if (activity.kind === "search") {
-      title = "자료 확인 중";
-      text = activity.query ? `웹 검색: ${truncateForBubble(activity.query)}` : "웹 검색 중";
-      statusText = "Codex가 자료를 확인하고 있습니다.";
+      title = uiText("자료 확인 중");
+      text = activity.query ? uiText`웹 검색: ${truncateForBubble(activity.query)}` : uiText("웹 검색 중");
+      statusText = uiText("Codex가 자료를 확인하고 있습니다.");
     } else if (activity.kind === "read") {
-      title = "파일 확인 중";
-      text = activity.command ? `읽기: ${truncateForBubble(activity.command)}` : "파일을 읽고 있어요.";
-      statusText = "Codex가 파일을 확인하고 있습니다.";
+      title = uiText("파일 확인 중");
+      text = activity.command ? uiText`읽기: ${truncateForBubble(activity.command)}` : uiText("파일을 읽고 있어요.");
+      statusText = uiText("Codex가 파일을 확인하고 있습니다.");
     } else if (activity.kind === "image") {
-      title = "이미지 생성 중";
-      text = "이미지를 생성하고 있어요.";
-      statusText = "Codex가 이미지를 생성하고 있습니다.";
+      title = uiText("이미지 생성 중");
+      text = uiText("이미지를 생성하고 있어요.");
+      statusText = uiText("Codex가 이미지를 생성하고 있습니다.");
       petState = "running";
     } else if (activity.kind === "test") {
-      title = "테스트 중";
-      text = activity.command ? `테스트 실행: ${truncateForBubble(activity.command)}` : "테스트 실행 중";
-      statusText = "Codex가 테스트를 실행하고 있습니다.";
+      title = uiText("테스트 중");
+      text = activity.command ? uiText`테스트 실행: ${truncateForBubble(activity.command)}` : uiText("테스트 실행 중");
+      statusText = uiText("Codex가 테스트를 실행하고 있습니다.");
       petState = "running";
     } else if (activity.kind === "build") {
-      title = "빌드 중";
-      text = activity.command ? `빌드 실행: ${truncateForBubble(activity.command)}` : "빌드 실행 중";
-      statusText = "Codex가 빌드를 실행하고 있습니다.";
+      title = uiText("빌드 중");
+      text = activity.command ? uiText`빌드 실행: ${truncateForBubble(activity.command)}` : uiText("빌드 실행 중");
+      statusText = uiText("Codex가 빌드를 실행하고 있습니다.");
       petState = "running";
     } else if (activity.kind === "command") {
-      title = "명령 실행 중";
-      text = activity.command ? `명령 실행: ${truncateForBubble(activity.command)}` : "명령 실행 중";
-      statusText = "Codex가 명령을 실행하고 있습니다.";
+      title = uiText("명령 실행 중");
+      text = activity.command ? uiText`명령 실행: ${truncateForBubble(activity.command)}` : uiText("명령 실행 중");
+      statusText = uiText("Codex가 명령을 실행하고 있습니다.");
       petState = "running";
     } else {
       return;
@@ -2825,16 +2827,16 @@ function registerCodexWatcher() {
     pauseAutoMovement("codex", "waiting");
     showCodexActivityBubble({
       kind: "activity",
-      title: needsApproval ? "승인 대기" : "입력 대기",
+      title: needsApproval ? uiText("승인 대기") : uiText("입력 대기"),
       busy: true,
       text: needsApproval
-        ? "Codex가 작업 실행 승인을 기다리고 있어요."
-        : "Codex가 사용자 입력을 기다리고 있어요.",
+        ? uiText("Codex가 작업 실행 승인을 기다리고 있어요.")
+        : uiText("Codex가 사용자 입력을 기다리고 있어요."),
       statusText: needsApproval
-        ? "Codex가 승인을 기다리고 있습니다."
-        : "Codex가 사용자 입력을 기다리고 있습니다.",
+        ? uiText("Codex가 승인을 기다리고 있습니다.")
+        : uiText("Codex가 사용자 입력을 기다리고 있습니다."),
       primaryAction,
-      clickHint: primaryAction ? "클릭해서 Codex에서 열기" : null,
+      clickHint: primaryAction ? uiText("클릭해서 Codex에서 열기") : null,
     }, waiting);
   });
 
@@ -2864,9 +2866,9 @@ function maybeWarnUsage(usage) {
 
     showBubble({
       kind: "activity",
-      title: "⚠️ Codex 한도 임박",
+      title: uiText("⚠️ Codex 한도 임박"),
       busy: false,
-      text: `${rateWindowLabel(window)}를 ${Math.round(window.used_percent)}% 사용했어요.\n${formatResetInfo(resetAtSec)}`,
+      text: uiText`${rateWindowLabel(window)}를 ${Math.round(window.used_percent)}% 사용했어요.\n${formatResetInfo(resetAtSec)}`,
     });
     bubbleHideTimer = setTimeout(() => {
       restoreActiveActivityBubble();
@@ -2882,7 +2884,7 @@ async function switchProviderAccount(provider, profileKey) {
     : provider === "claude"
       ? claudeAccountSwitcher
       : null;
-  if (!switcher) throw new Error("지원하지 않는 계정 유형입니다.");
+  if (!switcher) throw new Error(uiText("지원하지 않는 계정 유형입니다."));
   await switcher.switchToProfile(profileKey);
   clearUsageCache(provider);
   void usageMonitor?.invalidate();
@@ -2892,7 +2894,7 @@ async function switchProviderAccount(provider, profileKey) {
 
 function deleteProviderAccount(provider, profileKey) {
   if (typeof profileKey !== "string" || !profileKey) {
-    throw new Error("올바르지 않은 계정 키입니다.");
+    throw new Error(uiText("올바르지 않은 계정 키입니다."));
   }
   const switcher = provider === "codex"
     ? codexAccountSwitcher
@@ -2901,7 +2903,7 @@ function deleteProviderAccount(provider, profileKey) {
       : provider === "claude"
         ? claudeAccountSwitcher
       : null;
-  if (!switcher) throw new Error("지원하지 않는 계정 유형입니다.");
+  if (!switcher) throw new Error(uiText("지원하지 않는 계정 유형입니다."));
   const deleted = switcher.deleteProfile(profileKey);
   if (provider === "codex") invalidateProxyAccountsCache();
   clearUsageCache(provider);
@@ -2938,14 +2940,14 @@ async function startProviderLogin(provider) {
     return true;
   }
 
-  throw new Error("지원하지 않는 계정 유형입니다.");
+  throw new Error(uiText("지원하지 않는 계정 유형입니다."));
 }
 
 function showProviderAccountError(providerLabel, error) {
   playReaction("failed");
   showBubble({
     kind: "activity",
-    title: `${providerLabel} 계정`,
+    title: uiText`${providerLabel} 계정`,
     busy: false,
     text: error?.message || String(error),
   });
@@ -2956,7 +2958,7 @@ function buildSimpleProviderSubmenu(switcher, provider, providerLabel) {
   const profiles = switcher.listProfiles();
   return buildAccountSubmenu({
     profiles,
-    formatLabel: (profile) => profile.active ? `${profile.label} (현재)` : profile.label,
+    formatLabel: (profile) => profile.active ? uiText`${profile.label} (현재)` : profile.label,
     onSwitch: (key) => switchProviderAccount(provider, key)
       .catch((error) => showProviderAccountError(providerLabel, error)),
     onLogin: () => startProviderLogin(provider)
@@ -2980,7 +2982,7 @@ function registerExternalWatcher(watcher, providerLabel) {
       title: `${providerLabel} ${title}`,
       busy: true,
       text: truncateForBubble(text),
-      statusText: `${providerLabel} 작업 중입니다.`,
+      statusText: uiText`${providerLabel} 작업 중입니다.`,
     }, context);
   };
   watcher.on("working-changed", (working, _result, context) => {
@@ -2991,16 +2993,16 @@ function registerExternalWatcher(watcher, providerLabel) {
       }
       return;
     }
-    if (working) show("작업 중", "작업을 시작했어요.", context);
+    if (working) show(uiText("작업 중"), uiText("작업을 시작했어요."), context);
   });
-  watcher.on("user-message", (message, context) => show("요청 확인 중", `요청: ${message}`, context));
-  watcher.on("agent-message", (message, context) => show("응답 작성 중", message, context, "running"));
+  watcher.on("user-message", (message, context) => show(uiText("요청 확인 중"), uiText`요청: ${message}`, context));
+  watcher.on("agent-message", (message, context) => show(uiText("응답 작성 중"), message, context, "running"));
   watcher.on("tool-activity", (activity, context) => {
     const title = activity.kind === "patch"
-      ? "파일 수정 중"
+      ? uiText("파일 수정 중")
       : ["read", "search"].includes(activity.kind)
-        ? "자료 확인 중"
-        : "명령 실행 중";
+        ? uiText("자료 확인 중")
+        : uiText("명령 실행 중");
     const state = activity.success === false
       ? "failed"
       : ["read", "search"].includes(activity.kind)
@@ -3016,14 +3018,14 @@ function registerExternalWatcher(watcher, providerLabel) {
     playReaction(failed ? "failed" : "jumping");
     const visible = showWatcherActivityBubble({
       kind: "activity",
-      title: `${providerLabel} ${failed ? "작업 실패" : "작업 완료"}`,
+      title: `${providerLabel} ${failed ? uiText("작업 실패") : uiText("작업 완료")}`,
       busy: false,
       text: result.message || (failed
-        ? `${providerLabel} 작업 중 문제가 발생했어요.`
-        : `${providerLabel} 작업이 끝났어요.`),
+        ? uiText`${providerLabel} 작업 중 문제가 발생했어요.`
+        : uiText`${providerLabel} 작업이 끝났어요.`),
       statusText: failed
-        ? `${providerLabel} 작업 중 문제가 발생했습니다.`
-        : `${providerLabel} 작업이 완료됐습니다.`,
+        ? uiText`${providerLabel} 작업 중 문제가 발생했습니다.`
+        : uiText`${providerLabel} 작업이 완료됐습니다.`,
     });
     if (visible) bubbleHideTimer = setTimeout(restoreActiveActivityBubble, BUBBLE_CONFIG.doneAutoHideMs);
   });
@@ -3041,6 +3043,7 @@ function createBubbleWindow() {
     focusable: false,
     webPreferences: {
       preload: path.join(__dirname, "bubble-preload.js"),
+      additionalArguments: rendererArguments(),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -3135,6 +3138,7 @@ function createWindow() {
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
+      additionalArguments: rendererArguments(),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -3263,7 +3267,7 @@ function checkForAutomaticUpdate() {
     if (result.status !== "available" || result.latestVersion === announcedUpdateVersion || isQuitting
       || !readGeneralSettings().autoUpdate || !Notification.isSupported()) return;
     announcedUpdateVersion = result.latestVersion;
-    const notice = new Notification({ title: "CodePet 업데이트", body: `새 버전 ${result.latestVersion}을 사용할 수 있습니다.` });
+    const notice = new Notification({ title: uiText("CodePet 업데이트"), body: uiText`새 버전 ${result.latestVersion}을 사용할 수 있습니다.` });
     updateNotice = notice;
     notice.once("click", () => openSettingsWindow());
     notice.once("close", () => { if (updateNotice === notice) updateNotice = null; });
@@ -3416,7 +3420,7 @@ function registerIpcHandlers() {
       const stored = readSettings().localModels;
       const previous = Array.isArray(stored) ? stored : [];
       const localModels = changeLocalModels(previous, input);
-      if (!writeSettings({ localModels })) throw new Error("로컬 모델 설정을 저장하지 못했습니다.");
+      if (!writeSettings({ localModels })) throw new Error(uiText("로컬 모델 설정을 저장하지 못했습니다."));
       chatFeature.refreshAgents();
       return { ok: true, localModels, addedCount: Math.max(0, localModels.length - previous.length) };
     } catch (error) { return { ok: false, error: error.message }; }
@@ -3516,7 +3520,7 @@ function registerIpcHandlers() {
       toggleAutoLaunch();
     }
 
-    if (!writeSettings(patch)) return { ok: false, error: "설정 파일을 저장하지 못했습니다." };
+    if (!writeSettings(patch)) return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") };
     if (patch.autoUpdate === true) checkForAutomaticUpdate();
     if (patch.chatAgentDefaults || patch.chatModelDefaults) chatFeature.refreshAgents();
     if (patch.workMode === true) hidePetWindowToTray();
@@ -3536,12 +3540,12 @@ function registerIpcHandlers() {
         if (action === "login") succeeded = await startProviderLogin(input.provider);
         else if (action === "switch" && typeof input.profileKey === "string") succeeded = await switchProviderAccount(input.provider, input.profileKey);
         else if (action === "delete" && typeof input.profileKey === "string") succeeded = Boolean(deleteProviderAccount(input.provider, input.profileKey));
-        else return { ok: false, error: "알 수 없는 계정 작업입니다." };
-        return succeeded ? { ok: true, data: await getSettingsData() } : { ok: false, error: "작업을 완료하지 못했습니다." };
+        else return { ok: false, error: uiText("알 수 없는 계정 작업입니다.") };
+        return succeeded ? { ok: true, data: await getSettingsData() } : { ok: false, error: uiText("작업을 완료하지 못했습니다.") };
       }
 
       if (input?.provider && input.provider !== "codex") {
-        return { ok: false, error: "지원하지 않는 계정 유형입니다." };
+        return { ok: false, error: uiText("지원하지 않는 계정 유형입니다.") };
       }
 
       if (action === "login") {
@@ -3551,13 +3555,13 @@ function registerIpcHandlers() {
       } else if (action === "delete" && typeof input.profileKey === "string") {
         succeeded = Boolean(deleteProviderAccount("codex", input.profileKey));
       } else {
-        return { ok: false, error: "알 수 없는 계정 작업입니다." };
+        return { ok: false, error: uiText("알 수 없는 계정 작업입니다.") };
       }
 
       if (!succeeded) {
         return {
           ok: false,
-          error: "작업을 완료하지 못했습니다. 펫 말풍선의 안내를 확인해 주세요.",
+          error: uiText("작업을 완료하지 못했습니다. 펫 말풍선의 안내를 확인해 주세요."),
         };
       }
       return { ok: true, data: await getSettingsData() };
@@ -3574,7 +3578,7 @@ function registerIpcHandlers() {
 if (!relaunchingForX11) app.whenReady().then(() => {
   if (process.env.CODEPET_UPDATE_FAILED === "1") {
     delete process.env.CODEPET_UPDATE_FAILED;
-    dialog.showErrorBox("업데이트 실패", "새 버전을 시작하지 못해 기존 버전으로 복구했습니다. 잠시 후 다시 시도해 주세요.");
+    dialog.showErrorBox(uiText("업데이트 실패"), uiText("새 버전을 시작하지 못해 기존 버전으로 복구했습니다. 잠시 후 다시 시도해 주세요."));
   }
   // macOS에서는 데스크톱 펫이 Dock에 남아 있을 이유가 없어 메뉴바(트레이)로만 동작하게 합니다.
   if (process.platform === "darwin" && app.dock) {
@@ -3596,7 +3600,7 @@ if (!relaunchingForX11) app.whenReady().then(() => {
       const usage = await loadCodexUsage();
       const current = codexAccountSwitcher.getCurrentAccountSummary();
       if (before.accountId !== current.accountId || before.email !== current.email) {
-        return { usage: { gauges: [], error: "계정이 변경됐습니다. 새로고침해 주세요." }, accounts: [] };
+        return { usage: { gauges: [], error: uiText("계정이 변경됐습니다. 새로고침해 주세요.") }, accounts: [] };
       }
       return { usage, accounts: current.hasAuth ? [{ key: current.key || current.accountId || current.email || "current",
         active: true, hasAuth: true, email: current.email, label: current.label, plan: current.planType }] : [] };
@@ -3724,7 +3728,7 @@ async function loadCodexUsage() {
     const data = buildUsageBubbleData(await codexAccountSwitcher.fetchCurrentUsage());
     return { id: "codex", label: "Codex", gauges: data.gauges };
   } catch {
-    return { id: "codex", label: "Codex", error: "조회 불가", gauges: [] };
+    return { id: "codex", label: "Codex", error: uiText("조회 불가"), gauges: [] };
   }
 }
 
@@ -3747,7 +3751,7 @@ async function loadAntigravityProvider(forceUsage) {
   if (!commandPath) {
     return {
       accounts: antigravityAccountSwitcher.listProfiles(),
-      usage: { id: "agy", label: "AGY", error: "조회 실패", gauges: [] },
+      usage: { id: "agy", label: "AGY", error: uiText("조회 실패"), gauges: [] },
     };
   }
 
@@ -3769,7 +3773,7 @@ async function loadAntigravityProvider(forceUsage) {
     usage = {
       id: "agy",
       label: "AGY",
-      error: "조회 실패",
+      error: uiText("조회 실패"),
       authRequired: error.status === 401,
       gauges: [],
     };
@@ -3792,7 +3796,7 @@ async function loadClaudeProvider(forceUsage) {
   } catch {
     return {
       accounts: claudeAccountSwitcher.listProfiles(),
-      usage: { id: "claude", label: "Claude", error: "로그인 필요", gauges: [] },
+      usage: { id: "claude", label: "Claude", error: uiText("로그인 필요"), gauges: [] },
     };
   }
 
@@ -3806,7 +3810,7 @@ async function loadClaudeProvider(forceUsage) {
     });
     usage = { id: "claude", label: "Claude", gauges: data.gauges };
   } catch {
-    usage = { id: "claude", label: "Claude", error: "조회 불가", gauges: [] };
+    usage = { id: "claude", label: "Claude", error: uiText("조회 불가"), gauges: [] };
   }
   return { accounts: claudeAccountSwitcher.listProfiles(), usage };
 }

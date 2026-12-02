@@ -1,3 +1,4 @@
+const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs/promises");
 const { realpath } = require("node:fs");
 const path = require("node:path");
@@ -11,7 +12,7 @@ const canonicalPath = promisify(realpath.native);
 
 function targetFor(home, sessionId) {
   if (typeof sessionId !== "string" || !/^s[a-z0-9]+-[a-z0-9]{1,6}$/.test(sessionId)) {
-    throw new Error("스레드 ID가 올바르지 않습니다.");
+    throw new Error(uiText("스레드 ID가 올바르지 않습니다."));
   }
   return {
     path: path.resolve(home, "worktrees", sessionId),
@@ -36,15 +37,15 @@ async function createThreadWorktree(home, sessionId, workspace, availability) {
   const canonicalHome = await canonicalPath(home);
   const target = targetFor(canonicalHome, sessionId);
   const { canCreate, root, head } = availability ?? await worktreeAvailability(workspace);
-  if (!canCreate) throw new Error("첫 커밋이 있는 Git 프로젝트에서 Worktree를 만들 수 있습니다.");
+  if (!canCreate) throw new Error(uiText("첫 커밋이 있는 Git 프로젝트에서 Worktree를 만들 수 있습니다."));
   const parent = path.dirname(target.path);
   await fs.mkdir(parent, { recursive: true });
   const relativeParent = path.relative(canonicalHome, await canonicalPath(parent));
-  if (relativeParent !== "worktrees") throw new Error("Worktree 저장 폴더를 확인할 수 없습니다.");
+  if (relativeParent !== "worktrees") throw new Error(uiText("Worktree 저장 폴더를 확인할 수 없습니다."));
   const reuse = await safeGit(root, ["show-ref", "--verify", "--quiet", `refs/heads/${target.branch}`]).then(() => true, () => false);
   const args = reuse ? [target.path, target.branch] : ["-b", target.branch, target.path, head];
   try { await safeGit(root, ["worktree", "add", ...args]); }
-  catch { throw new Error("Worktree를 만들지 못했습니다. Git 작업 상태와 대상 폴더를 확인해 주세요."); }
+  catch { throw new Error(uiText("Worktree를 만들지 못했습니다. Git 작업 상태와 대상 폴더를 확인해 주세요.")); }
   return { ...target, repo: root };
 }
 

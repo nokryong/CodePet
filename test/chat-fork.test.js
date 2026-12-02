@@ -193,5 +193,5 @@ test("분기 UI가 헤더 메뉴, 메시지 액션, preload, 렌더러에 연결
   assert.match(preload, /sessionsFork:\s*\(sessionId, untilMessageId = null\)\s*=>\s*ipcRenderer\.invoke\(INVOKE\.SESSIONS_FORK/);
   assert.match(renderer, /window\.chatApi\.sessionsFork\(sessionId, untilMessageId\)/);
   assert.match(renderer, /forkButton\.className = "message-fork"/);
-  assert.match(renderer, /forkButton\.textContent = "여기서 분기"/);
+  assert.match(renderer, /forkButton\.textContent = uiText\("여기서 분기"\)/);
 });

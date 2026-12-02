@@ -170,7 +170,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
 
   function showError(message) {
     clearTimeout(toastTimer);
-    toastElement.textContent = String(message || "오류가 발생했습니다.");
+    toastElement.textContent = String(message || uiText("오류가 발생했습니다."));
     toastElement.hidden = false;
     toastTimer = setTimeout(hideError, 4500);
   }
@@ -179,7 +179,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     return response?.error || fallback;
   }
 
-  function setButtonBusy(button, busy, busyLabel = "처리 중…") {
+  function setButtonBusy(button, busy, busyLabel = uiText("처리 중…")) {
     if (!button) return;
     if (busy) {
       button.dataset.label = button.textContent;
@@ -240,7 +240,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
   }
 
   function updateFontPreview() {
-    $("#font-preview-name").textContent = selectedFont || "시스템 기본";
+    $("#font-preview-name").textContent = selectedFont || uiText("시스템 기본");
     fontSizeInput.value = String(selectedFontSize);
     fontSizeValue.value = `${selectedFontSize}px`;
     applyAppearance(currentThemePreviewPayload(), selectedFont);
@@ -258,14 +258,14 @@ function mountSettings(root = document, { embedded = false } = {}) {
     const filteredFonts = query
       ? installedFonts.filter((font) => font.toLocaleLowerCase("ko").includes(query))
       : installedFonts;
-    const options = [createFontOption("시스템 기본", "")];
+    const options = [createFontOption(uiText("시스템 기본"), "")];
 
     if (selectedFont && !filteredFonts.includes(selectedFont)) {
-      options.push(createFontOption(`${selectedFont} · 현재`, selectedFont));
+      options.push(createFontOption(uiText`${selectedFont} · 현재`, selectedFont));
     }
     options.push(...filteredFonts.map((font) => createFontOption(font, font)));
     if (fontsReady && query && filteredFonts.length === 0) {
-      const empty = new Option("검색 결과 없음", "__empty__");
+      const empty = new Option(uiText("검색 결과 없음"), "__empty__");
       empty.disabled = true;
       options.push(empty);
     }
@@ -273,9 +273,9 @@ function mountSettings(root = document, { embedded = false } = {}) {
     replaceOptions(fontSelect, options, selectedFont);
     previewedFontOptions.clear();
     fontSelect.setAttribute("aria-busy", String(!fontsReady && !fontsFailed));
-    $("#font-count").textContent = !fontsReady ? (fontsFailed ? "조회 실패" : "불러오는 중") : query
-      ? `${filteredFonts.length} / ${installedFonts.length}개`
-      : `${installedFonts.length}개`;
+    $("#font-count").textContent = !fontsReady ? (fontsFailed ? uiText("조회 실패") : uiText("불러오는 중")) : query
+      ? uiText`${filteredFonts.length} / ${installedFonts.length}개`
+      : uiText`${installedFonts.length}개`;
     updateFontPreview();
     scheduleFontPreviews();
   }
@@ -341,7 +341,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
         fontFamily: selectedFont || null,
         fontSize: selectedFontSize,
       });
-      if (!response?.ok) throw new Error(responseError(response, "테마를 저장하지 못했습니다."));
+      if (!response?.ok) throw new Error(responseError(response, uiText("테마를 저장하지 못했습니다.")));
       hideError();
       state = response.data;
     } catch (error) {
@@ -365,34 +365,34 @@ function mountSettings(root = document, { embedded = false } = {}) {
     const modelSelect = group.querySelector('[name="model"]');
     const effortSelect = group.querySelector('[name="effort"]');
     const modelOptions = [
-      new Option("CLI 설정 따름", "default"),
+      new Option(uiText("CLI 설정 따름"), "default"),
       ...models.map(({ id, label }) => new Option(label || id, id)),
     ];
     const selectedModel = models.find(({ id }) => id === model);
     if (!selectedModel && model !== "default") {
-      const missing = new Option(`${model} (저장됨 · 목록에 없음)`, model);
+      const missing = new Option(uiText`${model} (저장됨 · 목록에 없음)`, model);
       missing.disabled = true;
       modelOptions.push(missing);
     }
     replaceOptions(modelSelect, modelOptions, model);
     modelSelect.disabled = !models.length && model === "default";
-    modelSelect.title = models.length ? "" : provider?.reason || "모델 목록을 새로고침해 주세요.";
+    modelSelect.title = models.length ? "" : provider?.reason || uiText("모델 목록을 새로고침해 주세요.");
 
     const efforts = selectedModel?.efforts || [];
-    const effortOptions = [new Option("CLI 설정 따름", "default"), ...efforts.map((id) => new Option(effortLabel(id), id))];
+    const effortOptions = [new Option(uiText("CLI 설정 따름"), "default"), ...efforts.map((id) => new Option(effortLabel(id), id))];
     if (effort !== "default" && !efforts.includes(effort)) {
-      const missing = new Option(`${effortLabel(effort)} (저장됨 · 지원 확인 불가)`, effort);
+      const missing = new Option(uiText`${effortLabel(effort)} (저장됨 · 지원 확인 불가)`, effort);
       missing.disabled = true;
       effortOptions.push(missing);
     }
     replaceOptions(effortSelect, effortOptions, effort);
     effortSelect.disabled = !selectedModel || (!efforts.length && effort === "default");
-    effortSelect.title = efforts.length ? "" : "선택한 모델에 별도로 제공되는 추론 단계가 없습니다.";
+    effortSelect.title = efforts.length ? "" : uiText("선택한 모델에 별도로 제공되는 추론 단계가 없습니다.");
     const fast = group.querySelector('[name="fastMode"]');
     if (fast) {
       fast.disabled = !provider?.fastModels?.includes(model);
       const label = fast.closest(".agent-fast-toggle");
-      const title = fast.disabled ? "고속 모드를 지원하는 모델을 선택하세요." : "고속 모드 · 사용량·요금이 더 높을 수 있습니다.";
+      const title = fast.disabled ? uiText("고속 모드를 지원하는 모델을 선택하세요.") : uiText("고속 모드 · 사용량·요금이 더 높을 수 있습니다.");
       fast.title = title;
       if (label) label.title = title;
     }
@@ -401,21 +401,21 @@ function mountSettings(root = document, { embedded = false } = {}) {
   async function loadChatModels(force = false) {
     const button = $("#refresh-chat-models");
     const status = $("#chat-models-status");
-    setButtonBusy(button, true, "조회 중…");
+    setButtonBusy(button, true, uiText("조회 중…"));
     status.hidden = false;
-    status.textContent = "설치된 CLI에서 모델 목록을 확인하고 있습니다.";
+    status.textContent = uiText("설치된 CLI에서 모델 목록을 확인하고 있습니다.");
     try {
       const response = await api.chatModels(force);
-      if (!response?.ok) throw new Error(responseError(response, "모델 목록을 불러오지 못했습니다."));
+      if (!response?.ok) throw new Error(responseError(response, uiText("모델 목록을 불러오지 못했습니다.")));
       chatModelCatalog.clear();
       for (const provider of response.data) chatModelCatalog.set(provider.id, provider);
       for (const group of root.querySelectorAll("[data-chat-provider]")) {
         fillChatModelChoices(group, group.querySelector('[name="model"]').value, group.querySelector('[name="effort"]').value);
       }
       status.hidden = [...chatModelCatalog.values()].some((provider) => provider.available);
-      if (!status.hidden) status.textContent = "사용 가능한 모델 목록이 없습니다. CLI 설치와 로그인을 확인해 주세요.";
+      if (!status.hidden) status.textContent = uiText("사용 가능한 모델 목록이 없습니다. CLI 설치와 로그인을 확인해 주세요.");
     } catch {
-      status.textContent = "모델 목록을 불러오지 못했습니다. 다시 새로고침해 주세요.";
+      status.textContent = uiText("모델 목록을 불러오지 못했습니다. 다시 새로고침해 주세요.");
     } finally {
       setButtonBusy(button, false);
     }
@@ -441,8 +441,8 @@ function mountSettings(root = document, { embedded = false } = {}) {
       nameInput.name = "name";
       nameInput.maxLength = 40;
       nameInput.placeholder = name;
-      nameInput.title = `${name} 표시 이름`;
-      nameInput.setAttribute("aria-label", `${name} 표시 이름`);
+      nameInput.title = uiText`${name} 표시 이름`;
+      nameInput.setAttribute("aria-label", uiText`${name} 표시 이름`);
       nameInput.defaultValue = identity.name || "";
 
       const mentionInput = createElement("input");
@@ -451,16 +451,16 @@ function mountSettings(root = document, { embedded = false } = {}) {
       mentionInput.maxLength = 41;
       mentionInput.spellcheck = false;
       mentionInput.placeholder = `@${id}`;
-      mentionInput.title = `${name} 호출명 (@)`;
-      mentionInput.setAttribute("aria-label", `${name} 호출명`);
+      mentionInput.title = uiText`${name} 호출명 (@)`;
+      mentionInput.setAttribute("aria-label", uiText`${name} 호출명`);
       mentionInput.defaultValue = identity.mention || "";
       identityPair.append(nameInput, mentionInput);
 
       const petCell = createElement("div", "agent-defaults-pet-cell");
       const petSelect = createElement("select");
       petSelect.dataset.chatPetProvider = id;
-      petSelect.setAttribute("aria-label", `${name} 채팅 펫`);
-      const options = [new Option("기본 프로필", ""), ...state.pets.map(({ key, label }) => new Option(label, key))];
+      petSelect.setAttribute("aria-label", uiText`${name} 채팅 펫`);
+      const options = [new Option(uiText("기본 프로필"), ""), ...state.pets.map(({ key, label }) => new Option(label, key))];
       const saved = state.chatPetKeys?.[id];
       const selected = state.pets.some((pet) => pet.key === saved) ? saved : "";
       replaceOptions(petSelect, options, selected);
@@ -470,10 +470,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
       const modelPair = createElement("div", "agent-defaults-model-pair");
       const modelSelect = createElement("select");
       modelSelect.name = "model";
-      modelSelect.setAttribute("aria-label", `${name} 기본 모델`);
+      modelSelect.setAttribute("aria-label", uiText`${name} 기본 모델`);
       const effortSelect = createElement("select");
       effortSelect.name = "effort";
-      effortSelect.setAttribute("aria-label", `${name} 기본 추론`);
+      effortSelect.setAttribute("aria-label", uiText`${name} 기본 추론`);
       const savedDefaults = state.chatModelDefaults?.[id];
       modelSelect.dataset.savedValue = savedDefaults?.model || "default";
       effortSelect.dataset.savedValue = savedDefaults?.effort || "default";
@@ -483,11 +483,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
       let fastInput = null;
       if (id === "codex" || id === "claude") {
         const fastLabel = createElement("label", "agent-fast-toggle");
-        fastLabel.title = `${name} 고속 모드`;
+        fastLabel.title = uiText`${name} 고속 모드`;
         fastInput = createElement("input");
         fastInput.type = "checkbox";
         fastInput.name = "fastMode";
-        fastInput.setAttribute("aria-label", `${name} 고속 모드`);
+        fastInput.setAttribute("aria-label", uiText`${name} 고속 모드`);
         fastInput.defaultChecked = savedDefaults?.fastMode === true;
         fastLabel.append(fastInput, createBoltIcon());
         fastCell.append(fastLabel);
@@ -512,7 +512,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
   function renderArtworkPreview() {
     const artwork = globalThis.codepetChatArtwork;
     const pack = $("#emoticon-pack").value;
-    const example = "검토완료.png";
+    const example = uiText("검토완료.png");
     const previews = ["gpt", "claude", "gemini"].map(folder => {
       const image = document.createElement("img");
       image.alt = "";
@@ -612,7 +612,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
       createElement("h2", "", provider.label)
     );
 
-    const addButton = createElement("button", "button", "계정 추가");
+    const addButton = createElement("button", "button", uiText("계정 추가"));
     addButton.type = "button";
     addButton.addEventListener("click", () =>
       runAccountAction({ provider: provider.id, action: "login" }, addButton)
@@ -622,7 +622,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
 
     const list = createElement("div", "stack-list");
     if (!provider.accounts?.length) {
-      list.appendChild(createEmptyState("저장된 계정 없음"));
+      list.appendChild(createEmptyState(uiText("저장된 계정 없음")));
     }
 
     for (const account of provider.accounts || []) {
@@ -635,13 +635,13 @@ function mountSettings(root = document, { embedded = false } = {}) {
       const copy = createElement("div", "list-copy");
       const titleRow = createElement("span");
       titleRow.appendChild(createElement("strong", "", account.email || account.label));
-      if (account.active) titleRow.appendChild(createElement("span", "active-chip", "현재"));
+      if (account.active) titleRow.appendChild(createElement("span", "active-chip", uiText("현재")));
       copy.appendChild(titleRow);
       if (account.plan) copy.appendChild(createElement("small", "", account.plan));
       identity.appendChild(copy);
 
       const actions = createElement("div", "list-actions");
-      const switchButton = createElement("button", "button", account.active ? "사용 중" : "전환");
+      const switchButton = createElement("button", "button", account.active ? uiText("사용 중") : uiText("전환"));
       switchButton.type = "button";
       switchButton.disabled = account.active;
       switchButton.addEventListener("click", () =>
@@ -652,12 +652,12 @@ function mountSettings(root = document, { embedded = false } = {}) {
       );
       actions.appendChild(switchButton);
 
-      const deleteButton = createElement("button", "button danger-button", "삭제");
+      const deleteButton = createElement("button", "button danger-button", uiText("삭제"));
       deleteButton.type = "button";
       deleteButton.disabled = account.active;
       deleteButton.addEventListener("click", () => {
         const accountLabel = account.email || account.label || provider.label;
-        if (!window.confirm(`"${accountLabel}" 저장 계정을 삭제할까요?`)) return;
+        if (!window.confirm(uiText`"${accountLabel}" 저장 계정을 삭제할까요?`)) return;
         runAccountAction(
           { provider: provider.id, action: "delete", profileKey: account.key },
           deleteButton
@@ -689,7 +689,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     if (Number.isNaN(date.getTime()) || !/^\d{4}-\d{2}-\d{2}T/.test(String(value))) {
       return String(value);
     }
-    return `${new Intl.DateTimeFormat("ko-KR", {
+    return uiText`${new Intl.DateTimeFormat(globalThis.codepetI18n.locale, {
       month: "short",
       day: "numeric",
       hour: "numeric",
@@ -704,7 +704,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     const row = createElement("div", "usage-row");
     row.append(
       createElement("span", "", gauge.label),
-      createElement("strong", "", `${remaining}% 남음`)
+      createElement("strong", "", uiText`${remaining}% 남음`)
     );
     const track = createElement("div", "usage-track");
     const fill = createElement("i", used >= 90 ? "is-danger" : used >= 70 ? "is-warn" : "");
@@ -730,7 +730,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
       if (item.error) {
         card.appendChild(createElement("p", "usage-error", item.error));
       } else if (!item.gauges?.length) {
-        card.appendChild(createElement("p", "usage-error", "한도 정보 없음"));
+        card.appendChild(createElement("p", "usage-error", uiText("한도 정보 없음")));
       } else {
         for (const gauge of item.gauges) card.appendChild(createUsageGauge(gauge));
       }
@@ -750,14 +750,14 @@ function mountSettings(root = document, { embedded = false } = {}) {
   function updateLocalSelection() {
     const count = localChoices.querySelectorAll("input:checked:not(:disabled)").length;
     localAddSelected.disabled = !count || savingLocalModels;
-    localAddSelected.textContent = count ? `선택한 모델 ${count}개 추가` : "선택한 모델 추가";
+    localAddSelected.textContent = count ? uiText`선택한 모델 ${count}개 추가` : uiText("선택한 모델 추가");
   }
 
   function renderLocalChoices() {
     const editing = localEditor.dataset.key;
     $("#local-model-results").hidden = !localCatalog?.models.length;
     localAddSelected.hidden = Boolean(editing);
-    $("#local-model-results legend").textContent = editing ? "사용할 모델" : "등록할 모델";
+    $("#local-model-results legend").textContent = editing ? uiText("사용할 모델") : uiText("등록할 모델");
     const selected = new Set([...localChoices.querySelectorAll("input:checked:not(:disabled)")].map(input => input.value));
     localChoices.replaceChildren();
     if (!localCatalog) return;
@@ -774,7 +774,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
       input.disabled = registered.has(model);
       input.checked = !input.disabled && (editing ? localEditor.elements.model.value === model : selected.has(model));
       row.append(input, createElement("span", "", model));
-      if (input.disabled) row.append(createElement("small", "", "등록됨"));
+      if (input.disabled) row.append(createElement("small", "", uiText("등록됨")));
       rows.append(row);
     }
     localChoices.append(rows);
@@ -787,7 +787,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     renderLocalChoices();
     const button = localServer.querySelector("button");
     button.disabled = false;
-    button.textContent = "연결 확인";
+    button.textContent = uiText("연결 확인");
   }
 
   function editLocalModel(profile) {
@@ -799,8 +799,8 @@ function mountSettings(root = document, { embedded = false } = {}) {
       localEditor.elements.label.value = profile.label;
     }
     $("#local-model-manual").open = Boolean(profile);
-    $("#local-model-manual summary").textContent = profile ? `${profile.label} 수정` : "모델 ID 직접 입력";
-    localEditor.querySelector("[type=submit]").textContent = profile ? "변경 저장" : "모델 추가";
+    $("#local-model-manual summary").textContent = profile ? uiText`${profile.label} 수정` : uiText("모델 ID 직접 입력");
+    localEditor.querySelector("[type=submit]").textContent = profile ? uiText("변경 저장") : uiText("모델 추가");
     $("#local-model-cancel").hidden = !profile;
     clearLocalLookup();
     localServer.elements.baseUrl.focus();
@@ -813,23 +813,23 @@ function mountSettings(root = document, { embedded = false } = {}) {
     const request = localLookup;
     const button = localServer.querySelector("button");
     button.disabled = true;
-    button.textContent = "확인 중…";
+    button.textContent = uiText("확인 중…");
     localStatus.textContent = "";
     try {
       const result = await api.localModel({ action: "list", baseUrl: localServer.elements.baseUrl.value });
       if (request !== localLookup) return;
-      if (!result?.ok) throw new Error(result?.error || "모델 목록을 불러오지 못했습니다.");
+      if (!result?.ok) throw new Error(result?.error || uiText("모델 목록을 불러오지 못했습니다."));
       localCatalog = result;
       renderLocalChoices();
       localStatus.textContent = result.models.length
-        ? `서버에 연결됐어요. 모델 ${result.models.length}개를 찾았습니다.`
-        : "서버에 연결됐어요. 모델 목록이 비어 있습니다.";
+        ? uiText`서버에 연결됐어요. 모델 ${result.models.length}개를 찾았습니다.`
+        : uiText("서버에 연결됐어요. 모델 목록이 비어 있습니다.");
     } catch (error) {
       if (request === localLookup) localStatus.textContent = error.message;
     } finally {
       if (request === localLookup) {
         button.disabled = false;
-        button.textContent = "연결 확인";
+        button.textContent = uiText("연결 확인");
       }
     }
   }
@@ -841,15 +841,15 @@ function mountSettings(root = document, { embedded = false } = {}) {
     button.setAttribute("aria-busy", "true");
     try {
       const response = await api.localModel(input);
-      if (!response?.ok) throw new Error(response?.error || "로컬 모델 설정을 저장하지 못했습니다.");
+      if (!response?.ok) throw new Error(response?.error || uiText("로컬 모델 설정을 저장하지 못했습니다."));
       state.localModels = response.localModels;
       if (input.action === "update" || input.action === "add" || (input.action === "remove" && input.key === localEditor.dataset.key)) {
         editLocalModel(null);
       }
       renderLocalModels();
-      if (input.action === "remove") localStatus.textContent = "등록을 해제했습니다.";
-      else if (input.action === "update") localStatus.textContent = "변경을 저장했어요. 기존 방에서 대화를 이어갈 수 있습니다.";
-      else localStatus.textContent = response.addedCount ? `모델 ${response.addedCount}개를 추가했어요.` : "이미 등록된 모델입니다.";
+      if (input.action === "remove") localStatus.textContent = uiText("등록을 해제했습니다.");
+      else if (input.action === "update") localStatus.textContent = uiText("변경을 저장했어요. 기존 방에서 대화를 이어갈 수 있습니다.");
+      else localStatus.textContent = response.addedCount ? uiText`모델 ${response.addedCount}개를 추가했어요.` : uiText("이미 등록된 모델입니다.");
     } catch (error) {
       localStatus.textContent = error.message;
     } finally {
@@ -868,17 +868,17 @@ function mountSettings(root = document, { embedded = false } = {}) {
       const name = createElement("span", "", profile.label);
       const detail = profile.label === profile.model ? profile.baseUrl : `${profile.model} · ${profile.baseUrl}`;
       name.append(createElement("small", "", detail));
-      const edit = createElement("button", "text-button", "수정");
+      const edit = createElement("button", "text-button", uiText("수정"));
       edit.type = "button";
-      edit.setAttribute("aria-label", profile.label + " 수정");
+      edit.setAttribute("aria-label", profile.label + uiText(" 수정"));
       edit.addEventListener("click", () => {
         if (savingLocalModels) return;
         localStatus.textContent = "";
         editLocalModel(profile);
       });
-      const remove = createElement("button", "text-button", "등록 해제");
+      const remove = createElement("button", "text-button", uiText("등록 해제"));
       remove.type = "button";
-      remove.setAttribute("aria-label", profile.label + " 등록 해제");
+      remove.setAttribute("aria-label", profile.label + uiText(" 등록 해제"));
       remove.addEventListener("click", () => changeLocalModel({ action: "remove", key: profile.key }, remove));
       row.append(name, edit, remove);
       list.append(row);
@@ -932,14 +932,14 @@ function mountSettings(root = document, { embedded = false } = {}) {
 
   async function runAccountAction(input, sourceButton) {
     const busyLabel = input.action === "switch"
-      ? "전환 중…"
+      ? uiText("전환 중…")
       : input.action === "delete"
-        ? "삭제 중…"
-        : "여는 중…";
+        ? uiText("삭제 중…")
+        : uiText("여는 중…");
     setButtonBusy(sourceButton, true, busyLabel);
     try {
       const response = await api.account(input);
-      if (!response?.ok) throw new Error(responseError(response, "계정 작업에 실패했습니다."));
+      if (!response?.ok) throw new Error(responseError(response, uiText("계정 작업에 실패했습니다.")));
       state = response.data;
       renderAccounts();
       renderUsage();
@@ -1014,7 +1014,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
   async function saveAllSettings(sourceButton) {
     if (!state) return;
     clearTimeout(themeAutoSaveTimer);
-    setButtonBusy(sourceButton, true, "적용 중…");
+    setButtonBusy(sourceButton, true, uiText("적용 중…"));
     try {
       const petKey = $("#pet").value;
       const chatPetChanges = $$("[data-chat-pet-provider]")
@@ -1068,7 +1068,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
         bubbleBgColor: $("#bubble-bg-color").value.trim() || null,
         bubbleTextColor: $("#bubble-text-color").value.trim() || null,
       });
-      if (!response?.ok) throw new Error(responseError(response, "설정을 적용하지 못했습니다."));
+      if (!response?.ok) throw new Error(responseError(response, uiText("설정을 적용하지 못했습니다.")));
       for (const [providerId, mode] of busyMessageModeDraft) {
         if (mode === submittedBusyMessageMode[providerId]) busyMessageModeDraft.delete(providerId);
       }
@@ -1212,10 +1212,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
   function registerProviderControls() {
     $("#refresh-accounts").addEventListener("click", async (event) => {
       const button = event.currentTarget;
-      setButtonBusy(button, true, "확인 중…");
+      setButtonBusy(button, true, uiText("확인 중…"));
       try {
         const response = await api.get();
-        if (!response?.ok) throw new Error(responseError(response, "계정을 확인하지 못했습니다."));
+        if (!response?.ok) throw new Error(responseError(response, uiText("계정을 확인하지 못했습니다.")));
         state = response.data;
         renderAccounts();
         renderUsage();
@@ -1228,10 +1228,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
 
     $("#refresh-usage").addEventListener("click", async (event) => {
       const button = event.currentTarget;
-      setButtonBusy(button, true, "확인 중…");
+      setButtonBusy(button, true, uiText("확인 중…"));
       try {
         const response = await api.usage();
-        if (!response?.ok) throw new Error(responseError(response, "사용량을 확인하지 못했습니다."));
+        if (!response?.ok) throw new Error(responseError(response, uiText("사용량을 확인하지 못했습니다.")));
         state = response.data;
         renderAccounts();
         renderUsage();
@@ -1271,11 +1271,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
       if (isMaximized) {
         if (maxIcon) maxIcon.style.display = "none";
         if (restoreIcon) restoreIcon.style.display = "block";
-        btn.setAttribute("aria-label", "이전 크기로 복원");
+        btn.setAttribute("aria-label", uiText("이전 크기로 복원"));
       } else {
         if (maxIcon) maxIcon.style.display = "block";
         if (restoreIcon) restoreIcon.style.display = "none";
-        btn.setAttribute("aria-label", "최대화");
+        btn.setAttribute("aria-label", uiText("최대화"));
       }
     });
   }
@@ -1346,11 +1346,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
     editor.className = "instruction-editor";
     editor.spellcheck = false;
     editor.value = item.text || "";
-    editor.setAttribute("aria-label", `${item.label} 전역 지침`);
-    editor.placeholder = item.exists ? "" : "아직 파일이 없어요. 내용을 적고 저장하면 새로 만들어요.";
+    editor.setAttribute("aria-label", uiText`${item.label} 전역 지침`);
+    editor.placeholder = item.exists ? "" : uiText("아직 파일이 없어요. 내용을 적고 저장하면 새로 만들어요.");
     const foot = createElement("div", "instruction-foot");
-    const status = createElement("span", "instruction-status", item.error || (item.exists ? "" : "파일 없음"));
-    const save = createElement("button", "button button-primary", "저장");
+    const status = createElement("span", "instruction-status", item.error || (item.exists ? "" : uiText("파일 없음")));
+    const save = createElement("button", "button button-primary", uiText("저장"));
     save.type = "button";
     save.disabled = Boolean(item.error);
     let mtimeMs = item.mtimeMs || 0;
@@ -1358,18 +1358,18 @@ function mountSettings(root = document, { embedded = false } = {}) {
     const sync = () => {
       const dirty = editor.value !== saved;
       card.classList.toggle("is-dirty", dirty);
-      if (dirty) status.textContent = "저장하지 않은 변경 사항";
+      if (dirty) status.textContent = uiText("저장하지 않은 변경 사항");
     };
     editor.addEventListener("input", sync);
     save.addEventListener("click", async () => {
-      setButtonBusy(save, true, "저장 중…");
+      setButtonBusy(save, true, uiText("저장 중…"));
       try {
         const response = await api.saveInstruction({ id: item.id, text: editor.value, mtimeMs });
-        if (!response?.ok) throw new Error(responseError(response, "지침을 저장하지 못했습니다."));
+        if (!response?.ok) throw new Error(responseError(response, uiText("지침을 저장하지 못했습니다.")));
         mtimeMs = response.data.mtimeMs;
         saved = editor.value = response.data.text;
         card.classList.remove("is-dirty");
-        status.textContent = "저장했어요";
+        status.textContent = uiText("저장했어요");
       } catch (error) {
         showError(error.message || String(error));
       } finally {
@@ -1385,11 +1385,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
     const list = $("#instruction-list");
     const button = $("#refresh-instructions");
     const dirty = list.querySelector(".instruction-card.is-dirty");
-    if (dirty && !window.confirm("저장하지 않은 지침이 있어요. 다시 불러오면 사라집니다. 계속할까요?")) return;
-    setButtonBusy(button, true, "불러오는 중…");
+    if (dirty && !window.confirm(uiText("저장하지 않은 지침이 있어요. 다시 불러오면 사라집니다. 계속할까요?"))) return;
+    setButtonBusy(button, true, uiText("불러오는 중…"));
     try {
       const response = await api.instructions();
-      if (!response?.ok) throw new Error(responseError(response, "지침을 불러오지 못했습니다."));
+      if (!response?.ok) throw new Error(responseError(response, uiText("지침을 불러오지 못했습니다.")));
       list.replaceChildren(...response.data.map(renderInstruction));
       instructionsLoaded = true;
     } catch (error) {
@@ -1417,7 +1417,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     try {
       const settingsResponse = await api.get();
       if (!settingsResponse?.ok) {
-        throw new Error(responseError(settingsResponse, "설정을 불러오지 못했습니다."));
+        throw new Error(responseError(settingsResponse, uiText("설정을 불러오지 못했습니다.")));
       }
       state = settingsResponse.data;
       selectedFont = resolveInstalledFontFamily(state.appearance.fontFamily);
@@ -1438,7 +1438,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     let checking = false;
     let busy = false;
     let currentVersion = version.textContent;
-    let actionLabel = "새 버전 다운로드";
+    let actionLabel = uiText("새 버전 다운로드");
     function syncFeedback(text) {
       feedback.textContent = text;
       if (generalFeedback) generalFeedback.textContent = text;
@@ -1448,9 +1448,9 @@ function mountSettings(root = document, { embedded = false } = {}) {
       button.disabled = busy;
       checkButton.disabled = checking || busy;
       button.setAttribute("aria-busy", String(busy));
-      const label = update?.phase === "downloading" ? `다운로드 ${update.percent || 0}%`
-        : update?.phase === "verifying" ? "파일 확인 중…"
-          : update?.phase === "restarting" ? "재시작 중…" : null;
+      const label = update?.phase === "downloading" ? uiText`다운로드 ${update.percent || 0}%`
+        : update?.phase === "verifying" ? uiText("파일 확인 중…")
+          : update?.phase === "restarting" ? uiText("재시작 중…") : null;
       version.textContent = label || currentVersion;
       button.title = label || actionLabel;
       button.setAttribute("aria-label", button.title);
@@ -1461,25 +1461,25 @@ function mountSettings(root = document, { embedded = false } = {}) {
       checking = true;
       checkButton.disabled = true;
       checkButton.setAttribute("aria-busy", "true");
-      syncFeedback("업데이트를 확인하는 중…");
+      syncFeedback(uiText("업데이트를 확인하는 중…"));
       try {
         const result = await api.checkUpdate(force);
         if (result?.currentVersion) currentVersion = `VERSION ${result.currentVersion}`;
         if (busy) return;
         button.hidden = result?.status !== "available";
         if (!button.hidden) {
-          actionLabel = result.automatic ? `새 버전 ${result.latestVersion} 업데이트 후 재시작` : `새 버전 ${result.latestVersion} 다운로드`;
+          actionLabel = result.automatic ? uiText`새 버전 ${result.latestVersion} 업데이트 후 재시작` : uiText`새 버전 ${result.latestVersion} 다운로드`;
         }
         renderProgress(result?.update);
-        let statusText = result?.status === "available" ? `새 버전 ${result.latestVersion}을 사용할 수 있습니다.`
-          : result?.status === "up-to-date" ? "최신 버전입니다."
-            : result?.status === "manual-only" ? "자동 업데이트 확인이 꺼져 있습니다."
-            : "업데이트를 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.";
-        if (result?.retryAfterMs) statusText += ` ${Math.ceil(result.retryAfterMs / 1000)}초 후 다시 확인할 수 있습니다.`;
+        let statusText = result?.status === "available" ? uiText`새 버전 ${result.latestVersion}을 사용할 수 있습니다.`
+          : result?.status === "up-to-date" ? uiText("최신 버전입니다.")
+            : result?.status === "manual-only" ? uiText("자동 업데이트 확인이 꺼져 있습니다.")
+            : uiText("업데이트를 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
+        if (result?.retryAfterMs) statusText += uiText` ${Math.ceil(result.retryAfterMs / 1000)}초 후 다시 확인할 수 있습니다.`;
         syncFeedback(statusText);
       } catch {
         button.hidden = true;
-        syncFeedback("업데이트를 확인하지 못했습니다. 다시 시도해 주세요.");
+        syncFeedback(uiText("업데이트를 확인하지 못했습니다. 다시 시도해 주세요."));
       } finally {
         checking = false;
         checkButton.disabled = busy;
@@ -1493,13 +1493,13 @@ function mountSettings(root = document, { embedded = false } = {}) {
         const result = await api.downloadUpdate();
         if (!result?.ok) {
           renderProgress({ phase: "error" });
-          showError(responseError(result, "업데이트를 시작하지 못했습니다."));
+          showError(responseError(result, uiText("업데이트를 시작하지 못했습니다.")));
         } else {
           renderProgress({ phase: result.restarting ? "restarting" : "idle" });
         }
       } catch {
         renderProgress({ phase: "error" });
-        showError("업데이트를 시작하지 못했습니다. 다시 시도해 주세요.");
+        showError(uiText("업데이트를 시작하지 못했습니다. 다시 시도해 주세요."));
       }
     });
     api.onUpdateProgress?.(renderProgress);

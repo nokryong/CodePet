@@ -1,4 +1,6 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
+const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
+contextBridge.exposeInMainWorld("codepetSystemLocale", systemLocale?.split("=")[1] || "ko");
 
 // invoke 채널은 모두 { ok, ... } 형태로 응답합니다.
 const INVOKE = Object.freeze({
