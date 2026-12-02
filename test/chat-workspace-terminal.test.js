@@ -68,3 +68,23 @@ test("a missing native PTY leaves the existing command runner available", () => 
   const terminal = startWorkspaceTerminal(process.cwd(), { cols: 80, rows: 24 }, () => {}, () => { throw error; });
   assert.deepEqual(terminal, { fallback: true, error });
 });
+
+test("Windows releases an idle terminal's transport even when close precedes its first output", { skip: process.platform !== "win32" }, () => {
+  const operations = [];
+  const listener = () => ({ dispose() {} });
+  const pty = {
+    _isReady: false,
+    _agent: {
+      kill: () => operations.push("kill"),
+      inSocket: { destroy: () => operations.push("close-input") },
+      _conoutSocketWorker: { dispose: () => operations.push("release-worker") },
+    },
+    onData: listener,
+    onExit: listener,
+    destroy: () => operations.push("deferred-close"),
+  };
+  const terminal = startWorkspaceTerminal(process.cwd(), { cols: 80, rows: 24 }, () => {}, () => ({ spawn: () => pty }));
+  terminal.stop();
+  terminal.stop();
+  assert.deepEqual(operations, ["kill", "close-input", "release-worker"]);
+});
