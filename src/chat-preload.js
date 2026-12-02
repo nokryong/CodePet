@@ -21,6 +21,7 @@ const INVOKE = Object.freeze({
   PROJECTS_CHOOSE_FOLDER: "chat:projects:choose-folder",
   PROJECTS_SET_COLLAPSED: "chat:projects:set-collapsed",
   PROJECTS_DELETE: "chat:projects:delete",
+  SIDEBAR_UPDATE: "chat:sidebar:update",
   SESSION_EXPORT: "chat:session:export",
   SEND: "chat:send",
   STOP: "chat:stop",
@@ -81,6 +82,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   projectsChooseFolder: (projectId) => ipcRenderer.invoke(INVOKE.PROJECTS_CHOOSE_FOLDER, { projectId }),
   projectsSetCollapsed: (projectId, collapsed) => ipcRenderer.invoke(INVOKE.PROJECTS_SET_COLLAPSED, { projectId, collapsed }),
   projectsDelete: (projectId) => ipcRenderer.invoke(INVOKE.PROJECTS_DELETE, { projectId }),
+  updateSidebar: (action) => ipcRenderer.invoke(INVOKE.SIDEBAR_UPDATE, action),
   sessionExport: (sessionId) => ipcRenderer.invoke(INVOKE.SESSION_EXPORT, { sessionId }),
 
   send: (sessionId, text, attachmentIds, replyTo) =>
