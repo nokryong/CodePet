@@ -68,7 +68,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 #message::placeholder { color: var(--faint); }
 .send-button { display: grid; place-items: center; border-radius: 50%; width: 30px; height: 30px; padding: 0; background: transparent; color: var(--muted); }
 .send-button:hover { background: var(--fill); color: var(--ink); }
-.end-button { border-radius: 50%; background: var(--ink); color: white; }
+.end-button { border-radius: 50%; background: var(--accent, var(--ink)); color: var(--accent-contrast, #ffffff); }
 .end-button:hover { background: var(--accent-strong); }
 .voice-summary { margin: 10px auto 0; display: flex; align-items: center; gap: 6px; border-radius: 999px; background: transparent; color: var(--muted); padding: 2px 8px; min-height: 24px; max-width: 100%; font-size: 11px; }
 .voice-summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -91,7 +91,7 @@ dialog::backdrop { background: var(--scrim); backdrop-filter: blur(2px); }
 .settings-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
 .button { padding: 0 14px; min-height: 34px; border: 0; border-radius: 8px; background: var(--fill); font-weight: 600; font-size: 12.5px; }
 .button:hover { background: var(--fill-strong); }
-.button-primary { color: white; background: var(--ink); }
+.button-primary { color: var(--accent-contrast, #ffffff); background: var(--accent, var(--ink)); }
 .button-primary:hover { background: var(--accent-strong); }
 @keyframes live-rest { 0%,100% { transform: translateY(.5px); } 50% { transform: translateY(-1px); } }
 @keyframes cloud-drift { to { transform: translate(-7%,-11%) rotate(22deg); } }

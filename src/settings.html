@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CodePet 설정</title>
     <link rel="stylesheet" href="./settings.css" />
     <link rel="stylesheet" href="./app-theme.css" />
@@ -10,7 +10,7 @@
   <body>
     <div class="titlebar">
       <div class="titlebar-drag">
-        <span class="titlebar-logo"><i></i><i></i></span>
+        <span class="titlebar-logo" aria-hidden="true"><i></i><i></i></span>
         <span class="titlebar-title">CodePet 설정</span>
       </div>
       <div class="titlebar-controls">
@@ -26,16 +26,18 @@
         </button>
       </div>
     </div>
+
     <div class="app-shell">
       <aside class="sidebar">
-        <div class="brand-lockup" aria-label="CodePet 1.3.8">
+        <div class="brand-lockup">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
           <span>
             <strong>CodePet</strong>
+            <small>Settings</small>
           </span>
         </div>
 
-        <nav class="settings-nav" aria-label="설정 섹션" role="tablist">
+        <nav class="settings-nav" role="tablist" aria-label="설정 섹션" aria-orientation="vertical">
           <button
             class="nav-item is-active"
             id="nav-general"
@@ -44,11 +46,74 @@
             aria-selected="true"
             aria-controls="general"
             data-section="general"
-            data-label="일반 및 모양"
+            data-label="일반"
           >
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-            <span>일반 및 모양</span>
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="3" />
+              <path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1" />
+            </svg>
+            <span>일반</span>
           </button>
+
+          <button
+            class="nav-item"
+            id="nav-theme"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="theme"
+            tabindex="-1"
+            data-section="theme"
+            data-label="테마"
+          >
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10 3.2a6.8 6.8 0 1 0 0 13.6h1.2a2.2 2.2 0 0 0 0-4.4h-.8a1.4 1.4 0 0 1 0-2.8h2.6a3.8 3.8 0 0 0 3.8-3.8A2.6 2.6 0 0 0 14.2 3.2H10Z" />
+              <circle cx="7.2" cy="8.2" r="0.9" />
+              <circle cx="10" cy="6.6" r="0.9" />
+              <circle cx="6.8" cy="11.6" r="0.9" />
+            </svg>
+            <span>테마</span>
+          </button>
+
+          <button
+            class="nav-item"
+            id="nav-pet"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="pet-panel"
+            tabindex="-1"
+            data-section="pet"
+            data-label="펫"
+          >
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="6.3" cy="7.2" r="1.4" />
+              <circle cx="13.7" cy="7.2" r="1.4" />
+              <circle cx="8.6" cy="5.4" r="1.3" />
+              <circle cx="11.4" cy="5.4" r="1.3" />
+              <path d="M6.4 13.4c0-1.9 1.6-3.4 3.6-3.4s3.6 1.5 3.6 3.4c0 1.3-1 2.2-2.2 2.2-.6 0-1.1-.2-1.4-.2s-.8.2-1.4.2c-1.2 0-2.2-.9-2.2-2.2Z" />
+            </svg>
+            <span>펫</span>
+          </button>
+
+          <button
+            class="nav-item"
+            id="nav-agents"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="agents"
+            tabindex="-1"
+            data-section="agents"
+            data-label="에이전트"
+          >
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <rect x="4" y="5.5" width="12" height="9.5" rx="2.5" />
+              <path d="M10 3v2.5M7.5 10h.1M12.5 10h.1M8 12.6h4" />
+            </svg>
+            <span>에이전트</span>
+          </button>
+
           <button
             class="nav-item"
             id="nav-accounts"
@@ -56,13 +121,17 @@
             role="tab"
             aria-selected="false"
             aria-controls="accounts"
+            tabindex="-1"
             data-section="accounts"
             data-label="계정"
-            tabindex="-1"
           >
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="7" r="3" />
+              <path d="M4.5 16a5.5 5.5 0 0 1 11 0" />
+            </svg>
             <span>계정</span>
           </button>
+
           <button
             class="nav-item"
             id="nav-usage"
@@ -70,34 +139,29 @@
             role="tab"
             aria-selected="false"
             aria-controls="usage"
+            tabindex="-1"
             data-section="usage"
             data-label="사용량"
-            tabindex="-1"
           >
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m6 10V4m6 16v-7m4 7H3"/></svg>
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M5 15V9.5M10 15V5M15 15v-3.5" />
+            </svg>
             <span>사용량</span>
-          </button>
-          <button
-            class="nav-item"
-            id="nav-instructions"
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-controls="instructions"
-            data-section="instructions"
-            data-label="에이전트 지침"
-            tabindex="-1"
-          >
-            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></svg>
-            <span>에이전트 지침</span>
           </button>
         </nav>
 
         <div class="sidebar-foot">
-          <span class="version" id="app-version" role="status" aria-live="polite" title="현재 실행 중인 버전">VERSION 1.3.8</span>
-          <button class="update-download" id="download-update" type="button" aria-label="새 버전 다운로드" title="새 버전 다운로드" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5" />
+          <span class="version" id="app-version">VERSION 1.3.8</span>
+          <button
+            class="update-download"
+            id="download-update"
+            type="button"
+            hidden
+            title="새 버전 다운로드"
+            aria-label="새 버전 다운로드"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10 3.5v8.5m0 0-3.25-3.25M10 12l3.25-3.25M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
           <button class="update-check" id="check-update" type="button">업데이트 확인</button>
@@ -107,217 +171,685 @@
 
       <main class="workspace">
         <header class="workspace-bar">
-          <p>SETTINGS <span>/</span> <strong id="section-label">일반 및 모양</strong></p>
-          <span class="local-badge"><i></i> 이 PC에 저장</span>
+          <span class="breadcrumb">
+            <span>설정</span>
+            <span aria-hidden="true">/</span>
+            <strong id="section-label">일반</strong>
+          </span>
         </header>
 
         <div class="toast" id="toast" role="alert" aria-live="assertive" hidden></div>
 
+        <!-- 1. 일반 -->
         <section
           class="panel is-active"
           id="general"
+          data-panel="general"
           role="tabpanel"
           aria-labelledby="nav-general"
           tabindex="0"
         >
           <header class="panel-heading">
-            <h1>일반 및 모양</h1>
-            <p>말풍선, 글꼴, 펫 동작을 정해요. 설정은 이 PC에만 저장돼요.</p>
+            <p class="eyebrow">General</p>
+            <h1>일반</h1>
+            <p>앱 실행, 알림, 입력 방식과 새 스레드 기본값을 관리합니다.</p>
           </header>
 
-          <fieldset class="setting-section color-section">
-            <legend>말풍선 색상</legend>
-            <p class="section-help">말풍선의 배경 색상과 글자 색상을 직접 지정합니다.</p>
-            <div class="color-grid">
-              <div class="color-field">
-                <span class="color-label">배경 색상</span>
-                <div class="color-input-wrapper">
-                  <input type="color" id="bubble-bg-picker" value="#ffffff" aria-label="말풍선 배경 색상" />
-                  <input type="text" id="bubble-bg-color" placeholder="#ffffff" maxlength="9" />
+          <fieldset class="setting-section">
+            <legend>앱 및 업데이트</legend>
+            <div class="settings-card">
+              <label class="settings-row switch-row" for="autostart">
+                <span>
+                  <strong>시작 시 자동 실행</strong>
+                  <small>컴퓨터를 켜면 CodePet을 자동으로 시작합니다</small>
+                </span>
+                <input id="autostart" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+
+              <label class="settings-row switch-row" for="close-to-tray">
+                <span>
+                  <strong>창을 닫을 때 트레이로 보내기</strong>
+                  <small>창을 닫아도 앱을 종료하지 않고 시스템 트레이에 유지합니다</small>
+                </span>
+                <input id="close-to-tray" type="checkbox" checked />
+                <i aria-hidden="true"></i>
+              </label>
+
+              <label class="settings-row switch-row" for="auto-update">
+                <span>
+                  <strong>자동 업데이트 확인</strong>
+                  <small>새 버전이 배포되면 자동으로 확인하고 안내합니다</small>
+                </span>
+                <input id="auto-update" type="checkbox" checked />
+                <i aria-hidden="true"></i>
+              </label>
+
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>앱 버전 및 업데이트</strong>
+                  <small id="general-update-status">현재 버전을 확인합니다</small>
                 </div>
-              </div>
-              <div class="color-field">
-                <span class="color-label">글자 색상</span>
-                <div class="color-input-wrapper">
-                  <input type="color" id="bubble-text-picker" value="#09090b" aria-label="말풍선 글자 색상" />
-                  <input type="text" id="bubble-text-color" placeholder="#09090b" maxlength="7" />
+                <div class="row-control">
+                  <button class="button button-compact" id="general-check-update" type="button">업데이트 확인</button>
                 </div>
               </div>
             </div>
           </fieldset>
 
-          <section class="setting-section font-section" aria-labelledby="font-title">
-            <div class="section-title-row">
-              <div>
-                <h2 id="font-title">설치된 글꼴</h2>
-                <p class="section-help">이 PC에 설치된 글꼴을 사용합니다.</p>
-              </div>
-              <span class="count-label" id="font-count">불러오는 중</span>
-            </div>
+          <fieldset class="setting-section">
+            <legend>알림 및 입력</legend>
+            <div class="settings-card">
+              <label class="settings-row switch-row" for="notify-on-complete">
+                <span>
+                  <strong>응답 완료 알림</strong>
+                  <small>에이전트가 응답을 마치면 알림을 표시합니다</small>
+                </span>
+                <input id="notify-on-complete" type="checkbox" checked />
+                <i aria-hidden="true"></i>
+              </label>
 
-            <div class="font-workbench">
-              <div class="font-picker">
-                <label for="font-search">글꼴 찾기</label>
-                <div class="search-field">
-                  <span aria-hidden="true"></span>
-                  <input
-                    id="font-search"
-                    type="search"
-                    autocomplete="off"
-                    placeholder="글꼴 이름"
-                  />
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>전송 키</strong>
+                  <small>메시지를 보낼 때 사용할 단축키를 선택합니다</small>
                 </div>
-                <label class="sr-only" for="font">설치된 글꼴 목록</label>
-                <select id="font" size="7" aria-describedby="font-note">
-                  <option value="">시스템 기본</option>
-                </select>
-                <div class="font-size-control">
-                  <label for="font-size">글자 크기</label>
-                  <output id="font-size-value" for="font-size">12px</output>
-                  <input id="font-size" type="range" min="10" max="20" step="1" value="12" />
+                <div class="row-control">
+                  <div class="segmented-control" role="radiogroup" aria-label="전송 키" id="send-key-group">
+                    <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-send-key="enter">Enter</button>
+                    <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-send-key="ctrl-enter">Ctrl+Enter</button>
+                  </div>
                 </div>
               </div>
+            </div>
+          </fieldset>
 
-              <div class="font-preview" id="font-preview" aria-live="polite">
-                <span class="preview-label">미리보기</span>
-                <strong>오늘의 작업을<br />편안하게.</strong>
-                <p>CodePet이 작업 흐름을 알려드려요.</p>
-                <span class="preview-meta" id="font-preview-name">시스템 기본</span>
+          <fieldset class="setting-section">
+            <legend>새 스레드 기본값</legend>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>권한 모드</strong>
+                  <small>새 스레드를 열 때 적용할 기본 도구 권한</small>
+                </div>
+                <div class="row-control">
+                  <select id="default-permission-mode" class="compact-select" aria-label="새 스레드 기본 권한 모드">
+                    <option value="chat">대화만 (도구 없음)</option>
+                    <option value="workspace-read">워크스페이스 읽기</option>
+                    <option value="workspace-write">워크스페이스 쓰기</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>작업 환경</strong>
+                  <small>Git 프로젝트에서 새 스레드를 시작할 기본 방식</small>
+                </div>
+                <div class="row-control">
+                  <div class="segmented-control" role="radiogroup" aria-label="새 스레드 기본 작업 환경" id="default-workspace-group">
+                    <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-workspace-mode="local">로컬</button>
+                    <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-workspace-mode="worktree">Worktree</button>
+                  </div>
+                </div>
               </div>
             </div>
-            <p class="inline-note" id="font-note">삭제된 글꼴은 시스템 기본값으로 돌아갑니다.</p>
-          </section>
+          </fieldset>
 
-          <section class="setting-section" aria-labelledby="pet-behavior-title">
-            <div class="section-title-row">
-              <h2 id="pet-behavior-title">펫과 알림</h2>
-            </div>
-            <div class="control-grid">
-              <label class="switch-row switch-row-wide" for="work-mode">
-                <span><strong>회사 모드</strong><small>펫과 채팅 캐릭터·이모티콘을 숨깁니다.</small></span>
-                <input id="work-mode" type="checkbox" />
-                <i aria-hidden="true"></i>
-              </label>
-              <label class="control-field" for="pet">
-                <span>데스크톱 펫</span>
-                <select id="pet"></select>
-              </label>
-              <label class="control-field" for="bubble-mode">
-                <span>활동 말풍선</span>
-                <select id="bubble-mode">
-                  <option value="full">전체 내용</option>
-                  <option value="status">상태만</option>
-                  <option value="off">끄기</option>
-                </select>
-              </label>
-              <label class="switch-row switch-row-wide" for="autostart">
-                <span><strong>로그인 시 자동 실행</strong></span>
-                <input id="autostart" type="checkbox" />
-                <i aria-hidden="true"></i>
-              </label>
-            </div>
-          </section>
-
-          <section class="setting-section" aria-labelledby="chat-pets-title">
-            <div class="section-title-row">
-              <h2 id="chat-pets-title" tabindex="-1">CLI별 채팅 기본값</h2>
-              <button class="text-button" id="refresh-chat-models" type="button">모델 목록 새로고침</button>
-            </div>
-            <p class="chat-defaults-note">채팅방에서 따로 지정한 이름, 호출명, 모델과 추론 설정이 우선합니다.</p>
-            <p class="chat-defaults-note" id="chat-models-status" role="status" hidden></p>
-            <div id="chat-pets"></div>
-          </section>
-
-          <section class="setting-section" aria-labelledby="auto-delegate-title">
-            <h2 id="auto-delegate-title">한도 자동 위임</h2>
-            <p class="section-help">응답할 에이전트의 남은 한도가 기준 이하이거나 한도 초과로 실패하면, 남은 한도가 가장 많은 참가자에게 그 요청을 넘겨요. 넘길 때는 채팅에 안내가 표시돼요.</p>
-            <div class="control-grid">
-              <label class="switch-row switch-row-wide" for="auto-delegate">
-                <span><strong>한도가 부족하면 자동으로 넘기기</strong><small>참가자 중 남은 한도가 가장 많은 에이전트가 이어받습니다.</small></span>
-                <input id="auto-delegate" type="checkbox" />
-                <i aria-hidden="true"></i>
-              </label>
-              <label class="control-field" for="auto-delegate-threshold">
-                <span>기준 (남은 한도 %)</span>
-                <input id="auto-delegate-threshold" type="number" min="1" max="50" step="1" inputmode="numeric" />
-              </label>
-            </div>
-          </section>
-
-          <footer class="panel-actions panel-actions-end">
-            <button class="button button-primary" id="save" type="button">변경 사항 적용</button>
+          <footer class="panel-actions">
+            <p>변경 사항은 적용을 누르면 저장됩니다.</p>
+            <button class="button button-primary" id="save" data-save-settings type="button">적용</button>
           </footer>
         </section>
 
+        <!-- 2. 테마 -->
+        <section
+          class="panel"
+          id="theme"
+          data-panel="theme"
+          role="tabpanel"
+          aria-labelledby="nav-theme"
+          tabindex="0"
+          hidden
+        >
+          <header class="panel-heading">
+            <p class="eyebrow">Theme</p>
+            <h1>테마</h1>
+            <p>색상 모드, 팔레트 프리셋, 글꼴과 화면 밀도를 설정합니다.</p>
+          </header>
+
+          <div class="settings-card theme-card">
+            <div class="settings-row settings-row-stack">
+              <div class="row-copy">
+                <strong>색상 모드</strong>
+                <small>시스템 설정을 따르거나 라이트·다크 모드를 고정합니다</small>
+              </div>
+              <div class="color-mode-grid" role="radiogroup" aria-label="색상 모드" id="color-mode-grid">
+                <button
+                  type="button"
+                  class="color-mode-card is-active"
+                  role="radio"
+                  aria-checked="true"
+                  data-color-mode-choice="system"
+                >
+                  <span class="mode-thumb mode-thumb-system" aria-hidden="true">
+                    <span class="thumb-half thumb-light">
+                      <i class="thumb-bar"></i>
+                      <i class="thumb-line"></i>
+                      <i class="thumb-line is-short"></i>
+                    </span>
+                    <span class="thumb-half thumb-dark">
+                      <i class="thumb-bar"></i>
+                      <i class="thumb-line"></i>
+                      <i class="thumb-line is-short"></i>
+                    </span>
+                  </span>
+                  <span class="mode-label">시스템</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="color-mode-card"
+                  role="radio"
+                  aria-checked="false"
+                  data-color-mode-choice="light"
+                >
+                  <span class="mode-thumb mode-thumb-light" aria-hidden="true">
+                    <span class="thumb-side"></span>
+                    <span class="thumb-main">
+                      <i class="thumb-bar"></i>
+                      <i class="thumb-line"></i>
+                      <i class="thumb-line is-short"></i>
+                    </span>
+                  </span>
+                  <span class="mode-label">라이트</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="color-mode-card"
+                  role="radio"
+                  aria-checked="false"
+                  data-color-mode-choice="dark"
+                >
+                  <span class="mode-thumb mode-thumb-dark" aria-hidden="true">
+                    <span class="thumb-side"></span>
+                    <span class="thumb-main">
+                      <i class="thumb-bar"></i>
+                      <i class="thumb-line"></i>
+                      <i class="thumb-line is-short"></i>
+                    </span>
+                  </span>
+                  <span class="mode-label">다크</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>테마</strong>
+                <small>팔레트 프리셋을 선택합니다</small>
+              </div>
+              <div class="row-control">
+                <span class="preset-select-wrap">
+                  <span class="swatch-dot" id="theme-preset-swatch" aria-hidden="true"></span>
+                  <select id="theme-preset" class="compact-select" aria-label="테마 프리셋">
+                    <option value="codepet">CodePet 기본</option>
+                    <option value="github">GitHub</option>
+                    <option value="catppuccin">Catppuccin</option>
+                    <option value="gruvbox">Gruvbox</option>
+                    <option value="everforest">Everforest</option>
+                    <option value="one">One</option>
+                    <option value="nord">Nord</option>
+                  </select>
+                </span>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>액센트</strong>
+                <small>주요 버튼과 강조 요소 색상</small>
+              </div>
+              <div class="row-control row-control-inline">
+                <select id="accent-preset" class="compact-select" aria-label="액센트 프리셋">
+                  <option value="default">기본</option>
+                  <option value="blue">파란색</option>
+                  <option value="green">초록색</option>
+                  <option value="yellow">노란색</option>
+                  <option value="pink">분홍색</option>
+                  <option value="orange">주황색</option>
+                  <option value="purple">보라색</option>
+                  <option value="black">검은색</option>
+                  <option value="custom">사용자 지정</option>
+                </select>
+                <div class="color-pill">
+                  <input id="accent-color-picker" type="color" value="#171717" aria-label="액센트 색상 선택" />
+                  <input id="accent-color" type="text" maxlength="7" placeholder="기본" spellcheck="false" aria-label="액센트 16진수 색상" />
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>배경색</strong>
+                <small>화면 기본 배경색을 직접 지정합니다</small>
+              </div>
+              <div class="row-control row-control-inline">
+                <div class="color-pill">
+                  <input id="bg-color-picker" type="color" value="#ffffff" aria-label="배경색 선택" />
+                  <input id="bg-color" type="text" maxlength="7" placeholder="기본" spellcheck="false" aria-label="배경색 16진수 값" />
+                </div>
+                <button type="button" class="icon-clear-btn" id="clear-bg-color" title="배경색 기본값으로 복원" aria-label="배경색 초기화">×</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>전경색</strong>
+                <small>기본 글자 색상을 직접 지정합니다</small>
+              </div>
+              <div class="row-control row-control-inline">
+                <div class="color-pill">
+                  <input id="fg-color-picker" type="color" value="#171717" aria-label="전경색 선택" />
+                  <input id="fg-color" type="text" maxlength="7" placeholder="기본" spellcheck="false" aria-label="전경색 16진수 값" />
+                </div>
+                <button type="button" class="icon-clear-btn" id="clear-fg-color" title="전경색 기본값으로 복원" aria-label="전경색 초기화">×</button>
+              </div>
+            </div>
+
+            <div class="settings-row settings-row-stack">
+              <div class="section-title-row font-row-head">
+                <div class="row-copy">
+                  <strong>글꼴</strong>
+                  <small>채팅, 설정, Live 창에 적용할 설치 글꼴을 선택합니다</small>
+                </div>
+                <span class="count-label" id="font-count">불러오는 중</span>
+              </div>
+
+              <div class="font-workbench">
+                <div class="font-picker">
+                  <label class="sr-only" for="font-search">설치된 글꼴 검색</label>
+                  <div class="search-field">
+                    <span aria-hidden="true"></span>
+                    <input
+                      id="font-search"
+                      type="search"
+                      placeholder="설치된 글꼴 검색"
+                      autocomplete="off"
+                      spellcheck="false"
+                    />
+                  </div>
+                  <select id="font" size="6" aria-label="글꼴 선택"></select>
+                </div>
+
+                <div class="font-preview" id="font-preview">
+                  <span class="preview-label">미리보기</span>
+                  <strong>CodePet과 함께 작업해요</strong>
+                  <p>가나다라 ABCD 0123 · 지금 실행 중인 작업을 한눈에 보여 드려요.</p>
+                  <span class="preview-meta" id="font-preview-name">시스템 기본</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="theme-card-footer">
+              <button
+                type="button"
+                class="text-button advanced-toggle"
+                id="toggle-theme-advanced"
+                aria-expanded="false"
+                aria-controls="theme-advanced"
+              >
+                <span>고급</span>
+                <svg class="chevron-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4.5 6.25 8 9.75l3.5-3.5" />
+                </svg>
+              </button>
+              <button type="button" class="text-button" id="reset-theme">기본값으로 재설정</button>
+            </div>
+          </div>
+
+          <div class="settings-card theme-advanced-card" id="theme-advanced" hidden>
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>UI 글꼴 크기</strong>
+                <small>사이드바와 컨트롤의 기본 글꼴 크기</small>
+              </div>
+              <div class="row-control">
+                <div class="px-input-group">
+                  <input id="ui-font-size" type="number" min="11" max="18" step="1" value="13" aria-label="UI 글꼴 크기" />
+                  <span>px</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>콘텐츠 글꼴 크기</strong>
+                <small>채팅 본문과 말풍선의 글자 크기</small>
+              </div>
+              <div class="row-control slider-control">
+                <input id="font-size" type="range" min="10" max="20" step="1" value="12" aria-label="콘텐츠 글꼴 크기" />
+                <output id="font-size-value" for="font-size">12px</output>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>코드 글꼴 크기</strong>
+                <small>코드 블록, diff, 파일 미리보기의 글자 크기</small>
+              </div>
+              <div class="row-control slider-control">
+                <input id="code-font-size" type="range" min="10" max="20" step="1" value="12" aria-label="코드 글꼴 크기" />
+                <output id="code-font-size-value" for="code-font-size">12px</output>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>동작 줄이기</strong>
+                <small>화면 전환과 애니메이션 효과를 줄입니다</small>
+              </div>
+              <div class="row-control">
+                <div class="segmented-control" role="radiogroup" aria-label="동작 줄이기" id="reduced-motion-group">
+                  <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-reduced-motion="system">시스템</button>
+                  <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-reduced-motion="on">켬</button>
+                  <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-reduced-motion="off">끔</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>대비</strong>
+                <small>구분선과 보조 텍스트의 선명도를 조절합니다</small>
+              </div>
+              <div class="row-control slider-control">
+                <input id="theme-contrast" type="range" min="0" max="100" step="1" value="50" aria-label="대비" />
+                <output id="theme-contrast-value" for="theme-contrast">50</output>
+              </div>
+            </div>
+
+            <label class="settings-row switch-row" for="full-width">
+              <span>
+                <strong>페이지를 전체 너비로 표시</strong>
+                <small>대화 본문과 설정 영역의 최대 너비 제한을 해제합니다</small>
+              </span>
+              <input id="full-width" type="checkbox" />
+              <i aria-hidden="true"></i>
+            </label>
+
+            <div class="settings-row">
+              <div class="row-copy">
+                <strong>차이 표시</strong>
+                <small>Git 변경 내용(diff)을 색상 배경 또는 +/- 기호 중심으로 표시합니다</small>
+              </div>
+              <div class="row-control">
+                <div class="segmented-control" role="radiogroup" aria-label="차이 표시" id="diff-display-group">
+                  <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-diff-display="color">색상</button>
+                  <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-diff-display="sign">+/-</button>
+                </div>
+              </div>
+            </div>
+
+            <label class="settings-row switch-row" for="pointer-cursor">
+              <span>
+                <strong>포인터 커서 사용</strong>
+                <small>버튼과 선택 가능한 항목에 손가락 커서를 표시합니다</small>
+              </span>
+              <input id="pointer-cursor" type="checkbox" checked />
+              <i aria-hidden="true"></i>
+            </label>
+          </div>
+
+          <footer class="panel-actions">
+            <p>테마 설정은 실시간으로 미리보기되며 자동으로 저장됩니다.</p>
+            <button class="button button-primary" data-save-settings type="button">적용</button>
+          </footer>
+        </section>
+
+        <!-- 3. 펫 -->
+        <section
+          class="panel"
+          id="pet-panel"
+          data-panel="pet"
+          role="tabpanel"
+          aria-labelledby="nav-pet"
+          tabindex="0"
+          hidden
+        >
+          <header class="panel-heading">
+            <p class="eyebrow">Pet</p>
+            <h1>펫</h1>
+            <p>데스크톱 펫 캐릭터, 활동 말풍선과 회사 모드를 설정합니다.</p>
+          </header>
+
+          <fieldset class="setting-section">
+            <legend>데스크톱 펫</legend>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>데스크톱 펫</strong>
+                  <small>화면에 표시할 펫 스프라이트를 선택합니다</small>
+                </div>
+                <div class="row-control">
+                  <select id="pet" class="compact-select" aria-label="데스크톱 펫"></select>
+                </div>
+              </div>
+
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>활동 말풍선</strong>
+                  <small>에이전트 작업 중 펫 위에 띄울 말풍선 표시 수준</small>
+                </div>
+                <div class="row-control">
+                  <select id="bubble-mode" class="compact-select" aria-label="활동 말풍선">
+                    <option value="full">전체 내용</option>
+                    <option value="status">상태만</option>
+                    <option value="off">끄기</option>
+                  </select>
+                </div>
+              </div>
+
+              <label class="settings-row switch-row" for="work-mode">
+                <span>
+                  <strong>회사 모드</strong>
+                  <small>펫을 트레이로 숨기고 Live를 오브로 전환합니다</small>
+                </span>
+                <input id="work-mode" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-section">
+            <legend>말풍선 색상</legend>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>말풍선 배경색</strong>
+                  <small>비워두면 기본 반투명 말풍선을 사용합니다</small>
+                </div>
+                <div class="row-control">
+                  <div class="color-pill color-pill-wide">
+                    <input id="bubble-bg-picker" type="color" value="#ffffff" aria-label="말풍선 배경색 선택" />
+                    <input id="bubble-bg-color" type="text" placeholder="기본값 (rgba)" spellcheck="false" aria-label="말풍선 배경색 값" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>말풍선 글자색</strong>
+                  <small>말풍선 제목과 상태 텍스트 색상</small>
+                </div>
+                <div class="row-control">
+                  <div class="color-pill color-pill-wide">
+                    <input id="bubble-text-picker" type="color" value="#09090b" aria-label="말풍선 글자색 선택" />
+                    <input id="bubble-text-color" type="text" placeholder="기본값 (#09090b)" spellcheck="false" aria-label="말풍선 글자색 값" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-row">
+                <div class="bubble-color-preview" id="bubble-color-preview">
+                  <strong>활동 말풍선 미리보기</strong>
+                  <span>테스트 실행 중 · 변경사항을 확인하고 있어요.</span>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+
+          <footer class="panel-actions">
+            <p>변경 사항은 적용을 누르면 저장됩니다.</p>
+            <button class="button button-primary" data-save-settings type="button">적용</button>
+          </footer>
+        </section>
+
+        <!-- 4. 에이전트 -->
+        <section
+          class="panel"
+          id="agents"
+          data-panel="agents"
+          role="tabpanel"
+          aria-labelledby="nav-agents"
+          tabindex="0"
+          hidden
+        >
+          <header class="panel-heading">
+            <p class="eyebrow">Agents</p>
+            <h1>에이전트</h1>
+            <p>CLI별 기본 모델·추론·고속 모드, 한도 자동 위임과 전역 지침을 관리합니다.</p>
+          </header>
+
+          <fieldset class="setting-section">
+            <div class="section-title-row">
+              <div>
+                <h2 id="chat-pets-title" tabindex="-1">CLI별 기본값</h2>
+                <p class="section-help">새 스레드에 적용할 표시 이름, 호출명, 펫, 모델과 고속 모드를 한눈에 설정합니다.</p>
+              </div>
+              <button class="text-button" id="refresh-chat-models" type="button">모델 새로고침</button>
+            </div>
+            <p class="chat-defaults-note" id="chat-models-status" role="status" aria-live="polite" hidden></p>
+            <div class="agent-defaults-table">
+              <div class="agent-defaults-head" aria-hidden="true">
+                <span>CLI</span>
+                <span>이름 / 호출명</span>
+                <span>채팅 펫</span>
+                <span>모델 / 추론</span>
+                <span class="col-fast">고속</span>
+              </div>
+              <div id="chat-pets" class="agent-defaults-body"></div>
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-section">
+            <legend>한도 자동 위임</legend>
+            <div class="settings-card">
+              <label class="settings-row switch-row" for="auto-delegate">
+                <span>
+                  <strong>한도 자동 위임</strong>
+                  <small>남은 한도가 기준 이하이면 응답을 다른 에이전트로 넘깁니다</small>
+                </span>
+                <input id="auto-delegate" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>위임 기준 잔량</strong>
+                  <small>현재 에이전트 남은 한도가 이 값 이하일 때 위임합니다</small>
+                </div>
+                <div class="row-control">
+                  <select id="auto-delegate-threshold" class="compact-select" aria-label="위임 기준 잔량">
+                    <option value="5">5% 이하</option>
+                    <option value="10">10% 이하</option>
+                    <option value="15">15% 이하</option>
+                    <option value="20">20% 이하</option>
+                    <option value="30">30% 이하</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+
+          <footer class="panel-actions">
+            <p>CLI 기본값과 자동 위임 설정은 적용을 누르면 저장됩니다.</p>
+            <button class="button button-primary" data-save-settings type="button">적용</button>
+          </footer>
+
+          <section class="setting-section instructions-section" id="instructions-section">
+            <div class="section-title-row">
+              <div>
+                <h2>에이전트 전역 지침</h2>
+                <p class="section-help">각 CLI의 전역 지침 파일을 직접 보고 편집합니다. 개별 저장 버튼으로 반영됩니다.</p>
+              </div>
+              <button class="text-button" id="refresh-instructions" type="button">다시 불러오기</button>
+            </div>
+            <div class="instruction-list" id="instruction-list"></div>
+          </section>
+        </section>
+
+        <!-- 5. 계정 -->
         <section
           class="panel"
           id="accounts"
+          data-panel="accounts"
           role="tabpanel"
           aria-labelledby="nav-accounts"
           tabindex="0"
           hidden
         >
           <header class="panel-heading">
+            <p class="eyebrow">Accounts</p>
             <h1>계정</h1>
-            <p>CLI별로 로그인한 계정을 확인하고 전환해요.</p>
+            <p>연결된 CLI 계정을 확인하고 전환합니다.</p>
           </header>
 
-          <section class="setting-section" aria-labelledby="provider-list-title">
-            <div class="section-title-row">
-              <h2 id="provider-list-title">연결된 계정</h2>
-              <button class="text-button" id="refresh-accounts" type="button">새로고침</button>
-            </div>
-            <div class="provider-groups" id="provider-groups"></div>
-          </section>
+          <div class="security-note">
+            <span aria-hidden="true">i</span>
+            <p>
+              <strong>로컬 계정 보관</strong>
+              인증 정보는 이 PC에만 저장됩니다. 계정 추가는 각 CLI의 공식 로그인 흐름을 엽니다.
+            </p>
+          </div>
+
+          <div class="section-title-row">
+            <h2>연결된 서비스</h2>
+            <button class="text-button" id="refresh-accounts" type="button">새로고침</button>
+          </div>
+
+          <div class="provider-groups" id="provider-groups"></div>
         </section>
 
+        <!-- 6. 사용량 -->
         <section
           class="panel"
           id="usage"
+          data-panel="usage"
           role="tabpanel"
           aria-labelledby="nav-usage"
           tabindex="0"
           hidden
         >
           <header class="panel-heading">
+            <p class="eyebrow">Usage</p>
             <h1>사용량</h1>
-            <p>계정별로 남은 한도와 초기화 시각을 보여줘요.</p>
+            <p>현재 연결된 서비스의 남은 한도를 확인합니다.</p>
           </header>
 
-          <section class="setting-section" aria-labelledby="usage-list-title">
-            <div class="section-title-row">
-              <h2 id="usage-list-title">한도</h2>
-              <button class="text-button" id="refresh-usage" type="button">새로고침</button>
-            </div>
-            <div class="usage-grid" id="usage-cards"></div>
-          </section>
-        </section>
+          <div class="section-title-row">
+            <h2>서비스별 잔여 한도</h2>
+            <button class="text-button" id="refresh-usage" type="button">새로고침</button>
+          </div>
 
-        <section
-          class="panel"
-          id="instructions"
-          role="tabpanel"
-          aria-labelledby="nav-instructions"
-          tabindex="0"
-          hidden
-        >
-          <header class="panel-heading">
-            <h1>에이전트 지침</h1>
-            <p>각 CLI가 모든 작업에서 읽는 전역 지침 파일을 불러와 고치고 저장해요. CodePet 채팅에도 그대로 적용돼요.</p>
-          </header>
-
-          <section class="setting-section" aria-labelledby="instructions-list-title">
-            <div class="section-title-row">
-              <h2 id="instructions-list-title">전역 지침 파일</h2>
-              <button class="text-button" id="refresh-instructions" type="button">다시 불러오기</button>
-            </div>
-            <div class="instruction-list" id="instruction-list"></div>
-          </section>
+          <div class="usage-grid" id="usage-cards"></div>
         </section>
       </main>
     </div>
 
     <script src="./chat-model-labels.js"></script>
+    <script src="./appearance-settings.js"></script>
     <script src="./settings.js"></script>
   </body>
 </html>

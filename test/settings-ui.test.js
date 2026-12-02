@@ -23,10 +23,19 @@ test("클릭 가능한 말풍선 hover는 사용자 지정 배경색을 덮어�
   assert.doesNotMatch(bubbleCss, /\.activity-section\.clickable:hover/);
 });
 
-test("설정 창은 테마 선택 없이 색상, 설치 글꼴, provider 계정과 사용량을 제공한다", () => {
-  assert.doesNotMatch(settingsHtml, /name="theme"|화면 테마|data-theme/);
-  assert.doesNotMatch(settingsJs, /themeSource|resolvedTheme|prefers-color-scheme/);
-  assert.doesNotMatch(settingsCss, /data-theme|theme-option|theme-preview/);
+test("설정 창은 테마·일반·펫·에이전트·계정·사용량 분류와 설치 글꼴을 제공한다", () => {
+  assert.match(settingsHtml, /data-section="general"/);
+  assert.match(settingsHtml, /data-section="theme"/);
+  assert.match(settingsHtml, /data-section="pet"/);
+  assert.match(settingsHtml, /data-section="agents"/);
+  assert.match(settingsHtml, /data-section="accounts"/);
+  assert.match(settingsHtml, /data-section="usage"/);
+  assert.match(settingsHtml, /data-color-mode-choice="system"/);
+  assert.match(settingsHtml, /data-color-mode-choice="light"/);
+  assert.match(settingsHtml, /data-color-mode-choice="dark"/);
+  assert.match(settingsHtml, /id="theme-preset"/);
+  assert.match(settingsHtml, /id="theme-advanced"/);
+  assert.match(settingsHtml, /id="reset-theme"/);
   assert.match(settingsHtml, /id="font-search"/);
   assert.match(settingsHtml, /id="font-preview"/);
   assert.match(settingsHtml, /id="font-size"[^>]*min="10"[^>]*max="20"/);

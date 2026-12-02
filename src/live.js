@@ -51,8 +51,20 @@
     $('voice').disabled = !catalog || loading;
     $('voice-summary').textContent = selection.voice || '음성 설정';
   }
+  let latestAppearance = null;
+  const colorSchemeMedia = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)')
+    : null;
+  colorSchemeMedia?.addEventListener?.('change', () => {
+    if (latestAppearance) appearance(latestAppearance);
+  });
   function appearance(data) {
+    latestAppearance = data || {};
     host.dataset.mode = data?.workMode ? 'office' : 'character';
+    if (typeof globalThis.codepetTheme?.applyThemeToDocument === 'function') {
+      globalThis.codepetTheme.applyThemeToDocument(document.documentElement, data);
+      return;
+    }
     const font = typeof data?.fontFamily === 'string' ? data.fontFamily.replace(/["\\\n\r]/g, '') : '';
     if (font) {
       document.documentElement.style.setProperty('--user-font', `"${font}"`);
