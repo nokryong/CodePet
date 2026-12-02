@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const childProcess = require('node:child_process');
 const { acquireWriter } = require('../src/chat/chat-writer-lock');
 const { ChatStore } = require('../src/chat/chat-store');
 
@@ -39,6 +40,52 @@ test('same-host live writer stays locked and dead writer can be recovered', t =>
   const recovered = acquireWriter(dir);
   assert.notEqual(JSON.parse(fs.readFileSync(file, 'utf8')).token, 'dead');
   recovered(); assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('Windows recovers a recycled PID and keeps a matching or unverified writer', { skip: process.platform !== 'win32' }, t => {
+  const dir = root(t), file = path.join(dir, '.writer-lock');
+  const pid = 2147483000;
+  const startedAt = '2026-12-01T13:10:00.1234567Z';
+  const owner = { hostname: os.hostname(), pid, token: 'fixture', startedAt };
+  let reportedStart = startedAt;
+  t.mock.method(process, 'kill', () => true);
+  const execFileSync = childProcess.execFileSync;
+  t.mock.method(childProcess, 'execFileSync', (executable, args, options) => {
+    if (!args.at(-1).includes(`-Id ${pid} `)) return execFileSync(executable, args, options);
+    if (!reportedStart) throw new Error('Cannot read creation time');
+    return reportedStart;
+  });
+  fs.writeFileSync(file, JSON.stringify(owner));
+  assert.throws(() => acquireWriter(dir), /다른 writer/);
+  reportedStart = null;
+  assert.throws(() => acquireWriter(dir), /다른 writer/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), owner);
+  reportedStart = '2026-12-02T00:09:51.5618243Z';
+  const release = acquireWriter(dir);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  release();
+});
+
+test('Windows recovers a legacy lock from before boot and preserves a current boot lock', { skip: process.platform !== 'win32' }, t => {
+  const dir = root(t), file = path.join(dir, '.writer-lock');
+  const pid = 2147483000;
+  const now = Date.now();
+  const bootUptime = 60;
+  const execFileSync = childProcess.execFileSync;
+  t.mock.method(process, 'kill', () => true);
+  t.mock.method(os, 'uptime', () => bootUptime);
+  t.mock.method(childProcess, 'execFileSync', (executable, args, options) =>
+    args.at(-1).includes(`-Id ${pid} `) ? new Date(now - 30000).toISOString() : execFileSync(executable, args, options));
+  fs.writeFileSync(file, JSON.stringify({ hostname: os.hostname(), pid, token: 'legacy' }));
+  assert.throws(() => acquireWriter(dir), /다른 writer/);
+  const statSync = fs.statSync;
+  t.mock.method(fs, 'statSync', (target, ...args) => {
+    if (target === file) return { birthtimeMs: now - 120000, mtimeMs: now - 120000 };
+    return statSync(target, ...args);
+  });
+  const release = acquireWriter(dir);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  release();
 });
 
 for (const code of ['ENOTSUP', 'EPERM']) {

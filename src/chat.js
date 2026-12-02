@@ -48,6 +48,9 @@ const sidePanelButton = document.getElementById("btn-side-panel");
 const sidePanel = document.getElementById("side-panel");
 const sidePanelBody = document.getElementById("side-panel-body");
 const storeWarning = document.getElementById("store-warning");
+const storeStatus = document.getElementById("store-status");
+const storeStatusMessage = document.getElementById("store-status-message");
+const retryStoreButton = document.getElementById("btn-retry-store");
 const popover = document.getElementById("popover");
 const popoverBackdrop = document.getElementById("popover-backdrop");
 const appEl = document.querySelector(".app");
@@ -2703,6 +2706,15 @@ async function refreshProviders({ quiet = false } = {}) {
   }
 }
 refreshProvidersButton.addEventListener("click", () => refreshProviders());
+retryStoreButton.addEventListener("click", async () => {
+  retryStoreButton.disabled = true;
+  try {
+    const full = await call(window.chatApi.state({ backgroundProviders: true }));
+    if (full) applyFullState(full);
+  } finally {
+    retryStoreButton.disabled = false;
+  }
+});
 // Recheck after returning from installation/login without polling or resetting history.
 window.addEventListener("focus", () => {
   if (providers.some((provider) => !provider.available)
@@ -2787,15 +2799,13 @@ function applyFullState(full) {
     renderEmptyThread();
   }
 
-  if (full.error) {
-    storeWarning.textContent = `저장소 문제: ${full.error} — 대화가 저장되지 않을 수 있습니다.`;
-    storeWarning.classList.add("is-error");
-    storeWarning.hidden = false;
-  } else if (full.readOnly) {
-    storeWarning.textContent =
-      "이 .code-pet 저장소는 더 새로운 버전이 만든 것이라 읽기 전용으로 열렸습니다.";
-    storeWarning.classList.add("is-error");
-    storeWarning.hidden = false;
+  if (Object.hasOwn(full, "error")) {
+    const message = full.error
+      ? `채팅 저장소를 열 수 없습니다. ${full.error}`
+      : full.readOnly ? "이 .code-pet 저장소는 더 새로운 버전이 만든 것이라 읽기 전용으로 열렸습니다." : "";
+    storeStatus.hidden = !message;
+    storeStatusMessage.textContent = message;
+    retryStoreButton.hidden = !full.error;
   }
 
   renderSessions();
