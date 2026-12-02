@@ -69,7 +69,9 @@ const workspaceTerminal = (() => {
     function openEmulator() {
       const realm = frame.contentWindow;
       if (!realm?.Terminal || !realm.FitAddon?.FitAddon) return false;
-      terminal = new realm.Terminal({ scrollback: 1000, ...resolveTerminalOptions(appearance), allowProposedApi: false });
+      const options = resolveTerminalOptions(appearance);
+      applyFrameColors(options.theme);
+      terminal = new realm.Terminal({ scrollback: 1000, ...options, allowProposedApi: false });
       fit = new realm.FitAddon.FitAddon();
       terminal.loadAddon(fit);
       // The addon needs the computed size of the host element's parent.
@@ -153,11 +155,18 @@ const workspaceTerminal = (() => {
       appearance = nextAppearance;
       if (!terminal) return;
       const next = resolveTerminalOptions(appearance);
+      applyFrameColors(next.theme);
       const metricsChanged = terminal.options.fontSize !== next.fontSize || terminal.options.fontFamily !== next.fontFamily;
       terminal.options.theme = next.theme;
       terminal.options.fontSize = next.fontSize;
       terminal.options.fontFamily = next.fontFamily;
       if (metricsChanged && viewport.clientWidth) fit.fit();
+    }
+
+    function applyFrameColors(theme) {
+      const { style } = frame.contentDocument.documentElement;
+      style.backgroundColor = theme.background;
+      style.colorScheme = document.documentElement.dataset.colorMode === "dark" ? "dark" : "light";
     }
 
     function focus() {
