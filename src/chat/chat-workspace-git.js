@@ -1,20 +1,23 @@
 const { execFile } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const path = require("node:path");
 
-// Read-only git queries for the side panel (changed files + per-file diff).
+// Git queries and hunk actions for the changes panel.
 // No dependencies; every call is bounded by a timeout and an output cap.
 const GIT_TIMEOUT_MS = 5000;
 const MAX_STATUS_BYTES = 512 * 1024;
 const MAX_DIFF_BYTES = 256 * 1024;
 const MAX_FILES = 500;
+const DIFF_ARGS = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--full-index", "--unified=3", "--src-prefix=a/", "--dst-prefix=b/"];
+const applying = new Set();
 // Git's well-known empty tree: diff base for repositories without a first commit.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-function runGit(cwd, args, { maxBuffer = MAX_STATUS_BYTES, okCodes = [], execFileImpl = execFile, timeout = GIT_TIMEOUT_MS } = {}) {
+function runGit(cwd, args, { maxBuffer = MAX_STATUS_BYTES, okCodes = [], execFileImpl = execFile, timeout = GIT_TIMEOUT_MS, input } = {}) {
   return new Promise((resolve, reject) => {
-    execFileImpl(
+    const child = execFileImpl(
       "git",
-      ["-c", "core.quotepath=off", "--no-optional-locks", ...args],
+      ["--literal-pathspecs", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "--no-optional-locks", ...args],
       { cwd, timeout, maxBuffer, windowsHide: true, encoding: "utf8" },
       (error, stdout) => {
         if (error) {
@@ -32,7 +35,16 @@ function runGit(cwd, args, { maxBuffer = MAX_STATUS_BYTES, okCodes = [], execFil
         resolve({ stdout: String(stdout || ""), truncated: false });
       },
     );
+    if (input !== undefined) {
+      child.stdin.on("error", () => {});
+      child.stdin.end(input, "utf8");
+    }
   });
+}
+
+async function gitRoot(cwd, options) {
+  const result = await runGit(cwd, ["rev-parse", "--show-toplevel"], options);
+  return result.stdout.replace(/\r?\n$/, "");
 }
 
 function statusLabel(code) {
@@ -97,8 +109,8 @@ function assertRelativePath(file) {
   if (typeof file !== "string" || !file || file.includes("\0") || path.isAbsolute(file)) {
     throw new Error("Invalid file path.");
   }
-  const normalized = path.posix.normalize(file.replace(/\\/g, "/"));
-  if (normalized.startsWith("../") || normalized === "..") throw new Error("Invalid file path.");
+  const normalized = path.posix.normalize(process.platform === "win32" ? file.replace(/\\/g, "/") : file);
+  if ([".", ".."].includes(normalized) || normalized.startsWith("../")) throw new Error("Invalid file path.");
   return normalized;
 }
 
@@ -106,7 +118,7 @@ async function listChanges(cwd, options = {}) {
   if (typeof cwd !== "string" || !cwd) return { isRepo: false, files: [] };
   let root;
   try {
-    root = (await runGit(cwd, ["rev-parse", "--show-toplevel"], options)).stdout.trim();
+    root = await gitRoot(cwd, options);
   } catch {
     return { isRepo: false, files: [] };
   }
@@ -114,7 +126,7 @@ async function listChanges(cwd, options = {}) {
   const [status, branch, numstat] = await Promise.all([
     runGit(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], options),
     runGit(root, ["branch", "--show-current"], options).catch(() => ({ stdout: "" })),
-    runGit(root, ["diff", "--numstat", "-z", base], options).catch(() => ({ stdout: "" })),
+    runGit(root, ["diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", base], options).catch(() => ({ stdout: "" })),
   ]);
   const stats = parseNumstat(numstat.stdout);
   const files = parseStatus(status.stdout).map((file) => ({
@@ -124,17 +136,74 @@ async function listChanges(cwd, options = {}) {
   return { isRepo: true, root, branch: branch.stdout.trim(), files, truncated: status.truncated };
 }
 
-async function fileDiff(cwd, file, options = {}) {
-  const relative = assertRelativePath(file);
-  const root = (await runGit(cwd, ["rev-parse", "--show-toplevel"], options)).stdout.trim();
-  const diffOptions = { ...options, maxBuffer: MAX_DIFF_BYTES };
-  const base = await diffBase(root, options);
-  let result = await runGit(root, ["diff", "--no-color", "--no-ext-diff", base, "--", relative], diffOptions);
-  if (!result.stdout) {
-    // Untracked file: diff against nothing. Exit code 1 means "differences found".
-    result = await runGit(root, ["diff", "--no-color", "--no-index", "--", "/dev/null", relative], { ...diffOptions, okCodes: [1] });
-  }
-  return { path: relative, diff: result.stdout, truncated: result.truncated };
+async function unstagedDiff(root, file, options) {
+  const result = await runGit(root, ["diff", ...DIFF_ARGS, "--", file], options);
+  if (result.stdout || result.truncated) return result;
+  const untracked = await runGit(root, ["ls-files", "--others", "--exclude-standard", "-z", "--", file], options);
+  if (untracked.stdout !== `${file}\0`) return result;
+  return runGit(root, ["diff", "--no-index", ...DIFF_ARGS, "--", "/dev/null", file], { ...options, okCodes: [1] });
 }
 
-module.exports = { listChanges, fileDiff, parseStatus, parseNumstat, runGit, MAX_DIFF_BYTES };
+function reviewSnapshot(root, file, { stdout, truncated }) {
+  if (truncated || !stdout || stdout.includes("\ufffd")) return null;
+  const lines = stdout.split("\n");
+  const positions = [];
+  for (const [line, text] of lines.entries()) {
+    if (text.startsWith("@@ ")) positions.push(line);
+  }
+  if (!positions.length) return null;
+  const header = lines.slice(0, positions[0]).join("\n");
+  if (!header.startsWith("diff --git ") || /^(?:old mode |new mode |(?:index \S+|new file mode|deleted file mode) (?:120000|160000)$)/m.test(header)) return null;
+  const token = createHash("sha256").update(root).update("\0").update(file).update("\0").update(stdout).digest("hex");
+  return { token, lines, positions };
+}
+
+async function fileDiff(cwd, file, options = {}) {
+  const relative = assertRelativePath(file);
+  const root = await gitRoot(cwd, options);
+  const diffOptions = { ...options, maxBuffer: MAX_DIFF_BYTES };
+  const [working, staged] = await Promise.all([
+    unstagedDiff(root, relative, diffOptions),
+    runGit(root, ["diff", "--cached", ...DIFF_ARGS, "--", relative], diffOptions),
+  ]);
+  if (!working.stdout && !working.truncated) {
+    return { path: relative, diff: staged.stdout, truncated: staged.truncated, kind: "staged" };
+  }
+  const review = reviewSnapshot(root, relative, working);
+  return { path: relative, diff: working.stdout, truncated: working.truncated, kind: "working",
+    ...(staged.stdout ? { stagedDiff: staged.stdout, stagedTruncated: staged.truncated } : {}),
+    ...(review ? { review: { token: review.token, positions: review.positions } } : {}),
+  };
+}
+
+async function applyFileHunk(cwd, file, { token, hunk, action }, assertCurrent, options = {}) {
+  if (!Number.isSafeInteger(hunk) || hunk < 0 || typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)
+    || !["stage", "revert"].includes(action)) throw new Error("변경 묶음이나 작업이 올바르지 않습니다.");
+  const relative = assertRelativePath(file);
+  const root = await gitRoot(cwd, options);
+  const key = process.platform === "win32" ? root.toLowerCase() : root;
+  if (applying.has(key)) throw new Error("다른 변경 묶음을 반영하고 있습니다. 잠시 후 다시 시도해 주세요.");
+  applying.add(key);
+  try {
+    const diffOptions = { ...options, maxBuffer: MAX_DIFF_BYTES };
+    const read = async () => reviewSnapshot(root, relative, await unstagedDiff(root, relative, diffOptions));
+    const review = await read();
+    if (review?.token !== token) return { stale: true };
+    const start = review.positions[hunk];
+    if (start === undefined) throw new Error("변경 묶음을 찾을 수 없습니다.");
+    const patch = [...review.lines.slice(0, review.positions[0]), ...review.lines.slice(start, review.positions[hunk + 1])].join("\n");
+    const input = patch.endsWith("\n") ? patch : `${patch}\n`;
+    assertCurrent();
+    try {
+      await runGit(root, ["-c", "apply.ignoreWhitespace=no", "apply", "--whitespace=nowarn", action === "stage" ? "--cached" : "--reverse", "-"], { ...options, input });
+    } catch {
+      if ((await read())?.token !== token) return { stale: true };
+      throw new Error("Git이 변경 묶음을 반영하지 못했습니다. 변경 상태와 파일 형식을 확인해 주세요.");
+    }
+    return { changed: true };
+  } finally {
+    applying.delete(key);
+  }
+}
+
+module.exports = { listChanges, fileDiff, applyFileHunk, parseStatus, parseNumstat, runGit, MAX_DIFF_BYTES };

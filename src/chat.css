@@ -574,6 +574,16 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
+.changes-summary code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.changes-summary span {
+  flex: none;
+}
+
 .changes-list {
   list-style: none;
   margin: 0;
@@ -698,6 +708,44 @@ summary:focus-visible {
 
 .changes-detail:empty {
   display: none;
+}
+
+.diff-heading,
+.diff-status {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.diff-status:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.diff-hunk-actions {
+  position: sticky;
+  left: 0;
+  display: flex;
+  gap: 4px;
+  padding: 3px 8px;
+  white-space: normal;
+}
+
+.diff-action {
+  padding: 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.diff-action:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .diff-view {
