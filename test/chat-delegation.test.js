@@ -71,6 +71,58 @@ test("a saved account with its own higher quota can take over", async () => {
   assert.deepEqual(calls.map((call) => call.agentId), ["codex-2"]);
 });
 
+for (const exhausted of [false, true]) {
+  test(`Codex does not automatically hand off to another Codex account (exhausted: ${exhausted})`, async () => {
+    const { instance, calls } = room({
+      quota: { codex: exhausted ? 50 : 5, "codex-2": 90 },
+      replies: exhausted ? { codex: [{ ok: false, statusCode: 429 }] } : {},
+    });
+    instance.agents.push({ id: "codex-2", providerId: "codex", aliases: ["codex-2"], available: true, enabled: true });
+    instance.sendUserMessage("@codex 검토해 줘");
+    await settle(instance);
+    assert.deepEqual(calls.map(call => call.agentId), ["codex"]);
+
+    instance.sendUserMessage("@codex-2 다른 작업을 검토해 줘");
+    await settle(instance);
+    assert.deepEqual(calls.map(call => call.agentId), ["codex", "codex-2"]);
+  });
+}
+
+test("a quota-limited Codex turn skips a second Codex account but can hand off to Claude", async () => {
+  const { instance, calls } = room({ quota: { codex: 5, "codex-2": 90, claude: 70 } });
+  instance.agents.push({ id: "codex-2", providerId: "codex", aliases: ["codex-2"], available: true, enabled: true });
+  instance.sendUserMessage("@codex 검토해 줘");
+  await settle(instance);
+  assert.deepEqual(calls.map(call => call.agentId), ["claude"]);
+});
+
+test("a running Codex turn is not canceled when another Codex account is the only handoff candidate", async () => {
+  let remaining = 30;
+  let finish;
+  let cancellations = 0;
+  const calls = [];
+  const instance = new ChatRoom({
+    agents: [...agents(), { id: "codex-2", providerId: "codex", aliases: ["codex-2"], available: true, enabled: true }],
+    delegation: () => ({ enabled: true, threshold: 10 }),
+    quotaRemaining: (agent) => agent.id === "codex" ? remaining : agent.id === "codex-2" ? 90 : null,
+    runAgent: ({ agent }) => {
+      calls.push(agent.id);
+      return {
+        promise: new Promise(resolve => { finish = resolve; }),
+        cancel() { cancellations++; },
+      };
+    },
+  });
+  instance.sendUserMessage("@codex 검토해 줘");
+  await new Promise(resolve => setImmediate(resolve));
+  remaining = 5;
+  instance.quotaChanged();
+  finish({ ok: true, text: "done" });
+  await settle(instance);
+  assert.equal(cancellations, 0);
+  assert.deepEqual(calls, ["codex"]);
+});
+
 test("discussion hand-off stays within the selected roster and never counts one speaker as two", async () => {
   const { instance, calls } = room({ quota: { claude: 5, codex: 70, agy: 98 },
     replies: { codex: [{ ok: true, text: "[[CODEPET_DISCUSSION:AGREE]]" }] } });
