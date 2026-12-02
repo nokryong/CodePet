@@ -107,8 +107,11 @@ function probeClaudeModelCatalog(commandPath, needsShell, timeoutMs = 15000, opt
         try { message = JSON.parse(line); } catch { continue; }
         if (message.type !== "control_response" || message.response?.request_id !== "codepet-catalog") continue;
         const rows = message.response.subtype === "success" ? message.response.response?.models : null;
-        const catalog = parseClaudeModels(rows);
-        finish(catalog.length ? catalog : null);
+        const models = parseClaudeModels(rows);
+        const defaultSupportsFastMode = Array.isArray(rows)
+          ? rows.find((row) => row?.value === "default")?.supportsFastMode
+          : undefined;
+        finish(models.length ? { models, defaultSupportsFastMode } : null);
       }
     });
     child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: "codepet-catalog", request: { subtype: "initialize" } })}\n`);
@@ -127,21 +130,24 @@ function selectionError(provider, model = "default", effort = "default") {
 }
 
 function fastModeOption(provider, model) {
-  if (provider.status !== "cli" || provider.catalogStatus !== "ready" || !model || model === "default") return null;
-  const option = provider.modelOptions?.find((item) => item.id === model);
-  if (!option) return null;
+  if (provider.status !== "cli" || provider.catalogStatus !== "ready") return null;
+  const useDefault = !model || model === "default";
   const id = provider.providerId || provider.id;
+  if (id === "claude" && useDefault && typeof provider.defaultSupportsFastMode === "boolean") {
+    return provider.defaultSupportsFastMode ? "claude" : null;
+  }
+  const option = provider.modelOptions?.find((item) => useDefault ? item.isDefault : item.id === model);
+  if (!option) return null;
   if (id === "codex") {
     return ["fast", "priority"].find((tier) => option.serviceTiers?.includes(tier)) || null;
   }
-  if (id !== "claude" || option.supportsFastMode === false) return null;
+  if (id !== "claude") return null;
+  if (typeof option.supportsFastMode === "boolean") return option.supportsFastMode ? "claude" : null;
   const modelName = `${option.id} ${option.label}`;
-  if (/\bopus[ -]4[.-][78]\b/i.test(modelName)) return null;
   const version = String(provider.version || "").match(/(\d+)\.(\d+)\.(\d+)/);
   if (!version) return null;
   const [, major, minor, patch] = version.map(Number);
   const meets = (minimum) => major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= minimum)));
-  if (option.supportsFastMode === true) return meets(205) ? "claude" : null;
   // Older catalogs do not advertise this field. Use only documented models.
   if (/\bfable[ -]5[.-]2\b/i.test(modelName)) return meets(321) ? "claude" : null;
   if (/\bopus[ -]5[.-]5\b/i.test(modelName)) return meets(280) ? "claude" : null;

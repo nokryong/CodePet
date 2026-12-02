@@ -141,15 +141,19 @@ class SavedChatAccounts {
     if (!force && cached && cached.fingerprint === fingerprint && cached.commandPath === base?.commandPath && this.now() - cached.at < 60000) return cached.record;
     if (this.pending.has(key)) return this.pending.get(key);
     const pending = (async () => {
-      let models = [], reason = "";
+      let models = [], reason = "", defaultSupportsFastMode;
       try {
         if (!base?.commandPath || base.status !== "cli") throw new Error(`${this.label} CLI를 먼저 설치해 주세요.`);
         const account = this.prepare(key);
-        try { models = normalizeCatalog(await this.probe(base.commandPath, base.needsShell, 15000, { env: account.env })); }
+        try {
+          const result = await this.probe(base.commandPath, base.needsShell, 15000, { env: account.env });
+          models = normalizeCatalog(Array.isArray(result) ? result : result?.models);
+          defaultSupportsFastMode = result?.defaultSupportsFastMode;
+        }
         finally { await account.finish(); }
         if (!models.length) reason = CATALOG_ERROR;
       } catch (error) { reason = error.message || CATALOG_ERROR; }
-      const record = { ...base, providerId: this.providerId, reason, modelOptions: models, models: models.map((row) => row.id),
+      const record = { ...base, providerId: this.providerId, reason, defaultSupportsFastMode, modelOptions: models, models: models.map((row) => row.id),
         efforts: [], catalogStatus: models.length ? "ready" : "unavailable", catalogReason: reason };
       this.cache.set(key, { at: this.now(), fingerprint: hash(this.switcher.store.get(key)?.secret), commandPath: base?.commandPath, record });
       return record;

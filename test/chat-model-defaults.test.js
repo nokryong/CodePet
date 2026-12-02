@@ -73,7 +73,7 @@ test("saving validates selections against the CLI catalog and permits a reset wi
 
 test("fast mode defaults apply only to eligible models and the thread can override them", () => {
   const provider = { ...codex, modelOptions: [
-    { ...codex.modelOptions[0], serviceTiers: ["priority"] },
+    { ...codex.modelOptions[0], isDefault: true, serviceTiers: ["priority"] },
     codex.modelOptions[1],
   ] };
   const service = { defs: [provider], getRecord: () => provider };
@@ -85,4 +85,10 @@ test("fast mode defaults apply only to eligible models and the thread can overri
   const changed = roomAgentsFromCapabilities([provider], { codex: { model: "model-b" } }, "chat", {}, saved, true);
   assert.equal(changed[0].fastModeSupported, undefined);
   assert.throws(() => updateModelDefaults(saved, { codex: { ...selected, model: "model-b", effort: "default" } }, service), /고속 모드/);
+  const cliDefault = { model: "default", effort: "default", fastMode: true };
+  const savedDefault = updateModelDefaults(saved, { codex: cliDefault }, service);
+  assert.deepEqual(savedDefault.codex, cliDefault);
+  const [agent] = roomAgentsFromCapabilities([provider], {}, "chat", {}, savedDefault);
+  assert.equal(agent.model, "default");
+  assert.equal(agent.fastMode, true);
 });

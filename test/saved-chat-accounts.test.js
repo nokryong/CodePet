@@ -26,12 +26,18 @@ for (const providerId of ["claude", "grok"]) {
     const calls = [];
     const credentials = new Map();
     const credentialStore = (dir) => ({ read: () => credentials.get(dir), write: (value) => credentials.set(dir, value) });
-    const base = { id: providerId, name: providerId, status: "cli", commandPath: "one-cli" };
+    const base = { id: providerId, name: providerId, status: "cli", commandPath: "one-cli", defaultSupportsFastMode: true };
     const service = new SavedChatAccounts({ providerId, switcher: { home, store }, credentialStore,
-      probe: async (...args) => { calls.push(args[3].env); return [{ id: `model-${path.basename(args[3].env.CLAUDE_CONFIG_DIR || args[3].env.GROK_HOME)}` }]; } });
+      probe: async (_command, _shell, _timeout, { env }) => {
+        calls.push(env);
+        const profile = path.basename(env.CLAUDE_CONFIG_DIR || env.GROK_HOME);
+        const models = [{ id: `model-${profile}` }];
+        return providerId === "claude" ? { models, defaultSupportsFastMode: profile === profiles[0].key } : models;
+      } });
     const records = await Promise.all(profiles.map((profile) => service.discover(profile.key, base)));
     assert.ok(records.every((record) => record.catalogStatus === "ready"));
     assert.notEqual(records[0].models[0], records[1].models[0]);
+    if (providerId === "claude") assert.deepEqual(records.map((record) => record.defaultSupportsFastMode), [true, false]);
     const accounts = profiles.map((profile) => service.prepare(profile.key));
     assert.notEqual(accounts[0].dir, accounts[1].dir);
     assert.deepEqual(credentials.get(accounts[0].dir), secret("a"));
