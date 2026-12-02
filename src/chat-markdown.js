@@ -7,6 +7,9 @@
   const { parseLocalLinkTarget } = typeof module !== "undefined" && module.exports
     ? require("./chat-local-path")
     : global.chatLocalPath;
+  const { normalizeWebUrl } = typeof module !== "undefined" && module.exports
+    ? require("./chat-web-url")
+    : global.chatWebUrl;
   const FENCE_OPEN = /^(`{3,}|~{3,})([A-Za-z0-9_+-]*)\s*$/;
   const FENCE_CLOSE = /^(`{3,}|~{3,})\s*$/;
   const LIST_ITEM = /^(\s*)([-*]|\d+[.)])\s+(.*)$/;
@@ -16,10 +19,17 @@
   const MAX_TABLE_COLUMNS = 20;
   const INLINE_CODE = /(?<!`)(?<ticks>`+)(?!`)(?<code>[^\r\n]+?)(?<!`)\k<ticks>(?!`)/g;
   const IMAGE_REFERENCE = new RegExp(`${INLINE_CODE.source}|(?<!\\\\)!\\[(?<alt>[^\\]\\r\\n]*)\\]\\(`, "g");
+  const WEB_START = String.raw`https?:\/\/|www(?:\\)?\.|(?:localhost|127\.0\.0\.1|\[::1\]):\d`;
+  const WEB_SUFFIX = /[^\s<>"'`|]*/u.source;
+  const WEB_LINKS = [
+    String.raw`\[(?<webLabel>[^\]\r\n]+)\]\((?=[ \t]*<?(?:${WEB_START}))`,
+    `<(?<webAngle>(?:${WEB_START})${WEB_SUFFIX})>`,
+    String.raw`(?<![\p{L}\p{N}_.@:/\\-])(?<webBare>(?:${WEB_START})${WEB_SUFFIX})`,
+  ].join("|");
   const INLINE_FORMATS =
-    /\[(?<webLabel>[^\]\n]+)\]\((?<webTarget>https?:\/\/[^\s<>"'`()\]]+)\)|\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:|\/(?![/\\]))[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<webUrl>https?:\/\/[^\s<>"'`)\]]+)|(?<mention>@[\p{L}\p{N}_-]+)/u;
+    /\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:|\/(?![/\\]))[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<mention>@[\p{L}\p{N}_-]+)/u;
   const BARE_PATH = /(?<![^\s(["'“‘])(?<barePath>(?:[a-z]:[\\/]|\/(?![/\\]))[^\s<>"'`\[\]*]+)/u;
-  const INLINE_PATTERN = new RegExp(`${INLINE_CODE.source}|${INLINE_FORMATS.source}|${BARE_PATH.source}`, "giu");
+  const INLINE_PATTERN = new RegExp(`${INLINE_CODE.source}|${WEB_LINKS}|${INLINE_FORMATS.source}|${BARE_PATH.source}`, "giu");
 
   function openFence(line) {
     return FENCE_OPEN.exec(line);
@@ -45,7 +55,7 @@
     return -1;
   }
 
-  function localDestination(source, start) {
+  function linkDestination(source, start) {
     if (source.slice(start).match(/^[ \t]*</)) {
       const angle = /^[ \t]*<([^<>\r\n]+)>[ \t]*\)/.exec(source.slice(start));
       return angle ? { target: angle[1], end: start + angle[0].length } : null;
@@ -67,7 +77,7 @@
         let item;
         while ((item = matcher.exec(line)) && images.length < 20) {
           if (item.groups.alt === undefined) continue;
-          const destination = localDestination(line, matcher.lastIndex);
+          const destination = linkDestination(line, matcher.lastIndex);
           if (!destination) continue;
           images.push({ from: offset + item.index, to: offset + destination.end,
             target: destination.target.trim(), alt: item.groups.alt });
@@ -98,7 +108,22 @@
     return wholeLine ? target : "";
   }
 
-  function scanInline(text, visitLocalLink) {
+  function bareWebTarget(token) {
+    const closers = [];
+    let end = token.length;
+    for (let i = 0; i < token.length; i += 1) {
+      const char = token[i];
+      if (char === "(") closers.push(")");
+      else if (char === "[") closers.push("]");
+      else if ((char === ")" || char === "]") && closers.pop() !== char) {
+        end = i;
+        break;
+      }
+    }
+    return token.slice(0, end).replace(/[.,;!?。！，？]+$/, "");
+  }
+
+  function scanInline(text, visitLink) {
     const source = String(text || "");
     const tokens = [];
     let lastIndex = 0;
@@ -109,16 +134,34 @@
         tokens.push({ type: "text", text: source.slice(lastIndex, match.index) });
       }
       const {
-        code, webLabel, webTarget, localLabel, angleTarget, bareFile, barePath,
-        bold, strike, italicAsterisk, italicUnderscore, webUrl, mention,
+        code, webLabel, webAngle, webBare, localLabel, angleTarget, bareFile, barePath,
+        bold, strike, italicAsterisk, italicUnderscore, mention,
       } = match.groups;
       if (code) tokens.push({ type: "code", text: code });
-      else if (webTarget) tokens.push({ type: "link", href: webTarget, text: webLabel });
-      else if (localLabel || angleTarget || bareFile || barePath) {
+      else if (webLabel || webAngle || webBare) {
+        let target = webAngle;
+        if (webLabel) {
+          const destination = linkDestination(source, matcher.lastIndex);
+          if (destination) {
+            target = destination.target.trim();
+            matcher.lastIndex = destination.end;
+          }
+        } else if (webBare) {
+          target = bareWebTarget(webBare);
+          matcher.lastIndex = match.index + target.length;
+        }
+        const href = normalizeWebUrl(target);
+        if (href) {
+          visitLink?.(match.index, matcher.lastIndex);
+          tokens.push({ type: "link", href, text: webLabel || target.replace(/^(www)\\\./i, "$1.") });
+        } else {
+          tokens.push({ type: "text", text: source.slice(match.index, matcher.lastIndex) });
+        }
+      } else if (localLabel || angleTarget || bareFile || barePath) {
         // Keep simple closing HTML tags as literal markup.
         let target = angleTarget && !/^\/[a-z][\w:-]*$/i.test(angleTarget) ? angleTarget : "";
         if (localLabel) {
-          const destination = localDestination(source, matcher.lastIndex);
+          const destination = linkDestination(source, matcher.lastIndex);
           if (destination) {
             target = destination.target;
             matcher.lastIndex = destination.end;
@@ -134,7 +177,7 @@
         }
         const path = target && parseLocalLinkTarget(target);
         if (path) {
-          visitLocalLink?.(match.index, matcher.lastIndex);
+          visitLink?.(match.index, matcher.lastIndex);
           tokens.push({ type: "local-link", path, text: localLabel || target });
         } else {
           tokens.push({ type: "text", text: source.slice(match.index, matcher.lastIndex) });
@@ -142,7 +185,6 @@
       } else if (bold) tokens.push({ type: "bold", text: bold });
       else if (strike) tokens.push({ type: "strike", text: strike });
       else if (italicAsterisk || italicUnderscore) tokens.push({ type: "italic", text: italicAsterisk || italicUnderscore });
-      else if (webUrl) tokens.push({ type: "link", href: webUrl, text: webUrl });
       else if (mention) tokens.push({ type: "mention", text: mention });
       lastIndex = matcher.lastIndex;
     }
@@ -167,12 +209,12 @@
         return { type: "text", text: line };
       }
       return tokenizeInline(line).map((token) =>
-        token.type === "local-link" || token.type === "mention" ? token : { type: "text", text: token.text }
+        token.type === "link" || token.type === "local-link" || token.type === "mention" ? token : { type: "text", text: token.text }
       );
     });
   }
 
-  function maskLocalLinks(source) {
+  function maskLinks(source) {
     let start = 0;
     const parts = [];
     scanInline(source, (from, to) => {
@@ -314,7 +356,7 @@
     return blocks;
   }
 
-  const api = { tokenizeBlocks, tokenizeInline, tokenizePlain, maskInlineCode, maskLocalLinks, openFence, closesFence, markdownImages };
+  const api = { tokenizeBlocks, tokenizeInline, tokenizePlain, maskInlineCode, maskLinks, openFence, closesFence, markdownImages };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   } else {

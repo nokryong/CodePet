@@ -85,6 +85,53 @@ test("지원하지 않는 스킴은 링크로 인식하지 않는다", () => {
   assert.equal(tokens.map((token) => token.text).join(""), source);
 });
 
+test("웹 주소는 보낸 메시지와 답변에서 같은 링크를 만든다", () => {
+  const cases = [
+    ["www.google.com", "https://www.google.com/", "www.google.com"],
+    [String.raw`www\.google.com`, "https://www.google.com/", "www.google.com"],
+    ["[문서](www.example.com/docs_(v2)?q=one%20two#part)", "https://www.example.com/docs_(v2)?q=one%20two#part", "문서"],
+    ["<https://example.com/page>", "https://example.com/page", "https://example.com/page"],
+    ["[서버](<localhost:3000/demo>)", "http://localhost:3000/demo", "서버"],
+    ["127.0.0.1:5173/a", "http://127.0.0.1:5173/a", "127.0.0.1:5173/a"],
+    ["<[::1]:8080/docs>", "http://[::1]:8080/docs", "[::1]:8080/docs"],
+    ["https://[::1]:8080/?list=[one]#part", "https://[::1]:8080/?list=[one]#part", "https://[::1]:8080/?list=[one]#part"],
+    ["http://example.com/docs?lang=ko#intro", "http://example.com/docs?lang=ko#intro", "http://example.com/docs?lang=ko#intro"],
+  ];
+  for (const tokenize of [tokenizeInline, tokenizePlain]) {
+    for (const [source, href, text] of cases) {
+      assert.deepEqual(tokenize(source), [{ type: "link", href, text }], source);
+    }
+  }
+});
+
+test("문장 구두점은 웹 링크 바깥에 남기고 주소 속 괄호와 쿼리 및 앵커는 보존한다", () => {
+  const url = "https://example.com/wiki/page_(test)?q=encoded%20value#part";
+  assert.deepEqual(tokenizeInline(`(${url}).`), [
+    { type: "text", text: "(" }, { type: "link", href: url, text: url }, { type: "text", text: ")." },
+  ]);
+  assert.deepEqual(tokenizePlain("www.google.com。 다음"), [
+    { type: "link", href: "https://www.google.com/", text: "www.google.com" },
+    { type: "text", text: "。 다음" },
+  ]);
+});
+
+test("파일명과 단독 도메인, 코드, 지원하지 않는 주소는 웹 링크가 되지 않는다", () => {
+  for (const source of ["README.md photo.png google.com", "./assets/www.example.com", "name@www.example.com",
+    "`https://example.com/inline`", "javascript:https://example.com", "https://user@example.com/",
+    "www.readme", "localhost:99999", "www.example.com:invalid"]) {
+    assert.equal(tokenizeInline(source).some(({ type }) => type === "link"), false, source);
+  }
+  const fenced = "```\nwww.example.com\nhttps://example.com\n```";
+  assert.equal(tokenizePlain(fenced).some(({ type }) => type === "link"), false);
+  assert.deepEqual(tokenizeBlocks(fenced).map(({ type }) => type), ["fence"]);
+});
+
+test("링크 주소에 포함된 @이름은 에이전트 호출로 취급하지 않는다", () => {
+  assert.deepEqual(parseMentions("www.example.com/search?q=@agy https://example.com/?q=@agy @codex", [
+    { id: "codex", aliases: ["codex"] }, { id: "agy", aliases: ["agy"] },
+  ]), ["codex"]);
+});
+
 test("로컬 링크 제목과 한글, 공백, 괄호, 혼용한 Windows 구분자를 보존한다", () => {
   const sources = [
     "[그림](file:///c:/작업%20폴더/image(20261126-123633).png#L10-L20)",
