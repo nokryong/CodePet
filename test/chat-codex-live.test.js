@@ -87,6 +87,24 @@ test("manual decisions answer each native command without restarting the turn", 
   assert.equal((await run.promise).approvalRequired, undefined);
 });
 
+test("resuming a workspace conversation uses current Codex settings over saved approvals", async () => {
+  const fake = startServer((message, send) => {
+    if (message.method === "config/read") send({ id: message.id,
+      result: { config: { approval_policy: "on-request", approvals_reviewer: "auto_review" } } });
+  });
+  const run = runCodexLive({ commandPath: "codex",
+    argv: ["exec", "--sandbox", "workspace-write", "--cd", "/project", "resume", "saved-thread", "-"],
+    spawnProcess: () => fake.child });
+  await ready(run);
+  assert.deepEqual(fake.requests.find(message => message.method === "config/read").params, { cwd: "/project", includeLayers: false });
+  assert.deepEqual(fake.requests.find(message => message.method === "thread/resume").params, {
+    cwd: "/project", sandbox: "workspace-write", threadId: "saved-thread", excludeTurns: true,
+    approvalPolicy: "on-request", approvalsReviewer: "auto_review",
+  });
+  run.cancel();
+  await run.promise;
+});
+
 test("foreign, unsupported and cancelled approval requests never acquire permission", async () => {
   const fake = startServer();
   let unresolved;
