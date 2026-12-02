@@ -2482,8 +2482,13 @@ function renderInlineTokens(container, tokens) {
       anchor.href = token.href;
       anchor.textContent = token.text;
       anchor.rel = "noreferrer noopener";
-      anchor.addEventListener("click", (event) => event.preventDefault());
-      anchor.title = "외부 링크는 채팅창에서 열리지 않습니다";
+      anchor.title = token.href;
+      const open = (event) => {
+        event.preventDefault();
+        void call(window.chatApi.openWebLink(token.href));
+      };
+      anchor.addEventListener("click", open);
+      anchor.addEventListener("auxclick", (event) => { if (event.button === 1) open(event); });
       container.append(anchor);
     } else if (token.type === "mention") {
       const span = document.createElement("span");

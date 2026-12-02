@@ -110,8 +110,10 @@ test("only safe files and folders open; blocked and missing links expose safe me
   assert.equal(handled.filter(([action]) => action === "open").length, 3);
 });
 
-test("opening IPC accepts only the main frame of the actual CodePet chat window", async () => {
+test("link IPC accepts only the real chat main frame and sends allowed web URLs to the browser", async (t) => {
   const handlers = new Map();
+  const opened = [];
+  const storeRoot = await fs.mkdtemp(path.join(os.tmpdir(), "codepet-chat-link-ipc-"));
   class BrowserWindow {
     constructor() { this.webContents = { mainFrame: {}, send() {} }; }
     on() {}
@@ -121,8 +123,13 @@ test("opening IPC accepts only the main frame of the actual CodePet chat window"
     loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; }
   }
   const feature = createChatFeature({
+    storeRoot,
     electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} },
-      BrowserWindow, dialog: {}, shell: {} },
+      BrowserWindow, dialog: {}, shell: { openExternal: async (url) => opened.push(url) } },
+  });
+  t.after(async () => {
+    await feature.shutdown();
+    await fs.rm(storeRoot, { recursive: true, force: true });
   });
   feature.registerIpcHandlers();
   const { webContents } = feature.openWindow();
@@ -132,7 +139,18 @@ test("opening IPC accepts only the main frame of the actual CodePet chat window"
   assert.match((await invoke({ sender: webContents, senderFrame: { ...webContents.mainFrame } }, args)).error, /채팅창에서만/);
   const valid = { sender: webContents, senderFrame: webContents.mainFrame };
   assert.match((await invoke(valid, args)).error, /찾을 수 없습니다/);
+  const openWeb = handlers.get("chat:web-link:open");
+  for (const url of ["https://example.com/report?q=one%20two#intro", "localhost:8080/docs"]) {
+    assert.deepEqual(await openWeb(valid, { url }), { ok: true });
+  }
+  for (const url of ["file:///C:/test.png", "javascript:alert(1)", "ms-settings:display", "//example.com/",
+    "https:example.com", "https:///example.com", "https://user@example.com/", "https://exa\nmple.com/", "https://", null]) {
+    assert.match((await openWeb(valid, { url })).error, /외부 주소/);
+  }
+  assert.match((await openWeb({ sender: {}, senderFrame: webContents.mainFrame }, { url: "https://example.com" })).error, /채팅창에서만/);
+  assert.match((await openWeb({ sender: webContents, senderFrame: { ...webContents.mainFrame } }, { url: "https://example.com" })).error, /채팅창에서만/);
   webContents.mainFrame.url = "file:///different.html";
   assert.match((await invoke(valid, args)).error, /채팅창에서만/);
-  await feature.shutdown();
+  assert.match((await openWeb(valid, { url: "https://example.com" })).error, /채팅창에서만/);
+  assert.deepEqual(opened, ["https://example.com/report?q=one%20two#intro", "http://localhost:8080/docs"]);
 });
