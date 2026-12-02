@@ -41,13 +41,57 @@ test("a mentioned agent below the threshold hands off to the agent with the most
 test("a quota failure is retried once by another agent, never in a loop", async () => {
   const { instance, calls } = room({
     quota: { claude: 50, codex: 30, agy: null },
-    replies: { claude: [{ ok: false, error: "You've hit your usage limit." }], codex: [{ ok: false, error: "rate limit exceeded" }] },
+    replies: { claude: [{ ok: false, error: "You've hit your 5-hour limit · resets 2:40pm (Asia/Seoul)" }], codex: [{ ok: false, error: "rate limit exceeded" }] },
   });
   instance.sendUserMessage("@claude 테스트 돌려줘");
   await settle(instance);
   assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex"]);
   assert.match(calls[1].prompt, /초과되어/);
 });
+
+test("HTTP status 429 triggers hand-off even without an error message", async () => {
+  const { instance, calls } = room({ quota: { claude: 20, codex: 95 }, replies: { claude: [{ ok: false, statusCode: 429 }] } });
+  instance.sendUserMessage("@claude 검토해 줘");
+  await settle(instance);
+  assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex"]);
+});
+
+for (const terminationFailed of [false, true]) {
+  test(`running agent hand-off waits for exit confirmation (${!terminationFailed})`, async () => {
+    const roster = [...agents(), { id: "claude-2", providerId: "claude", aliases: ["claude-2"], available: true, enabled: true }];
+    let remaining = 30;
+    let cancelCount = 0;
+    let stopped;
+    const calls = [];
+    const room = new ChatRoom({
+      agents: roster,
+      delegation: () => ({ enabled: true, threshold: 10 }),
+      quotaIdentity: (agent) => agent.id === "claude-2" ? "same-claude-account" : agent.id === "claude" ? "same-claude-account" : agent.id,
+      quotaRemaining: (agent) => ({ claude: remaining, codex: 75, agy: 65, "claude-2": 99 })[agent.id],
+      runAgent: ({ agent, emitEvent, prompt }) => {
+        calls.push([agent.id, prompt]);
+        if (agent.id === "claude") {
+          emitEvent({ kind: "status", label: "작업 폴더 확인" });
+          emitEvent({ kind: "delta", text: "첫 파일에서 원인을 찾았어요." });
+          return { promise: new Promise((resolve) => { stopped = resolve; }), cancel() { cancelCount++; } };
+        }
+        return { promise: Promise.resolve({ ok: true, text: "검토 완료" }), cancel() {} };
+      },
+    });
+    room.sendUserMessage("@claude 검토해 줘");
+    await new Promise((resolve) => setImmediate(resolve));
+    remaining = 5;
+    room.quotaChanged();
+    room.quotaChanged();
+    assert.equal(cancelCount, 1);
+    assert.deepEqual(calls.map(([id]) => id), ["claude"]);
+    stopped({ ok: false, cancelled: true, terminationFailed });
+    await settle(room);
+    assert.deepEqual(calls.map(([id]) => id), terminationFailed ? ["claude"] : ["claude", "codex"]);
+    assert.match(room.messages.find(({ status }) => status === "partial").text, /첫 파일/);
+    assert.match(terminationFailed ? room.messages.at(-1).text : calls[1][1], terminationFailed ? /종료를 확인하지 못해/ : /작업 폴더 확인/);
+  });
+}
 
 test("no hand-off when disabled, when quota is unknown, or when no one has room", async () => {
   for (const options of [

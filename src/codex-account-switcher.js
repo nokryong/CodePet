@@ -748,11 +748,20 @@ class CodexAccountSwitcher {
 
   // 더블클릭 사용량 조회는 live ~/.codex/auth.json 기준으로 매번 직접 조회합니다.
   async fetchCurrentUsage() {
+    return this.fetchUsage(this.readCurrentAuthSummary());
+  }
+
+  async fetchProfileUsage(profileKey) {
+    const profile = this.getProfile(profileKey);
+    if (!profile?.hasAuth) throw new Error("저장된 Codex 계정을 찾지 못했습니다.");
+    return this.fetchUsage(this.readAuthSummaryFromFile(path.join(profile.homePath, AUTH_FILE)));
+  }
+
+  async fetchUsage(current) {
     if (typeof fetch !== "function") {
       throw new Error("이 Electron 런타임에서 fetch를 사용할 수 없습니다.");
     }
 
-    const current = this.readCurrentAuthSummary();
     if (!current.hasAuth || !current.accessToken) {
       throw new Error("현재 Codex 로그인 정보가 없습니다.");
     }

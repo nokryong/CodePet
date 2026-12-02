@@ -893,6 +893,70 @@ summary:focus-visible {
   color: var(--faint);
 }
 
+.diff-line-number {
+  display: inline-block;
+  min-width: 4ch;
+  padding-right: 0.6ch;
+  color: var(--muted);
+  user-select: none;
+  text-align: right;
+}
+
+.diff-comment-trigger {
+  margin: 0 0.6ch;
+  padding: 0 0.45ch;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.25;
+}
+
+.diff-comment-trigger:hover {
+  background: var(--fill-strong);
+}
+
+.diff-comment-form,
+.diff-comment {
+  position: sticky;
+  left: 0;
+  padding: 6px 10px;
+  border-block: 1px solid var(--line);
+  background: var(--page);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.diff-comment-input {
+  display: block;
+  width: 100%;
+  margin-bottom: 4px;
+  resize: vertical;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.diff-comment-actions,
+.diff-comment-form {
+  gap: 4px;
+}
+
+.diff-comment-form .diff-action + .diff-action {
+  margin-left: 4px;
+}
+
+.diff-comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.diff-comment-text {
+  margin: 3px 0;
+  white-space: pre-wrap;
+}
+
 .changes-empty {
   margin: auto 0;
   padding: 20px 12px;

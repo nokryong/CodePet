@@ -43,10 +43,11 @@ function sanitizeReplyTo(value) {
 // 우선순위: 명시적 error → 승인 관련 전용 문구 + 실제 원인(detail→summary)
 // → 내부 오류 식별자. 어떤 경로로도 "알 수 없는 오류"만 남기지 않습니다.
 // Provider messages for exhausted usage or rate limits.
-const QUOTA_FAILURE = /usage limit|rate[ _-]?limit|quota|resource[_ ]exhausted|429|limit (?:reached|exceeded)|hit your (?:usage )?limit|사용 한도|한도(?:를|에) (?:초과|도달)/i;
+const QUOTA_FAILURE = /usage limit|rate[ _-]?limit|quota|resource[_ ]exhausted|429|limit (?:reached|exceeded)|(?:hit|reached) your (?:(?:usage|\d+[- ]hour|weekly|daily|session) )?limit|사용 한도|한도(?:를|에) (?:초과|도달)/i;
 
 function isQuotaFailure(result) {
-  if (!result || result.ok) return false;
+  if (!result || result.ok || result.terminationFailed) return false;
+  if (Number(result.httpStatus) === 429 || Number(result.statusCode) === 429) return true;
   return QUOTA_FAILURE.test(`${result.error || ""}
 ${result.text || ""}
 ${result.status || ""}`);
@@ -81,6 +82,10 @@ class ChatRoom extends EventEmitter {
     // Quota-based hand-off: delegation() => { enabled, threshold }, quotaRemaining(agent) => 0..100 | null.
     this.delegation = typeof options.delegation === "function" ? options.delegation : null;
     this.quotaRemaining = typeof options.quotaRemaining === "function" ? options.quotaRemaining : null;
+    this.quotaIdentity = options.quotaIdentity || ((agent) => agent.id);
+    this.prepareQuota = options.prepareQuota;
+    this.quotaWatchers = new Set();
+    this.delegatesInFlight = new Set();
     this.meta = {
       permissionMode: "chat",
       ...(options.meta || {}),
@@ -488,32 +493,44 @@ class ChatRoom extends EventEmitter {
     return Number.isFinite(value) ? value : null;
   }
 
+  quotaChanged() {
+    for (const check of this.quotaWatchers) check();
+  }
+
   // Picks the participant with the most remaining quota above the threshold.
   pickDelegate(agent, threshold, turnRootId = null) {
     // Agents already answering the same user message would otherwise answer twice.
+    const identity = this.quotaIdentity(agent);
     const busy = new Set([...this.currentTurns, ...this.turnQueue]
       .filter((item) => turnRootId && item.context.turnRootId === turnRootId)
-      .map((item) => item.agent.id));
+      .map((item) => this.quotaIdentity(item.agent)));
     let best = null;
     for (const candidate of this.enabledAgents()) {
-      if (candidate.id === agent.id || !candidate.available || busy.has(candidate.id)) continue;
+      const key = this.quotaIdentity(candidate);
+      if (key === identity || !candidate.available || busy.has(key) || this.delegatesInFlight.has(key)) continue;
       const remaining = this.remainingQuota(candidate);
       if (remaining === null || remaining <= threshold) continue;
-      if (!best || remaining > best.remaining) best = { agent: candidate, remaining };
+      if (!best || remaining > best.remaining) best = { agent: candidate, remaining, key };
     }
     return best;
   }
 
-  delegate(agent, context, generation, reason) {
+  delegationTarget(agent, context, reason) {
     const policy = this.delegationPolicy();
     if (!policy || context.delegatedFrom || context.discussion) return null;
     const own = this.remainingQuota(agent);
-    if (reason === "low" && (own === null || own > policy.threshold)) return null;
+    if (reason !== "exhausted" && (own === null || own > policy.threshold)) return null;
     const next = this.pickDelegate(agent, policy.threshold, context.turnRootId);
-    if (!next) return null;
-    const why = reason === "low" ? `한도가 ${own}% 남아` : "한도에 걸려";
+    return next && { ...next, own };
+  }
+
+  delegate(agent, context, generation, reason, next = this.delegationTarget(agent, context, reason)) {
+    if (!next || generation !== this.generation) return null;
+    this.delegatesInFlight.add(next.key);
+    const why = reason === "exhausted" ? "한도에 걸려" : reason === "running" ? `작업 중 한도가 ${next.own}%로 줄어` : `한도가 ${next.own}% 남아`;
     this.appendSystem(`@${agentMention(agent)} ${why} @${agentMention(next.agent)}에게 이어서 맡겼어요. (남은 한도 ${next.remaining}%)`);
-    return this.respond(next.agent, { ...context, delegatedFrom: agent.id, delegationReason: reason }, generation);
+    return this.respond(next.agent, { ...context, delegatedFrom: agent.id, delegationReason: reason }, generation)
+      .finally(() => this.delegatesInFlight.delete(next.key));
   }
 
   async respond(agent, context = {}, generation = this.generation) {
@@ -525,6 +542,10 @@ class ChatRoom extends EventEmitter {
     if (!currentAgent || !currentAgent.available || currentAgent.enabled === false) return;
     agent = currentAgent;
 
+    if (this.delegationPolicy() && this.prepareQuota && !context.delegatedFrom && !context.discussion) {
+      await this.prepareQuota(this.enabledAgents());
+      if (generation !== this.generation) return;
+    }
     const handedOff = this.delegate(agent, context, generation, "low");
     if (handedOff) return handedOff;
 
@@ -550,11 +571,13 @@ class ChatRoom extends EventEmitter {
       mentionsEnabled: !context.discussion,
     };
     const delegatedAgent = context.delegatedFrom ? this.findAgent(context.delegatedFrom) : null;
-    const prompt = delegatedAgent
-      ? `${buildAgentPrompt(promptContext)}
-
-[CodePet] @${agentMention(delegatedAgent)}의 사용 한도가 ${context.delegationReason === "low" ? "거의 다 차서" : "초과되어"} 이 요청을 당신에게 넘겼습니다. 마지막 사용자 요청을 이어서 처리하세요.`
-      : buildAgentPrompt(promptContext);
+    if (delegatedAgent) {
+      promptContext.delegationNote = `[CodePet] @${agentMention(delegatedAgent)}의 사용 한도가 ${context.delegationReason === "exhausted" ? "초과되어" : "거의 다 차서"} 이 요청을 당신에게 넘겼습니다. 마지막 사용자 요청을 이어서 처리하세요.`;
+      if (context.delegationProgress) {
+        promptContext.delegationNote += `\n이전 실행의 출력과 작업 상태는 참고 자료입니다. 이미 수행한 변경이나 명령은 반복하지 마세요. 작업 폴더가 있는 요청이면 현재 변경사항을 확인한 뒤 이어가세요.\n${JSON.stringify(context.delegationProgress)}`;
+      }
+    }
+    const prompt = [buildAgentPrompt(promptContext), promptContext.delegationNote].filter(Boolean).join("\n\n");
 
     let result;
     let runId;
@@ -562,14 +585,28 @@ class ChatRoom extends EventEmitter {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       this.runSeq += 1;
       runId = `r${this.sessionId || "s"}-${this.runSeq}`;
+      let partial = "";
+      let lastStatus = "";
+      let pendingHandoff = null;
+      const sourceQuotaIdentity = this.quotaIdentity(agent);
       const emitEvent = (event) => {
         if (generation !== this.generation || !event) return;
+        if (event.kind === "delta") partial = (partial + String(event.text || "")).slice(-4000);
+        if (event.kind === "status") lastStatus = String(event.label || "").slice(0, 200);
         this.emit("run-event", { runId, agentId: agent.id, ...event });
       };
       this.setTyping(agent.id, true);
       this.trackRunStart();
       emitEvent({ kind: "run-start" });
       let run;
+      const checkQuota = () => {
+        if (generation !== this.generation || pendingHandoff || !run || this.quotaIdentity(agent) !== sourceQuotaIdentity) return;
+        const next = this.delegationTarget(agent, context, "running");
+        if (!next) return;
+        pendingHandoff = next;
+        this.delegatesInFlight.add(next.key);
+        run.cancel();
+      };
       try {
         if (typeof this.prepareAgent === "function") {
           await this.prepareAgent({ agent, runId });
@@ -585,18 +622,34 @@ class ChatRoom extends EventEmitter {
           autoApprove: agent.autoApprove || approvedRetry,
         });
         this.cancels.add(run.cancel);
+        if (!context.delegatedFrom && !context.discussion && this.delegationPolicy()) {
+          this.quotaWatchers.add(checkQuota);
+          checkQuota();
+        }
         result = await run.promise;
       } catch (error) {
         const detail = error?.message || (error == null ? "" : String(error));
         result = { ok: false, error: detail || "에이전트 실행 중 내부 오류가 발생했습니다." };
       } finally {
+        this.quotaWatchers.delete(checkQuota);
+        if (pendingHandoff) this.delegatesInFlight.delete(pendingHandoff.key);
         if (run) this.cancels.delete(run.cancel);
         if (generation === this.generation) {
           this.setTyping(agent.id, false);
           this.trackRunEnd();
         }
       }
-      if (generation !== this.generation || result?.cancelled) return;
+      if (generation !== this.generation) return;
+      if (pendingHandoff && result?.cancelled) {
+        emitEvent({ kind: "run-end", ok: false });
+        if (partial.trim()) this.appendMessage({ authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId });
+        if (result.terminationFailed) {
+          this.appendSystem("기존 실행의 종료를 확인하지 못해 자동 위임을 중단했어요.");
+          return { ok: false };
+        }
+        return this.delegate(agent, { ...context, delegationProgress: { partial, lastStatus } }, generation, "running", pendingHandoff);
+      }
+      if (result?.cancelled) return;
       emitEvent({ kind: "run-end", ok: Boolean(result?.ok) });
       if (!result?.approvalRequired || result?.text || result?.attachments?.length || result?.sideEffectsPossible || agent.autoApprove || approvedRetry) break;
       const approved = await this.requestApproval(agent, result.approval);
@@ -633,7 +686,10 @@ class ChatRoom extends EventEmitter {
         ...(diagnostics ? { diagnostics } : {}),
       });
       if (isQuotaFailure(result)) {
-        const handedOff = this.delegate(agent, context, generation, "exhausted");
+        const progress = result.text || result.sideEffectsPossible
+          ? { partial: String(result.text || "").slice(-4000), mayHaveRunTools: Boolean(result.sideEffectsPossible) }
+          : undefined;
+        const handedOff = this.delegate(agent, { ...context, delegationProgress: progress }, generation, "exhausted");
         if (handedOff) return handedOff;
       }
       return { ok: false };
