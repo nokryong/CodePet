@@ -42,6 +42,16 @@ function sanitizeReplyTo(value) {
 // 실패 결과를 항상 설명 가능한 문장으로 정규화합니다.
 // 우선순위: 명시적 error → 승인 관련 전용 문구 + 실제 원인(detail→summary)
 // → 내부 오류 식별자. 어떤 경로로도 "알 수 없는 오류"만 남기지 않습니다.
+// Provider messages for exhausted usage or rate limits.
+const QUOTA_FAILURE = /usage limit|rate[ _-]?limit|quota|resource[_ ]exhausted|429|limit (?:reached|exceeded)|hit your (?:usage )?limit|사용 한도|한도(?:를|에) (?:초과|도달)/i;
+
+function isQuotaFailure(result) {
+  if (!result || result.ok) return false;
+  return QUOTA_FAILURE.test(`${result.error || ""}
+${result.text || ""}
+${result.status || ""}`);
+}
+
 function describeRunFailure(result, { autoApprove = false, approvedRetry = false } = {}) {
   const explicit = String(result?.error || "").trim();
   if (explicit) return explicit;
@@ -68,6 +78,9 @@ class ChatRoom extends EventEmitter {
     // runAgent({agent, prompt, runId, attachments, emitEvent}) => { promise, cancel }
     this.runAgent = options.runAgent;
     this.prepareAgent = options.prepareAgent;
+    // Quota-based hand-off: delegation() => { enabled, threshold }, quotaRemaining(agent) => 0..100 | null.
+    this.delegation = typeof options.delegation === "function" ? options.delegation : null;
+    this.quotaRemaining = typeof options.quotaRemaining === "function" ? options.quotaRemaining : null;
     this.meta = {
       permissionMode: "chat",
       ...(options.meta || {}),
@@ -462,6 +475,47 @@ class ChatRoom extends EventEmitter {
     );
   }
 
+  delegationPolicy() {
+    if (!this.delegation || !this.quotaRemaining) return null;
+    const policy = this.delegation() || {};
+    if (policy.enabled !== true) return null;
+    const threshold = Number(policy.threshold);
+    return { threshold: Number.isFinite(threshold) ? Math.max(1, Math.min(50, threshold)) : 10 };
+  }
+
+  remainingQuota(agent) {
+    const value = this.quotaRemaining?.(agent);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  // Picks the participant with the most remaining quota above the threshold.
+  pickDelegate(agent, threshold, turnRootId = null) {
+    // Agents already answering the same user message would otherwise answer twice.
+    const busy = new Set([...this.currentTurns, ...this.turnQueue]
+      .filter((item) => turnRootId && item.context.turnRootId === turnRootId)
+      .map((item) => item.agent.id));
+    let best = null;
+    for (const candidate of this.enabledAgents()) {
+      if (candidate.id === agent.id || !candidate.available || busy.has(candidate.id)) continue;
+      const remaining = this.remainingQuota(candidate);
+      if (remaining === null || remaining <= threshold) continue;
+      if (!best || remaining > best.remaining) best = { agent: candidate, remaining };
+    }
+    return best;
+  }
+
+  delegate(agent, context, generation, reason) {
+    const policy = this.delegationPolicy();
+    if (!policy || context.delegatedFrom || context.discussion) return null;
+    const own = this.remainingQuota(agent);
+    if (reason === "low" && (own === null || own > policy.threshold)) return null;
+    const next = this.pickDelegate(agent, policy.threshold, context.turnRootId);
+    if (!next) return null;
+    const why = reason === "low" ? `한도가 ${own}% 남아` : "한도에 걸려";
+    this.appendSystem(`@${agentMention(agent)} ${why} @${agentMention(next.agent)}에게 이어서 맡겼어요. (남은 한도 ${next.remaining}%)`);
+    return this.respond(next.agent, { ...context, delegatedFrom: agent.id, delegationReason: reason }, generation);
+  }
+
   async respond(agent, context = {}, generation = this.generation) {
     if (generation !== this.generation) return;
     if (typeof this.runAgent !== "function") return;
@@ -470,6 +524,9 @@ class ChatRoom extends EventEmitter {
     const currentAgent = this.findAgent(agent.id);
     if (!currentAgent || !currentAgent.available || currentAgent.enabled === false) return;
     agent = currentAgent;
+
+    const handedOff = this.delegate(agent, context, generation, "low");
+    if (handedOff) return handedOff;
 
     const mentionDepth = context.mentionDepth || 0;
     let broadcast = context.broadcast || null;
@@ -492,7 +549,12 @@ class ChatRoom extends EventEmitter {
       activeAgentIds: this.currentTurns.map((item) => item.agent.id),
       mentionsEnabled: !context.discussion,
     };
-    const prompt = buildAgentPrompt(promptContext);
+    const delegatedAgent = context.delegatedFrom ? this.findAgent(context.delegatedFrom) : null;
+    const prompt = delegatedAgent
+      ? `${buildAgentPrompt(promptContext)}
+
+[CodePet] @${agentMention(delegatedAgent)}의 사용 한도가 ${context.delegationReason === "low" ? "거의 다 차서" : "초과되어"} 이 요청을 당신에게 넘겼습니다. 마지막 사용자 요청을 이어서 처리하세요.`
+      : buildAgentPrompt(promptContext);
 
     let result;
     let runId;
@@ -568,6 +630,10 @@ class ChatRoom extends EventEmitter {
         runId,
         ...(diagnostics ? { diagnostics } : {}),
       });
+      if (isQuotaFailure(result)) {
+        const handedOff = this.delegate(agent, context, generation, "exhausted");
+        if (handedOff) return handedOff;
+      }
       return { ok: false };
     }
 

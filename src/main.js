@@ -463,6 +463,7 @@ const chatFeature = createChatFeature({
   getChatAppearance: getChatAppearancePayload,
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
   getModelDefaults: () => readSettings().chatModelDefaults,
+  getAutoDelegate: () => normalizeAutoDelegate(readSettings().chatAutoDelegate),
   getCodexAccountSwitcher: () => codexAccountSwitcher,
   getAccountSwitcher: (provider) => ({ claude: claudeAccountSwitcher, agy: antigravityAccountSwitcher, grok: grokAccountSwitcher })[provider],
   openSettings: openSettingsWindow,
@@ -3509,6 +3510,9 @@ function registerIpcHandlers() {
         return { ok: false, error: error.message };
       }
     }
+    if (next.chatAutoDelegate && typeof next.chatAutoDelegate === "object" && !Array.isArray(next.chatAutoDelegate)) {
+      patch.chatAutoDelegate = normalizeAutoDelegate(next.chatAutoDelegate);
+    }
     if (next.chatModelDefaults && typeof next.chatModelDefaults === "object" && !Array.isArray(next.chatModelDefaults)) {
       try {
         patch.chatModelDefaults = chatFeature.validateModelDefaults(readSettings().chatModelDefaults, next.chatModelDefaults);
@@ -3880,6 +3884,16 @@ async function loadGrokProvider() {
   };
 }
 
+// Quota-based hand-off between chat agents. On by default at 10% remaining.
+function normalizeAutoDelegate(value) {
+  const input = value && typeof value === "object" ? value : {};
+  const threshold = Math.round(Number(input.threshold));
+  return {
+    enabled: input.enabled !== false,
+    threshold: Number.isFinite(threshold) ? Math.max(1, Math.min(50, threshold)) : 10,
+  };
+}
+
 async function getSettingsData({ forceUsage = false } = {}) {
   const settings = readSettings();
   const pets = listAvailablePets();
@@ -3898,6 +3912,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     chatPetKeys: settings.chatPetKeys || {},
     chatAgentDefaults: settings.chatAgentDefaults || {},
     chatModelDefaults: settings.chatModelDefaults || {},
+    chatAutoDelegate: normalizeAutoDelegate(settings.chatAutoDelegate),
     chatPetProviders: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: isAutoLaunchEnabled(),
