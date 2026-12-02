@@ -1,5 +1,15 @@
 # Release notes / 릴리즈 노트
 
+## 1.3.11 — 2026-12-02
+
+### 한국어
+
+- Codex 데스크톱 앱에서 CodePet을 실행하면 자동 승인을 끈 방에서 Codex가 `app runtime provisioning service is unavailable` 오류로 시작하지 못하던 문제를 고쳤습니다.
+
+### English
+
+- Fixed Codex failing to start with `app runtime provisioning service is unavailable` in rooms without auto-approve when CodePet was launched from the Codex desktop app.
+
 ## 1.3.10 — 2026-12-02
 
 ### 한국어
