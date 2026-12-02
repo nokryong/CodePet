@@ -45,7 +45,7 @@ async function main() {
   await until(() => js("!!document.querySelector('.session-select')"));
   await js("localStorage.setItem(DOCTOR_SEEN_KEY, 'true'); doctorBackdrop.hidden = true");
   for (const area of ["sidebar", "header"]) {
-    const open = area === "sidebar" ? "document.querySelector('.session-action').click()"
+    const open = area === "sidebar" ? "document.querySelector('.session-action[title=\"이름 바꾸기\"]').click()"
       : "sessionTitleEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))";
     const title = `새 대화 ${area}`;
     await js(`${open}; document.querySelector('.session-rename-input').value = ${JSON.stringify(title)}; document.querySelector('.session-rename-input').setSelectionRange(${title.length},${title.length})`);

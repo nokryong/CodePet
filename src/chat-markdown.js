@@ -182,10 +182,15 @@
         } else {
           tokens.push({ type: "text", text: source.slice(match.index, matcher.lastIndex) });
         }
-      } else if (bold) tokens.push({ type: "bold", text: bold });
-      else if (strike) tokens.push({ type: "strike", text: strike });
-      else if (italicAsterisk || italicUnderscore) tokens.push({ type: "italic", text: italicAsterisk || italicUnderscore });
-      else if (mention) tokens.push({ type: "mention", text: mention });
+      } else if (bold || strike || italicAsterisk || italicUnderscore) {
+        const type = bold ? "bold" : strike ? "strike" : "italic";
+        const content = bold || strike || italicAsterisk || italicUnderscore;
+        if (visitLink) {
+          const start = match.index + (type === "italic" ? 1 : 2);
+          scanInline(content, (from, to) => visitLink(start + from, start + to));
+        }
+        tokens.push({ type, text: content });
+      } else if (mention) tokens.push({ type: "mention", text: mention });
       lastIndex = matcher.lastIndex;
     }
     if (lastIndex < source.length) {

@@ -127,9 +127,20 @@ test("파일명과 단독 도메인, 코드, 지원하지 않는 주소는 웹 �
 });
 
 test("링크 주소에 포함된 @이름은 에이전트 호출로 취급하지 않는다", () => {
-  assert.deepEqual(parseMentions("www.example.com/search?q=@agy https://example.com/?q=@agy @codex", [
+  const agents = [
     { id: "codex", aliases: ["codex"] }, { id: "agy", aliases: ["agy"] },
-  ]), ["codex"]);
+  ];
+  for (const url of [
+    "www.example.com/search?q=@agy https://example.com/?q=@agy",
+    "**https://example.com/?q=@agy**",
+    "_www.example.com/search?q=@agy_",
+    "~~https://example.com/?q=@agy~~",
+    "**_[문서](https://example.com/?q=@agy)_**",
+  ]) {
+    assert.deepEqual(parseMentions(`${url} @codex`, agents), ["codex"], url);
+  }
+  assert.deepEqual(parseMentions("**https://example.com/?q=@agy @codex**", agents), ["codex"]);
+  assert.deepEqual(parseMentions("**@agy**", agents), ["agy"]);
 });
 
 test("로컬 링크 제목과 한글, 공백, 괄호, 혼용한 Windows 구분자를 보존한다", () => {
