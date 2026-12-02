@@ -45,6 +45,7 @@ const INVOKE = Object.freeze({
   ATTACH_ADD_PASTED: "chat:attachments:add-pasted",
   ATTACH_REMOVE: "chat:attachments:remove",
   ATTACH_PREVIEW: "chat:attachments:preview",
+  ATTACH_IMAGE_MENU: "chat:attachments:image-menu",
 });
 
 function subscribe(channel, handler) {
@@ -138,6 +139,8 @@ contextBridge.exposeInMainWorld("chatApi", {
     ipcRenderer.invoke(INVOKE.ATTACH_PREVIEW, { sessionId, attachmentId }),
   attachmentImage: (sessionId, attachmentId) =>
     ipcRenderer.invoke(INVOKE.ATTACH_PREVIEW, { sessionId, attachmentId, raw: true }),
+  attachmentImageMenu: (sessionId, attachmentId, x, y) =>
+    ipcRenderer.invoke(INVOKE.ATTACH_IMAGE_MENU, { sessionId, attachmentId, x, y }),
 
   // 드래그된 File 객체 → 절대 경로 (main에서 다시 검증됩니다)
   pathForFile: (file) => {
