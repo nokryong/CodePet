@@ -73,6 +73,22 @@ function sanitizeTitle(title) {
   return text.slice(0, 80);
 }
 
+function forkTitleFrom(title) {
+  const suffix = " (분기)";
+  const base = sanitizeTitle(title) || DEFAULT_SESSION_TITLE;
+  const maxBase = 80 - suffix.length;
+  const trimmed = base.length > maxBase ? base.slice(0, maxBase).trimEnd() : base;
+  return `${trimmed || DEFAULT_SESSION_TITLE}${suffix}`;
+}
+
+function safeAttachmentFileName(fileName) {
+  const name = typeof fileName === "string" ? fileName : "";
+  if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\") || name.includes("\0")) {
+    return null;
+  }
+  return name;
+}
+
 function workspaceKey(workspace) {
   const normalized = path.resolve(workspace);
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
@@ -423,6 +439,87 @@ class ChatStore {
     this.index.sessions.push(this.indexEntryFrom(meta));
     this.persistIndex();
     return meta;
+  }
+
+  forkSession(sourceId, options = {}) {
+    if (this.readOnly) throw new Error("저장소가 읽기 전용 상태입니다.");
+    const sourceMeta = this.readMeta(sourceId);
+    if (!sourceMeta) throw new Error("분기할 세션을 찾을 수 없습니다.");
+
+    const untilMessageId = typeof options?.untilMessageId === "string" && options.untilMessageId.trim()
+      ? options.untilMessageId.trim()
+      : null;
+
+    // CLI 대화 연결 이벤트(cli-session 등)는 제외하고 메시지 이벤트만 복사합니다.
+    const messageEvents = this.readTranscript(sourceId).filter(
+      (event) => event && event.kind === "message" && event.message
+    );
+    let selectedEvents = messageEvents;
+    if (untilMessageId) {
+      const cutIndex = messageEvents.findIndex((event) => event.message?.id === untilMessageId);
+      if (cutIndex < 0) throw new Error("분기할 메시지를 찾을 수 없습니다.");
+      selectedEvents = messageEvents.slice(0, cutIndex + 1);
+    }
+
+    const now = this.now();
+    const id = newSessionId(now);
+    const project = this.projectsById.get(sourceMeta.projectId);
+    const lastPreviewMessage = [...selectedEvents]
+      .reverse()
+      .map((event) => event.message)
+      .find((message) => message && !message.error && message.authorType !== "system");
+    const lastCopiedMessage = selectedEvents.at(-1)?.message || null;
+
+    const meta = {
+      schemaVersion: STORE_SCHEMA_VERSION,
+      id,
+      title: forkTitleFrom(sourceMeta.title),
+      autoTitle: false,
+      createdAt: now,
+      updatedAt: now,
+      preview: lastPreviewMessage ? previewFrom(lastPreviewMessage.text) : "",
+      workspace: project?.path ?? (sourceMeta.worktree ? null : (sourceMeta.workspace || null)),
+      projectId: project?.id ?? null,
+      permissionMode: sourceMeta.permissionMode || "chat",
+      agents: structuredClone(sourceMeta.agents || {}),
+      ...(typeof sourceMeta.fastMode === "boolean" ? { fastMode: sourceMeta.fastMode } : {}),
+      discussion: {},
+      forkedFrom: {
+        sessionId: sourceMeta.id,
+        messageId: lastCopiedMessage?.id || null,
+      },
+      status: "idle",
+    };
+
+    const targetDir = this.sessionDir(id);
+    const sourceAttachmentsDir = this.attachmentsDir(sourceId);
+    const targetAttachmentsDir = this.attachmentsDir(id);
+    try {
+      fs.mkdirSync(targetAttachmentsDir, { recursive: true });
+      const copiedFiles = new Set();
+      for (const event of selectedEvents) {
+        for (const attachment of event.message?.attachments || []) {
+          const safeName = safeAttachmentFileName(attachment?.fileName);
+          if (!safeName || copiedFiles.has(safeName)) continue;
+          const srcPath = path.join(sourceAttachmentsDir, safeName);
+          if (fs.existsSync(srcPath)) {
+            fs.copyFileSync(srcPath, path.join(targetAttachmentsDir, safeName));
+            copiedFiles.add(safeName);
+          }
+        }
+      }
+      if (selectedEvents.length > 0) {
+        const payload = selectedEvents.map((event) => JSON.stringify(event)).join("\n") + "\n";
+        fs.writeFileSync(this.transcriptPath(id), payload, "utf8");
+      }
+      writeJsonAtomic(this.metaPath(id), meta);
+      this.index.sessions.push(this.indexEntryFrom(meta));
+      this.persistIndex();
+      return meta;
+    } catch (error) {
+      fs.rmSync(targetDir, { recursive: true, force: true });
+      throw error;
+    }
   }
 
   readMeta(id) {

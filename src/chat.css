@@ -1982,9 +1982,21 @@ button.sidebar-usage-note:hover {
   stroke-linejoin: round;
 }
 
-.message-reply {
+.message-actions {
   flex: none;
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.message.is-user .message-actions {
+  margin-left: 0;
+}
+
+.message-reply,
+.message-fork {
+  flex: none;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -1997,20 +2009,34 @@ button.sidebar-usage-note:hover {
   transition: opacity 100ms var(--ease);
 }
 
+.message-reply:first-child:last-child {
+  margin-left: auto;
+}
+
 .message:hover .message-reply,
-.message:focus-within .message-reply {
+.message:focus-within .message-reply,
+.message:hover .message-fork,
+.message:focus-within .message-fork {
   opacity: 1;
   visibility: visible;
 }
 
 .message-reply:hover,
-.message-reply:focus-visible {
+.message-reply:focus-visible,
+.message-fork:hover:not(:disabled),
+.message-fork:focus-visible {
   background: var(--fill);
   color: var(--ink);
 }
 
+.message-fork:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 @media (hover: none) {
-  .message-reply {
+  .message-reply,
+  .message-fork {
     opacity: 1;
     visibility: visible;
   }

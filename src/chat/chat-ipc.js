@@ -974,6 +974,24 @@ function createChatFeature(options) {
       })
     );
 
+    ipcMain.handle(
+      "chat:sessions:fork",
+      wrap(async ({ sessionId, untilMessageId = null }) => {
+        requireWritableStore();
+        requireSession(sessionId);
+        requireStableWorkspace(sessionId);
+        const source = store.readMeta(sessionId);
+        if (source?.projectId != null) store.updateProject(source.projectId, { collapsed: false });
+        const targetMessageId = typeof untilMessageId === "string" && untilMessageId.trim() ? untilMessageId.trim() : null;
+        const meta = store.forkSession(sessionId, { untilMessageId: targetMessageId });
+        setActiveSessionId(meta.id);
+        await discoverParticipants(meta);
+        refreshProvidersInBackground();
+        refreshRoomAgents(meta.id);
+        return { ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id) };
+      })
+    );
+
     ipcMain.handle("chat:sessions:set-project", wrap(({ sessionId, projectId = null }) => {
       requireWritableStore();
       requireSession(sessionId);

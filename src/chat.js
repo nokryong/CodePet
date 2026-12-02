@@ -43,6 +43,7 @@ const workspaceLabel = document.getElementById("workspace-label");
 const permissionSelect = document.getElementById("permission-select");
 const enforcementHint = document.getElementById("enforcement-hint");
 const discussionButton = document.getElementById("btn-discussion");
+const forkSessionButton = document.getElementById("btn-fork-session");
 const exportSessionButton = document.getElementById("btn-export-session");
 const headerMenu = document.getElementById("header-menu");
 const headerMenuTrigger = headerMenu?.querySelector("summary");
@@ -997,6 +998,9 @@ function renderHeader() {
   discussionButton.title = discussable
     ? "활성 에이전트들이 합의나 결론에 도달할 때까지 토론합니다"
     : "토론에는 사용 가능한 에이전트가 두 명 이상 필요합니다";
+  if (forkSessionButton) {
+    forkSessionButton.disabled = !activeSessionId || storeReadOnly || Boolean(sessionMeta?.readOnly);
+  }
   exportSessionButton.disabled = !activeSessionId;
 }
 
@@ -2283,6 +2287,7 @@ function refreshMessageLabels() {
       else avatar.textContent = avatar.dataset.initial;
     }
     item.querySelector(".message-reply")?.setAttribute("aria-label", `${name}의 메시지 인용`);
+    item.querySelector(".message-fork")?.setAttribute("aria-label", `${name}의 메시지에서 분기`);
   }
   for (const label of messageList.querySelectorAll("[data-reply-author]")) {
     label.textContent = replyAuthorLabel({ author: label.dataset.replyAuthor, authorType: label.dataset.replyAuthorType });
@@ -2328,6 +2333,8 @@ function renderMessage(message) {
   timeEl.textContent = formatTime(message.ts);
   meta.append(nameEl, timeEl);
 
+  const actions = document.createElement("span");
+  actions.className = "message-actions";
   if (makeReplyExcerpt(message.text)) {
     const replyButton = document.createElement("button");
     replyButton.type = "button";
@@ -2335,8 +2342,20 @@ function renderMessage(message) {
     replyButton.textContent = "인용";
     replyButton.setAttribute("aria-label", `${name}의 메시지 인용`);
     replyButton.addEventListener("click", () => quoteMessage(message));
-    meta.append(replyButton);
+    actions.append(replyButton);
   }
+  if (message.id) {
+    const forkButton = document.createElement("button");
+    forkButton.type = "button";
+    forkButton.className = "message-fork";
+    forkButton.textContent = "여기서 분기";
+    forkButton.title = "이 메시지까지 복사해 새 스레드로 분기";
+    forkButton.setAttribute("aria-label", `${name}의 메시지에서 분기`);
+    forkButton.disabled = storeReadOnly || Boolean(sessionMeta?.readOnly);
+    forkButton.addEventListener("click", () => forkThread(activeSessionId, message.id, forkButton));
+    actions.append(forkButton);
+  }
+  if (actions.childElementCount > 0) meta.append(actions);
 
   const bubble = document.createElement("div");
   bubble.className = "bubble";
@@ -3032,6 +3051,26 @@ emptyThreadWorkspace?.addEventListener("change", async () => {
     renderEmptyThread();
   }
 });
+
+let forkingThread = false;
+async function forkThread(sessionId, untilMessageId = null, button = null) {
+  if (!sessionId || forkingThread || storeReadOnly || sessionMeta?.readOnly) return;
+  forkingThread = true;
+  if (button) button.disabled = true;
+  try {
+    const result = await call(window.chatApi.sessionsFork(sessionId, untilMessageId));
+    if (result) {
+      resetSessionSearchState();
+      applyFullState(result);
+      flashNotice("스레드를 분기했습니다.", false);
+    }
+  } finally {
+    forkingThread = false;
+    if (button) button.disabled = !activeSessionId || storeReadOnly || Boolean(sessionMeta?.readOnly);
+  }
+}
+
+forkSessionButton?.addEventListener("click", () => forkThread(activeSessionId, null, forkSessionButton));
 
 exportSessionButton.addEventListener("click", async () => {
   if (!activeSessionId) return;
