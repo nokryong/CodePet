@@ -630,12 +630,15 @@ class ChatRoom extends EventEmitter {
   pickDelegate(agent, threshold, turnRootId = null, participantIds) {
     // Agents already answering the same user message would otherwise answer twice.
     const identity = this.quotaIdentity(agent);
+    const sourceProvider = agent.providerId || agent.id;
     const busy = new Set([...this.currentTurns, ...this.turnQueue]
       .filter((item) => turnRootId && item.context.turnRootId === turnRootId)
       .map((item) => this.quotaIdentity(item.agent)));
     let best = null;
     for (const candidate of this.enabledAgents()) {
       if (participantIds && !participantIds.includes(candidate.id)) continue;
+      // Never use a second Codex account to continue a quota-limited Codex turn automatically.
+      if (sourceProvider === "codex" && (candidate.providerId || candidate.id) === "codex") continue;
       const key = this.quotaIdentity(candidate);
       if (key === identity || !candidate.available || busy.has(key) || this.delegatesInFlight.has(key)) continue;
       const remaining = this.remainingQuota(candidate);
