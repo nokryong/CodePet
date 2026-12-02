@@ -1401,3 +1401,79 @@ input[type="text"] {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Agent global instructions */
+.instruction-list {
+  display: grid;
+  gap: 14px;
+}
+
+.instruction-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--radius-m, 12px);
+  background: var(--surface-muted, #f8f8f7);
+}
+
+.instruction-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.instruction-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  flex: none;
+}
+
+.instruction-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint, #9b9b9b);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+}
+
+.instruction-editor {
+  width: 100%;
+  min-height: 180px;
+  max-height: 46vh;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #efefee);
+  border-radius: var(--radius-s, 8px);
+  background: var(--surface, #fff);
+  color: var(--ink, #171717);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+.instruction-editor:focus-visible {
+  outline: 2px solid var(--focus, #a3a3a3);
+  outline-offset: 1px;
+}
+
+.instruction-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.instruction-status {
+  color: var(--muted, #6b6b6b);
+  font-size: 11.5px;
+}
+
+.instruction-card.is-dirty .instruction-status {
+  color: var(--warn-ink, #8a5300);
+}

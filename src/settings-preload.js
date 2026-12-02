@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld("settingsApi", {
   chatModels: (force = false) => ipcRenderer.invoke(CHANNELS.CHAT_MODELS, { force }),
   account: (value) => ipcRenderer.invoke(CHANNELS.ACCOUNT, value),
   usage: () => ipcRenderer.invoke(CHANNELS.USAGE),
+  instructions: () => ipcRenderer.invoke("settings:instructions"),
+  saveInstruction: (value) => ipcRenderer.invoke("settings:instructions-save", value),
   checkUpdate: (force = false) => ipcRenderer.invoke(CHANNELS.CHECK_UPDATE, { force: force === true }),
   downloadUpdate: () => ipcRenderer.invoke(CHANNELS.DOWNLOAD_UPDATE),
   onUpdateProgress: (handler) => {

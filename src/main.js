@@ -3448,6 +3448,17 @@ function registerIpcHandlers() {
     ok: true,
     data: await getSettingsData({ forceUsage: true }),
   }));
+  ipcMain.handle("settings:instructions", async () => ({
+    ok: true,
+    data: require("./agent-instructions").readInstructions(),
+  }));
+  ipcMain.handle("settings:instructions-save", async (_event, input) => {
+    try {
+      return { ok: true, data: require("./agent-instructions").saveInstruction(input || {}) };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
   ipcMain.handle("settings:fonts", async () => ({
     ok: true,
     data: await getInstalledFonts(),
@@ -3911,7 +3922,7 @@ function showWorkspacePage(page) {
 }
 
 function openSettingsWindow(section = "general") {
-  showWorkspacePage(["general", "accounts", "usage", "chat-pets"].includes(section) ? section : "general");
+  showWorkspacePage(["general", "accounts", "usage", "instructions", "chat-pets"].includes(section) ? section : "general");
 }
 
 // 채팅 창 열기: 트레이/컨텍스트 메뉴에서 호출됩니다. 실제 구현은 chat/chat-window.js.
