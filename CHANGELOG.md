@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.3.9 — 2026-12-02
+
+### 한국어
+
+- 오른쪽 패널의 터미널에서 셸에 직접 입력할 수 있습니다. 패널은 완전히 접는 너비부터 창 전체까지 조절하고, 한 번에 펼치거나 복원할 수 있습니다.
+- 변경사항에서 추가·삭제된 줄에 코멘트를 남기고 채팅 입력창으로 가져올 수 있습니다.
+- 채팅에 마크다운 표, 네트워크가 막힌 샌드박스에서 실행되는 인터랙티브 위젯, 생성 이미지를 표시합니다. 이미지는 확대하고 여러 장을 넘겨 볼 수 있습니다.
+- 작업 중 보낸 메시지를 대기열에 추가하거나 진행 중인 작업에 바로 전달할 수 있습니다. 설정 → 에이전트에서 CLI별로 고르고, 대기 중인 메시지는 **지금 보내기**로 전달합니다.
+- 에이전트가 작업 중인 시간과 답변까지 걸린 시간, 누가 에이전트를 호출했는지를 표시합니다. 계정별 호출 기록도 확인할 수 있습니다.
+- 남은 한도가 부족하거나 한도에 걸리면 잔량이 가장 많은 참가자에게 작업을 넘깁니다. 설정 → 에이전트에서 끄거나 기준을 바꿀 수 있습니다.
+- Ollama·LM Studio 같은 서버의 로컬 모델을 여러 개 등록해 채팅에 부를 수 있습니다. 주소가 바뀌어도 기존 방의 연결을 유지합니다.
+- 설정을 일반·테마·펫·에이전트·계정·사용량으로 나눴습니다. 라이트·다크 모드와 색상 프리셋, 닫을 때 트레이로 숨기기, 응답 완료 알림, 전송 키, 새 스레드 기본값을 지원합니다.
+- 새 앱 아이콘, 펫, Live 캐릭터와 이모티콘을 적용했습니다. 펫·Live·이모티콘은 설정 → 펫에서 기존 그림으로 바꿀 수 있습니다.
+- 입력창 옆에 **에이전트 추가** 버튼을 두고, 환경 진단에서 계정별로 검사할 수 있습니다.
+- Grok 연동을 제거했습니다. 예전 Grok 대화는 계속 볼 수 있습니다.
+- 예전 공용 이모티콘의 용량을 42.7MB에서 3.0MB로 줄였습니다.
+
+### English
+
+- Type directly into a shell in the work panel's terminal. The panel resizes from fully collapsed to the whole window and can be expanded or restored in one click.
+- Comment on added or removed diff lines and bring the comments into the chat composer.
+- Chat renders Markdown tables, interactive widgets in a network-blocked sandbox, and generated images with zoom and navigation.
+- Messages sent while an agent works can be queued or delivered to the running task. Choose per CLI in Settings → Agents, or use **Send now** (`지금 보내기`) on a queued message.
+- See how long an agent has been working, how long a reply took and who called the agent, plus a per-account call history.
+- When quota runs low or a limit is hit, work is handed to the participant with the most remaining quota. Turn it off or change the threshold in Settings → Agents.
+- Register multiple local models from servers such as Ollama or LM Studio. Existing rooms stay connected when a server address changes.
+- Settings are split into General, Theme, Pet, Agents, Accounts and Usage, with light and dark modes, color presets, close-to-tray, completion notifications, the send key and new-thread defaults.
+- New app icon, pet, Live character and emotes. The classic pet, Live and emotes remain selectable in Settings → Pet.
+- An **Add agent** button sits beside the composer, and diagnostics can check each account.
+- Removed the Grok integration. Past Grok conversations remain viewable.
+- Reduced the legacy shared emotes from 42.7 MB to 3.0 MB.
+
 ## 1.3.8 — 2026-12-02
 
 ### 한국어
