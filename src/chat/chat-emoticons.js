@@ -2,17 +2,11 @@ const manifest = require("../chat-icon/emoticons/manifest.json");
 const fs = require("node:fs");
 const path = require("node:path");
 const { maskNonCallingText } = require("./chat-mention");
+const { characterFor, emoticonFolder } = require("../chat-artwork");
 
 const MAX_EMOTICONS_PER_MESSAGE = 1;
 const EMOTICON_KEYS = Object.freeze(Object.keys(manifest));
 const EMOTICON_PATTERN = /\[\[CODEPET_EMOTE:([^\]\r\n]+)\]\]/g;
-const AGENT_EMOTICON_FOLDERS = Object.freeze({
-  codex: "gpt",
-  claude: "claude",
-  agy: "gemini",
-  grok: "grok",
-});
-
 const EMOTICON_MEANINGS = Object.freeze({
   "검토완료": "코드·문서·결과의 검토를 끝냈을 때",
   "그건안돼": "안전·권한·기술상 불가능하여 분명히 거절할 때",
@@ -42,9 +36,7 @@ const EMOTICON_MEANINGS = Object.freeze({
 });
 
 function availableEmoticonKeys(agentId = "codex") {
-  const folder = Object.hasOwn(AGENT_EMOTICON_FOLDERS, agentId)
-    ? AGENT_EMOTICON_FOLDERS[agentId]
-    : null;
+  const folder = emoticonFolder(characterFor(agentId));
   if (!folder) return [];
   let files;
   try {
@@ -87,7 +79,7 @@ function extractEmoticons(value, limit = MAX_EMOTICONS_PER_MESSAGE, agentId = "c
     const file = manifest[key];
     if (file && allowedKeys.has(key) && emoticons.length < limit && !seen.has(key)) {
       seen.add(key);
-      const emoticon = { key, file, folder: AGENT_EMOTICON_FOLDERS[agentId] };
+      const emoticon = { key, file, folder: emoticonFolder(characterFor(agentId)) };
       emoticons.push(emoticon);
       parts.push({ type: "emoticon", ...emoticon });
     }

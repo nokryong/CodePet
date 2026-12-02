@@ -1,9 +1,11 @@
 const { EventEmitter } = require("node:events");
+const { createHash, randomUUID } = require("node:crypto");
 const { GROUP_ALIASES } = require("./chat-agents");
 const { agentMention } = require("./chat-agent-identity");
 const { parseMentions } = require("./chat-mention");
 const { buildAgentPrompt } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
+const { localCharacter } = require("../chat-artwork");
 
 // 채팅방 오케스트레이션.
 // - 멘션이 없으면 세션 참가자 전체, 있으면 멘션된 참가자만 응답합니다.
@@ -79,10 +81,12 @@ class ChatRoom extends EventEmitter {
     // runAgent({agent, prompt, runId, attachments, emitEvent}) => { promise, cancel }
     this.runAgent = options.runAgent;
     this.prepareAgent = options.prepareAgent;
+    this.getLocalCharacter = options.getLocalCharacter;
     // Quota-based hand-off: delegation() => { enabled, threshold }, quotaRemaining(agent) => 0..100 | null.
     this.delegation = typeof options.delegation === "function" ? options.delegation : null;
     this.quotaRemaining = typeof options.quotaRemaining === "function" ? options.quotaRemaining : null;
     this.quotaIdentity = options.quotaIdentity || ((agent) => agent.id);
+    this.invocationAccount = options.invocationAccount;
     this.prepareQuota = options.prepareQuota;
     this.quotaWatchers = new Set();
     this.delegatesInFlight = new Set();
@@ -227,6 +231,7 @@ class ChatRoom extends EventEmitter {
       order.forEach((agent, index) => {
         this.scheduleResponse(agent, {
           attachments,
+          invocationSource: { kind: "user", messageId: entry.id, author: "user", name: "나" },
           turnRootId: entry.id,
           parallelBatch: order.length > 1 ? entry.id : null,
           ...(order.length > 1
@@ -560,9 +565,12 @@ class ChatRoom extends EventEmitter {
     }
 
     const promptAgents = this.enabledAgents();
+    const providerId = agent.providerId || agent.id;
+    const characterId = providerId === "local" ? localCharacter(this.getLocalCharacter?.()) : providerId;
     const promptContext = {
       agent,
       agents: promptAgents,
+      characterId,
       messages: context.promptMessages || this.promptMessages(),
       maxMessages: this.maxPromptMessages,
       permissionMode: this.meta.permissionMode,
@@ -583,10 +591,23 @@ class ChatRoom extends EventEmitter {
 
     let result;
     let runId;
+    let invocationId;
     let approvedRetry = false;
+    const source = context.delegatedFrom
+      ? { kind: "delegation", author: context.delegatedFrom, name: delegatedAgent?.name || context.delegatedFrom, messageId: context.invocationSource?.messageId || context.turnRootId || null }
+      : context.invocationSource || { kind: context.discussion ? "discussion" : "unknown", messageId: context.turnRootId || null };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       this.runSeq += 1;
       runId = `r${this.sessionId || "s"}-${this.runSeq}`;
+      invocationId = randomUUID();
+      const account = this.invocationAccount?.(agent);
+      const invocation = {
+        id: invocationId, runId, ts: Date.now(), agentId: agent.id, name: agent.name,
+        accountLabel: account?.label || agent.accountLabel || "", providerId: agent.providerId || agent.id,
+        accountId: createHash("sha256").update(String(account?.key || this.quotaIdentity(agent))).digest("hex"),
+        model: agent.model || "default", source,
+      };
+      this.emit("invocation", { action: "start", invocation });
       let partial = "";
       let lastStatus = "";
       let pendingHandoff = null;
@@ -633,6 +654,7 @@ class ChatRoom extends EventEmitter {
         const detail = error?.message || (error == null ? "" : String(error));
         result = { ok: false, error: detail || "에이전트 실행 중 내부 오류가 발생했습니다." };
       } finally {
+        this.emit("invocation", { action: "end", id: invocationId, status: generation !== this.generation || result?.cancelled ? "cancelled" : result?.ok ? "completed" : "failed" });
         this.quotaWatchers.delete(checkQuota);
         if (pendingHandoff) this.delegatesInFlight.delete(pendingHandoff.key);
         if (run) this.cancels.delete(run.cancel);
@@ -644,7 +666,7 @@ class ChatRoom extends EventEmitter {
       if (generation !== this.generation) return;
       if (pendingHandoff && result?.cancelled) {
         emitEvent({ kind: "run-end", ok: false });
-        if (partial.trim()) this.appendMessage({ authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId });
+        if (partial.trim()) this.appendMessage({ authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId, invocation: { ...source, id: invocationId } });
         if (result.terminationFailed) {
           this.appendSystem("기존 실행의 종료를 확인하지 못해 자동 위임을 중단했어요.");
           return { ok: false };
@@ -688,6 +710,7 @@ class ChatRoom extends EventEmitter {
         exitCode: result?.exitCode,
         error: true,
         runId,
+        invocation: { ...source, id: invocationId },
         ...(result?.attachments?.length ? { attachments: result.attachments } : {}),
         ...(result?.skippedImages ? { skippedImages: result.skippedImages } : {}),
         ...(diagnostics ? { diagnostics } : {}),
@@ -710,7 +733,7 @@ class ChatRoom extends EventEmitter {
       if (match) rawText = rawText.slice(0, match.index).trim();
     }
 
-    const extracted = extractEmoticons(rawText, undefined, agent.providerId || agent.id);
+    const extracted = extractEmoticons(rawText, undefined, characterId);
     let text = extracted.text;
     const emoticons = this.meta.workMode ? [] : extracted.emoticons;
     if (context.discussion) {
@@ -721,11 +744,12 @@ class ChatRoom extends EventEmitter {
       if (discussionSignal === "PASS" && !text && !result.attachments?.length) return { ok: true, discussionSignal };
     }
 
-    this.appendMessage({
+    const responseMessage = this.appendMessage({
       authorType: "agent",
       author: agent.id,
       text,
       runId,
+      invocation: { ...source, id: invocationId },
       agentMeta: {
         providerId: agent.providerId || agent.id,
         name: agent.name,
@@ -750,7 +774,8 @@ class ChatRoom extends EventEmitter {
         mentionDepth,
         context.attachments || [],
         context.turnRootId,
-        promptAgents
+        promptAgents,
+        responseMessage.id
       );
     }
     return { ok: true, discussionSignal };
@@ -758,7 +783,7 @@ class ChatRoom extends EventEmitter {
 
   // 에이전트가 @이름으로 부르면 그 에이전트가 실제로 이어서 응답합니다.
   // 자기 자신과 그룹 별칭은 개별 참가자 호출에서 제외합니다.
-  scheduleMentionReplies(agent, text, depth, attachments = [], turnRootId = null, routingAgents = this.agents) {
+  scheduleMentionReplies(agent, text, depth, attachments = [], turnRootId = null, routingAgents = this.agents, sourceMessageId = null) {
     if (this.mentionsMuted) return;
     const mentionedIds = parseMentions(text, routingAgents).filter((id) => id !== agent.id);
     const parallelBatch = `handoff-${++this.batchSeq}`;
@@ -768,7 +793,8 @@ class ChatRoom extends EventEmitter {
       if (!target || !target.available || target.enabled === false) continue;
       this.scheduleResponse(
         target,
-        { mentionDepth: depth + 1, attachments, turnRootId, parallelBatch },
+        { mentionDepth: depth + 1, attachments, turnRootId, parallelBatch,
+          invocationSource: { kind: "peer", author: agent.id, name: agent.name, messageId: sourceMessageId } },
         { priorityIndex, deferPump: true }
       );
       priorityIndex += 1;

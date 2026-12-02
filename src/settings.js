@@ -507,6 +507,21 @@ function mountSettings(root = document, { embedded = false } = {}) {
     $("#chat-pets").replaceChildren(...groups);
   }
 
+  function renderArtworkPreview() {
+    const artwork = globalThis.codepetChatArtwork;
+    const pack = $("#emoticon-pack").value;
+    const example = "검토완료.png";
+    const previews = ["gpt", "claude", "gemini"].map(folder => {
+      const image = document.createElement("img");
+      image.alt = "";
+      image.src = artwork.emoticonUrl(folder, example, pack);
+      return image;
+    });
+    $("#emoticon-pack-preview").replaceChildren(...previews);
+    const character = artwork.localCharacter($("#local-character").value);
+    $("#local-character-preview").src = `./chat-assets/${artwork.emoticonFolder(character)}.png`;
+  }
+
   function renderGeneral({ resetAppearance = false } = {}) {
     if (!state) return;
     if (resetAppearance) {
@@ -536,6 +551,9 @@ function mountSettings(root = document, { embedded = false } = {}) {
       state.petKey
     );
     $("#live-character").value = state.appearance.liveCharacter || "new";
+    $("#emoticon-pack").value = state.appearance.emoticonPack || "new";
+    $("#local-character").value = state.appearance.localCharacter || "codex";
+    renderArtworkPreview();
     $("#bubble-mode").value = state.activityBubbleMode;
     $("#work-mode").checked = Boolean(state.appearance.workMode);
 
@@ -862,6 +880,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
         ...(petKey !== state.petKey ? { petKey } : {}),
         ...($("#live-character").value !== (state.appearance.liveCharacter || "new")
           ? { liveCharacter: $("#live-character").value } : {}),
+        ...($("#emoticon-pack").value !== (state.appearance.emoticonPack || "new")
+          ? { emoticonPack: $("#emoticon-pack").value } : {}),
+        ...($("#local-character").value !== (state.appearance.localCharacter || "codex")
+          ? { localCharacter: $("#local-character").value } : {}),
         ...(chatPetChanges.length ? { chatPetKeys: Object.fromEntries(chatPetChanges) } : {}),
         ...(identityChanges.length ? { chatAgentDefaults: Object.fromEntries(identityChanges) } : {}),
         ...(modelChanges.length ? { chatModelDefaults: Object.fromEntries(modelChanges) } : {}),
@@ -980,6 +1002,8 @@ function mountSettings(root = document, { embedded = false } = {}) {
   }
 
   function registerAppearanceControls() {
+    $("#emoticon-pack").addEventListener("change", renderArtworkPreview);
+    $("#local-character").addEventListener("change", renderArtworkPreview);
     fontSearch.addEventListener("input", () => {
       clearTimeout(fontSearchTimer);
       fontSearchTimer = setTimeout(renderFonts, 100);

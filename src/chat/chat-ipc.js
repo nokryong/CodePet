@@ -10,6 +10,7 @@ const {
   toPublicProviders,
 } = require("../providers/provider-capabilities");
 const { toDiagnostics } = require("../providers/provider-diagnostics");
+const { accountDiagnostic, probeAccountShell } = require("./chat-account-diagnostics");
 const { roomAgentsFromCapabilities } = require("./chat-agents");
 const { identityPatch, aliasKey } = require("./chat-agent-identity");
 const { selectionError } = require("../providers/provider-model-catalog");
@@ -135,9 +136,11 @@ function createChatFeature(options) {
   const accountServices = new Map();
   const accountProviders = ["codex", "claude"];
   let usageMini = [];
+  const activeInvocations = new Set();
   let usageMiniKey = "[]";
   const activeQuotaAccounts = new Map();
   const savedQuota = new Map();
+  const diagnosticProbes = new Map();
 
   function quotaPercent(gauges) {
     const used = gauges.map((gauge) => gauge.usedPercent).filter(Number.isFinite);
@@ -286,6 +289,14 @@ function createChatFeature(options) {
     return service.defs.map((def) => service.getRecord(def.id)).filter(Boolean);
   }
 
+  function sessionDiagnostics(sessionId = getActiveSessionId()) {
+    const meta = sessionId ? store?.readMeta(sessionId) : null;
+    if (!meta) return toDiagnostics(providerRecords());
+    const agents = buildRoomAgents(meta);
+    return participantProviders(meta).map(record => accountDiagnostic(record,
+      agents.find(agent => agent.id === record.id), meta.permissionMode || "chat", options.platform || process.platform));
+  }
+
   function refreshProvidersInBackground() {
     if (providerRefresh || shuttingDown) return;
     // Yield so session selection/creation can paint before any CLI startup work.
@@ -305,7 +316,7 @@ function createChatFeature(options) {
       broadcast("chat:providers-changed", {
         sessionId,
         providers: toPublicProviders(participantProviders(store?.readMeta(sessionId))),
-        diagnostics: toDiagnostics(providerRecords()),
+        diagnostics: sessionDiagnostics(sessionId),
       });
     });
   }
@@ -381,9 +392,9 @@ function createChatFeature(options) {
     return id && store.hasSession(id) ? id : null;
   }
 
-  function activeAccountKey(providerId, config) {
+  function activeAccountKey(providerId, config, knownProfiles) {
     const switcher = providerId === "codex" ? options.getCodexAccountSwitcher?.() : options.getAccountSwitcher?.(providerId);
-    return config.profileKey || switcher?.listProfiles?.().find(profile => profile.active)?.key
+    return config.profileKey || (knownProfiles || switcher?.listProfiles?.())?.find(profile => profile.active)?.key
       || switcher?.currentAccountHint?.() || null;
   }
 
@@ -646,6 +657,7 @@ function createChatFeature(options) {
     const room = new ChatRoom({
       sessionId,
       agents: buildRoomAgents(meta),
+      getLocalCharacter: () => options.getAppearance?.()?.localCharacter,
       initialMessages: store.readMessagesPage(sessionId).messages,
       maxStoredMessages: 100,
       // 화면의 페이지와 모델의 최근 대화 문맥은 독립적으로 유지합니다.
@@ -658,6 +670,15 @@ function createChatFeature(options) {
       delegation: () => options.getAutoDelegate?.() || null,
       prepareQuota: (agents) => prepareSavedQuotas(sessionId, agents),
       quotaIdentity: (agent) => quotaAccount(sessionId, agent).key,
+      invocationAccount: (agent) => {
+        const provider = agent.providerId || agent.id;
+        const config = store.readMeta(sessionId)?.agents?.[agent.id] || {};
+        const switcher = provider === "codex" ? options.getCodexAccountSwitcher?.() : options.getAccountSwitcher?.(provider);
+        const profiles = switcher?.listProfiles?.() || [];
+        const key = activeAccountKey(provider, config, profiles);
+        const profile = profiles.find((entry) => entry.key === key);
+        return { key: `${provider}:${key || "live"}`, label: agent.accountLabel || profile?.label || "" };
+      },
       quotaRemaining: (agent) => {
         const { provider, profile, key } = quotaAccount(sessionId, agent);
         if (profile && profile !== activeQuotaAccounts.get(provider)) {
@@ -694,6 +715,11 @@ function createChatFeature(options) {
       broadcast("chat:message", { sessionId, message: outbound });
       broadcast("chat:sessions-changed", sessionsPayload());
       if (message.authorType === "agent") notifyChat(sessionId, message.author, message.error ? "failed" : "completed", message.text);
+    });
+    room.on("invocation", (event) => {
+      if (event.action === "start") activeInvocations.add(event.invocation.id);
+      else activeInvocations.delete(event.id);
+      store.appendEvent(sessionId, { kind: "invocation", ...event });
     });
     room.on("typing", (payload) => {
       activity.typing(sessionId, payload);
@@ -737,7 +763,7 @@ function createChatFeature(options) {
       broadcast("chat:providers-changed", {
         sessionId,
         providers: toPublicProviders(participantProviders(store?.readMeta(sessionId))),
-        diagnostics: toDiagnostics(providerRecords()),
+        diagnostics: sessionDiagnostics(sessionId),
       });
     }
   }
@@ -880,7 +906,7 @@ function createChatFeature(options) {
       usageMini,
       providers: toPublicProviders(records),
       providersLoading: Boolean(providerRefresh),
-      diagnostics: toDiagnostics(records),
+      diagnostics: sessionDiagnostics(activeSessionId),
       permissionModes: PERMISSION_MODES,
       ...sessionsPayload(),
       activeSessionId,
@@ -1074,6 +1100,17 @@ function createChatFeature(options) {
 
   function registerIpcHandlers() {
     ipcMain.handle("chat:state", wrap(async (input) => fullState(input)));
+    ipcMain.handle("chat:invocations", wrap(async (input = {}) => {
+      if (!ensureStore()) return { accounts: [], rows: [], total: 0, legacyAnswers: 0 };
+      if (input.sessionId) requireSession(input.sessionId);
+      return require("./chat-invocations").readInvocations(store, {
+        activeIds: activeInvocations,
+        sessionId: typeof input.sessionId === "string" ? input.sessionId : null,
+        accountId: typeof input.accountId === "string" ? input.accountId : null,
+        kind: ["user", "peer", "delegation", "discussion", "unknown"].includes(input.kind) ? input.kind : null,
+        before: Number.isFinite(input.before?.ts) && typeof input.before?.id === "string" ? { ts: input.before.ts, id: input.before.id } : null,
+      });
+    }));
 
     ipcMain.handle("chat:messages:history", wrap(async ({ sessionId, before }) => {
       requireSession(sessionId);
@@ -1211,9 +1248,36 @@ function createChatFeature(options) {
           await discoverParticipants(store.readMeta(sessionId), true);
           refreshRoomAgents(sessionId);
         }
-        return { providers: toPublicProviders(participantProviders(store?.readMeta(getActiveSessionId()))), diagnostics: toDiagnostics(records) };
+        return { providers: toPublicProviders(participantProviders(store?.readMeta(getActiveSessionId()))), diagnostics: sessionDiagnostics() };
       })
     );
+
+    ipcMain.handle("chat:diagnostics:probe", wrap(async ({ sessionId, agentId }) => {
+      requireSession(sessionId);
+      if (sessionId !== getActiveSessionId()) throw new Error("현재 스레드의 참가자만 검사할 수 있습니다.");
+      const meta = store.readMeta(sessionId);
+      const diagnostic = sessionDiagnostics(sessionId).find(item => item.agentId === agentId);
+      if (!diagnostic?.shellProbe.supported) throw new Error(diagnostic?.shellProbe.message || "검사할 참가자를 찾지 못했습니다.");
+      const key = `${sessionId}:${agentId}`;
+      if (diagnosticProbes.has(key)) return diagnosticProbes.get(key);
+      if (diagnosticProbes.size >= 2) throw new Error("다른 계정의 검사가 끝나면 다시 시도해 주세요.");
+      const config = meta.agents?.[agentId] || {};
+      const account = config.profileKey ? accountService("codex")?.environment(config.profileKey) : null;
+      if (config.profileKey && !account) throw new Error("이 계정의 실행 환경을 확인할 수 없습니다.");
+      const env = account?.env || options.env || process.env;
+      const sourceHome = env.CODEX_HOME || path.join(os.homedir(), ".codex");
+      const pending = probeAccountShell({ runtime: codexRuntime, sourceHome,
+        identity: activeAccountKey("codex", config), record: participantRecord(meta, agentId), env,
+        permissionMode: meta.permissionMode || "chat",
+        cwd: meta.permissionMode === "chat" ? store.runtimeChatDir() : meta.workspace || store.runtimeChatDir(),
+      }).then(shellProbe => ({ agentId, shellProbe })).finally(() => {
+        diagnosticProbes.delete(key);
+        pendingProcesses.delete(pending);
+      });
+      diagnosticProbes.set(key, pending);
+      pendingProcesses.add(pending);
+      return pending;
+    }));
 
     ipcMain.handle(
       "chat:open-external",

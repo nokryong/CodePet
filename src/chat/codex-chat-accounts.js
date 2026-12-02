@@ -34,6 +34,16 @@ class CodexChatAccounts {
     }));
   }
 
+  environment(key) {
+    const profile = this.switcher.getProfile(key);
+    if (!profile?.hasAuth || !profile.homePath) throw new Error("저장된 Codex 계정이 없습니다. 설정의 계정에서 로그인해 주세요.");
+    const env = { ...process.env, CODEX_HOME: profile.homePath };
+    delete env.CODEX_API_KEY;
+    delete env.OPENAI_API_KEY;
+    delete env.OPENAI_BASE_URL;
+    return { env, profile };
+  }
+
   prepare(key) {
     const profile = this.switcher.getProfile(key);
     if (!profile?.hasAuth) throw new Error("저장된 Codex 계정이 없습니다. 설정의 계정에서 로그인해 주세요.");
@@ -84,12 +94,7 @@ class CodexChatAccounts {
     }
     const manifest = JSON.stringify(hashes);
     if (readOptional(manifestPath) !== manifest) atomicWriteText(manifestPath, manifest);
-    const env = { ...process.env, CODEX_HOME: home };
-    // A shell-wide API key must not replace the explicitly selected login.
-    delete env.CODEX_API_KEY;
-    delete env.OPENAI_API_KEY;
-    delete env.OPENAI_BASE_URL;
-    return { env, profile };
+    return this.environment(key);
   }
 
   async prepareSandbox(key, record, cwd) {

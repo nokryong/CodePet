@@ -359,41 +359,32 @@ const AGENT_VISUALS = Object.freeze({
   grok: { src: "./chat-assets/grok.png", background: "#f7e2c6" },
 });
 
-const AGENT_EMOTICON_FOLDERS = Object.freeze({
-  claude: "claude",
-  codex: "gpt",
-  agy: "gemini",
-  grok: "grok",
-});
+const chatArtwork = globalThis.codepetChatArtwork;
 
-function safeEmoticonFile(value) {
-  const file = String(value || "");
-  return file.length > 0
-    && file.length <= 100
-    && file.endsWith(".png")
-    && !file.includes("..")
-    && !/[\\/:*?"<>|\x00-\x1f]/.test(file)
-    ? file
-    : null;
+function updateMessageEmoticon(image) {
+  const { emoticonProvider, emoticonFile } = image.dataset;
+  const character = chatArtwork.characterFor(emoticonProvider, currentAppearance?.localCharacter);
+  const folder = emoticonProvider === "default" ? "default" : chatArtwork.emoticonFolder(character);
+  const url = chatArtwork.emoticonUrl(folder, emoticonFile, currentAppearance?.emoticonPack);
+  if (url && image.getAttribute("src") !== url) image.src = url;
+  return Boolean(url);
 }
 
-function makeMessageEmoticon(folder, emoticon) {
-  const file = safeEmoticonFile(emoticon?.file);
-  if (!file) return null;
+function makeMessageEmoticon(providerId, emoticon) {
   const image = document.createElement("img");
   image.className = "message-emoticon";
-  const assetFolder = emoticon.folder === "default" ? "default" : folder;
-  image.src = `./chat-icon/emoticons/${assetFolder}/${encodeURIComponent(file)}`;
+  image.dataset.emoticonProvider = emoticon.folder === "default" ? "default" : providerId;
+  image.dataset.emoticonFile = emoticon.file || "";
   image.alt = emoticon.key || "이모티콘";
   image.title = emoticon.key || "";
   image.loading = "lazy";
   image.draggable = false;
-  return image;
+  return updateMessageEmoticon(image) ? image : null;
 }
 
 function renderAgentMessageContent(bubble, message) {
-  const folder = AGENT_EMOTICON_FOLDERS[message.agentMeta?.providerId || agentById(message.author)?.providerId || message.author];
-  if (!folder || !Array.isArray(message.contentParts)) {
+  const providerId = message.agentMeta?.providerId || agentById(message.author)?.providerId || message.author;
+  if (!Array.isArray(message.contentParts)) {
     renderRichText(bubble, message.text);
     return;
   }
@@ -412,7 +403,7 @@ function renderAgentMessageContent(bubble, message) {
       continue;
     }
     if (part?.type !== "emoticon" || emoticonCount >= 1) continue;
-    const image = makeMessageEmoticon(folder, part);
+    const image = makeMessageEmoticon(providerId, part);
     if (!image) continue;
     if (!emoticonRow) {
       emoticonRow = document.createElement("div");
@@ -442,6 +433,7 @@ colorSchemeMedia?.addEventListener?.("change", () => {
 });
 
 function applyAppearance(appearance) {
+  const old = currentAppearance;
   currentAppearance = appearance || {};
   const root = document.documentElement;
   if (globalThis.codepetTheme?.applyThemeToDocument) {
@@ -455,10 +447,18 @@ function applyAppearance(appearance) {
   }
   root.classList.toggle("work-mode", Boolean(currentAppearance.workMode));
   const sprites = currentAppearance.chatPetSprites || {};
-  if (JSON.stringify(sprites) !== JSON.stringify(chatPetSprites)) {
+  const spritesChanged = JSON.stringify(sprites) !== JSON.stringify(chatPetSprites);
+  const characterChanged = old?.localCharacter !== currentAppearance.localCharacter;
+  if (spritesChanged) {
     chatPetSprites = sprites;
     petAvatarImages.clear();
-    for (const avatar of document.querySelectorAll("[data-pet-provider]")) updateAgentAvatarPet(avatar);
+  }
+  if (spritesChanged || characterChanged) {
+    const selector = spritesChanged ? "[data-pet-provider]" : '[data-pet-provider="local"]';
+    for (const avatar of document.querySelectorAll(selector)) updateAgentAvatarPet(avatar);
+  }
+  if (characterChanged || old?.emoticonPack !== currentAppearance.emoticonPack) {
+    for (const image of messageList.querySelectorAll(".message-emoticon")) updateMessageEmoticon(image);
   }
   terminalView?.applyTheme?.(currentAppearance);
   syncWidgetThemes();
@@ -477,6 +477,15 @@ function providerById(id) {
 }
 
 function doctorStatus(diagnostic) {
+  if (diagnostic.provider === "local" && diagnostic.installed === true) {
+    return { tone: "warning", label: "접속 미확인", detail: diagnostic.message };
+  }
+  if (diagnostic.shellProbe?.status === "failed") {
+    return { tone: "error", label: "셸 실행 실패", detail: diagnostic.shellProbe.message };
+  }
+  if (diagnostic.shellProbe?.status === "ready" && diagnostic.loggedIn === true && !diagnostic.errorCode) {
+    return { tone: "ready", label: "셸 실행 확인됨", detail: diagnostic.shellProbe.message };
+  }
   if (diagnostic.errorCode === "model-catalog-unavailable") {
     return { tone: "error", label: "모델 조회 실패", detail: diagnostic.message };
   }
@@ -518,7 +527,7 @@ function renderDoctor() {
     const title = document.createElement("div");
     title.className = "doctor-item-title";
     const name = document.createElement("strong");
-    name.textContent = diagnostic.name;
+    name.textContent = diagnostic.accountLabel ? `${diagnostic.name} · ${diagnostic.accountLabel}` : diagnostic.name;
     const badge = document.createElement("span");
     badge.className = "doctor-badge";
     badge.textContent = status.label;
@@ -526,6 +535,13 @@ function renderDoctor() {
     const detail = document.createElement("p");
     detail.textContent = status.detail;
     body.append(title, detail);
+    if (diagnostic.shellProbe) {
+      const scope = document.createElement("p");
+      const permissions = { chat: "대화", "workspace-read": "작업 폴더 읽기", "workspace-write": "작업 폴더 쓰기" };
+      const permission = permissions[diagnostic.permissionMode] || "현재 권한";
+      scope.textContent = diagnostic.shellProbe.message === status.detail ? permission : `${permission} · ${diagnostic.shellProbe.message}`;
+      body.append(scope);
+    }
 
     const actions = document.createElement("div");
     actions.className = "doctor-item-actions";
@@ -550,6 +566,22 @@ function renderDoctor() {
         }
       });
       actions.append(login);
+    }
+    if (diagnostic.shellProbe?.supported) {
+      const probe = document.createElement("button");
+      probe.className = "button button-small";
+      probe.type = "button";
+      probe.textContent = "셸 실행 확인";
+      probe.addEventListener("click", async () => {
+        const sessionId = activeSessionId;
+        probe.disabled = true;
+        probe.textContent = "확인 중…";
+        const result = await call(window.chatApi.diagnosticProbe(sessionId, diagnostic.agentId));
+        if (sessionId !== activeSessionId || !diagnostics.includes(diagnostic)) return;
+        if (result?.shellProbe) diagnostic.shellProbe = { ...diagnostic.shellProbe, ...result.shellProbe };
+        renderDoctor();
+      });
+      actions.append(probe);
     }
     item.append(marker, body, actions);
     doctorList.append(item);
@@ -603,7 +635,8 @@ function setAgentAvatarImage(avatar, src) {
 
 function updateAgentAvatarPet(avatar) {
   const providerId = avatar.dataset.petProvider;
-  const visual = Object.hasOwn(AGENT_VISUALS, providerId) ? AGENT_VISUALS[providerId] : null;
+  const character = chatArtwork.characterFor(providerId, currentAppearance?.localCharacter);
+  const visual = Object.hasOwn(AGENT_VISUALS, character) ? AGENT_VISUALS[character] : null;
   avatar.style.setProperty("--agent-bg", visual?.background || avatar.style.getPropertyValue("--agent-color"));
   avatar.classList.remove("has-pet-avatar");
   setAgentAvatarImage(avatar, visual?.src);
@@ -1907,6 +1940,7 @@ function closePopover() {
 
 function openPopover(anchor, build) {
   popover.textContent = "";
+  popover.classList.remove("invocation-popover");
   build(popover);
   popover.hidden = false;
   popoverBackdrop.hidden = false;
@@ -2875,6 +2909,10 @@ function renderMessage(message) {
   const timeEl = document.createElement("span");
   timeEl.textContent = formatTime(message.ts);
   meta.append(nameEl, timeEl);
+  if (!isUser) {
+    const source = window.ChatInvocations.provenance(message.invocation, activeSessionId);
+    if (source) meta.append(source);
+  }
 
   const actions = document.createElement("span");
   actions.className = "message-actions";
@@ -3050,6 +3088,25 @@ async function loadOlderMessages() {
 }
 
 historyLoadButton.addEventListener("click", loadOlderMessages);
+window.ChatInvocations.init({
+  openPopover, closePopover, activeSession: () => activeSessionId,
+  navigateToMessage: async (sessionId, messageId) => {
+    await selectSession(sessionId);
+    if (activeSessionId !== sessionId) return;
+    let target = [...messageList.children].find((item) => item.dataset.messageId === messageId);
+    while (!target && historyHasMore && !historyLoading && activeSessionId === sessionId) {
+      const before = historyBefore;
+      await loadOlderMessages();
+      if (activeSessionId !== sessionId) return;
+      target = [...messageList.children].find((item) => item.dataset.messageId === messageId);
+      if (before === historyBefore) break;
+    }
+    if (!target) { flashNotice("연결된 메시지를 불러오지 못했어요."); return; }
+    target.scrollIntoView({ block: "center" });
+    target.classList.add("is-invocation-target");
+    setTimeout(() => target.classList.remove("is-invocation-target"), 2000);
+  },
+});
 chatScroll.addEventListener("scroll", () => {
   const top = chatScroll.scrollTop;
   const upward = top < historyScrollTop;
