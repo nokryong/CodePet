@@ -210,6 +210,7 @@ test("legacy generated image links resolve only files owned by the current conve
     attachmentId: deletedImages[1].id,
   });
   assert.equal(previewDeleted.ok, false);
+  assert.equal(previewDeleted.missing, true);
   assert.match(previewDeleted.error, /삭제/);
 
   // Preview IPC rejects unregistered/foreign legacy ID
