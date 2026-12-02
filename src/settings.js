@@ -252,6 +252,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
     replaceOptions(effortSelect, effortOptions, effort);
     effortSelect.disabled = !selectedModel || (!efforts.length && effort === "default");
     effortSelect.title = efforts.length ? "" : "선택한 모델에 별도로 제공되는 추론 단계가 없습니다.";
+    const fast = group.querySelector('[name="fastMode"]');
+    if (fast) {
+      fast.disabled = !provider?.fastModels?.includes(model);
+      fast.title = fast.disabled ? "고속 모드를 지원하는 모델을 선택하세요." : "사용량·요금이 더 높을 수 있습니다.";
+    }
   }
 
   async function loadChatModels(force = false) {
@@ -313,6 +318,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
       const effortSelect = createElement("select");
       effortSelect.name = "effort";
       const savedDefaults = state.chatModelDefaults?.[id];
+      const fast = createElement("input");
+      fast.type = "checkbox";
+      fast.name = "fastMode";
+      fast.defaultChecked = savedDefaults?.fastMode === true;
       modelSelect.dataset.savedValue = savedDefaults?.model || "default";
       effortSelect.dataset.savedValue = savedDefaults?.effort || "default";
       const modelField = field("모델", modelSelect);
@@ -325,12 +334,14 @@ function mountSettings(root = document, { embedded = false } = {}) {
         modelField,
         field("추론", effortSelect)
       );
+      if (id === "codex" || id === "claude") group.append(field("고속 모드", fast));
       fillChatModelChoices(group, modelSelect.dataset.savedValue, effortSelect.dataset.savedValue);
       modelSelect.addEventListener("change", () => {
         const model = modelSelect.value;
         const option = chatModelCatalog.get(id)?.modelOptions?.find((entry) => entry.id === model);
         const effort = option?.efforts?.includes(effortSelect.value) ? effortSelect.value : "default";
         fillChatModelChoices(group, model, effort);
+        if (fast.disabled) fast.checked = false;
       });
       return group;
     });
@@ -675,7 +686,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
           .filter((select) => select.value !== select.dataset.savedValue)
           .map((select) => [select.dataset.chatPetProvider, select.value]);
         const identityChanges = [...root.querySelectorAll("[data-chat-provider]")].flatMap((group) => {
-          const fields = [...group.querySelectorAll("input")]
+          const fields = [...group.querySelectorAll('input[name="name"], input[name="mention"]')]
             .filter((input) => input.value !== input.defaultValue)
             .map((input) => [input.name, input.value]);
           return fields.length ? [[group.dataset.chatProvider, Object.fromEntries(fields)]] : [];
@@ -683,8 +694,10 @@ function mountSettings(root = document, { embedded = false } = {}) {
         const modelChanges = [...root.querySelectorAll("[data-chat-provider]")].flatMap((group) => {
           const model = group.querySelector('[name="model"]');
           const effort = group.querySelector('[name="effort"]');
-          if (model.value === model.dataset.savedValue && effort.value === effort.dataset.savedValue) return [];
-          return [[group.dataset.chatProvider, { model: model.value, effort: effort.value }]];
+          const fast = group.querySelector('[name="fastMode"]');
+          const fastMode = fast?.checked === true;
+          if (model.value === model.dataset.savedValue && effort.value === effort.dataset.savedValue && fastMode === (fast?.defaultChecked === true)) return [];
+          return [[group.dataset.chatProvider, { model: model.value, effort: effort.value, fastMode }]];
         });
         const response = await api.save({
           fontFamily: selectedFont || null,

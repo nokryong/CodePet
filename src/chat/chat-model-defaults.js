@@ -1,4 +1,4 @@
-const { selectionError } = require("../providers/provider-model-catalog");
+const { selectionError, fastModeOption } = require("../providers/provider-model-catalog");
 
 function inheritedModelSelection(record, defaults = {}) {
   const option = record.catalogStatus === "ready" && record.modelOptions?.find(({ id }) => id === defaults?.model);
@@ -32,8 +32,8 @@ function updateModelDefaults(saved, changes, { defs, getRecord }) {
   const defaults = { ...saved };
   for (const { id, name } of defs) {
     if (!Object.hasOwn(changes, id)) continue;
-    const { model, effort } = changes[id] || {};
-    if (model === "default" && effort === "default") {
+    const { model, effort, fastMode = false } = changes[id] || {};
+    if (model === "default" && effort === "default" && fastMode === false) {
       delete defaults[id];
       continue;
     }
@@ -42,7 +42,10 @@ function updateModelDefaults(saved, changes, { defs, getRecord }) {
     }
     const error = selectionError(getRecord(id) || {}, model, effort);
     if (error) throw new Error(`${name} · ${error}`);
-    defaults[id] = { model, effort };
+    if (typeof fastMode !== "boolean" || (fastMode && !fastModeOption(getRecord(id) || {}, model))) {
+      throw new Error(`${name} · 고속 모드를 지원하는 모델을 선택해 주세요.`);
+    }
+    defaults[id] = { model, effort, ...(fastMode ? { fastMode } : {}) };
   }
   return defaults;
 }

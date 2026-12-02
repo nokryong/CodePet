@@ -70,3 +70,19 @@ test("saving validates selections against the CLI catalog and permits a reset wi
     { defs, getRecord: () => null }), { agy: defaults.agy });
   assert.deepEqual(defaults.codex, { model: "model-a", effort: "high" });
 });
+
+test("fast mode defaults apply only to eligible models and the thread can override them", () => {
+  const provider = { ...codex, modelOptions: [
+    { ...codex.modelOptions[0], serviceTiers: ["priority"] },
+    codex.modelOptions[1],
+  ] };
+  const service = { defs: [provider], getRecord: () => provider };
+  const selected = { model: "model-a", effort: "high", fastMode: true };
+  const saved = updateModelDefaults({}, { codex: selected }, service);
+  assert.deepEqual(saved, { codex: selected });
+  assert.equal(roomAgentsFromCapabilities([provider], {}, "chat", {}, saved)[0].fastMode, true);
+  assert.equal(roomAgentsFromCapabilities([provider], {}, "chat", {}, saved, false)[0].fastMode, false);
+  const changed = roomAgentsFromCapabilities([provider], { codex: { model: "model-b" } }, "chat", {}, saved, true);
+  assert.equal(changed[0].fastModeSupported, undefined);
+  assert.throws(() => updateModelDefaults(saved, { codex: { ...selected, model: "model-b", effort: "default" } }, service), /고속 모드/);
+});

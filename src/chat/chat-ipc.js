@@ -153,6 +153,7 @@ function createChatFeature(options) {
   } });
 
   let store = null;
+  let workspaceTools = null;
   const pendingProcesses = new Set();
   let codexRuntime = null;
   const codexRooms = new Map();
@@ -321,6 +322,7 @@ function createChatFeature(options) {
 
   function setActiveSessionId(sessionId) {
     if (!ensureStore() || store.readOnly) return;
+    if (workspaceTools && workspaceTools.sessionId !== sessionId) closeWorkspaceTools();
     store.patchConfig({ activeSessionId: sessionId });
   }
 
@@ -405,6 +407,7 @@ function createChatFeature(options) {
         workspace: meta.workspace || null,
         model: agent.model,
         effort: agent.effort,
+        fastMode: agent.fastMode,
         attachments: enriched,
         chatCwd: store.runtimeChatDir(),
         attachmentsDir,
@@ -563,6 +566,7 @@ function createChatFeature(options) {
           return {
             ...publicResult,
             deliveries: invocation.deliveries,
+            ...(invocation.fastMode ? { fastMode: true } : {}),
             ...(workspaceChangeSet ? { workspaceChangeSet } : {}),
           };
         }),
@@ -575,7 +579,7 @@ function createChatFeature(options) {
     const discovered = participantProviders(meta);
     return roomAgentsFromCapabilities(
       discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {},
-      options.getModelDefaults?.() || {}
+      options.getModelDefaults?.() || {}, meta?.fastMode
     );
   }
 
@@ -805,6 +809,49 @@ function createChatFeature(options) {
     return win;
   }
 
+  function closeWorkspaceTools() {
+    const current = workspaceTools;
+    workspaceTools = null;
+    current?.terminal?.stop();
+    current?.browser?.close();
+  }
+
+  function activateWorkspaceTool({ sessionId, tab }, event) {
+    const win = requireLocalLinkWindow(event);
+    if (tab === null) {
+      closeWorkspaceTools();
+      return {};
+    }
+    if (!["changes", "files", "terminal", "browser"].includes(tab)) throw new Error("알 수 없는 작업 탭입니다.");
+    const workspace = activeWorkspace(sessionId);
+    if (workspaceTools && (workspaceTools.sessionId !== sessionId || workspaceTools.workspace !== workspace)) {
+      closeWorkspaceTools();
+    }
+    if (tab === "changes" && !workspaceTools) return {};
+    const tools = workspaceTools ||= { sessionId, workspace };
+    tools.tab = tab;
+    if (tab !== "browser") tools.browser?.bounds(null);
+    if (tab === "files" && workspace && !tools.files) {
+      tools.files = require("./chat-workspace-tools").createWorkspaceFiles(workspace);
+    }
+    if (tab === "browser" && !tools.browser) {
+      tools.browser = require("./chat-workspace-browser").createWorkspaceBrowser(win, (payload) => {
+        if (workspaceTools === tools) broadcast("chat:tools:browser-event", { sessionId, ...payload });
+      }, electron.WebContentsView);
+    }
+    return {};
+  }
+
+  function requireWorkspaceTool(sessionId, tab, event) {
+    requireLocalLinkWindow(event);
+    const workspace = activeWorkspace(sessionId);
+    if (!workspaceTools || workspaceTools.sessionId !== sessionId || workspaceTools.workspace !== workspace || workspaceTools.tab !== tab) {
+      throw new Error("현재 스레드에서 작업 탭을 먼저 열어 주세요.");
+    }
+    if (tab !== "browser" && !workspace) throw new Error("작업 폴더를 선택해 주세요.");
+    return workspaceTools;
+  }
+
   function registerIpcHandlers() {
     ipcMain.handle("chat:state", wrap(async (input) => fullState(input)));
 
@@ -830,6 +877,37 @@ function createChatFeature(options) {
         throw new Error("변경 목록에서 파일을 선택해 주세요.");
       }
       return fileDiff(workspace, file, workspaceGitOptions);
+    }));
+
+    ipcMain.handle("chat:tools:activate", wrap(activateWorkspaceTool));
+    ipcMain.handle("chat:tools:files", wrap(({ sessionId, id }, event) =>
+      requireWorkspaceTool(sessionId, "files", event).files.list(id)));
+    ipcMain.handle("chat:tools:preview", wrap(({ sessionId, id }, event) =>
+      requireWorkspaceTool(sessionId, "files", event).files.preview(id)));
+    ipcMain.handle("chat:tools:open-file", wrap(async ({ sessionId, id }, event) => {
+      const tools = requireWorkspaceTool(sessionId, "files", event);
+      const { file } = await tools.files.resolve(id);
+      if (requireWorkspaceTool(sessionId, "files", event) !== tools) return {};
+      return localLinks.open(file, getWindow());
+    }));
+    ipcMain.handle("chat:tools:terminal", wrap(({ sessionId, command }, event) => {
+      const tools = requireWorkspaceTool(sessionId, "terminal", event);
+      if (tools.terminal) throw new Error("실행 중인 명령을 먼저 중지해 주세요.");
+      const real = fs.realpathSync(tools.workspace);
+      if (path.relative(tools.workspace, real)) throw new Error("작업 폴더가 변경되었습니다. 다시 선택해 주세요.");
+      tools.terminal = require("./chat-workspace-tools").startWorkspaceCommand(real, command, (payload) => {
+        if (payload.done) tools.terminal = null;
+        if (workspaceTools === tools) broadcast("chat:tools:terminal-event", { sessionId, ...payload });
+      });
+    }));
+    ipcMain.handle("chat:tools:terminal-stop", wrap(({ sessionId }, event) => {
+      requireWorkspaceTool(sessionId, "terminal", event).terminal?.stop();
+    }));
+    ipcMain.handle("chat:tools:browser", wrap(async ({ sessionId, action, url, bounds }, event) => {
+      const { browser } = requireWorkspaceTool(sessionId, "browser", event);
+      if (action === "navigate") await browser.navigate(url);
+      else if (action === "bounds") browser.bounds(bounds);
+      else browser.action(action);
     }));
 
     ipcMain.handle(
@@ -883,10 +961,26 @@ function createChatFeature(options) {
         throw new Error("아직 메시지를 보내지 않은 스레드에서 프로젝트를 선택할 수 있습니다.");
       }
       if (projectId !== null) store.updateProject(projectId, { collapsed: false });
+      if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
       const next = store.updateMeta(sessionId, { projectId, workspace: null, permissionMode: "chat" });
       grokDockerRuntime.discardSessionChanges(sessionId);
       refreshRoomAgents(sessionId);
       return { meta: publicMeta(next), ...sessionsPayload() };
+    }));
+
+    ipcMain.handle("chat:sessions:fast-mode", wrap(({ sessionId, enabled }) => {
+      requireWritableStore();
+      requireSession(sessionId);
+      const meta = store.readMeta(sessionId);
+      if (!meta || meta.readOnly || sessionId !== getActiveSessionId() || typeof enabled !== "boolean") {
+        throw new Error("현재 스레드의 고속 모드를 바꿀 수 없습니다.");
+      }
+      if (enabled && !buildRoomAgents(meta).some((agent) => agent.enabled && agent.fastModeSupported)) {
+        throw new Error("참여 중인 에이전트가 사용하는 모델에서 고속 모드를 확인할 수 없습니다.");
+      }
+      store.updateMeta(sessionId, { fastMode: enabled });
+      refreshRoomAgents(sessionId);
+      return { agents: getRoom(sessionId).publicAgents() };
     }));
 
     ipcMain.handle("chat:projects:create", wrap(async () => {
@@ -1080,6 +1174,7 @@ function createChatFeature(options) {
         const workspace = await chooseWorkspaceFolder("세션 워크스페이스 선택");
         if (!workspace) return { canceled: true };
         requireIndependentWorkspace(sessionId);
+        if (workspaceTools?.sessionId === sessionId && workspaceTools.workspace !== workspace) closeWorkspaceTools();
         grokDockerRuntime.discardSessionChanges(sessionId);
         store.updateMeta(sessionId, { workspace });
         refreshRoomAgents(sessionId);
@@ -1091,6 +1186,7 @@ function createChatFeature(options) {
       "chat:workspace:clear",
       wrap(async ({ sessionId }) => {
         requireIndependentWorkspace(sessionId);
+        if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
         grokDockerRuntime.discardSessionChanges(sessionId);
         // 워크스페이스가 없으면 workspace 권한 모드도 의미가 없어 chat으로 되돌립니다.
         store.updateMeta(sessionId, { workspace: null, permissionMode: "chat" });
@@ -1387,9 +1483,12 @@ function createChatFeature(options) {
         if (typeof onWindowReady === "function") onWindowReady(chatWindow);
       },
       onClosed: () => {
+        closeWorkspaceTools();
         chatWindow = null;
       },
     });
+    chatWindow.on("hide", closeWorkspaceTools);
+    chatWindow.on("minimize", closeWorkspaceTools);
     return chatWindow;
   }
 
@@ -1400,6 +1499,7 @@ function createChatFeature(options) {
   // 앱 종료: 진행 중이던 세션은 interrupted로 남겨 다음 시작 때 안내합니다.
   function shutdown() {
     shuttingDown = true;
+    closeWorkspaceTools();
     activity.clear();
     grokDockerRuntime.clearWorkspaceChanges();
     for (const [sessionId, room] of rooms) {

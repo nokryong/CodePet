@@ -6,7 +6,7 @@ const { providerCliEnv } = require("./cli-env");
 const { selectCommandPath, commandNeedsShell } = require("../command-resolution");
 const { claudeDesktopCandidates } = require("../claude-command");
 const { CATALOG_ERROR, normalizeCatalog, parseAgyModels, parseGrokCatalog,
-  probeClaudeModelCatalog } = require("./provider-model-catalog");
+  probeClaudeModelCatalog, fastModeOption } = require("./provider-model-catalog");
 
 // 채팅과 펫 기능이 함께 쓰는 단일 프로바이더 탐지 모듈입니다.
 // - 후보 경로 → where/which 순서로 실행 파일을 찾고,
@@ -65,6 +65,7 @@ function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, optio
               id: item.model,
               label: item.displayName || item.model,
               isDefault: Boolean(item.isDefault),
+              serviceTiers: [item.serviceTiers, item.additionalSpeedTiers].flatMap((tiers) => Array.isArray(tiers) ? tiers : []),
               efforts: (Array.isArray(item.supportedReasoningEfforts) ? item.supportedReasoningEfforts : [])
                 .map((entry) => entry?.reasoningEffort)
                 .filter((effort) => /^[A-Za-z0-9._-]+$/.test(effort)),
@@ -611,6 +612,7 @@ function toPublicProvider(record) {
     version: record.version,
     models: record.models,
     modelOptions: record.modelOptions,
+    fastModels: record.modelOptions?.filter(({ id }) => fastModeOption(record, id)).map(({ id }) => id) || [],
     efforts: record.efforts,
     allowCustomModel: record.allowCustomModel,
     supportsImages: record.supportsImages,

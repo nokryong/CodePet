@@ -6,6 +6,7 @@ const agentChips = document.getElementById("agent-chips");
 const composerInput = document.getElementById("composer-input");
 const composerBox = document.getElementById("composer-box");
 const sendButton = document.getElementById("btn-send");
+const fastModeButton = document.getElementById("btn-fast-mode");
 const attachButton = document.getElementById("btn-attach");
 const mentionPopup = document.getElementById("mention-popup");
 const attachmentRow = document.getElementById("attachment-row");
@@ -46,7 +47,8 @@ const headerMenu = document.getElementById("header-menu");
 const headerMenuTrigger = headerMenu?.querySelector("summary");
 const sidePanelButton = document.getElementById("btn-side-panel");
 const sidePanel = document.getElementById("side-panel");
-const sidePanelBody = document.getElementById("side-panel-body");
+const sidePanelBody = document.getElementById("side-tab-changes") || document.getElementById("side-panel-body");
+const sideTabs = [...document.querySelectorAll(".side-panel-tabs [data-tab]")];
 const storeWarning = document.getElementById("store-warning");
 const storeStatus = document.getElementById("store-status");
 const storeStatusMessage = document.getElementById("store-status-message");
@@ -927,7 +929,35 @@ function activeSessionEntry() {
   return sessions.find((entry) => entry.id === activeSessionId) || null;
 }
 
+let updatingFastMode = false;
+function renderFastMode() {
+  if (!fastModeButton) return;
+  const capable = agents.filter((agent) => agent.enabled && agent.available && agent.fastModeSupported);
+  const on = capable.some((agent) => agent.fastMode);
+  fastModeButton.disabled = updatingFastMode || storeReadOnly || Boolean(sessionMeta?.readOnly) || !capable.length;
+  fastModeButton.setAttribute("aria-pressed", String(on));
+  fastModeButton.title = capable.length
+    ? `고속 모드 ${on ? "켜짐" : "켜기"} · 사용량·요금이 더 높을 수 있습니다.`
+    : "참여 중인 Codex 또는 Claude에 고속 모드를 지원하는 모델을 선택하세요.";
+}
+
+fastModeButton?.addEventListener("click", async () => {
+  if (fastModeButton.disabled || !activeSessionId) return;
+  const sessionId = activeSessionId;
+  const enabled = fastModeButton.getAttribute("aria-pressed") !== "true";
+  updatingFastMode = true;
+  renderFastMode();
+  try {
+    const result = await call(window.chatApi.setFastMode(sessionId, enabled));
+    if (result?.agents && sessionId === activeSessionId) agents = result.agents;
+  } finally {
+    updatingFastMode = false;
+    renderFastMode();
+  }
+});
+
 function renderHeader() {
+  renderFastMode();
   sendButton.disabled = providersLoading && !agents.some((agent) => agent.available && agent.enabled);
   const entry = activeSessionEntry();
   sessionTitleEl.textContent = sessionMeta?.title || entry?.title || "세션";
@@ -1035,6 +1065,10 @@ window.addEventListener("keydown", (event) => {
 const MAX_DIFF_LINES = 2500;
 let changesRequest = 0;
 let diffRequest = 0;
+let sideTab = "changes";
+let sideTabRequest = 0;
+let terminalView;
+let browserView;
 
 function changesNotice(text) {
   const item = document.createElement("p");
@@ -1045,16 +1079,82 @@ function changesNotice(text) {
 
 function setSidePanelOpen(open) {
   if (!sidePanelBody || !sidePanelButton || !sidePanel) return;
+  if (sidePanel.hidden === !open) return;
   sidePanel.hidden = !open;
   sidePanelButton.setAttribute("aria-expanded", String(open));
   if (open) {
-    void refreshWorkspaceChanges();
+    void selectSideTab(sideTab);
   } else {
+    sideTabRequest++;
     changesRequest++;
     diffRequest++;
-    sidePanelBody.replaceChildren();
+    for (const button of sideTabs) document.getElementById(button.getAttribute("aria-controls"))?.replaceChildren();
+    if (!sideTabs.length) sidePanelBody.replaceChildren();
+    terminalView = null;
+    browserView?.dispose();
+    browserView = null;
+    window.chatApi.activateWorkspaceTool(activeSessionId, null).catch(() => {});
   }
 }
+
+async function selectSideTab(tab) {
+  if (!sidePanel || sidePanel.hidden) return;
+  sideTab = tab;
+  const request = ++sideTabRequest;
+  const sessionId = activeSessionId;
+  for (const button of sideTabs) {
+    const selected = button.dataset.tab === tab;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    document.getElementById(button.getAttribute("aria-controls")).hidden = !selected;
+  }
+  if (!sideTabs.length) {
+    void refreshWorkspaceChanges();
+    return;
+  }
+  const panel = document.getElementById(`side-tab-${tab}`);
+  if (!sessionId) {
+    panel.replaceChildren(changesNotice("먼저 스레드를 열어 주세요."));
+    return;
+  }
+  const result = await window.chatApi.activateWorkspaceTool(sessionId, tab).catch(() => null);
+  if (request !== sideTabRequest) return;
+  if (!result?.ok) {
+    panel.replaceChildren(changesNotice(result?.error || "작업 탭을 열지 못했습니다."));
+    return;
+  }
+  if (tab === "changes") {
+    void refreshWorkspaceChanges();
+    return;
+  }
+  if ((tab === "files" || tab === "terminal") && !sessionMeta?.workspace) {
+    panel.replaceChildren(changesNotice("스레드의 작업 폴더를 선택해 주세요."));
+    return;
+  }
+  if (!panel.childElementCount) {
+    if (tab === "files") mountWorkspaceFiles(panel, sessionId);
+    if (tab === "terminal") terminalView = mountWorkspaceTerminal(panel, sessionId);
+    if (tab === "browser") browserView = mountWorkspaceBrowser(panel, sessionId);
+  }
+  if (tab === "browser") browserView?.resize();
+}
+
+for (const button of sideTabs) {
+  button.addEventListener("click", () => { if (sideTab !== button.dataset.tab) void selectSideTab(button.dataset.tab); });
+  button.addEventListener("keydown", (event) => {
+    const index = sideTabs.indexOf(button);
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: sideTabs.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const target = sideTabs[(next + sideTabs.length) % sideTabs.length];
+    target.focus();
+    if (sideTab !== target.dataset.tab) void selectSideTab(target.dataset.tab);
+  });
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && sidePanel && !sidePanel.hidden) setSidePanelOpen(false);
+});
 
 if (sidePanelBody && sidePanelButton && sidePanel) {
   sidePanelButton.disabled = false;
@@ -1064,7 +1164,7 @@ if (sidePanelBody && sidePanelButton && sidePanel) {
 }
 
 async function refreshWorkspaceChanges() {
-  if (!sidePanelBody || sidePanel?.hidden) return;
+  if (!sidePanelBody || sidePanel?.hidden || sideTab !== "changes") return;
   const sessionId = activeSessionId;
   const request = ++changesRequest;
   diffRequest++;
@@ -1141,6 +1241,205 @@ async function refreshWorkspaceChanges() {
     void showFileDiff(sessionId, button.title, detail);
   });
   sidePanelBody.replaceChildren(summary, list);
+}
+
+function workspaceControl(tag, className, label) {
+  const element = document.createElement(tag);
+  element.className = className;
+  if (label) element.textContent = label;
+  return element;
+}
+
+function mountWorkspaceFiles(panel, sessionId) {
+  const tree = workspaceControl("ul", "files-tree");
+  const preview = workspaceControl("div", "file-preview");
+  panel.append(tree, preview);
+  let selected;
+  let request = 0;
+
+  async function showFile(entry, button) {
+    selected?.removeAttribute("aria-pressed");
+    selected = button;
+    button.setAttribute("aria-pressed", "true");
+    const open = workspaceControl("button", "text-button", "외부에서 열기");
+    open.type = "button";
+    open.addEventListener("click", () => call(window.chatApi.openWorkspaceFile(sessionId, entry.id)));
+    const head = workspaceControl("div", "file-preview-head");
+    const name = document.createElement("span");
+    name.textContent = entry.name;
+    name.title = entry.name;
+    head.append(name, open);
+    const content = workspaceControl("pre", "file-preview-code", "불러오는 중…");
+    content.tabIndex = 0;
+    preview.replaceChildren(head, content);
+    const reading = ++request;
+    const result = await window.chatApi.workspaceFilePreview(sessionId, entry.id).catch(() => null);
+    if (reading !== request || !preview.isConnected) return;
+    content.textContent = result?.ok
+      ? result.text + (result.truncated ? "\n\n[미리보기 한도에 도달했습니다.]" : "")
+      : result?.error || "미리보기를 불러오지 못했습니다.";
+  }
+
+  async function populate(list, id = null) {
+    list.replaceChildren(workspaceControl("li", "changes-empty", "불러오는 중…"));
+    const result = await window.chatApi.workspaceFiles(sessionId, id).catch(() => null);
+    if (!list.isConnected) return false;
+    if (!result?.ok || !result.entries.length) {
+      list.replaceChildren(workspaceControl("li", "changes-empty", result?.ok ? "표시할 항목이 없습니다." : result?.error || "폴더를 열지 못했습니다."));
+      return Boolean(result?.ok);
+    }
+    const fragment = document.createDocumentFragment();
+    for (const entry of result.entries) {
+      const item = document.createElement("li");
+      const row = workspaceControl("div", "file-item");
+      const button = workspaceControl("button", "file-tree-btn");
+      button.type = "button";
+      button.title = entry.name;
+      const icon = workspaceControl("span", "file-tree-toggle", entry.directory ? "▸" : "·");
+      icon.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.textContent = entry.name;
+      button.append(icon, name);
+      row.append(button);
+      item.append(row);
+      if (entry.directory) {
+        const children = workspaceControl("ul", "file-tree-children");
+        children.hidden = true;
+        button.setAttribute("aria-expanded", "false");
+        button.addEventListener("click", async () => {
+          const open = children.hidden;
+          children.hidden = !open;
+          icon.textContent = open ? "▾" : "▸";
+          button.setAttribute("aria-expanded", String(open));
+          if (open && !children.dataset.loaded) {
+            button.disabled = true;
+            if (await populate(children, entry.id)) children.dataset.loaded = "true";
+            button.disabled = false;
+          }
+        });
+        item.append(children);
+      } else {
+        button.addEventListener("click", () => showFile(entry, button));
+      }
+      fragment.append(item);
+    }
+    if (result.truncated) fragment.append(workspaceControl("li", "changes-empty", "일부 항목만 표시됩니다."));
+    list.replaceChildren(fragment);
+    return true;
+  }
+  void populate(tree);
+}
+
+function mountWorkspaceTerminal(panel, sessionId) {
+  const form = workspaceControl("form", "terminal-form");
+  const input = workspaceControl("input", "terminal-input");
+  input.placeholder = "작업 폴더에서 명령 실행";
+  input.setAttribute("aria-label", "실행할 명령");
+  input.maxLength = 8000;
+  const run = workspaceControl("button", "terminal-run", "실행");
+  const stop = workspaceControl("button", "terminal-stop", "중지");
+  stop.type = "button";
+  stop.disabled = true;
+  const status = workspaceControl("p", "terminal-status");
+  status.setAttribute("role", "status");
+  const output = workspaceControl("pre", "terminal-output");
+  output.tabIndex = 0;
+  form.append(input, run, stop);
+  panel.append(form, status, output);
+  function running(active) {
+    run.disabled = active;
+    input.disabled = active;
+    stop.disabled = !active;
+  }
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (run.disabled || !input.value.trim()) return;
+    output.textContent = `$ ${input.value}\n`;
+    status.textContent = "실행 중…";
+    running(true);
+    const result = await window.chatApi.runWorkspaceCommand(sessionId, input.value).catch(() => null);
+    if (!result?.ok) {
+      status.textContent = result?.error || "명령을 실행하지 못했습니다.";
+      running(false);
+    }
+  });
+  stop.addEventListener("click", () => call(window.chatApi.stopWorkspaceCommand(sessionId)));
+  return (event) => {
+    if (event.text) {
+      const nearBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 32;
+      output.append(document.createTextNode(event.text));
+      if (nearBottom) output.scrollTop = output.scrollHeight;
+    }
+    if (!event.done) return;
+    status.textContent = event.error || (event.stopped ? "중지됨" : `종료 코드 ${event.code ?? "—"}`);
+    running(false);
+  };
+}
+
+function mountWorkspaceBrowser(panel, sessionId) {
+  const form = workspaceControl("form", "browser-toolbar");
+  const address = workspaceControl("input", "browser-url");
+  address.placeholder = "http://localhost:3000";
+  address.setAttribute("aria-label", "브라우저 주소");
+  const status = workspaceControl("p", "browser-status");
+  status.setAttribute("role", "status");
+  const viewport = workspaceControl("div", "browser-viewport");
+  const controls = new Map();
+  for (const [action, label, icon] of [["back", "뒤로", "←"], ["forward", "앞으로", "→"], ["reload", "새로고침", "↻"]]) {
+    const button = workspaceControl("button", "browser-nav-btn", icon);
+    button.type = "button";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.disabled = true;
+    button.addEventListener("click", () => call(window.chatApi.workspaceBrowser(sessionId, action)));
+    controls.set(action, button);
+    form.append(button);
+  }
+  form.append(address, workspaceControl("button", "browser-go", "이동"));
+  panel.append(form, status, viewport);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const result = await window.chatApi.workspaceBrowser(sessionId, "navigate", address.value).catch(() => null);
+    if (!result?.ok) status.textContent = result?.error || "페이지를 열 수 없습니다.";
+  });
+
+  let frame = null;
+  let lastBounds = "";
+  const overlays = [popoverBackdrop, doctorBackdrop, approvalBackdrop];
+  const resize = () => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      if (!viewport.isConnected || sideTab !== "browser") return;
+      const { x, y, width, height } = viewport.getBoundingClientRect();
+      const bounds = overlays.some((item) => !item.hidden) ? null : { x: x + 1, y: y + 1, width: width - 2, height: height - 2 };
+      const key = JSON.stringify(bounds);
+      if (lastBounds === key) return;
+      lastBounds = key;
+      window.chatApi.workspaceBrowser(sessionId, "bounds", bounds).catch(() => {});
+    });
+  };
+  const sizeObserver = new ResizeObserver(resize);
+  sizeObserver.observe(viewport);
+  const overlayObserver = new MutationObserver(resize);
+  for (const item of overlays) overlayObserver.observe(item, { attributes: true, attributeFilter: ["hidden"] });
+  window.addEventListener("resize", resize);
+  return {
+    resize() { lastBounds = ""; resize(); },
+    update(event) {
+      if (event.url && document.activeElement !== address) address.value = event.url;
+      controls.get("back").disabled = !event.back;
+      controls.get("forward").disabled = !event.forward;
+      controls.get("reload").disabled = !event.url;
+      status.textContent = event.error || (event.loading ? "불러오는 중…" : "");
+    },
+    dispose() {
+      sizeObserver.disconnect();
+      overlayObserver.disconnect();
+      window.removeEventListener("resize", resize);
+      if (frame !== null) cancelAnimationFrame(frame);
+    },
+  };
 }
 
 async function showFileDiff(sessionId, path, detail) {
@@ -1917,6 +2216,14 @@ function renderMessageLabel(nameEl, message, live = false) {
   detail.className = "name-detail";
   detail.textContent = details.join(" · ");
   nameEl.replaceChildren(document.createTextNode(name), detail);
+  if (saved.fastMode) {
+    const mark = document.createElement("span");
+    mark.className = "message-fast-mode";
+    mark.textContent = "↯";
+    mark.setAttribute("aria-label", "고속 모드");
+    nameEl.append(mark);
+    details.push("고속 모드");
+  }
   nameEl.title = [name, ...details].join(" · ");
 }
 
@@ -2819,10 +3126,17 @@ function applyFullState(full) {
 // --- 이벤트 구독 ---
 document.addEventListener("workspace-page-open", () => {
   closePopover();
+  if (sidePanel && !sidePanel.hidden) setSidePanelOpen(false);
   if (!doctorBackdrop.hidden) doctorBackdrop.hidden = true;
   if (headerMenu) headerMenu.open = false;
 });
 let receivedUsageUpdate = false;
+window.chatApi.onWorkspaceTerminal?.((event) => {
+  if (event.sessionId === activeSessionId) terminalView?.(event);
+});
+window.chatApi.onWorkspaceBrowser?.((event) => {
+  if (event.sessionId === activeSessionId) browserView?.update(event);
+});
 window.chatApi.onUsageMini((rows) => {
   receivedUsageUpdate = true;
   renderUsageMini(rows);

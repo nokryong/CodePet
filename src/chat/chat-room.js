@@ -133,6 +133,7 @@ class ChatRoom extends EventEmitter {
       effort: agent.effort || "default",
       defaultModel: agent.defaultModel || "default",
       defaultEffort: agent.defaultEffort || "default",
+      ...(agent.fastModeSupported ? { fastModeSupported: true, fastMode: Boolean(agent.fastMode) } : {}),
       version: agent.version || "",
       autoApprove: Boolean(agent.autoApprove),
     }));
@@ -601,6 +602,7 @@ class ChatRoom extends EventEmitter {
         model: agent.model || "default",
         effort: agent.effort || "default",
         version: agent.version || "",
+        ...(result.fastMode ? { fastMode: true } : {}),
       },
       ...(emoticons.length > 0 ? { emoticons } : {}),
       ...(emoticons.length > 0 ? { contentParts: extracted.parts } : {}),
