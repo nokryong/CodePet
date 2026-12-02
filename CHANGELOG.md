@@ -1,5 +1,34 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.5 — 2026-12-03
+
+### 한국어
+
+- 앱을 켤 때 운영체제의 표시 언어를 따라갑니다. 한국어, 영어, 일본어, 중국어 간체·번체를 지원하며, 지원하는 언어가 없으면 영어로 표시합니다.
+- 채팅에서 크게 연 이미지를 우클릭해 작성창에 첨부하거나, 클립보드에 복사하거나, 파일 위치를 열거나, 다른 이름으로 저장할 수 있습니다.
+- [PR #42](https://github.com/nokryong/CodePet/pull/42)를 보내 주신 [@Rockbell7777](https://github.com/Rockbell7777)님께 감사드립니다.
+
+### English
+
+- CodePet follows your system display language at startup. It supports Korean, English, Japanese, Simplified Chinese, and Traditional Chinese, and falls back to English when no supported language is available.
+- Right-click an enlarged image in chat to attach it to your draft, copy it to the clipboard, show it in your file manager, or save a copy.
+- Thanks to [@Rockbell7777](https://github.com/Rockbell7777) for [PR #42](https://github.com/nokryong/CodePet/pull/42).
+
+### 日本語
+
+- 起動時に OS の表示言語に合わせます。韓国語、英語、日本語、中国語（簡体字・繁体字）に対応し、対応言語がなければ英語で表示します。
+- チャットで拡大表示した画像を右クリックすると、入力欄への添付、クリップボードへのコピー、ファイルの場所の表示、名前を付けて保存ができます。
+
+### 简体中文
+
+- CodePet 启动时跟随系统显示语言。支持韩语、英语、日语、简体中文和繁体中文。没有可用的受支持语言时，默认使用英语。
+- 右键点击聊天中放大的图片，可以将图片附加到草稿、复制到剪贴板、在文件管理器中显示，或另存为副本。
+
+### 繁體中文
+
+- CodePet 啟動時會跟隨系統顯示語言。支援韓文、英文、日文、簡體中文和繁體中文。若無可用的支援語言，預設使用英文。
+- 在聊天中放大圖片後按右鍵，即可將圖片附加到草稿、複製到剪貼簿、在檔案管理員中顯示，或另存副本。
+
 ## 1.4.4 — 2026-12-02
 
 ### 한국어
