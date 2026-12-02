@@ -89,6 +89,14 @@ test("legacy generated image links resolve only files owned by the current conve
     nativeSessionIds: new Set([myThreadId]),
   });
   assert.equal(direct.length, 1);
+  // /var on macOS and shortened Windows temp paths can alias the trusted root.
+  const alias = path.join(root, "runtime-alias");
+  fs.symlinkSync(runtimeRoot, alias, process.platform === "win32" ? "junction" : "dir");
+  const aliased = path.join(alias, path.relative(runtimeRoot, img1));
+  const throughAlias = extractLegacyGeneratedImages({ text: `[원본](${toForward(aliased)})`,
+    codexRuntimeRoot: alias, nativeSessionIds: new Set([myThreadId]) });
+  assert.equal(throughAlias.length, 1);
+  assert.equal(throughAlias[0].filePath, fs.realpathSync.native(img1));
   assert.equal(direct[0].status, "ready");
   assert.equal(direct[0].name, "exec-one.png");
 

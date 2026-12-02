@@ -121,38 +121,42 @@ function captureResponseImages({ text = "", workspace, nativeImages, attachments
   };
 }
 
-function inspectVerifiedImageFile(filePath, { raw = false } = {}) {
-  let stat;
+function inspectVerifiedImageFile(filePath, { raw = false, metadataOnly = false } = {}) {
+  let fd;
   try {
-    stat = fs.lstatSync(filePath);
+    // Callers retain a verified canonical path. Recheck it at preview time too.
+    if (path.relative(filePath, fs.realpathSync.native(filePath)) !== "") return { ok: false, error: "이미지 경로가 바뀌었어요." };
+    const expected = fs.lstatSync(filePath, { bigint: true });
+    if (!expected.isFile()) return { ok: false, error: "이미지 파일이 아닙니다." };
+    fd = fs.openSync(filePath, "r");
+    const stat = fs.fstatSync(fd, { bigint: true });
+    if (stat.dev !== expected.dev || stat.ino !== expected.ino ||
+        path.relative(filePath, fs.realpathSync.native(filePath)) !== "") return { ok: false, error: "이미지 경로가 바뀌었어요." };
+    const limit = raw ? MAX_FILE_BYTES : PREVIEW_MAX_BYTES;
+    if (stat.size > limit) return { ok: false, error: "미리보기 용량 초과" };
+    const size = Number(stat.size);
+    const header = Buffer.alloc(12);
+    const length = fs.readSync(fd, header, 0, header.length, 0);
+    const mime = sniffImageMime(header.subarray(0, length));
+    if (!mime) return { ok: false, error: "이미지 형식이 아닙니다." };
+    if (metadataOnly) return { ok: true, mime, size };
+    const content = Buffer.alloc(size);
+    let offset = 0;
+    while (offset < size) {
+      const read = fs.readSync(fd, content, offset, size - offset, offset);
+      if (!read) return { ok: false, error: "이미지 파일이 바뀌었어요." };
+      offset += read;
+    }
+    if (fs.fstatSync(fd, { bigint: true }).mtimeNs !== stat.mtimeNs || sniffImageMime(content) !== mime) return { ok: false, error: "이미지 파일이 바뀌었어요." };
+    return raw
+      ? { ok: true, mime, size, bytes: new Uint8Array(content.buffer, content.byteOffset, content.byteLength) }
+      : { ok: true, mime, size, dataUrl: `data:${mime};base64,${content.toString("base64")}` };
   } catch (error) {
     if (error?.code === "ENOENT") {
       return { ok: false, missing: true, error: "원본 이미지가 삭제되었어요." };
     }
     return { ok: false, error: "이미지를 읽을 수 없습니다." };
-  }
-  if (!stat.isFile()) return { ok: false, error: "이미지 파일이 아닙니다." };
-  const limit = raw ? MAX_FILE_BYTES : PREVIEW_MAX_BYTES;
-  if (stat.size > limit) return { ok: false, error: "미리보기 용량 초과" };
-  let content;
-  try {
-    content = fs.readFileSync(filePath);
-  } catch (error) {
-    if (error?.code === "ENOENT") {
-      return { ok: false, missing: true, error: "원본 이미지가 삭제되었어요." };
-    }
-    return { ok: false, error: "이미지를 읽을 수 없습니다." };
-  }
-  if (content.length > limit) return { ok: false, error: "미리보기 용량 초과" };
-  const mime = sniffImageMime(content);
-  if (!mime) return { ok: false, error: "이미지 형식이 아닙니다." };
-  return {
-    ok: true,
-    mime,
-    size: content.length,
-    bytes: raw ? new Uint8Array(content) : undefined,
-    dataUrl: raw ? undefined : `data:${mime};base64,${content.toString("base64")}`,
-  };
+  } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
 function readVerifiedImageFile(filePath, { raw = false } = {}) {
@@ -165,36 +169,19 @@ function matchSessionGeneratedPath(candidate, { codexRuntimeRoot, legacyCodexHom
   const fileName = path.basename(resolved);
   if (!RASTER_EXTENSION.test(fileName)) return null;
 
-  if (codexRuntimeRoot) {
-    const realRoot = resolveReal(codexRuntimeRoot);
-    if (realRoot && relativeChild(realRoot, resolved)) {
-      const parts = path.relative(realRoot, resolved).split(path.sep);
-      if (
-        parts.length === 4 &&
-        RUNTIME_HOME_HASH.test(parts[0]) &&
-        parts[1].toLowerCase() === "generated_images" &&
-        NATIVE_THREAD_ID.test(parts[2]) &&
-        nativeSessionIds.has(parts[2].toLowerCase()) &&
-        parts[3] === fileName
-      ) {
-        return { realRoot, resolved, expectedDepth: 4, threadId: parts[2].toLowerCase(), homeHash: parts[0].toLowerCase(), fileName };
-      }
-    }
-  }
-
-  for (const home of legacyCodexHomes) {
-    if (!home) continue;
-    const realHome = resolveReal(home);
-    if (!realHome || !relativeChild(realHome, resolved)) continue;
-    const parts = path.relative(realHome, resolved).split(path.sep);
-    if (
-      parts.length === 3 &&
-      parts[0].toLowerCase() === "generated_images" &&
-      NATIVE_THREAD_ID.test(parts[1]) &&
-      nativeSessionIds.has(parts[1].toLowerCase()) &&
-      parts[2] === fileName
-    ) {
-      return { realRoot: realHome, resolved, expectedDepth: 3, threadId: parts[1].toLowerCase(), homeHash: null, fileName };
+  for (const root of [codexRuntimeRoot, ...legacyCodexHomes]) {
+    if (!root) continue;
+    const realRoot = resolveReal(root);
+    if (!realRoot) continue;
+    // The CLI may spell its configured root with /var or a Windows 8.3 name.
+    const base = relativeChild(root, resolved) ? root : realRoot;
+    if (!relativeChild(base, resolved)) continue;
+    const parts = path.relative(base, resolved).split(path.sep);
+    const tail = root === codexRuntimeRoot ? parts.slice(1) : parts;
+    if (root === codexRuntimeRoot && !RUNTIME_HOME_HASH.test(parts[0])) continue;
+    if (tail.length === 3 && tail[0].toLowerCase() === "generated_images" &&
+        NATIVE_THREAD_ID.test(tail[1]) && nativeSessionIds.has(tail[1].toLowerCase())) {
+      return { realRoot, resolved, expected: path.join(realRoot, ...parts), fileName };
     }
   }
   return null;
@@ -211,14 +198,8 @@ function verifyLegacyCandidate({ target, alt, explicitImage }, options) {
     if (matched) {
       const realFile = resolveReal(matched.resolved);
       if (realFile) {
-        if (!relativeChild(matched.realRoot, realFile)) return null;
-        const realParts = path.relative(matched.realRoot, realFile).split(path.sep);
-        const matchesDepth = realParts.length === matched.expectedDepth;
-        const matchesThread = matched.expectedDepth === 4
-          ? (RUNTIME_HOME_HASH.test(realParts[0]) && realParts[1].toLowerCase() === "generated_images" && realParts[2].toLowerCase() === matched.threadId)
-          : (realParts[0].toLowerCase() === "generated_images" && realParts[1].toLowerCase() === matched.threadId);
-        if (!matchesDepth || !matchesThread) return null;
-        const check = inspectVerifiedImageFile(realFile, { raw: true });
+        if (path.relative(matched.expected, realFile) !== "") return null;
+        const check = inspectVerifiedImageFile(realFile, { raw: true, metadataOnly: true });
         if (!check.ok) return null;
         return {
           status: "ready",
@@ -249,7 +230,7 @@ function verifyLegacyCandidate({ target, alt, explicitImage }, options) {
   const realFile = resolveReal(candidate);
   if (realFile) {
     if (!relativeChild(realWorkspace, realFile)) return null;
-    const check = inspectVerifiedImageFile(realFile, { raw: true });
+    const check = inspectVerifiedImageFile(realFile, { raw: true, metadataOnly: true });
     if (!check.ok) return null;
     return {
       status: "ready",
