@@ -3,6 +3,7 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const { t: uiText } = require("./ui-i18n");
+const { remainingQuotaPercent } = require("./usage-monitor");
 
 function taskbarTooltip(rows) {
   const lines = rows.map((row) => {
@@ -14,8 +15,7 @@ function taskbarTooltip(rows) {
 
 function taskbarRows(snapshot) {
   return (snapshot?.providers || []).filter((row) => row.connected).slice(0, 4).map((row) => {
-    const values = (row.gauges || []).map((g) => g.usedPercent).filter((v) => typeof v === "number" && Number.isFinite(v));
-    return { label: String(row.label).slice(0, 12), remainingPercent: values.length ? Math.round(100 - Math.max(0, Math.min(100, Math.max(...values)))) : null, stale: Boolean(row.stale) };
+    return { label: String(row.label).slice(0, 12), remainingPercent: remainingQuotaPercent(row.gauges || []), stale: Boolean(row.stale) };
   });
 }
 

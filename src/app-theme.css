@@ -17,7 +17,7 @@
   --ink: #171717;
   --ink-soft: #2e2e2e;
   --muted: #6b6b6b;
-  --faint: #9b9b9b;
+  --faint: #727272;
   /* Lines (used sparingly) */
   --line: #efefee;
   --line-strong: #e2e2e0;
@@ -60,6 +60,10 @@
   /* Type */
   --ui-font-size: 13px;
   --code-font-size: 12px;
+  --text-xs: 11.5px;
+  --text-sm: 13px;
+  --text-lg: 16px;
+  --text-xl: 22px;
   --font-body: "Pretendard Variable", "Pretendard", "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --font-display: "Pretendard Variable", "Pretendard", "Segoe UI Variable Display", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "D2Coding", Consolas, ui-monospace, monospace;
@@ -80,7 +84,7 @@
   --ink: #f1f1ef;
   --ink-soft: #d8d8d4;
   --muted: #9b9b96;
-  --faint: #70706b;
+  --faint: #898984;
   /* Lines */
   --line: #2b2b29;
   --line-strong: #3b3b38;

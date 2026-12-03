@@ -19,18 +19,24 @@ function jsonResponse(value, status = 200) {
   };
 }
 
-test("AGY CLI /usage 출력에서 모델 그룹과 남은 비율을 사용률로 정규화한다", () => {
+test("AGY CLI 한도는 5시간부터 정렬하고 Claude/GPT만 선택 표시로 구분한다", () => {
   const sample = [
+    "Claude and GPT models\t7-Day Limit Remaining\t12%\t2026-11-25T10:00:00Z",
     "Gemini Models\tWeekly Limit Remaining\t56%\t2026-11-25T07:32:02Z",
+    "Claude and GPT models\t5-hour Limit\t100%",
     "Gemini Models\tFive Hour Limit Remaining\t96%\t2026-11-20T10:55:49Z",
     "Gemini 4 Argon\tGemini 4 Argon Weekly Limit\t49%\t2026-11-25T07:35:20Z",
+    "Gemini 4 Argon\tGemini 4 Argon Preview Limit\t5%",
     "Invalid row without percentage",
   ].join("\n");
 
   assert.deepEqual(parseAgyUsage(sample), [
-    { label: "Gemini Models · Weekly Limit", usedPercent: 44, resetText: "2026-11-25T07:32:02Z" },
-    { label: "Gemini Models · Five Hour Limit", usedPercent: 4, resetText: "2026-11-20T10:55:49Z" },
-    { label: "Gemini 4 Argon · Weekly Limit", usedPercent: 51, resetText: "2026-11-25T07:35:20Z" },
+    { label: "5시간", groupLabel: "", optional: false, usedPercent: 4, resetText: "2026-11-20T10:55:49Z" },
+    { label: "7일", groupLabel: "", optional: false, usedPercent: 44, resetText: "2026-11-25T07:32:02Z" },
+    { label: "7일", groupLabel: "Gemini 4 Argon", optional: false, usedPercent: 51, resetText: "2026-11-25T07:35:20Z" },
+    { label: "Preview Limit", groupLabel: "Gemini 4 Argon", optional: false, usedPercent: 95, resetText: "" },
+    { label: "5시간", groupLabel: "Claude and GPT models", optional: true, usedPercent: 0, resetText: "" },
+    { label: "7일", groupLabel: "Claude and GPT models", optional: true, usedPercent: 88, resetText: "2026-11-25T10:00:00Z" },
   ]);
 });
 
@@ -55,7 +61,7 @@ test("AGY 사용량은 직접 API 호출 없이 공식 agy CLI 실행 결과를 
     },
   });
   assert.deepEqual(result.gauges, [
-    { label: "Gemini Models · Weekly Limit", usedPercent: 25, resetText: "2026-11-25T07:32:02Z" },
+    { label: "7일", groupLabel: "", optional: false, usedPercent: 25, resetText: "2026-11-25T07:32:02Z" },
   ]);
   await fetchAntigravityUsage({
     commandPath: "C:\\agy\\bin\\agy.exe",

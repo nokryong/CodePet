@@ -9,7 +9,7 @@
   --ink: #171717;
   --ink-soft: #2e2e2e;
   --muted: #6b6b6b;
-  --faint: #9b9b9b;
+  --faint: #727272;
   --line: #efefee;
   --line-strong: #e2e2e0;
   --accent: #171717;
@@ -235,6 +235,42 @@ button:disabled { cursor: wait; opacity: 0.4; }
 }
 .usage-error { padding-top: 12px; color: var(--muted); }
 .card-meta { padding-top: 10px; }
+
+.usage-optional {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.usage-optional-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 6px;
+  margin: 0 -6px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.usage-optional-toggle::-webkit-details-marker { display: none; }
+.usage-optional-toggle::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.usage-optional[open] > .usage-optional-toggle::before { transform: rotate(45deg); }
+.usage-optional-toggle:hover { background: var(--fill); color: var(--ink); }
+.usage-optional-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.usage-optional-list { display: grid; gap: 2px; }
 
 .empty,
 .disconnected {

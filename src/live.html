@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'">
   <title>CodePet Live</title>
-  <link rel="stylesheet" href="app-theme.css">
   <link rel="stylesheet" href="live.css">
+  <link rel="stylesheet" href="app-theme.css">
 </head>
 <body>
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -18,6 +18,7 @@
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V4m-6 6 6-6 6 6"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   </svg>
   <div class="titlebar">
     <div class="titlebar-drag"><span class="titlebar-logo" aria-hidden="true"><i></i><i></i></span><span class="titlebar-title">CodePet Live</span></div>
@@ -34,7 +35,7 @@
     </aside>
     <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="대화 목록 닫기" tabindex="-1"></button>
     <section class="live-main">
-    <header class="live-header"><div class="live-title"><button class="icon-button sidebar-toggle" id="history-open" aria-label="대화 목록 열기" aria-controls="sidebar" aria-expanded="true">☰</button><svg><use href="#i-wave"/></svg><h1>Live</h1></div><div class="header-actions"><button class="icon-button" id="settings-open" aria-label="음성 설정"><svg><use href="#i-settings"/></svg></button></div></header>
+    <header class="live-header"><div class="live-title"><button class="icon-button sidebar-toggle" id="history-open" aria-label="대화 목록 열기" aria-controls="sidebar" aria-expanded="true"><svg aria-hidden="true"><use href="#i-menu"/></svg></button><svg><use href="#i-wave"/></svg><h1>Live</h1></div><div class="header-actions"><button class="icon-button" id="settings-open" aria-label="음성 설정"><svg><use href="#i-settings"/></svg></button></div></header>
     <button type="button" class="project-summary" id="project-open" title="프로젝트 폴더 변경"><span>프로젝트</span><span id="project-path"></span></button>
     <div class="conversation">
       <div class="visual-stage"><div class="character" role="img" aria-label="GPT 캐릭터"><div class="character-frame"></div></div><div class="orb" aria-label="음성 상태" role="img"><i></i><i></i></div></div>

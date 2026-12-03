@@ -479,7 +479,7 @@ class ChatStore {
   forkSession(sourceId, options = {}) {
     if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
     const sourceMeta = this.readMeta(sourceId);
-    if (!sourceMeta) throw new Error(uiText("분기할 세션을 찾을 수 없습니다."));
+    if (!sourceMeta) throw new Error(uiText("분기할 스레드를 찾을 수 없습니다."));
 
     const untilMessageId = typeof options?.untilMessageId === "string" && options.untilMessageId.trim()
       ? options.untilMessageId.trim()

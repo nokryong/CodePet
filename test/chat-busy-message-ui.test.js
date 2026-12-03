@@ -132,7 +132,7 @@ test("a send-now intent waiting for the native runner stays pending without a fa
 
 test("changing multiple provider preferences while save is in flight preserves the newer draft", async () => {
   const settings = fs.readFileSync(path.join(__dirname, "../src/settings.js"), "utf8");
-  const saveSource = settings.slice(settings.indexOf("  async function saveAllSettings("), settings.indexOf("  function registerThemeControls("));
+  const saveSource = settings.slice(settings.indexOf("  function mergeSavePatch("), settings.indexOf("  function registerThemeControls("));
   const renderSource = settings.slice(settings.indexOf("  function renderGeneral("), settings.indexOf("    // Pet panel")) + "  }";
   const modes = ["codex", "claude", "agy"].map(providerId => ({ dataset: { busyMessageMode: providerId }, value: "queue" }));
   const elements = new Map();
@@ -143,8 +143,13 @@ test("changing multiple provider preferences while save is in flight preserves t
   const context = vm.createContext({
     uiText: require("../src/ui-i18n").t,
     state, busyMessageModeDraft: drafts, themeDraft: {}, themeApi: require("../src/appearance-settings"),
-    generalDraft: {}, selectedFont: "", selectedFontSize: 12, themeAutoSaveTimer: null,
-    clearTimeout, setButtonBusy() {}, setSegmentedValue() {}, hideError() {}, applyAppearance() {},
+    generalDraft: {}, selectedFont: "", selectedFontSize: 12,
+    saveDebounceTimer: null, saveInFlight: null, pendingSavePatch: null,
+    THEME_PATCH_KEYS: new Set(["colorMode", "themePreset", "accentPreset", "accentColor", "uiFontSize", "codeFontSize", "reducedMotion", "fontFamily", "fontSize"]),
+    setTimeout, clearTimeout, setSegmentedValue() {}, hideError() {}, applyAppearance() {},
+    renderArtworkPreview() {}, renderThemeControls() {}, renderFonts() {}, syncBubbleBgControl() {}, syncBubbleTextControl() {},
+    resolveInstalledFontFamily: v => v || "",
+    responseError: (response, fallback) => response?.error || fallback,
     showError(message) { throw Error(message); },
     $: selector => {
       if (!elements.has(selector)) elements.set(selector, { value: "", checked: false });
@@ -156,24 +161,25 @@ test("changing multiple provider preferences while save is in flight preserves t
       return new Promise(resolve => complete.push(resolve));
     } },
   });
-  vm.runInContext(renderSource + saveSource, context);
-  context.renderAll = () => context.renderGeneral();
+  vm.runInContext(renderSource + "\n" + saveSource, context);
   context.renderGeneral();
   modes[0].value = "steer";
   drafts.set("codex", "steer");
-  const first = context.saveAllSettings({});
+  const first = context.queueSettingsSave({ busyMessageMode: { codex: "steer" } });
   modes[0].value = "queue";
   modes[1].value = "steer";
   drafts.set("codex", "queue");
   drafts.set("claude", "steer");
-  complete[0]({ ok: true, data: { ...state, general: { busyMessageMode: requests[0].busyMessageMode } } });
-  await first;
+  void context.queueSettingsSave({ busyMessageMode: { codex: "queue" } });
+  void context.queueSettingsSave({ busyMessageMode: { claude: "steer" } });
+  complete[0]({ ok: true, data: { ...state, general: { busyMessageMode: { codex: "steer", claude: "queue", agy: "queue" } } } });
+  await new Promise(setImmediate);
   assert.deepEqual(modes.map(mode => mode.value), ["queue", "steer", "queue"]);
   assert.equal(drafts.size, 2);
-  const second = context.saveAllSettings({});
-  complete[1]({ ok: true, data: { ...state, general: { busyMessageMode: requests[1].busyMessageMode } } });
-  await second;
-  assert.deepEqual(JSON.parse(JSON.stringify(requests[1].busyMessageMode)), { codex: "queue", claude: "steer", agy: "queue" });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests[1].busyMessageMode)), { codex: "queue", claude: "steer" });
+  complete[1]({ ok: true, data: { ...state, general: { busyMessageMode: { codex: "queue", claude: "steer", agy: "queue" } } } });
+  await first;
   assert.equal(drafts.size, 0);
   assert.deepEqual(modes.map(mode => mode.value), ["queue", "steer", "queue"]);
 });

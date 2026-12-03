@@ -1,6 +1,12 @@
 const { t: uiText } = require("./ui-i18n");
 const { EventEmitter } = require("node:events");
 
+function remainingQuotaPercent(gauges, { includeOptional = false } = {}) {
+  const used = gauges.filter((gauge) => includeOptional || !gauge.optional)
+    .map((gauge) => gauge.usedPercent).filter(Number.isFinite);
+  return used.length ? Math.round(100 - Math.max(0, Math.min(100, Math.max(...used)))) : null;
+}
+
 class UsageMonitor extends EventEmitter {
   constructor(loaders, { intervalMs = 60000, now = Date.now } = {}) {
     super();
@@ -95,4 +101,4 @@ function avoidWindows(bounds, obstacles, area) {
   return base;
 }
 
-module.exports = { UsageMonitor, clampWindow, avoidWindows };
+module.exports = { UsageMonitor, clampWindow, avoidWindows, remainingQuotaPercent };

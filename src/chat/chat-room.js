@@ -223,7 +223,7 @@ class ChatRoom extends EventEmitter {
         continue;
       }
       if (agent.enabled === false) {
-        this.appendSystem(uiText`@${agentMention(agent)} (${agent.name})는 이 세션에서 비활성화되어 있습니다.`);
+        this.appendSystem(uiText`@${agentMention(agent)} (${agent.name})는 이 스레드에서 비활성화되어 있습니다.`);
         continue;
       }
       respondents.push(agent);

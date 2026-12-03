@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 function source(relativePath) {
   return fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
@@ -187,4 +188,280 @@ test("일반 설정은 수동 표시 언어 선택과 즉시 반영 경로를 �
   ]) {
     assert.match(source(preloadFile), /sendSync\("ui:get-locale"\)/, preloadFile);
   }
+});
+
+test("설정 UI는 적용 버튼 없이 즉시 저장하고 에이전트 탭에 진단·CLI 탐지를 배치한다", () => {
+  assert.doesNotMatch(settingsHtml, /data-save-settings|id="save"/);
+  assert.doesNotMatch(settingsHtml, /class="panel-actions"/);
+  assert.match(settingsHtml, /id="settings-open-doctor"/);
+  assert.match(settingsHtml, /id="settings-refresh-providers"/);
+  assert.match(settingsHtml, /id="settings-refresh-providers-status"/);
+});
+
+test("즉시 저장은 실패 시 이전 값으로 복구하고 연속 변경에서 마지막 값을 유지한다", async () => {
+  const saveSource = settingsJs.slice(
+    settingsJs.indexOf("  function mergeSavePatch("),
+    settingsJs.indexOf("  function registerThemeControls(")
+  );
+  const elements = new Map();
+  const makeEl = (props = {}) => ({ value: "", checked: false, dataset: {}, ...props });
+  elements.set("#autostart", makeEl({ checked: false }));
+  elements.set("#close-to-tray", makeEl({ checked: true }));
+  elements.set("#default-permission-mode", makeEl({ value: "chat" }));
+  const sendButtons = [
+    makeEl({ dataset: { sendKey: "enter" } }),
+    makeEl({ dataset: { sendKey: "ctrl-enter" } }),
+  ];
+  const errors = [];
+  const requests = [];
+  const resolvers = [];
+  const context = vm.createContext({
+    uiText: require("../src/ui-i18n").t,
+    state: {
+      autoStart: false,
+      general: { closeToTray: true, sendKey: "enter", defaultPermissionMode: "chat" },
+      appearance: { fontSize: 12 },
+      petKey: "",
+    },
+    busyMessageModeDraft: new Map(),
+    themeDraft: { fontSize: 12 },
+    themeApi: require("../src/appearance-settings"),
+    generalDraft: { closeToTray: true, sendKey: "enter", defaultPermissionMode: "chat" },
+    selectedFont: "",
+    selectedFontSize: 12,
+    saveDebounceTimer: null,
+    saveInFlight: null,
+    pendingSavePatch: null,
+    THEME_PATCH_KEYS: new Set(["colorMode", "themePreset", "accentPreset", "accentColor", "uiFontSize", "codeFontSize", "reducedMotion", "fontFamily", "fontSize"]),
+    setTimeout,
+    clearTimeout,
+    setSegmentedValue(selector, dataAttr, value) {
+      if (selector !== "[data-send-key]") return;
+      for (const btn of sendButtons) btn.active = btn.dataset[dataAttr] === value;
+    },
+    hideError() {},
+    showError(message) { errors.push(message); },
+    responseError: (response, fallback) => response?.error || fallback,
+    applyAppearance() {},
+    renderArtworkPreview() {},
+    renderThemeControls() {},
+    renderFonts() {},
+    syncBubbleBgControl() {},
+    syncBubbleTextControl() {},
+    resolveInstalledFontFamily: (value) => value || "",
+    $: (selector) => elements.get(selector) || null,
+    $$: () => [],
+    api: {
+      save: (payload) => {
+        requests.push(payload);
+        return new Promise((resolve) => resolvers.push(resolve));
+      },
+    },
+  });
+  vm.runInContext(saveSource, context);
+
+  // 실패 시 이전 값으로 복구하고 알림을 표시한다
+  elements.get("#autostart").checked = true;
+  const failedSave = context.queueSettingsSave({ autoStart: true });
+  resolvers.shift()({ ok: false, error: "디스크 쓰기 실패" });
+  await failedSave;
+  assert.equal(elements.get("#autostart").checked, false);
+  assert.deepEqual(errors, ["디스크 쓰기 실패"]);
+
+  // 빠른 연속 변경에서 첫 요청 중 들어온 마지막 값을 다음 배치로 유지한다
+  elements.get("#default-permission-mode").value = "workspace-read";
+  const first = context.queueSettingsSave({ defaultPermissionMode: "workspace-read" });
+  elements.get("#default-permission-mode").value = "workspace-write";
+  void context.queueSettingsSave({ defaultPermissionMode: "workspace-write" });
+  resolvers.shift()({
+    ok: true,
+    data: { ...context.state, general: { ...context.state.general, defaultPermissionMode: "workspace-read" } },
+  });
+  await new Promise(setImmediate);
+  assert.equal(elements.get("#default-permission-mode").value, "workspace-write");
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].defaultPermissionMode, "workspace-write");
+  resolvers.shift()({
+    ok: true,
+    data: { ...context.state, general: { ...context.state.general, defaultPermissionMode: "workspace-write" } },
+  });
+  await first;
+  assert.equal(elements.get("#default-permission-mode").value, "workspace-write");
+});
+
+test("에이전트 탭의 환경 진단·CLI 다시 탐지는 document 이벤트 규약과 미응답 처리를 따른다", async () => {
+  const diagSource = settingsJs.slice(
+    settingsJs.indexOf("  function registerCliDiagnosticsControls("),
+    settingsJs.indexOf("  function registerProviderControls(")
+  );
+  const makeButton = (label) => ({
+    textContent: label,
+    disabled: false,
+    dataset: {},
+    events: {},
+    addEventListener(name, fn) { this.events[name] = fn; },
+  });
+  const doctorBtn = makeButton("환경 진단");
+  const refreshBtn = makeButton("CLI 다시 탐지");
+  const refreshStatus = { textContent: "" };
+  const docListeners = new Map();
+  const doctorBackdrop = { hidden: true };
+  const errors = [];
+  let hiddenCount = 0;
+
+  const context = vm.createContext({
+    uiText: require("../src/ui-i18n").t,
+    embedded: true,
+    providerRefreshTimeoutMs: 30,
+    setTimeout,
+    clearTimeout,
+    CustomEvent: class CustomEvent {
+      constructor(type, init = {}) {
+        this.type = type;
+        this.cancelable = Boolean(init.cancelable);
+        this.detail = init.detail;
+        this.defaultPrevented = false;
+      }
+      preventDefault() { this.defaultPrevented = true; }
+    },
+    document: {
+      getElementById: (id) => (id === "doctor-backdrop" ? doctorBackdrop : null),
+      dispatchEvent(event) {
+        const list = docListeners.get(event.type) || [];
+        for (const fn of list) fn(event);
+        return !event.defaultPrevented;
+      },
+    },
+    $: (selector) => ({
+      "#settings-open-doctor": doctorBtn,
+      "#settings-refresh-providers": refreshBtn,
+      "#settings-refresh-providers-status": refreshStatus,
+    })[selector] || null,
+    setButtonBusy(button, busy, label) {
+      if (busy) {
+        button.dataset.label = button.textContent;
+        button.textContent = label;
+        button.disabled = true;
+      } else {
+        button.textContent = button.dataset.label || button.textContent;
+        button.disabled = false;
+      }
+    },
+    hideError() { hiddenCount++; },
+    showError(message) { errors.push(message); },
+  });
+  vm.runInContext(diagSource, context);
+  context.registerCliDiagnosticsControls();
+
+  // 리스너 없음 -> 미응답 안내 및 버튼 복구
+  doctorBtn.events.click();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /환경 진단을 열지 못/);
+
+  refreshBtn.events.click();
+  assert.equal(refreshBtn.disabled, true);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(refreshBtn.disabled, false);
+  assert.equal(refreshBtn.textContent, "CLI 다시 탐지");
+  assert.match(refreshStatus.textContent, /응답이 없습니다/);
+
+  // 리스너 정상 응답
+  docListeners.set("codepet:open-doctor", [() => { doctorBackdrop.hidden = false; }]);
+  docListeners.set("codepet:refresh-providers", [(event) => {
+    event.detail.done(true, "CLI 3개 탐지됨");
+  }]);
+  const prevErrors = errors.length;
+  doctorBtn.events.click();
+  assert.equal(errors.length, prevErrors);
+
+  refreshBtn.events.click();
+  assert.equal(refreshBtn.disabled, false);
+  assert.equal(refreshStatus.textContent, "CLI 3개 탐지됨");
+  assert.equal(hiddenCount, 1);
+});
+
+test("Live 창은 CSS 로드 순서를 통일하고 메뉴 아이콘에 SVG를 사용한다", () => {
+  const liveHtml = source("src/live.html");
+  const liveCss = source("src/live.css");
+  const liveCssIdx = liveHtml.indexOf('href="live.css"');
+  const themeCssIdx = liveHtml.indexOf('href="app-theme.css"');
+  assert.ok(liveCssIdx > 0 && themeCssIdx > liveCssIdx, "live.css must load before app-theme.css");
+  assert.doesNotMatch(liveHtml, /☰/);
+  assert.match(liveHtml, /<symbol id="i-menu"/);
+  assert.match(liveHtml, /id="history-open"[^>]*><svg[^>]*><use href="#i-menu"\/><\/svg><\/button>/);
+  assert.match(liveCss, /@media\(max-width:360px\)[^\n]*\.titlebar \.titlebar-btn\s*\{\s*width:\s*38px;/);
+});
+
+test("텍스트 입력 설정은 input이 아닌 change(변경 확정) 시점에 저장한다", () => {
+  assert.match(settingsJs, /nameInput\.addEventListener\("change"/);
+  assert.match(settingsJs, /mentionInput\.addEventListener\("change"/);
+  assert.match(settingsJs, /\$\("#accent-color"\)\.addEventListener\("change"/);
+  assert.match(settingsJs, /\$\("#ui-font-size"\)\.addEventListener\("change"/);
+  assert.match(settingsJs, /bgInput\.addEventListener\("change"/);
+  assert.match(settingsJs, /textInput\.addEventListener\("change"/);
+});
+
+test("설정 사용량 탭은 optional 한도를 기본 접고 5시간을 7일 위에 표시한다", () => {
+  const usageSource = settingsJs.slice(
+    settingsJs.indexOf("  function clampPercent("),
+    settingsJs.indexOf("  const localServer =")
+  );
+  class FakeEl {
+    constructor(tag) { this.tag = tag; this.children = []; this.style = {}; this.events = {}; this.textContent = ""; }
+    append(...nodes) { this.children.push(...nodes); }
+    appendChild(node) { this.children.push(node); return node; }
+    replaceChildren(...nodes) { this.children = nodes; }
+    addEventListener(name, fn) { this.events[name] = fn; }
+  }
+  const usageCards = new FakeEl("div");
+  const context = vm.createContext({
+    uiText: require("../src/ui-i18n").t,
+    codepetI18n: require("../src/ui-i18n"),
+    embedded: false,
+    $: (selector) => (selector === "#usage-cards" ? usageCards : { hidden: false }),
+    createElement(tag, className, text) {
+      const el = new FakeEl(tag);
+      if (className) el.className = className;
+      if (text !== undefined && text !== null) el.textContent = String(text);
+      return el;
+    },
+    state: {
+      usage: [{
+        id: "agy",
+        label: "Antigravity",
+        gauges: [
+          { label: "7일", groupLabel: "", optional: false, usedPercent: 44, resetText: "" },
+          { label: "5시간", groupLabel: "", optional: false, usedPercent: 4, resetText: "" },
+          { label: "7일", groupLabel: "Gemini 4 Argon", optional: false, usedPercent: 51, resetText: "" },
+          { label: "7일", groupLabel: "Claude and GPT models", optional: true, usedPercent: 88, resetText: "" },
+          { label: "5시간", groupLabel: "Claude and GPT models", optional: true, usedPercent: 0, resetText: "" },
+        ],
+      }],
+    },
+  });
+  vm.runInContext(usageSource, context);
+  context.renderUsage();
+
+  const card = usageCards.children[0];
+  const primaryRows = card.children.filter((el) => el.className === "usage-gauge");
+  assert.deepEqual(
+    primaryRows.map((row) => row.children[0].children[0].textContent),
+    ["5시간", "7일", "Gemini 4 Argon · 7일"]
+  );
+
+  const details = card.children.find((el) => el.tag === "details");
+  assert.ok(details);
+  assert.equal(details.open, false);
+  assert.equal(details.children[0].textContent, "Claude·GPT 한도 보기");
+  const optionalRows = details.children[1].children;
+  assert.deepEqual(
+    optionalRows.map((row) => row.children[0].children[0].textContent),
+    ["5시간", "7일"]
+  );
+
+  // 펼침 상태는 재렌더 후에도 유지된다
+  details.open = true;
+  details.events.toggle();
+  context.renderUsage();
+  assert.equal(usageCards.children[0].children.find((el) => el.tag === "details").open, true);
 });

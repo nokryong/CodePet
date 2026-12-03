@@ -17,6 +17,47 @@ function intervalLabel(ms) {
   const minutes = Math.round((Number(ms) || 0) / 60000);
   return minutes >= 1 ? uiText`${minutes}분마다 자동 갱신` : uiText("자동 갱신");
 }
+const openOptionalProviders = new Set();
+function windowSortOrder(label) {
+  const text = String(label || "").trim();
+  if (text === uiText("5시간") || text === "5시간") return 0;
+  if (text === uiText("7일") || text === "7일") return 1;
+  return 2;
+}
+function orderGauges(gauges) {
+  const groupRank = new Map();
+  return gauges
+    .map((gauge, index) => {
+      const group = String(gauge?.groupLabel || "");
+      if (!groupRank.has(group)) groupRank.set(group, groupRank.size);
+      return { gauge, index, groupOrder: groupRank.get(group), winOrder: windowSortOrder(gauge?.label) };
+    })
+    .sort((a, b) => a.groupOrder - b.groupOrder || a.winOrder - b.winOrder || a.index - b.index)
+    .map(({ gauge }) => gauge);
+}
+function gaugeDisplayLabel(gauge, { includeGroup = true } = {}) {
+  const group = String(gauge?.groupLabel || "").trim();
+  const label = String(gauge?.label || "").trim();
+  if (includeGroup && group) return label ? `${group} · ${label}` : group;
+  return label || group;
+}
+function createGaugeElement(row, gauge, { includeGroup = true } = {}) {
+  const value = remainingPercent(gauge.usedPercent);
+  const group = element("div", `gauge ${tone(value)}`);
+  const label = element("div", "usage-row");
+  const visibleLabel = gaugeDisplayLabel(gauge, { includeGroup });
+  const fullLabel = gaugeDisplayLabel(gauge, { includeGroup: true });
+  const name = element("span", "", visibleLabel);
+  name.title = fullLabel;
+  label.append(name, element("strong", "", value == null ? "—" : uiText`${value}% 남음`));
+  group.append(label);
+  if (value != null) {
+    const bar = element("progress", "usage-track"); bar.max = 100; bar.value = value; bar.setAttribute("aria-label", uiText`${row.label} ${fullLabel} 남은 한도`);
+    group.append(bar);
+  }
+  group.append(element("small", "", resetLabel(gauge.resetText)));
+  return group;
+}
 function render(data) {
   if (!data) return;
   const rows = data.providers.filter((p) => p.connected);
@@ -33,20 +74,28 @@ function render(data) {
     heading.append(element("span", "provider-mark", row.label.slice(0, 1)), identity);
     if (row.plan) heading.append(element("span", "count-label", row.plan));
     card.append(heading);
-    for (const gauge of row.gauges) {
-      const value = remainingPercent(gauge.usedPercent);
-      const group = element("div", `gauge ${tone(value)}`);
-      const label = element("div", "usage-row");
-      const name = element("span", "", gauge.label);
-      name.title = gauge.label;
-      label.append(name, element("strong", "", value == null ? "—" : uiText`${value}% 남음`));
-      group.append(label);
-      if (value != null) {
-        const bar = element("progress", "usage-track"); bar.max = 100; bar.value = value; bar.setAttribute("aria-label", uiText`${row.label} ${gauge.label} 남은 한도`);
-        group.append(bar);
+    const primaryGauges = orderGauges((row.gauges || []).filter((gauge) => !gauge.optional));
+    const optionalGauges = orderGauges((row.gauges || []).filter((gauge) => gauge.optional));
+    for (const gauge of primaryGauges) {
+      card.append(createGaugeElement(row, gauge, { includeGroup: true }));
+    }
+    if (optionalGauges.length) {
+      const providerKey = row.id || row.label;
+      const details = element("details", "usage-optional");
+      details.open = openOptionalProviders.has(providerKey);
+      details.addEventListener("toggle", () => {
+        if (details.open) openOptionalProviders.add(providerKey);
+        else openOptionalProviders.delete(providerKey);
+      });
+      details.append(element("summary", "usage-optional-toggle", uiText("Claude·GPT 한도 보기")));
+      const list = element("div", "usage-optional-list");
+      const distinctGroups = new Set(optionalGauges.map((gauge) => String(gauge?.groupLabel || "").trim()).filter(Boolean));
+      const showOptionalGroup = distinctGroups.size > 1;
+      for (const gauge of optionalGauges) {
+        list.append(createGaugeElement(row, gauge, { includeGroup: showOptionalGroup }));
       }
-      group.append(element("small", "", resetLabel(gauge.resetText)));
-      card.append(group);
+      details.append(list);
+      card.append(details);
     }
     if (row.error) card.append(element("p", "usage-error", row.stale ? uiText`${row.error} · 이전 조회값` : row.error));
     if (row.updatedAt) card.append(element("p", "card-meta", uiText`${new Date(row.updatedAt).toLocaleTimeString(globalThis.codepetI18n.locale, { hour:"2-digit", minute:"2-digit" })} 기준${row.loading ? uiText(" · 갱신 중…") : ""}`));

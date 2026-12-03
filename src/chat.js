@@ -3,6 +3,8 @@ const chatScroll = document.getElementById("chat-scroll");
 const messageList = document.getElementById("message-list");
 const typingRow = document.getElementById("typing-row");
 const agentChips = document.getElementById("agent-chips");
+const agentChipList = agentChips.querySelector(".agent-chip-list");
+const agentSettingsIcon = document.getElementById("agent-settings-icon");
 const composerInput = document.getElementById("composer-input");
 const composerBox = document.getElementById("composer-box");
 const sendButton = document.getElementById("btn-send");
@@ -24,6 +26,11 @@ const sessionListEl = document.getElementById("session-list");
 const sessionSearchInput = document.getElementById("session-search-input");
 const newSessionButton = document.getElementById("btn-new-session");
 const usageMiniBars = document.querySelector("#sidebar-usage-mini .sidebar-usage-bars");
+const emptyThreadIntro = document.getElementById("empty-thread-intro");
+const emptyThreadParticipants = document.getElementById("empty-thread-participants");
+const emptyDiscussionButton = document.getElementById("btn-empty-discussion");
+const emptyReviewButton = document.getElementById("btn-empty-review");
+const composerHint = document.getElementById("composer-hint");
 const emptyThreadHome = document.getElementById("empty-thread-home");
 const emptyThreadProject = document.getElementById("empty-thread-project");
 const emptyThreadWorkspace = document.getElementById("empty-thread-workspace");
@@ -35,8 +42,6 @@ if (!newProjectButton.id) {
   newProjectButton.textContent = uiText("프로젝트 추가");
   document.querySelector(".sidebar-head")?.append(newProjectButton);
 }
-const refreshProvidersButton = document.getElementById("btn-refresh-providers");
-const doctorButton = document.getElementById("btn-doctor");
 const sessionTitleEl = document.getElementById("session-title");
 const workspaceButton = document.getElementById("btn-workspace");
 const workspaceLabel = document.getElementById("workspace-label");
@@ -46,7 +51,6 @@ const discussionButton = document.getElementById("btn-discussion");
 const forkSessionButton = document.getElementById("btn-fork-session");
 const exportSessionButton = document.getElementById("btn-export-session");
 const addAgentButton = document.getElementById("btn-add-agent");
-const addAccountMenuButton = document.getElementById("btn-add-account");
 const headerMenu = document.getElementById("header-menu");
 const headerMenuTrigger = headerMenu?.querySelector("summary");
 const sidePanelButton = document.getElementById("btn-side-panel");
@@ -122,6 +126,7 @@ let sessionSearchRequestId = 0;
 
 const SIDEBAR_WIDTH_KEY = "codepet.chat.sidebarWidth";
 const SIDEBAR_COLLAPSED_KEY = "codepet.chat.sidebarCollapsed";
+const narrowLayout = window.matchMedia("(max-width: 640px)");
 const DOCTOR_SEEN_KEY = "codepet.chat.doctorSeen.v1";
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 420;
@@ -142,12 +147,14 @@ function applySidebarWidth(value, persist = true) {
 }
 
 function setSidebarCollapsed(collapsed, persist = true) {
+  if (collapsed && sidebarEl.contains(document.activeElement)) sidebarToggle.focus();
   appEl.classList.toggle("is-sidebar-collapsed", collapsed);
-  sidebarToggle.textContent = collapsed ? "›" : "‹";
+  sidebarEl.inert = collapsed;
+  sidebarResizer.tabIndex = narrowLayout.matches || collapsed ? -1 : 0;
   sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
-  sidebarToggle.setAttribute("aria-label", collapsed ? uiText("세션 사이드바 펼치기") : uiText("세션 사이드바 접기"));
+  sidebarToggle.setAttribute("aria-label", collapsed ? uiText("스레드 사이드바 펼치기") : uiText("스레드 사이드바 접기"));
   sidebarToggle.title = collapsed ? uiText("사이드바 펼치기") : uiText("사이드바 접기");
-  if (persist) localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+  if (persist && !narrowLayout.matches) localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
 }
 
 applySidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY), false);
@@ -300,15 +307,27 @@ if (sidePanelResizer) {
   });
 }
 
-setSidebarCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true", false);
+function applySidebarLayout() {
+  appEl.classList.toggle("is-narrow", narrowLayout.matches);
+  setSidebarCollapsed(narrowLayout.matches || localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true", false);
+}
+applySidebarLayout();
+narrowLayout.addEventListener("change", applySidebarLayout);
 
-sidebarToggle.addEventListener("click", (event) => {
-  event.stopPropagation();
-  setSidebarCollapsed(!appEl.classList.contains("is-sidebar-collapsed"));
+sidebarToggle.addEventListener("click", () => {
+  const opening = appEl.classList.contains("is-sidebar-collapsed");
+  setSidebarCollapsed(!opening);
+  if (opening && narrowLayout.matches) newSessionButton.focus();
+});
+
+sidebarEl.addEventListener("keydown", (event) => {
+  if (narrowLayout.matches && event.key === "Escape" && !event.defaultPrevented) {
+    setSidebarCollapsed(true, false);
+  }
 });
 
 sidebarResizer.addEventListener("pointerdown", (event) => {
-  if (event.target === sidebarToggle || appEl.classList.contains("is-sidebar-collapsed")) return;
+  if (narrowLayout.matches || appEl.classList.contains("is-sidebar-collapsed")) return;
   event.preventDefault();
   sidebarResizer.setPointerCapture(event.pointerId);
   appEl.classList.add("is-resizing");
@@ -329,10 +348,11 @@ function finishSidebarResize(event) {
 sidebarResizer.addEventListener("pointerup", finishSidebarResize);
 sidebarResizer.addEventListener("pointercancel", finishSidebarResize);
 sidebarResizer.addEventListener("keydown", (event) => {
-  if (event.target === sidebarToggle) return;
+  if (narrowLayout.matches) return;
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-    setSidebarCollapsed(!appEl.classList.contains("is-sidebar-collapsed"));
+    sidebarToggle.focus();
+    setSidebarCollapsed(true);
     return;
   }
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -440,6 +460,7 @@ colorSchemeMedia?.addEventListener?.("change", () => {
 function applyAppearance(appearance) {
   const old = currentAppearance;
   currentAppearance = appearance || {};
+  composerHint.querySelector("kbd").textContent = currentAppearance.sendKey === "ctrl-enter" ? "Ctrl+Enter" : "Enter";
   const root = document.documentElement;
   if (globalThis.codepetTheme?.applyThemeToDocument) {
     globalThis.codepetTheme.applyThemeToDocument(root, currentAppearance);
@@ -607,8 +628,13 @@ function renderDoctor() {
   }
 }
 
+let doctorTrigger = null;
 function openDoctor({ firstRun = false } = {}) {
   if (firstRun && window.workspacePages?.isOpen()) return;
+  if (doctorBackdrop.hidden) {
+    const focused = document.activeElement;
+    doctorTrigger = focused?.shadowRoot?.activeElement || focused;
+  }
   renderDoctor();
   doctorBackdrop.hidden = false;
   if (firstRun) doctorBackdrop.dataset.firstRun = "true";
@@ -619,6 +645,8 @@ function closeDoctor() {
   doctorBackdrop.hidden = true;
   delete doctorBackdrop.dataset.firstRun;
   localStorage.setItem(DOCTOR_SEEN_KEY, "true");
+  doctorTrigger?.focus();
+  doctorTrigger = null;
 }
 
 async function extractPetAvatar({ url, spriteVersionNumber }) {
@@ -766,7 +794,7 @@ function renderSessionSearchState(text) {
 }
 
 function renderSessionSearchResults() {
-  sessionListEl.setAttribute("aria-label", uiText("세션 검색 결과"));
+  sessionListEl.setAttribute("aria-label", uiText("스레드 검색 결과"));
   sessionListEl.setAttribute("aria-busy", String(sessionSearchLoading));
   if (sessionSearchLoading) {
     renderSessionSearchState(uiText("검색 중…"));
@@ -792,7 +820,7 @@ function renderSessionSearchResults() {
     const titleLine = document.createElement("span");
     titleLine.className = "session-search-result-title";
     const title = document.createElement("strong");
-    title.textContent = result.title || uiText("세션");
+    title.textContent = result.title || uiText("스레드");
     const time = document.createElement("span");
     time.textContent = formatRelativeTime(result.ts);
     titleLine.append(title, time);
@@ -818,7 +846,7 @@ function renderSessions() {
     renderSessionSearchResults();
     return;
   }
-  sessionListEl.setAttribute("aria-label", uiText("세션 목록"));
+  sessionListEl.setAttribute("aria-label", uiText("스레드 목록"));
   sessionListEl.removeAttribute("aria-busy");
   const { STANDALONE, orderEntries, threadGroup } = sidebarOrdering;
   const projectById = new Map(projects.map((project) => [project.id, project]));
@@ -1333,7 +1361,7 @@ function makeSessionItem(entry, group, project = null) {
   deleteBtn.addEventListener("click", async (event) => {
     event.stopPropagation();
     const yes = window.confirm(
-      uiText`"${entry.title}" 세션을 휴지통으로 옮길까요?\n첨부 사본도 함께 이동하며 30일 후 정리됩니다.`
+      uiText`"${entry.title}" 스레드를 휴지통으로 옮길까요?\n첨부 사본도 함께 이동하며 30일 후 정리됩니다.`
     );
     if (!yes) return;
     const result = await call(window.chatApi.sessionsDelete(entry.id));
@@ -1435,10 +1463,14 @@ function startInlineRename(titleTextEl, sessionId) {
 async function selectSession(sessionId) {
   if (sessionId === activeSessionId) {
     resetSessionSearchState(true);
+    if (narrowLayout.matches) setSidebarCollapsed(true, false);
     return;
   }
   const result = await call(window.chatApi.sessionsSelect(sessionId));
-  if (result) applyFullState(result);
+  if (result) {
+    applyFullState(result);
+    if (narrowLayout.matches) setSidebarCollapsed(true, false);
+  }
 }
 
 // --- 헤더 ---
@@ -1477,7 +1509,7 @@ function renderHeader() {
   renderFastMode();
   sendButton.disabled = providersLoading && !agents.some((agent) => agent.available && agent.enabled);
   const entry = activeSessionEntry();
-  sessionTitleEl.textContent = sessionMeta?.title || entry?.title || uiText("세션");
+  sessionTitleEl.textContent = sessionMeta?.title || entry?.title || uiText("스레드");
 
   const workspace = sessionMeta?.workspace || null;
   const worktree = sessionMeta?.worktree;
@@ -1488,10 +1520,13 @@ function renderHeader() {
   else if (projectWorkspace) workspaceButton.title = uiText`${workspace}\n프로젝트 폴더 · 클릭해 변경`;
   else workspaceButton.title = workspace
     ? uiText`${workspace}\n클릭해 변경 · 우클릭으로 해제`
-    : uiText("세션에서 사용할 폴더를 선택합니다");
+    : uiText("스레드에서 사용할 폴더를 선택합니다");
 
   const mode = sessionMeta?.permissionMode || "chat";
   permissionSelect.value = mode;
+  const permissionPill = permissionSelect.parentElement;
+  permissionPill.dataset.mode = mode;
+  permissionPill.title = `${uiText("권한 모드")} · ${permissionSelect.selectedOptions[0]?.textContent || mode}`;
   for (const option of permissionSelect.options) {
     if (option.value !== "chat") {
       option.disabled = !workspace;
@@ -1517,7 +1552,8 @@ function renderHeader() {
   const canEditSession = Boolean(activeSessionId && !storeReadOnly && !sessionMeta?.readOnly);
   if (forkSessionButton) forkSessionButton.disabled = !canEditSession;
   if (addAgentButton) addAgentButton.disabled = !canEditSession;
-  if (addAccountMenuButton) addAccountMenuButton.disabled = !canEditSession;
+  if (emptyDiscussionButton) emptyDiscussionButton.disabled = !canEditSession || !discussable;
+  if (emptyReviewButton) emptyReviewButton.disabled = !canEditSession || !agents.some((agent) => agent.available && agent.enabled);
   exportSessionButton.disabled = !activeSessionId;
 }
 
@@ -1585,6 +1621,8 @@ function renderEmptyThread() {
   if (!emptyThreadHome || !emptyThreadProject) return;
   const empty = Boolean(activeSessionId && sessionMeta && !messageList.childElementCount && !historyHasMore && !turnState.current);
   composerBox.closest(".chat-main").classList.toggle("is-empty-thread", empty);
+  emptyThreadIntro.hidden = !empty;
+  composerHint.hidden = !empty;
   emptyThreadHome.hidden = !empty;
   if (!empty) {
     worktreeAvailabilityKey = "";
@@ -2220,30 +2258,91 @@ async function showFileDiff(sessionId, path, detail) {
 }
 
 // --- 에이전트 칩 + 팝오버 ---
+let agentPopoverTrigger = null;
+
+function updateAgentChipEdges() {
+  agentChips.classList.toggle("can-scroll-left", agentChips.scrollLeft > 1);
+  agentChips.classList.toggle("can-scroll-right", agentChips.scrollWidth - agentChips.clientWidth - agentChips.scrollLeft > 1);
+}
+
+const agentChipObserver = new ResizeObserver(updateAgentChipEdges);
+agentChipObserver.observe(agentChips);
+agentChipObserver.observe(agentChipList);
+agentChips.addEventListener("scroll", updateAgentChipEdges);
+
 function renderAgents() {
-  agentChips.textContent = "";
+  const chips = document.createDocumentFragment();
+  const portraits = document.createDocumentFragment();
   for (const agent of agents) {
-    const chip = document.createElement("button");
-    chip.type = "button";
+    const alias = agentMention(agent);
+    const canMention = agent.available && agent.enabled;
+    const chip = document.createElement("div");
     chip.className = "agent-chip";
     chip.dataset.agentId = agent.id;
     chip.style.setProperty("--agent-color", agent.color);
-    if (!agent.available || !agent.enabled) chip.classList.add("is-unavailable");
+    if (!canMention) chip.classList.add("is-unavailable");
     if (typingAgents.has(agent.id)) chip.classList.add("is-typing");
-    chip.title = agent.available
-      ? agent.enabled
-        ? uiText`${agent.name} · 클릭해 이름/모델/추론 설정`
-        : uiText("이 세션에서 비활성화됨 · 클릭해 설정")
+
+    const mention = document.createElement("button");
+    mention.type = "button";
+    mention.className = "agent-chip-mention";
+    const mentionLabel = uiText`@${alias} 멘션`;
+    const unavailable = agent.available
+      ? uiText("이 스레드에서 비활성화됨")
       : agent.reason || uiText("CLI를 찾지 못했습니다");
+    mention.title = canMention ? mentionLabel : `${mentionLabel} · ${unavailable}`;
+    mention.setAttribute("aria-label", mentionLabel);
+    if (!canMention) {
+      mention.setAttribute("aria-disabled", "true");
+      mention.setAttribute("aria-description", unavailable);
+    }
 
     const avatar = makeAgentAvatar(agent, "agent-avatar");
+    avatar.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
     label.className = "agent-chip-label";
-    label.textContent = `@${agentMention(agent)}`;
-    chip.append(avatar, label);
-    chip.addEventListener("click", () => openAgentPopover(chip, agent.id));
-    agentChips.append(chip);
+    label.textContent = `@${alias}`;
+    mention.append(avatar, label);
+    mention.addEventListener("click", () => {
+      if (canMention) insertAgentMention(alias);
+    });
+
+    const settings = document.createElement("button");
+    settings.type = "button";
+    settings.className = "agent-chip-settings";
+    settings.title = uiText`@${alias} 참가자 설정`;
+    settings.setAttribute("aria-label", settings.title);
+    settings.setAttribute("aria-controls", "popover");
+    settings.setAttribute("aria-expanded", "false");
+    settings.append(agentSettingsIcon.content.cloneNode(true));
+    settings.addEventListener("click", () => openAgentPopover(settings, agent.id));
+    chip.append(mention, settings);
+    chips.append(chip);
+
+    const portrait = makeAgentAvatar(agent, "agent-avatar");
+    portrait.title = `${agent.name} (@${alias})`;
+    portrait.setAttribute("role", "img");
+    portrait.setAttribute("aria-label", portrait.title);
+    portraits.append(portrait);
   }
+  const focused = agentChipList.contains(document.activeElement) ? document.activeElement : null;
+  const focusedAgent = focused?.closest(".agent-chip");
+  const openAgent = agentPopoverTrigger?.closest(".agent-chip");
+  agentChipList.replaceChildren(chips);
+  const rendered = [...agentChipList.children];
+  if (focusedAgent) {
+    const replacement = rendered.find((chip) => chip.dataset.agentId === focusedAgent.dataset.agentId);
+    replacement?.querySelector(`.${focused.className}`)?.focus();
+  }
+  if (openAgent) {
+    const replacement = rendered.find((chip) => chip.dataset.agentId === openAgent.dataset.agentId);
+    agentPopoverTrigger = replacement?.querySelector(".agent-chip-settings") ?? null;
+    agentPopoverTrigger?.setAttribute("aria-expanded", "true");
+  }
+  agentChips.hidden = agents.length === 0;
+  emptyThreadParticipants.replaceChildren(portraits);
+  emptyThreadParticipants.hidden = agents.length === 0;
+  updateAgentChipEdges();
 }
 
 function closePopover() {
@@ -2251,9 +2350,14 @@ function closePopover() {
   popover.textContent = "";
   popover.classList.remove("invocation-popover", "project-popover");
   popoverBackdrop.hidden = true;
+  agentPopoverTrigger?.setAttribute("aria-expanded", "false");
+  agentPopoverTrigger?.focus();
+  agentPopoverTrigger = null;
 }
 
 function openPopover(anchor, build) {
+  agentPopoverTrigger?.setAttribute("aria-expanded", "false");
+  agentPopoverTrigger = null;
   popover.textContent = "";
   popover.classList.remove("invocation-popover", "project-popover");
   build(popover);
@@ -2281,7 +2385,7 @@ window.addEventListener("keydown", (event) => {
     if (!event.repeat) void createThread(null, newSessionButton, true);
   } else if (key === "k") {
     event.preventDefault();
-    if (appEl.classList.contains("is-sidebar-collapsed")) setSidebarCollapsed(false);
+    if (appEl.classList.contains("is-sidebar-collapsed")) setSidebarCollapsed(false, false);
     sessionSearchInput.focus();
     sessionSearchInput.select();
   }
@@ -2379,7 +2483,7 @@ function openAgentPopover(anchor, agentId) {
       if (!(await configureAgent(agentId, { enabled }))) enableToggle.checked = !enabled;
       enableToggle.disabled = !enableToggle.checked && !provider.available;
     });
-    root.append(makeField(uiText("이 세션에 참여"), enableToggle));
+    root.append(makeField(uiText("이 스레드에 참여"), enableToggle));
 
     // 모델 선택
     const modelSelect = document.createElement("select");
@@ -2517,6 +2621,9 @@ function openAgentPopover(anchor, agentId) {
       root.append(hint);
     }
   });
+  agentPopoverTrigger = anchor;
+  anchor.setAttribute("aria-expanded", "true");
+  popover.querySelector("input:not([disabled]), select:not([disabled]), button:not([disabled])")?.focus();
 }
 
 async function configureAgent(agentId, patch) {
@@ -2529,7 +2636,7 @@ async function configureAgent(agentId, patch) {
   return result;
 }
 
-async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
+async function openAddAgentPopover(anchor) {
   const sessionId = activeSessionId;
   if (!sessionId || storeReadOnly || sessionMeta?.readOnly) return;
   anchor.disabled = true;
@@ -2537,7 +2644,7 @@ async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
   try { result = await call(window.chatApi.accountsList()); }
   finally { anchor.disabled = !activeSessionId || storeReadOnly || Boolean(sessionMeta?.readOnly); }
   if (!result || activeSessionId !== sessionId) return;
-  openPopover(popoverAnchor, (root) => {
+  openPopover(anchor, (root) => {
     const heading = document.createElement("strong");
     heading.textContent = uiText("에이전트 추가");
     root.append(heading);
@@ -2589,8 +2696,7 @@ async function openAddAgentPopover(anchor, popoverAnchor = anchor) {
   });
 }
 
-addAgentButton?.addEventListener("click", () => void openAddAgentPopover(addAgentButton, addAgentButton));
-addAccountMenuButton?.addEventListener("click", () => void openAddAgentPopover(addAccountMenuButton, headerMenuTrigger || addAccountMenuButton));
+addAgentButton?.addEventListener("click", () => void openAddAgentPopover(addAgentButton));
 
 // --- 토론 팝오버 ---
 discussionButton.addEventListener("click", () => {
@@ -2775,7 +2881,7 @@ function currentWidgetThemePayload() {
       "--ink": token("--ink", mode === "dark" ? "#f1f1ef" : "#171717"),
       "--ink-soft": token("--ink-soft", mode === "dark" ? "#d8d8d4" : "#2e2e2e"),
       "--muted": token("--muted", mode === "dark" ? "#9b9b96" : "#6b6b6b"),
-      "--faint": token("--faint", mode === "dark" ? "#70706b" : "#9b9b9b"),
+      "--faint": token("--faint", mode === "dark" ? "#898984" : "#727272"),
       "--page": token("--page", mode === "dark" ? "#181818" : "#ffffff"),
       "--surface": token("--surface", mode === "dark" ? "#212121" : "#ffffff"),
       "--fill": token("--fill", mode === "dark" ? "#2a2a29" : "#f1f1f0"),
@@ -3561,7 +3667,9 @@ function renderTyping() {
     pill.append(makeStatusAgentAvatar(agent), dots, document.createTextNode(uiText`${agent.name} 입력 중`));
     typingRow.append(pill);
   }
-  renderAgents();
+  for (const chip of agentChipList.children) {
+    chip.classList.toggle("is-typing", typingAgents.has(chip.dataset.agentId));
+  }
   scrollToBottom();
 }
 
@@ -3803,6 +3911,10 @@ composerInput.addEventListener("paste", async (event) => {
 });
 
 // --- 멘션 자동완성 ---
+function allAgentsAlias() {
+  return globalThis.codepetI18n.locale === "ko" ? "모두" : "all";
+}
+
 function mentionTargets() {
   const targets = agents.filter((agent) => agent.available && agent.enabled).map((agent) => ({
     alias: agentMention(agent),
@@ -3810,8 +3922,7 @@ function mentionTargets() {
     color: agent.color,
   }));
   if (targets.length) {
-    const alias = globalThis.codepetI18n.locale === "ko" ? "모두" : "all";
-    targets.push({ alias, label: uiText("참여 중인 에이전트"), color: "#52525b" });
+    targets.push({ alias: allAgentsAlias(), label: uiText("참여 중인 에이전트"), color: "#52525b" });
   }
   return targets;
 }
@@ -3822,10 +3933,12 @@ function closeMentionPopup() {
   mentionPopup.textContent = "";
 }
 
+const PARTIAL_MENTION = /(^|[\s([{])@([\p{L}\p{N}_-]*)$/u;
+
 function updateMentionPopup() {
   const caret = composerInput.selectionStart;
   const value = composerInput.value.slice(0, caret);
-  const match = value.match(/(^|[\s([{])@([\p{L}\p{N}_-]*)$/u);
+  const match = value.match(PARTIAL_MENTION);
   if (!match) {
     closeMentionPopup();
     return;
@@ -3877,17 +3990,42 @@ function acceptMention(index) {
   if (!mentionState) return;
   const option = mentionState.options[index];
   if (!option) return;
-  const caret = composerInput.selectionStart;
-  const before = composerInput.value.slice(0, mentionState.start);
-  const after = composerInput.value.slice(caret);
-  const inserted = `${option.alias} `;
-  composerInput.value = `${before}${inserted}${after}`;
-  const nextCaret = mentionState.start + inserted.length;
-  composerInput.setSelectionRange(nextCaret, nextCaret);
+  insertAgentMention(option.alias);
+}
+
+function insertAgentMention(alias) {
+  const { value, selectionStart, selectionEnd } = composerInput;
+  const before = value.slice(0, selectionStart);
+  const partial = before.match(PARTIAL_MENTION);
+  const start = partial ? selectionStart - partial[2].length - 1 : selectionStart;
+  const leading = !partial && before && !/[\s([{]$/u.test(before) ? " " : "";
+  const end = partial && selectionStart === selectionEnd
+    ? selectionEnd + (value.slice(selectionEnd).match(/^[\p{L}\p{N}_-]*/u)?.[0].length ?? 0)
+    : selectionEnd;
+  const existingSpace = /[ \t]/u.test(value[end] || "");
+  const trailing = existingSpace ? value[end] : " ";
+  replaceComposerText(`${leading}@${alias}${trailing}`, start, end + Number(existingSpace));
+}
+
+function replaceComposerText(text, start, end) {
+  composerInput.setRangeText(text, start, end, "end");
   closeMentionPopup();
   autoresize();
   composerInput.focus();
 }
+
+function appendStarterDraft(prompt) {
+  const draft = composerInput.value;
+  const separator = draft.trim() ? "\n\n" : "";
+  replaceComposerText(`${separator}${prompt}\n\n`, separator ? draft.length : 0, draft.length);
+}
+
+emptyDiscussionButton.addEventListener("click", () => {
+  appendStarterDraft(`@${allAgentsAlias()} ${uiText("다음 주제로 의견을 나누고, 합의한 점과 남은 쟁점을 정리해 주세요.")}`);
+});
+emptyReviewButton.addEventListener("click", () => {
+  appendStarterDraft(uiText("다음 변경사항을 리뷰해 주세요. 버그와 회귀 가능성을 우선으로 보고, 관련 파일과 줄 번호를 알려 주세요."));
+});
 
 function moveMentionSelection(delta) {
   if (!mentionState) return;
@@ -3999,6 +4137,7 @@ async function createThread(projectId, button, inheritProject = false) {
     const result = await call(window.chatApi.sessionsCreate(projectId, inheritProject));
     if (result) {
       applyFullState(result);
+      if (narrowLayout.matches) setSidebarCollapsed(true, false);
       if (result.worktreeNotice) flashNotice(result.worktreeNotice, true);
     }
   } finally {
@@ -4092,33 +4231,42 @@ exportSessionButton.addEventListener("click", async () => {
   exportSessionButton.disabled = true;
   const result = await call(window.chatApi.sessionExport(sessionId));
   if (result && !result.canceled) {
-    flashNotice(uiText`${result.fileName || uiText("세션")} 파일로 내보냈습니다.`, false);
+    flashNotice(uiText`${result.fileName || uiText("스레드")} 파일로 내보냈습니다.`, false);
   }
   exportSessionButton.disabled = !activeSessionId;
 });
 
-let refreshingProviders = false;
+let providerRefresh = null;
 let lastProviderRefresh = Date.now();
-async function refreshProviders({ quiet = false } = {}) {
-  if (refreshingProviders) return;
-  refreshingProviders = true;
+function refreshProviders() {
+  if (providerRefresh) return providerRefresh;
   lastProviderRefresh = Date.now();
-  refreshProvidersButton.disabled = true;
-  try {
-    const result = await call(window.chatApi.providersRefresh());
-    if (result?.providers) {
-      providers = result.providers;
-      diagnostics = result.diagnostics || diagnostics;
-      if (!quiet) flashNotice(uiText("CLI 탐지를 새로 고쳤습니다."), false);
-      renderHeader();
-      if (!doctorBackdrop.hidden) renderDoctor();
+  const sessionId = activeSessionId;
+  const failure = uiText("CLI를 다시 탐지하지 못했습니다.");
+  providerRefresh = (async () => {
+    try {
+      const result = await window.chatApi.providersRefresh();
+      if (result?.ok === false || !Array.isArray(result?.providers)) {
+        return { ok: false, message: result?.error || failure };
+      }
+      if (sessionId === activeSessionId) {
+        providers = result.providers;
+        diagnostics = result.diagnostics || diagnostics;
+        renderHeader();
+        if (!doctorBackdrop.hidden) renderDoctor();
+      }
+      return { ok: true, message: uiText("CLI 탐지를 새로 고쳤습니다.") };
+    } catch (error) {
+      return { ok: false, message: error?.message || failure };
     }
-  } finally {
-    refreshingProviders = false;
-    refreshProvidersButton.disabled = false;
-  }
+  })().finally(() => { providerRefresh = null; });
+  return providerRefresh;
 }
-refreshProvidersButton.addEventListener("click", () => refreshProviders());
+document.addEventListener("codepet:refresh-providers", async (event) => {
+  event.preventDefault();
+  const { ok, message } = await refreshProviders();
+  if (typeof event.detail?.done === "function") event.detail.done(ok, message);
+});
 retryStoreButton.addEventListener("click", async () => {
   retryStoreButton.disabled = true;
   try {
@@ -4132,26 +4280,32 @@ retryStoreButton.addEventListener("click", async () => {
 window.addEventListener("focus", () => {
   if (providers.some((provider) => !provider.available)
     && !turnState.current && Date.now() - lastProviderRefresh >= 60_000) {
-    refreshProviders({ quiet: true });
+    void refreshProviders();
   }
 });
 
-doctorButton.addEventListener("click", () => openDoctor());
+document.addEventListener("codepet:open-doctor", (event) => {
+  event.preventDefault();
+  openDoctor();
+});
 doctorClose.addEventListener("click", closeDoctor);
 doctorDone.addEventListener("click", closeDoctor);
+doctorBackdrop.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeDoctor();
+});
 doctorBackdrop.addEventListener("click", (event) => {
   if (event.target === doctorBackdrop) closeDoctor();
 });
 doctorRefresh.addEventListener("click", async () => {
   doctorRefresh.disabled = true;
   doctorRefresh.textContent = uiText("진단 중…");
-  const result = await call(window.chatApi.providersRefresh());
-  if (result?.providers) providers = result.providers;
-  if (result?.diagnostics) diagnostics = result.diagnostics;
-  renderDoctor();
-  renderHeader();
-  doctorRefresh.disabled = false;
-  doctorRefresh.textContent = uiText("다시 진단");
+  try {
+    const { ok, message } = await refreshProviders();
+    if (!ok) doctorSummary.textContent = message;
+  } finally {
+    doctorRefresh.disabled = false;
+    doctorRefresh.textContent = uiText("다시 진단");
+  }
 });
 
 sessionTitleEl.addEventListener("dblclick", () => {
@@ -4235,7 +4389,10 @@ function applyFullState(full) {
 document.addEventListener("workspace-page-open", () => {
   closePopover();
   if (sidePanel && !sidePanel.hidden) setSidePanelOpen(false);
-  if (!doctorBackdrop.hidden) doctorBackdrop.hidden = true;
+  if (!doctorBackdrop.hidden) {
+    doctorBackdrop.hidden = true;
+    doctorTrigger = null;
+  }
   if (headerMenu) headerMenu.open = false;
 });
 let receivedUsageUpdate = false;
@@ -4297,6 +4454,7 @@ window.chatApi.onAgents(({ sessionId, agents: nextAgents }) => {
   if (sessionId !== activeSessionId) return;
   agents = nextAgents || [];
   refreshMessageLabels();
+  renderAgents();
   renderTyping();
   renderHeader();
   renderTurnQueue();

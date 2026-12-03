@@ -57,28 +57,42 @@ const ANSI_ESCAPE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
 const AGY_CLI_TIMEOUT_MS = 25000;
 const AGY_MAX_OUTPUT_BYTES = 1024 * 1024;
 const AGY_CACHE_TTL_MS = 5 * 60 * 1000;
+const AGY_WINDOWS = [
+  { name: /^(?:five[- ]hours?|5[ -]?hours?|5h)(?:\s+limit)?$/i, label: "5시간" },
+  { name: /^(?:weekly|seven[- ]days?|7[ -]?days?|7d)(?:\s+limit)?$/i, label: "7일" },
+];
 
 function parseAgyUsage(text) {
-  const gauges = [];
+  const entries = [];
   const plain = String(text || "").replace(ANSI_ESCAPE, "");
   for (const line of plain.split(/\r?\n/)) {
     const match = AGY_USAGE_LINE.exec(line);
-    if (!match || gauges.length >= 16) continue;
+    if (!match) continue;
     const groupName = match[1].trim();
     let windowName = match[2].trim().replace(/\s+Remaining$/i, "");
-    if (groupName && windowName.startsWith(`${groupName} `)) {
+    if (windowName.toLowerCase().startsWith(`${groupName.toLowerCase()} `)) {
       windowName = windowName.slice(groupName.length + 1);
     }
-    const label = [groupName, windowName].filter(Boolean).join(" · ");
+    const windowIndex = AGY_WINDOWS.findIndex(({ name }) => name.test(windowName));
     const remaining = Number(match[3]);
     if (!Number.isFinite(remaining)) continue;
-    gauges.push({
-      label: label || uiText("사용 한도"),
-      usedPercent: clampPercent(100 - remaining),
-      resetText: (match[4] || "").trim(),
+    entries.push({
+      windowOrder: windowIndex < 0 ? AGY_WINDOWS.length : windowIndex,
+      gauge: {
+        label: windowIndex < 0 ? windowName || uiText("사용 한도") : uiText(AGY_WINDOWS[windowIndex].label),
+        groupLabel: /^gemini(?: models?)?$/i.test(groupName) ? "" : groupName,
+        optional: /\b(?:claude|(?:chat)?gpt)\b/i.test(groupName),
+        usedPercent: clampPercent(100 - remaining),
+        resetText: (match[4] || "").trim(),
+      },
     });
   }
-  return gauges;
+  entries.sort((a, b) =>
+    Number(a.gauge.optional) - Number(b.gauge.optional)
+    || a.gauge.groupLabel.localeCompare(b.gauge.groupLabel, "en")
+    || a.windowOrder - b.windowOrder
+  );
+  return entries.slice(0, 16).map(({ gauge }) => gauge);
 }
 
 function normalizeClaudeUsage(data) {

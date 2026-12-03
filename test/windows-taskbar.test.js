@@ -40,6 +40,9 @@ test("taskbar displays the smallest remaining quota, including zero and full bal
   const rows = taskbarRows({ providers: [0, 23, 100, -10, 120].map((usedPercent) => ({ label: "Codex", connected: true, gauges: [{ usedPercent }] })) });
   assert.deepEqual(rows.map((row) => row.remainingPercent), [100, 77, 0, 100]);
   assert.equal(taskbarRows({ providers: [{ label: "AGY", connected: true, gauges: [{ usedPercent: 120 }] }] })[0].remainingPercent, 0);
+  const agy = { label: "AGY", connected: true, gauges: [{ usedPercent: 42 }, { usedPercent: 97, optional: true }] };
+  assert.equal(taskbarRows({ providers: [agy] })[0].remainingPercent, 58);
+  assert.equal(taskbarRows({ providers: [{ ...agy, gauges: agy.gauges.slice(1) }] })[0].remainingPercent, null);
 });
 test("non-Windows platforms never launch a floating bar", () => {
   const bar = createTaskbar({ platform: "linux", onClick() { throw new Error("unexpected"); } });

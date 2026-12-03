@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const chatHtml = fs.readFileSync(path.join(__dirname, "../src/chat.html"), "utf8");
-const chatCss = fs.readFileSync(path.join(__dirname, "../src/chat.css"), "utf8");
+const chatCss = require("./helpers/chat-css").readChatCss();
 const chatJs = fs.readFileSync(path.join(__dirname, "../src/chat.js"), "utf8");
 const sidebarLayoutLib = require("../src/chat-sidebar-layout");
 

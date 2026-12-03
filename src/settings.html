@@ -312,11 +312,6 @@
               </div>
             </div>
           </fieldset>
-
-          <footer class="panel-actions">
-            <p>변경 사항은 적용을 누르면 저장됩니다.</p>
-            <button class="button button-primary" id="save" data-save-settings type="button">적용</button>
-          </footer>
         </section>
 
         <!-- 2. 테마 -->
@@ -540,11 +535,6 @@
               </div>
             </div>
           </fieldset>
-
-          <footer class="panel-actions">
-            <p>테마 설정은 실시간으로 미리보기되며 자동으로 저장됩니다.</p>
-            <button class="button button-primary" data-save-settings type="button">적용</button>
-          </footer>
         </section>
 
         <!-- 3. 펫 -->
@@ -664,11 +654,6 @@
               </div>
             </div>
           </fieldset>
-
-          <footer class="panel-actions">
-            <p>변경 사항은 적용을 누르면 저장됩니다.</p>
-            <button class="button button-primary" data-save-settings type="button">적용</button>
-          </footer>
         </section>
 
         <!-- 4. 에이전트 -->
@@ -705,6 +690,30 @@
                 <span class="col-fast">고속</span>
               </div>
               <div id="chat-pets" class="agent-defaults-body"></div>
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-section" id="cli-diagnostics-section">
+            <legend>환경 및 CLI</legend>
+            <div class="settings-card">
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>환경 진단</strong>
+                  <small>설치된 CLI와 로그인·연결 상태를 진단합니다</small>
+                </div>
+                <div class="row-control">
+                  <button class="button button-compact" id="settings-open-doctor" type="button">환경 진단</button>
+                </div>
+              </div>
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>CLI 다시 탐지</strong>
+                  <small id="settings-refresh-providers-status" role="status" aria-live="polite">설치된 CLI를 다시 탐지합니다</small>
+                </div>
+                <div class="row-control">
+                  <button class="button button-compact" id="settings-refresh-providers" type="button">CLI 다시 탐지</button>
+                </div>
+              </div>
             </div>
           </fieldset>
 
@@ -799,11 +808,6 @@
               </div>
             </div>
           </fieldset>
-
-          <footer class="panel-actions">
-            <p>CLI 기본값과 자동 위임 설정은 적용을 누르면 저장됩니다.</p>
-            <button class="button button-primary" data-save-settings type="button">적용</button>
-          </footer>
 
           <section class="setting-section instructions-section" id="instructions-section">
             <div class="section-title-row">

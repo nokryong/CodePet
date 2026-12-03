@@ -147,7 +147,7 @@ test("forkSession supports full fork, long titles, and rejects invalid inputs", 
   assert.ok(forked.title.length <= 80);
   assert.deepEqual(store.readMessages(forked.id), []);
 
-  assert.throws(() => store.forkSession("missing-session"), /분기할 세션을 찾을 수 없습니다/);
+  assert.throws(() => store.forkSession("missing-session"), /분기할 스레드를 찾을 수 없습니다/);
   assert.throws(() => store.forkSession(source.id, { untilMessageId: "missing-msg" }), /분기할 메시지를 찾을 수 없습니다/);
 
   store.readOnly = true;
@@ -183,7 +183,7 @@ test("chat:sessions:fork IPC creates and activates the forked thread in the same
 test("분기 UI가 헤더 메뉴, 메시지 액션, preload, 렌더러에 연결된다", () => {
   const root = path.join(__dirname, "..");
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
-  const css = fs.readFileSync(path.join(root, "src", "chat.css"), "utf8");
+  const css = require("./helpers/chat-css").readChatCss();
   const preload = fs.readFileSync(path.join(root, "src", "chat-preload.js"), "utf8");
   const renderer = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
 

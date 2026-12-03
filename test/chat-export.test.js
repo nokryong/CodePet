@@ -32,7 +32,7 @@ test("빈 세션을 제목과 날짜가 있는 마크다운으로 변환한다",
 
   assert.equal(
     markdown,
-    "# 빈 세션\n\n_세션 날짜: 2026-08-08 09:05_\n\n_메시지가 없습니다._\n"
+    "# 빈 세션\n\n_스레드 날짜: 2026-08-08 09:05_\n\n_메시지가 없습니다._\n"
   );
 });
 
@@ -120,7 +120,7 @@ test("내보내기 IPC가 저장 위치를 묻고 최신 세션 내용을 UTF-8�
 test("내보내기 UI와 preload 호출이 현재 세션에 연결된다", () => {
   const root = path.join(__dirname, "..");
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
-  const css = fs.readFileSync(path.join(root, "src", "chat.css"), "utf8");
+  const css = require("./helpers/chat-css").readChatCss();
   const preload = fs.readFileSync(path.join(root, "src", "chat-preload.js"), "utf8");
   const renderer = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
 

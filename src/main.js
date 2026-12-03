@@ -3488,7 +3488,12 @@ function registerIpcHandlers() {
       "defaultWorkspaceMode",
     ];
     if (typeof normalizeGeneralSettings === "function" && generalKeys.some((key) => Object.hasOwn(next, key))) {
-      const normalizedGeneral = normalizeGeneralSettings({ ...previousSettings, ...next });
+      const normalizedGeneral = normalizeGeneralSettings({
+        ...previousSettings,
+        ...next,
+        // 설정 화면은 바뀐 CLI만 보내므로 나머지 CLI의 저장값을 유지합니다.
+        busyMessageMode: { ...previousSettings.busyMessageMode, ...next.busyMessageMode },
+      });
       for (const key of generalKeys) {
         if (Object.hasOwn(next, key)) patch[key] = normalizedGeneral[key];
       }

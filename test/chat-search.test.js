@@ -157,7 +157,7 @@ test("세션 검색 IPC는 질의를 검증하고 저장소 결과만 반환한�
 test("검색 UI는 preload, 디바운스, 안전한 강조 렌더링과 연결된다", () => {
   const root = path.join(__dirname, "..");
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
-  const css = fs.readFileSync(path.join(root, "src", "chat.css"), "utf8");
+  const css = require("./helpers/chat-css").readChatCss();
   const preload = fs.readFileSync(path.join(root, "src", "chat-preload.js"), "utf8");
   const renderer = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
 

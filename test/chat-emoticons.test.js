@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const manifest = require("../src/chat-icon/emoticons/manifest.json");
 const artwork = require("../src/chat-artwork");
-const chatCss = fs.readFileSync(path.join(__dirname, "..", "src", "chat.css"), "utf8");
+const chatCss = require("./helpers/chat-css").readChatCss();
 const {
   EMOTICON_KEYS,
   EMOTICON_MEANINGS,

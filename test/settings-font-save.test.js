@@ -34,3 +34,23 @@ test("settings save waits for font discovery only when selecting a different fon
   assert.equal(reads, 3);
   assert.equal(saved.fontFamily, null);
 });
+
+test("settings save keeps other CLIs when one busy message mode changes", async () => {
+  const { normalizeGeneralSettings } = require("../src/appearance-settings");
+  const source = fs.readFileSync(require.resolve("../src/main.js"), "utf8");
+  const start = source.indexOf('  ipcMain.handle("settings:save"');
+  const end = source.indexOf('  ipcMain.handle("settings:account"', start);
+  let handler;
+  const saved = { busyMessageMode: { codex: "steer", claude: "queue", agy: "steer" } };
+  vm.runInNewContext(source.slice(start, end), {
+    ipcMain: { handle(_name, callback) { handler = callback; } },
+    readSettings: () => ({ ...saved }), writeSettings: patch => Object.assign(saved, patch),
+    getSettingsData: async () => saved,
+    normalizeGeneralSettings, ACTIVITY_BUBBLE_MODES: {},
+    sendAppearanceToWindows() {}, refreshTrayMenu() {},
+  });
+  await handler(null, { busyMessageMode: { claude: "steer" } });
+  assert.deepEqual({ ...saved.busyMessageMode }, { codex: "steer", claude: "steer", agy: "steer" });
+  await handler(null, { busyMessageMode: { codex: "queue" } });
+  assert.deepEqual({ ...saved.busyMessageMode }, { codex: "queue", claude: "steer", agy: "steer" });
+});

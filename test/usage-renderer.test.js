@@ -46,3 +46,31 @@ test("unknown quota is not converted to a full balance", () => {
   assert.deepEqual(nodes.filter((n) => n.tag === "strong").map((n) => n.textContent), ["—", "—", "—", "—", "—"]);
   assert.equal(nodes.filter((n) => n.tag === "progress").length, 0);
 });
+
+test("optional Claude/GPT gauges collapse by default and keep 5시간 above 7일", () => {
+  const nodes = render([
+    { label: "7일", groupLabel: "", optional: false, usedPercent: 44 },
+    { label: "5시간", groupLabel: "", optional: false, usedPercent: 4 },
+    { label: "7일", groupLabel: "Claude and GPT models", optional: true, usedPercent: 88 },
+    { label: "5시간", groupLabel: "Claude and GPT models", optional: true, usedPercent: 0 },
+  ], { id: "agy", label: "AGY", connected: true, account: "user@example.com" });
+
+  const card = nodes.find((n) => n.tag === "article");
+  const primaryGauges = card.children.filter((n) => n.className?.startsWith("gauge "));
+  assert.deepEqual(
+    primaryGauges.map((g) => descendants(g).find((n) => n.tag === "span").textContent),
+    ["5시간", "7일"]
+  );
+
+  const details = card.children.find((n) => n.tag === "details");
+  assert.ok(details);
+  assert.equal(details.open, false);
+  const summary = details.children.find((n) => n.tag === "summary");
+  assert.equal(summary.textContent, "Claude·GPT 한도 보기");
+
+  const optionalList = details.children.find((n) => n.className === "usage-optional-list");
+  assert.deepEqual(
+    optionalList.children.map((g) => descendants(g).find((n) => n.tag === "span").textContent),
+    ["5시간", "7일"]
+  );
+});
