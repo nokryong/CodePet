@@ -8,7 +8,7 @@ const { buildRunDiagnostics, redactSensitiveText } = require("./chat-run-diagnos
 // has a single owner. Only the transport changes to the native app-server API.
 function liveInvocation(argv, cwd) {
   const serverArgv = ["app-server", "--stdio"];
-  const thread = { cwd, approvalPolicy: "never" };
+  const thread = { cwd };
   const input = [];
   let resumeId = null;
   for (let index = 0; index < argv.length; index += 1) {
@@ -30,6 +30,9 @@ function liveInvocation(argv, cwd) {
     }
     throw new Error(uiText`Codex 실시간 전달에서 지원하지 않는 인자입니다: ${arg}`);
   }
+  // Workspace sessions use Codex's effective approval policy. Chat-only and
+  // read-only sessions must not request execution outside their sandbox.
+  if (thread.sandbox !== "workspace-write") thread.approvalPolicy = "never";
   return { serverArgv, thread, input, resumeId };
 }
 
@@ -54,7 +57,7 @@ function execItem(item) {
 function runCodexLive(options) {
   const { commandPath, needsShell = false, argv = [], cwd, env, prompt = "", parseLine,
     onEvent, platform = process.platform, timeoutMs, runId = "", onCancel,
-    spawnProcess = spawn, requestTimeoutMs = 30000 } = options;
+    onCommandApproval, spawnProcess = spawn, requestTimeoutMs = 30000 } = options;
   let child;
   let settled = false;
   let cancelled = false;
@@ -69,6 +72,7 @@ function runCodexLive(options) {
   let finishing = null;
   let resolveResult;
   const pending = new Map();
+  const commandApprovals = new Map();
   const promise = new Promise(resolve => { resolveResult = resolve; });
   const decoder = new StringDecoder("utf8");
   const stderrDecoder = new StringDecoder("utf8");
@@ -123,6 +127,8 @@ function runCodexLive(options) {
     clearTimeout(timer);
     readyResolve(false);
     rejectPending();
+    for (const approval of commandApprovals.values()) approval.abort();
+    commandApprovals.clear();
     finishing = (async () => {
       if (result.ok && child?.pid && child.exitCode === null && child.signalCode == null) {
         // EOF lets the server flush its rollout and shut down using its normal
@@ -161,7 +167,8 @@ function runCodexLive(options) {
   }
   function failure(error) {
     const message = redactSensitiveText(String(error?.message || error || lastError || uiText("Codex 실행 실패")));
-    const hint = matchApprovalHint(`${message}\n${stderr.slice(-4000)}`);
+    const hint = invocation?.thread.sandbox !== "workspace-write"
+      && matchApprovalHint(`${message}\n${stderr.slice(-4000)}`);
     const liveUnavailable = !turnRequested && (error?.rpcCode === -32601
       || /(?:unrecognized|unknown|unexpected).{0,40}app-server|app-server.{0,40}(?:unrecognized|unknown|unexpected)/i.test(`${message}\n${stderr}`));
     finish({ ok: false, error: message, text: finalText || deltaText,
@@ -172,6 +179,12 @@ function runCodexLive(options) {
   function notification(message) {
     const params = message.params || {};
     if (params.threadId && threadId && params.threadId !== threadId) return;
+    if (message.method === "serverRequest/resolved") {
+      const approval = commandApprovals.get(params.requestId);
+      commandApprovals.delete(params.requestId);
+      approval?.abort();
+      return;
+    }
     if (message.method === "turn/started") turnId = params.turn?.id || turnId;
     if (message.method === "item/started" || message.method === "item/completed") {
       const item = execItem(params.item);
@@ -190,6 +203,45 @@ function runCodexLive(options) {
       } else failure(turn?.error?.message || (turn?.status === "interrupted" ? uiText("중지됨") : lastError || uiText("Codex 실행 실패")));
     }
   }
+  function respondToCommandApproval(id, approved) {
+    if (!settled && !finishing && !cancelled && child?.stdin?.writable) {
+      child.stdin.write(`${JSON.stringify({ id, result: { decision: approved ? "accept" : "decline" } })}\n`);
+    }
+  }
+  async function handleCommandApproval({ id, params }) {
+    if (commandApprovals.has(id)) return;
+    const { threadId: requestThread, turnId: requestTurn, command, cwd: commandCwd, reason,
+      availableDecisions, networkApprovalContext, additionalPermissions } = params || {};
+    const canApprove = invocation?.thread.sandbox === "workspace-write" && typeof onCommandApproval === "function"
+      && typeof command === "string" && command.trim() && command.length <= 12000
+      && !networkApprovalContext && !additionalPermissions
+      && (availableDecisions == null || (Array.isArray(availableDecisions) && availableDecisions.includes("accept")));
+    if (!canApprove || !threadId || requestThread !== threadId || !requestTurn) {
+      respondToCommandApproval(id, false);
+      return;
+    }
+    const controller = new AbortController();
+    commandApprovals.set(id, controller);
+    // A server request can arrive in the same data chunk as the turn/start result.
+    if (!turnId) await ready;
+    if (controller.signal.aborted) return;
+    if (settled || finishing || cancelled || requestTurn !== turnId) {
+      commandApprovals.delete(id);
+      respondToCommandApproval(id, false);
+      return;
+    }
+
+    let approved = false;
+    try {
+      const detail = [command, commandCwd && uiText`작업 폴더: ${commandCwd}`, reason].filter(Boolean).join("\n\n");
+      approved = await onCommandApproval({ summary: uiText("명령 실행 승인이 필요합니다."),
+        detail: redactSensitiveText(detail), retryScope: "command" }, controller.signal) === true;
+    } catch {}
+    if (commandApprovals.get(id) !== controller) return;
+    commandApprovals.delete(id);
+    respondToCommandApproval(id, approved && requestTurn === turnId);
+  }
+  let invocation;
   function receive(message) {
     if (message.id != null && !message.method) {
       const entry = pending.get(message.id);
@@ -206,14 +258,15 @@ function runCodexLive(options) {
       return;
     }
     if (message.id != null && message.method) {
-      // Headless exec uses approval_policy=never. Keep that boundary when a
-      // server nevertheless requests an interactive answer.
-      child.stdin.write(`${JSON.stringify({ id: message.id, error: { code: -32601, message: "Interactive requests are unavailable in CodePet headless execution." } })}\n`);
+      if (message.method === "item/commandExecution/requestApproval") {
+        void handleCommandApproval(message);
+      } else {
+        child.stdin.write(`${JSON.stringify({ id: message.id, error: { code: -32601, message: "This interactive request is unavailable in CodePet." } })}\n`);
+      }
       return;
     }
     notification(message);
   }
-  let invocation;
   try {
     invocation = liveInvocation(argv, cwd);
     child = spawnProcess(needsShell ? quoteForShell(commandPath) : commandPath,
@@ -249,8 +302,24 @@ function runCodexLive(options) {
     (async () => {
       await request("initialize", { clientInfo: { name: "code-pet", version: require("../../package.json").version }, capabilities: { experimentalApi: true } });
       child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);
+      const approvalOverrides = {};
+      if (invocation.resumeId && invocation.thread.sandbox === "workspace-write") {
+        // A fresh thread resolves defaults and managed settings. Reading raw config
+        // misses unset values and would let resume restore the old thread's choices.
+        const current = await request("thread/start", { ...invocation.thread, ephemeral: true });
+        const currentThreadId = current.thread?.id;
+        if (!currentThreadId || current.approvalPolicy == null) {
+          throw new Error(uiText("현재 Codex 승인 설정을 확인할 수 없습니다."));
+        }
+        await request("thread/unsubscribe", { threadId: currentThreadId }).catch(error => {
+          if (error.rpcCode !== -32601) throw error;
+        });
+        approvalOverrides.approvalPolicy = current.approvalPolicy;
+        approvalOverrides.approvalsReviewer = current.approvalsReviewer ?? "user";
+      }
       const response = await request(invocation.resumeId ? "thread/resume" : "thread/start", {
-        ...invocation.thread, ...(invocation.resumeId ? { threadId: invocation.resumeId, excludeTurns: true } : {}),
+        ...invocation.thread, ...approvalOverrides,
+        ...(invocation.resumeId ? { threadId: invocation.resumeId, excludeTurns: true } : {}),
       });
       threadId = response.thread?.id;
       if (!threadId) throw new Error(uiText("Codex 대화 식별자가 없습니다."));

@@ -4318,6 +4318,9 @@ function showNextApproval() {
   const agent = agentById(activeApproval.agentId);
   approvalSummary.textContent = `${agent?.name || activeApproval.agentId}: ${activeApproval.summary}`;
   approvalDetail.textContent = activeApproval.detail || uiText("세부 정보가 없습니다.");
+  const singleCommand = activeApproval.retryScope === "command";
+  document.getElementById("approval-warning").hidden = singleCommand;
+  approvalApprove.textContent = singleCommand ? uiText("이 명령만 승인") : uiText("이 턴 승인 후 다시 실행");
   approvalBackdrop.hidden = false;
 }
 async function answerApproval(decision) {
@@ -4333,6 +4336,16 @@ approvalDeny.addEventListener("click", () => answerApproval("deny"));
 window.chatApi.onApprovalRequest((payload) => {
   approvalQueue.push(payload);
   showNextApproval();
+});
+window.chatApi.onApprovalResolved(({ sessionId, approvalId }) => {
+  const matches = (entry) => entry?.sessionId === sessionId && entry.approvalId === approvalId;
+  const queued = approvalQueue.findIndex(matches);
+  if (queued >= 0) approvalQueue.splice(queued, 1);
+  if (matches(activeApproval)) {
+    activeApproval = null;
+    approvalBackdrop.hidden = true;
+    showNextApproval();
+  }
 });
 window.chatApi.onAppearance(applyAppearance);
 window.chatApi.onLocalLinkError((error) => flashNotice(error));
