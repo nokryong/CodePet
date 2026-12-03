@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.4.9](https://github.com/nokryong/CodePet/releases/tag/v1.4.9) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.5.1](https://github.com/nokryong/CodePet/releases/tag/v1.5.1) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -45,7 +45,9 @@ Supports Windows, Linux, and macOS, with UI support for Korean, English, Japanes
 
 </details>
 
-## What’s new in 1.4.9
+## Recent updates
+
+- **1.5.1:** Refined translations for reasoning, approval, terminal, and profile messages. The multilingual READMEs now use the same menu and permission labels as the app.
 
 - **Polished 5-language UI & docs:** Corrected English, Japanese, Simplified Chinese, and Traditional Chinese translations across Chat, Settings, Live, and the usage limits window, fixed Windows installed-font detection for all display languages, and added Japanese, Simplified Chinese, and Traditional Chinese READMEs.
 - **Instant Settings & streamlined UI:** Switch display languages under **Settings → General → Display language** without restarting. Settings save automatically as you edit them, **Settings → Agents** hosts **Environment diagnostics** and **Detect CLIs again**, clicking a participant’s name or avatar inserts a `@mention`, and narrow windows collapse the sidebar automatically.
@@ -55,7 +57,7 @@ Supports Windows, Linux, and macOS, with UI support for Korean, English, Japanes
 
 Download the package for your platform: `.exe` for Windows, `.AppImage` for Linux, or the universal `.dmg` for Intel and Apple Silicon Macs.
 
-Right-click the pet or tray icon to open Settings, manage accounts, or launch **Agent chat room**.
+Right-click the pet or tray icon to open Settings, manage accounts, or launch **Agent chat…**.
 
 On Windows portable builds, the update button in Settings downloads and applies the new version, then restarts CodePet. On Linux and macOS, the same button opens the new version's download.
 
