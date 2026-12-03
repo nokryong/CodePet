@@ -1,5 +1,34 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.6 — 2026-12-03
+
+### 한국어
+
+- 작업공간 편집 모드의 Codex 실시간 채팅이 현재 승인 정책과 검토자 설정을 따릅니다. 기존 대화를 다시 열 때도 변경된 설정과 기본값을 적용합니다.
+- Codex가 사용자 승인을 요청하면 채팅창에서 명령과 작업 폴더를 확인하고 그 명령만 승인하거나 거부할 수 있습니다.
+- [PR #43](https://github.com/nokryong/CodePet/pull/43)을 보내 주신 [@Rockbell7777](https://github.com/Rockbell7777)님께 감사드립니다.
+
+### English
+
+- Live Codex chat in workspace edit mode uses the current approval policy and reviewer. Resuming a conversation also applies current settings and defaults.
+- When Codex asks for approval, review the command and its working directory in chat and approve or decline that command.
+- Thanks to [@Rockbell7777](https://github.com/Rockbell7777) for [PR #43](https://github.com/nokryong/CodePet/pull/43).
+
+### 日本語
+
+- ワークスペース編集モードの Codex チャットは、現在の承認ポリシーと承認担当者の設定に従います。会話を再開するときも、現在の設定と既定値が適用されます。
+- Codex が承認を求めたときは、チャットでコマンドと作業フォルダーを確認し、そのコマンドを承認または拒否できます。
+
+### 简体中文
+
+- 工作区编辑模式下的 Codex 实时聊天会使用当前的审批策略和审批人设置。恢复对话时也会应用当前设置和默认值。
+- 当 Codex 请求审批时，可以在聊天中查看命令和工作目录，并批准或拒绝该命令。
+
+### 繁體中文
+
+- 工作區編輯模式下的 Codex 即時聊天會使用目前的核准政策和審查者設定。恢復對話時也會套用目前的設定和預設值。
+- 當 Codex 要求核准時，可以在聊天中查看命令和工作目錄，並核准或拒絕該命令。
+
 ## 1.4.5 — 2026-12-03
 
 ### 한국어
