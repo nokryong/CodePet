@@ -94,6 +94,13 @@ function createUsageWindows({ electron, monitor, readSettings, writeSettings, op
   return { toggleBar, togglePopup,
     bringToFront() { if (alive(popup) && popup.isVisible()) popup.moveTop(); },
     resetPosition() { taskbar?.resetPosition(); },
+    refreshLocale() {
+      taskbar?.update(monitor.snapshot());
+      if (alive(popup)) {
+        popup.setTitle(uiText("CodePet 남은 한도"));
+        popup.webContents.reload();
+      }
+    },
     dispose() {
       monitor.stop(); monitor.off("update", publish); taskbar?.dispose();
       screen.off("display-metrics-changed", reposition); screen.off("display-removed", reposition); powerMonitor.off("resume", resume);

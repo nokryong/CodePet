@@ -22,9 +22,19 @@
     }
   }
 })(globalThis, (messages) => {
+  const UI_LANGUAGES = Object.freeze(["system", "ko", "en", "ja", "zh-Hans", "zh-Hant"]);
   const translationIndex = { en: 0, ja: 1, "zh-Hans": 2, "zh-Hant": 3 };
   const attributes = ["title", "aria-label", "aria-description", "placeholder", "alt", "data-label"];
   let locale = "ko";
+
+  function normalizeUiLanguage(value) {
+    return UI_LANGUAGES.includes(value) ? value : "system";
+  }
+
+  function resolvePreferredLocales(uiLanguage, systemLanguages) {
+    const normalized = normalizeUiLanguage(uiLanguage);
+    return normalized === "system" ? (Array.isArray(systemLanguages) ? systemLanguages : []) : [normalized];
+  }
 
   function selectLocale(preferred) {
     for (const tag of preferred || []) {
@@ -82,5 +92,15 @@
     }
   }
 
-  return { get locale() { return locale; }, rendererArguments, selectLocale, setLocale, t, translateMarkup };
+  return {
+    UI_LANGUAGES,
+    get locale() { return locale; },
+    normalizeUiLanguage,
+    rendererArguments,
+    resolvePreferredLocales,
+    selectLocale,
+    setLocale,
+    t,
+    translateMarkup,
+  };
 });

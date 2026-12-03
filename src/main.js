@@ -15,8 +15,17 @@ if (nativePetUi) process.stdout.on("error", () => {}); // The native launcher ca
 // 한 번 재실행합니다. Ozone 백엔드는 main.js가 실행되기 전에 고르므로
 // app.commandLine.appendSwitch로는 너무 늦습니다.
 const relaunchingForX11 = prepareX11Relaunch(app);
-const { setLocale, rendererArguments, t: uiText } = require("./ui-i18n");
-setLocale(app.getPreferredSystemLanguages());
+const uiI18n = require("./ui-i18n");
+const { setLocale, rendererArguments, resolvePreferredLocales, t: uiText } = uiI18n;
+function readSavedUiLanguage() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(app.getPath("userData"), "settings.json"), "utf8"));
+    return saved?.uiLanguage;
+  } catch {
+    return undefined;
+  }
+}
+setLocale(resolvePreferredLocales(readSavedUiLanguage(), app.getPreferredSystemLanguages()));
 const instanceReady = relaunchingForX11 ? null : require("./app-instance").claimInstance(
   app, require("./chat/chat-store").defaultRoot(), (argv) => {
     if (argv.includes("--chat")) openChatWindow();
@@ -25,6 +34,7 @@ const instanceReady = relaunchingForX11 ? null : require("./app-instance").claim
     if (argv.includes("--usage")) openSettingsWindow("usage");
   });
 if (!relaunchingForX11 && !instanceReady) return;
+setLocale(resolvePreferredLocales(readSavedUiLanguage(), app.getPreferredSystemLanguages()));
 const { CodexAccountSwitcher } = require("./codex-account-switcher");
 const { CodexWatcher } = require("./codex-watcher");
 const { AntigravityWatcher } = require("./antigravity-watcher");
@@ -3381,6 +3391,9 @@ function registerIpcHandlers() {
     chatFeature.getWindow()?.webContents.send("settings:update-progress", state);
   });
   registerUpdateIpc({ ipcMain, shell, checker: appUpdateChecker, updater, autoUpdateEnabled: () => readGeneralSettings().autoUpdate });
+  ipcMain.on("ui:get-locale", (event) => {
+    event.returnValue = uiI18n.locale;
+  });
   ipcMain.handle("settings:get", async () => ({
     ok: true,
     data: await getSettingsData(),
@@ -3465,6 +3478,7 @@ function registerIpcHandlers() {
       }
     }
     const generalKeys = [
+      "uiLanguage",
       "closeToTray",
       "autoUpdate",
       "notifyOnComplete",
@@ -3521,6 +3535,12 @@ function registerIpcHandlers() {
     }
 
     if (!writeSettings(patch)) return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") };
+    let localeChanged = false;
+    if (Object.hasOwn(patch, "uiLanguage") && typeof setLocale === "function") {
+      const previousLocale = uiI18n.locale;
+      setLocale(resolvePreferredLocales(patch.uiLanguage, app.getPreferredSystemLanguages()));
+      localeChanged = uiI18n.locale !== previousLocale;
+    }
     if (patch.autoUpdate === true) checkForAutomaticUpdate();
     if (patch.chatAgentDefaults || patch.chatModelDefaults) chatFeature.refreshAgents();
     if (patch.workMode === true) hidePetWindowToTray();
@@ -3529,7 +3549,11 @@ function registerIpcHandlers() {
     }
     sendAppearanceToWindows();
     refreshTrayMenu();
-    return { ok: true, data: await getSettingsData() };
+    const data = await getSettingsData();
+    if (localeChanged) {
+      setImmediate(() => applyUiLocaleChange("general"));
+    }
+    return { ok: true, data, localeChanged };
   });
   ipcMain.handle("settings:account", async (_event, input) => {
     try {
@@ -3695,6 +3719,25 @@ function getChatAppearancePayload(appearance = getAppearancePayload()) {
   const keys = readSettings().chatPetKeys;
   const sprites = keys && Object.keys(keys).length ? chatPetSprites(keys, listAvailablePets()) : {};
   return { ...appearance, chatPetSprites: sprites, sendKey: readGeneralSettings().sendKey };
+}
+
+function applyUiLocaleChange(reopenSettingsSection = null) {
+  refreshTrayMenu();
+  usageWindows?.refreshLocale?.();
+  if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+    bubbleWindow.webContents.reload();
+  }
+  liveFeature.refreshLocale?.();
+  const chatWindow = chatFeature.getWindow();
+  if (chatWindow && !chatWindow.isDestroyed()) {
+    chatWindow.setTitle(uiText("CodePet 채팅"));
+    if (reopenSettingsSection) {
+      chatWindow.webContents.once("did-finish-load", () => {
+        if (!chatWindow.isDestroyed()) chatWindow.webContents.send("chat:open-page", reopenSettingsSection);
+      });
+    }
+    chatWindow.webContents.reload();
+  }
 }
 
 function sendAppearanceToWindows() {

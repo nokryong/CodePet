@@ -78,6 +78,7 @@ test("theme and general settings normalize safely with defaults", () => {
 
   assert.deepEqual(normalizeGeneralSettings({}), DEFAULT_GENERAL_SETTINGS);
   assert.deepEqual(normalizeGeneralSettings({
+    uiLanguage: "ja",
     closeToTray: false,
     autoUpdate: false,
     notifyOnComplete: false,
@@ -85,6 +86,7 @@ test("theme and general settings normalize safely with defaults", () => {
     defaultPermissionMode: "workspace-write",
     defaultWorkspaceMode: "worktree",
   }), {
+    uiLanguage: "ja",
     closeToTray: false,
     autoUpdate: false,
     notifyOnComplete: false,
@@ -93,6 +95,8 @@ test("theme and general settings normalize safely with defaults", () => {
     defaultPermissionMode: "workspace-write",
     defaultWorkspaceMode: "worktree",
   });
+  assert.equal(normalizeGeneralSettings({ uiLanguage: "fr" }).uiLanguage, "system");
+  assert.equal(normalizeGeneralSettings({ uiLanguage: "zh-Hant" }).uiLanguage, "zh-Hant");
 });
 
 test("busy message modes preserve supported providers and default invalid or missing values to queue", () => {

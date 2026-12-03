@@ -101,6 +101,7 @@ function createLiveFeature({ electron, root, defaultWorkspace = os.homedir(), ge
     });
   }
   return { openWindow, registerIpcHandlers, getWindow: () => window && !window.isDestroyed() ? window : null,
+    refreshLocale: () => { if (window && !window.isDestroyed()) window.webContents.reload(); },
     shutdown: () => service?.dispose() };
 }
 module.exports = { createLiveFeature };

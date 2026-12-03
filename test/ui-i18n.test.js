@@ -32,6 +32,23 @@ test("passes the selected locale to renderers and preserves inserted text", (t) 
   assert.equal(i18n.t`${name}에게 답장`, `${name}에게 답장`);
 });
 
+test("resolves manual UI language overrides and falls back to system languages", () => {
+  assert.equal(i18n.normalizeUiLanguage("ko"), "ko");
+  assert.equal(i18n.normalizeUiLanguage("en"), "en");
+  assert.equal(i18n.normalizeUiLanguage("ja"), "ja");
+  assert.equal(i18n.normalizeUiLanguage("zh-Hans"), "zh-Hans");
+  assert.equal(i18n.normalizeUiLanguage("zh-Hant"), "zh-Hant");
+  assert.equal(i18n.normalizeUiLanguage("system"), "system");
+  assert.equal(i18n.normalizeUiLanguage("de"), "system");
+  assert.equal(i18n.normalizeUiLanguage(null), "system");
+
+  assert.deepEqual(i18n.resolvePreferredLocales("system", ["ko-KR", "en-US"]), ["ko-KR", "en-US"]);
+  assert.deepEqual(i18n.resolvePreferredLocales("en", ["ko-KR"]), ["en"]);
+  assert.deepEqual(i18n.resolvePreferredLocales("zh-Hant", ["ko-KR"]), ["zh-Hant"]);
+  assert.equal(i18n.selectLocale(i18n.resolvePreferredLocales("ja", ["ko-KR"])), "ja");
+  assert.equal(i18n.selectLocale(i18n.resolvePreferredLocales("system", ["ko-KR"])), "ko");
+});
+
 test("each translated message preserves all interpolation placeholders", () => {
   const placeholders = (text) => (text.match(/\{\d+\}/g) || []).sort();
   for (const [source, translations] of Object.entries(messages)) {

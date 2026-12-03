@@ -9,6 +9,7 @@
   const SEND_KEY_MODES = Object.freeze(["enter", "ctrl-enter"]);
   const PERMISSION_MODES = Object.freeze(["chat", "workspace-read", "workspace-write"]);
   const WORKSPACE_MODES = Object.freeze(["local", "worktree"]);
+  const UI_LANGUAGES = Object.freeze(["system", "ko", "en", "ja", "zh-Hans", "zh-Hant"]);
 
   // Open-licensed palettes (MIT / Primer / Catppuccin / Gruvbox / Everforest / Atom One / Nord)
   const THEME_PRESETS = Object.freeze([
@@ -392,6 +393,7 @@
   });
 
   const DEFAULT_GENERAL_SETTINGS = Object.freeze({
+    uiLanguage: "system",
     closeToTray: true,
     autoUpdate: true,
     notifyOnComplete: true,
@@ -498,6 +500,10 @@
     return WORKSPACE_MODES.includes(value) ? value : DEFAULT_GENERAL_SETTINGS.defaultWorkspaceMode;
   }
 
+  function normalizeUiLanguage(value) {
+    return UI_LANGUAGES.includes(value) ? value : DEFAULT_GENERAL_SETTINGS.uiLanguage;
+  }
+
   function normalizeThemeSettings(raw) {
     const source = raw && typeof raw === "object" ? raw : {};
     return {
@@ -515,6 +521,7 @@
   function normalizeGeneralSettings(raw) {
     const source = raw && typeof raw === "object" ? raw : {};
     return {
+      uiLanguage: normalizeUiLanguage(source.uiLanguage),
       closeToTray: source.closeToTray !== false,
       autoUpdate: source.autoUpdate !== false,
       notifyOnComplete: source.notifyOnComplete !== false,
@@ -720,6 +727,7 @@
     SEND_KEY_MODES,
     PERMISSION_MODES,
     WORKSPACE_MODES,
+    UI_LANGUAGES,
     THEME_PRESETS,
     ACCENT_PRESETS,
     DEFAULT_THEME_SETTINGS,
@@ -737,6 +745,7 @@
     normalizeSendKey,
     normalizePermissionMode,
     normalizeWorkspaceMode,
+    normalizeUiLanguage,
     normalizeThemeSettings,
     normalizeGeneralSettings,
     resolveColorMode,

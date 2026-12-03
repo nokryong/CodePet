@@ -1,6 +1,15 @@
 const { contextBridge, ipcRenderer } = require("electron");
-const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
-contextBridge.exposeInMainWorld("codepetSystemLocale", systemLocale?.split("=")[1] || "ko");
+function resolveRendererLocale() {
+  try {
+    if (typeof ipcRenderer?.sendSync === "function") {
+      const live = ipcRenderer.sendSync("ui:get-locale");
+      if (typeof live === "string" && live) return live;
+    }
+  } catch {}
+  const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
+  return systemLocale?.split("=")[1] || "ko";
+}
+contextBridge.exposeInMainWorld("codepetSystemLocale", resolveRendererLocale());
 
 // main.js와 같은 IPC 채널명을 사용합니다.
 // 보안상 renderer에서 ipcRenderer를 직접 노출하지 않고, 필요한 함수만 petApi로 감쌉니다.
