@@ -67,7 +67,9 @@
     ],
     "win": {
       "icon": "build/icon.ico",
-      "files": ["!node_modules/node-pty/prebuilds/darwin-*/**"],
+      "files": [
+        "!node_modules/node-pty/prebuilds/darwin-*/**"
+      ],
       "target": [
         "portable"
       ]
@@ -77,7 +79,9 @@
     },
     "mac": {
       "icon": "build/icon-mac.png",
-      "files": ["!node_modules/node-pty/prebuilds/win32-*/**"],
+      "files": [
+        "!node_modules/node-pty/prebuilds/win32-*/**"
+      ],
       "x64ArchFiles": "**/node_modules/node-pty/prebuilds/darwin-*/**",
       "category": "public.app-category.utilities",
       "target": [
@@ -92,7 +96,9 @@
     },
     "linux": {
       "icon": "build/icon.png",
-      "files": ["!node_modules/node-pty/prebuilds/{win32,darwin}-*/**"],
+      "files": [
+        "!node_modules/node-pty/prebuilds/{win32,darwin}-*/**"
+      ],
       "category": "Utility",
       "synopsis": "Desktop companion for Codex, Antigravity, Claude, and local models",
       "syncDesktopName": true,
@@ -112,5 +118,13 @@
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0"
+  },
+  "overrides": {
+    "@electron/get": {
+      "undici": "8.12.2"
+    },
+    "node-gyp": {
+      "undici": "8.12.2"
+    }
   }
 }
