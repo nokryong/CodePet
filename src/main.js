@@ -3844,7 +3844,7 @@ async function loadClaudeProvider(forceUsage) {
   } catch {
     return {
       accounts: claudeAccountSwitcher.listProfiles(),
-      usage: { id: "claude", label: "Claude", error: uiText("로그인 필요"), gauges: [] },
+      usage: { id: "claude", label: "Claude", authRequired: true, error: uiText("로그인 필요"), gauges: [] },
     };
   }
 

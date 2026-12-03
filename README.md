@@ -1,12 +1,12 @@
 # CodePet
 
-**English** | [한국어](README.ko.md)
+**English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.4.1](https://github.com/nokryong/CodePet/releases/tag/v1.4.1) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.4.9](https://github.com/nokryong/CodePet/releases/tag/v1.4.9) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
-A desktop pet for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and talk to installed agents in a shared chat room.
+A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
-Supports Windows, Linux, and macOS.
+Supports Windows, Linux, and macOS, with UI support for Korean, English, Japanese, Simplified Chinese, and Traditional Chinese.
 
 ## Screenshots
 
@@ -45,15 +45,17 @@ Supports Windows, Linux, and macOS.
 
 </details>
 
-## What’s new in 1.4.1
+## What’s new in 1.4.9
 
-CodePet no longer automatically hands off quota-limited Codex turns to another Codex account. Manual switching and cross-provider handoffs are unchanged. Removing chat messages now frees widget auto-run capacity.
+- **Polished 5-language UI & docs:** Corrected English, Japanese, Simplified Chinese, and Traditional Chinese translations across Chat, Settings, Live, and the usage limits window, fixed Windows installed-font detection for all display languages, and added Japanese, Simplified Chinese, and Traditional Chinese READMEs.
+- **Instant Settings & streamlined UI:** Switch display languages under **Settings → General → Display language** without restarting. Settings save automatically as you edit them, **Settings → Agents** hosts **Environment diagnostics** and **Detect CLIs again**, clicking a participant’s name or avatar inserts a `@mention`, and narrow windows collapse the sidebar automatically.
+- **Gemini usage clarity:** Antigravity (Gemini) limits display `5 hours` above `7 days`, while optional Claude and GPT limits stay collapsed under **Show Claude·GPT limits** until expanded.
 
 ## Getting started
 
 Download the package for your platform: `.exe` for Windows, `.AppImage` for Linux, or the universal `.dmg` for Intel and Apple Silicon Macs.
 
-Right-click the pet or tray icon to open Settings, manage accounts, or launch **Agent chat room** (`에이전트 채팅방…`).
+Right-click the pet or tray icon to open Settings, manage accounts, or launch **Agent chat room**.
 
 On Windows portable builds, the update button in Settings downloads and applies the new version, then restarts CodePet. On Linux and macOS, the same button opens the new version's download.
 
@@ -62,37 +64,39 @@ On Windows portable builds, the update button in Settings downloads and applies 
 - **Live activity:** Speech bubbles and animations show work, tool use, waiting, completion, and interruptions across supported CLI and desktop sessions. Choose full message content, status only, or no bubbles.
 - **Usage limits:** View available remaining limits and reset times for the current account. On Windows, a compact display sits beside the notification area in the primary horizontal taskbar. Click it or the tray icon for details. Readings refresh every minute; unavailable or stale data is labeled.
 - **Accounts:** Add and switch Codex, AGY, and Claude accounts from the pet menu or tray. Delete saved accounts in Settings.
-- **Appearance:** Choose a pet, bubble colors, system font, and text size. Movement, position, and size are saved between launches.
-- **Launch at login:** Enable it from the context menu.
-
+- **Display language:** Follows your OS language by default, or switch manually between Korean, English, Japanese, Simplified Chinese, and Traditional Chinese in **Settings → General**.
+- **Appearance:** Choose a pet, theme preset, accent color, bubble colors, system font, and text size. Changes apply immediately, and movement, position, and size are saved between launches.
+- **Work mode:** Enable **Work mode** in **Settings → Pet** to hide the pet, character avatars, and emotes, and switch Live to an animated orb; open chat from the tray.
+- **Launch at login:** Enable it from Settings or the context menu.
 
 ### Antigravity usage
 
-CodePet reads Antigravity usage through the installed AGY CLI’s `/usage` command and caches the result for five minutes. If AGY needs you to sign in, CodePet keeps the browser closed, shows the error in the usage panel, and pauses automatic checks. After signing in to AGY, refresh usage or switch accounts to resume checks. On Windows, background AGY calls skip the CLI’s automatic update check to avoid console pop-ups.
+CodePet reads Antigravity usage through the installed AGY CLI’s `/usage` command and caches the result for five minutes. Gemini limits appear with `5 hours` above `7 days`, and sidebar and taskbar summaries reflect Gemini limits only. Antigravity’s Claude and GPT limits are collapsed by default under **Show Claude·GPT limits** in Settings and the taskbar popup.
+
+If AGY needs you to sign in, CodePet keeps the browser closed, shows the error in the usage panel, and pauses automatic checks. After signing in to AGY, refresh usage or switch accounts to resume checks. On Windows, background AGY calls skip the CLI’s automatic update check to avoid console pop-ups.
 
 ## Agent chat room
 
-Install and sign in to the CLIs you want to use: `codex`, `claude`, or `agy`. Use **Environment diagnostics** or **Detect CLIs again** in the sidebar if an agent is unavailable.
+Install and sign in to the CLIs you want to use: `codex`, `claude`, or `agy`. If an agent is unavailable, open **Settings → Agents** and run **Environment diagnostics** or **Detect CLIs again**.
 
 **Antigravity: the IDE and `agy` CLI are separate.** Agent chat requires the CLI even if the IDE is installed.
 
-- **Projects and sessions:** Group threads by workspace. Create, rename, and switch conversations, search messages, and export a complete session as Markdown. Deleted sessions remain in trash for 30 days.
-- **Chat shortcuts:** Press Ctrl/Cmd+N to start a conversation or Ctrl/Cmd+K to focus search. Select **Latest message** to return to the bottom after scrolling up.
+- **Projects and threads:** Group threads by workspace. Create, rename, fork, and switch conversations, search messages, and export a complete thread as Markdown. Deleted threads remain in trash for 30 days.
+- **Chat shortcuts:** Press Ctrl/Cmd+N to start a new thread or Ctrl/Cmd+K to focus search. Select **Latest message** to return to the bottom after scrolling up.
 - **Work panel:** Review changed files and diffs, preview workspace files, use the terminal, or open a local page in the built-in browser.
 - **Codex continuity:** Chat keeps its own persistent Codex sessions, separate from Codex Desktop, and resumes them across turns and restarts. Existing linked histories are copied on first use; originals remain untouched. Chat notifications open the corresponding CodePet conversation.
 - **History:** Open the latest messages first, up to 50 at a time. New messages appear at the bottom; scroll upward to load older messages while keeping your reading position.
 - **Shared traces:** Agents can look up another participant's commands, tool inputs, results, and errors in the same chat, including work in progress. Records are compressed and read in pages, without size-based truncation or automatic expiry. Available detail depends on the CLI.
-- **Mentions:** Send without a mention, or use `@all` / `@모두`, to deliver the same message to all participants at once. Replies appear as each finishes. Use `@codex`, `@claude`, or `@agy` to choose recipients. Agents can hand off work to multiple participants concurrently; only work for the same participant waits its turn. There is no handoff count limit.
+- **Mentions:** Send without a mention, or use `@all`, to deliver the same message to all participants at once. Replies appear as each finishes. Click a participant’s name or avatar, or type `@codex`, `@claude`, or `@agy`, to target specific recipients. Agents can hand off work to multiple participants concurrently; only work for the same participant waits its turn. There is no handoff count limit.
 - **Turn control:** View active participants and queued turns, cancel individual turns, interject, or stop responses.
-- **Multiple accounts:** Save Codex or Claude accounts in Settings, then choose **Add agent** (`에이전트 추가`) next to the participant chips. Available accounts appear as `email(agent)(plan)`. Each participant has its own mention, model, reasoning setting, and task traces. One CLI installation per service is enough. Default participants use the currently active account; disable them if that duplicates a saved participant.
-- **Appearance:** The existing font-size setting also applies to chat messages and the input. Enable **Work mode** (`회사 모드`) in Settings to hide the pet, character avatars, and emotes; open chat from the tray.
-- **Discussion:** Agents take turns until they agree or conclude, without a turn limit. Use Stop or Interject to end the discussion.
-- **Per-agent settings:** Choose participation, model, reasoning effort, and tool auto-approval from each participant chip. You can also change the display name and `@mention` for each chat. Original mentions still work. Model and reasoning choices come from the installed CLI; agents cannot run if their model list cannot be retrieved. Unspecified settings follow the CLI configuration.
-- **Messages:** Live partial responses, quote replies, code blocks with copy buttons, formatted text, links, and character emotes.
+- **Multiple accounts:** Save Codex or Claude accounts in Settings, then choose **Add agent** next to the participant chips. Available accounts appear as `email(agent)(plan)`. Each participant has its own mention, model, reasoning setting, and task traces. One CLI installation per service is enough. Default participants use the currently active account; disable them if that duplicates a saved participant.
+- **Discussion & starter drafts:** Empty threads offer **Discussion** and **Code review** buttons that fill in a draft without auto-sending. In discussions, agents take turns until they agree or conclude, without a turn limit; use Stop or Interject to end early.
+- **Per-agent settings:** Click the arrow on a participant chip to choose participation, model, reasoning effort, and tool auto-approval, or change the display name and `@mention` for that thread. Original mentions still work. Model and reasoning choices come from the installed CLI; agents cannot run if their model list cannot be retrieved. Unspecified settings follow the CLI configuration.
+- **Messages:** Live partial responses, quote replies, code blocks with copy buttons, formatted text, links, enlarged image actions, and character emotes.
 
 ### Workspaces and permissions
 
-Choose a folder and permission mode for each session.
+Choose a folder and permission mode for each thread.
 
 | Mode | Use |
 |---|---|
@@ -108,17 +112,17 @@ Tool auto-approval is optional, configured per agent, and available only in work
 
 ### Attachments
 
-Use **＋**, drag and drop, or paste a screenshot. Limits are **20 MiB per file** and **200 MiB per session**.
+Use **＋**, drag and drop, or paste a screenshot. Limits are **20 MiB per file** and **200 MiB per thread**.
 
-Attachments are copied into the session. Images can be delivered to Codex, and to Claude and AGY in workspace read or write mode. Undelivered attachments are marked on the response. Executable files are rejected.
+Attachments are copied into the thread. Images can be delivered to Codex, and to Claude and AGY in workspace read or write mode. Undelivered attachments are marked on the response. Executable files are rejected.
 
 ## Live voice conversation
 
-Right-click the pet or tray icon and choose **Live 음성 대화…**. Sign in to the installed Codex CLI with a ChatGPT account, then press Start in Live. Use the microphone button to mute, type into the message box during a call, or end the call with the stop button. Closing the window also releases the microphone.
+Right-click the pet or tray icon and choose **Live voice chat…**. Sign in to the installed Codex CLI with a ChatGPT account, then press Start in Live. Use the microphone button to mute, type into the message box during a call, or end the call with the stop button. Closing the window also releases the microphone.
 
-- **Conversations:** Select a conversation in the left sidebar to view its saved messages and continue it, or choose **새 대화** to start a new one. In narrow windows, use the menu button to open the sidebar.
+- **Conversations:** Select a conversation in the left sidebar to view its saved messages and continue it, or choose **New conversation** to start a new one. In narrow windows, use the menu button to open the sidebar.
 - **Projects:** Each conversation keeps its own project folder. New conversations default to your user home directory, such as `C:\Users\<username>` on Windows. Click the project path above the conversation to open settings and choose another folder.
-- **Permissions:** Choose **승인 요청** to request approval for untrusted commands and additional access, **나 대신 승인** to allow ordinary workspace operations and request approval for extra access, or **전체 권한** for unrestricted file and network access. Approval requests appear inside Live. Changing permissions reconnects the call.
+- **Permissions:** Choose **Ask for approval** to request approval for untrusted commands and additional access, **Approve for me** to allow ordinary workspace operations and request approval for extra access, or **Full access** for unrestricted file and network access. Approval requests appear inside Live. Changing permissions reconnects the call.
 - **Delete:** Click **×** beside a conversation and confirm to delete its saved messages and dedicated Codex thread. Deleting an active conversation also ends its call.
 
 Conversation models and voices are loaded from the signed-in Codex runtime. Refresh the list in voice settings after ending a call. The voice model uses the server default; its name is shown only when the connection supplies it. Codex currently exposes no selectable language catalog, so Live follows the language you speak.

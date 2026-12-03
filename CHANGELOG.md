@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.9 — 2026-12-03
+
+### 한국어
+
+- 채팅, 설정, Live와 남은 한도 화면의 영어·일본어·중국어 간체·번체 번역을 교정했습니다.
+- 표시 언어를 바꿔도 이모티콘 미리보기와 Windows 글꼴 조회가 정상 작동하고, 한도 화면에 로그인 상태가 올바르게 표시되도록 수정했습니다.
+- 일본어와 중국어 간체·번체 README를 추가했습니다.
+
+### English
+
+- Corrected English, Japanese, Simplified Chinese, and Traditional Chinese translations in Chat, Settings, Live, and the usage limits window.
+- Fixed emoticon previews, Windows font detection, and sign-in status in the usage limits window across display languages.
+- Added Japanese, Simplified Chinese, and Traditional Chinese READMEs.
+
+### 日本語
+
+- チャット、設定、Live、利用上限の画面で、英語、日本語、簡体字中国語、繁体字中国語の翻訳を修正しました。
+- 表示言語にかかわらず、スタンプのプレビュー、Windows のフォント検出、利用上限画面のログイン状態が正しく表示されるようにしました。
+- 日本語、簡体字中国語、繁体字中国語の README を追加しました。
+
+### 简体中文
+
+- 修正了聊天、设置、Live 和用量限额窗口的英语、日语、简体中文和繁体中文翻译。
+- 修复了切换显示语言后表情预览、Windows 字体检测和用量限额窗口登录状态显示的问题。
+- 新增日语、简体中文和繁体中文 README。
+
+### 繁體中文
+
+- 修正了聊天、設定、Live 和用量限額視窗的英文、日文、簡體中文和繁體中文翻譯。
+- 修正了切換顯示語言後表情預覽、Windows 字型偵測和用量限額視窗登入狀態顯示的問題。
+- 新增日文、簡體中文和繁體中文 README。
+
 ## 1.4.8 — 2026-12-03
 
 ### 한국어

@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const i18n = require("../src/ui-i18n");
 
 const {
   buildFontRegistryScript,
@@ -27,4 +28,14 @@ test("글꼴 이름은 타입 꼬리표, 세로쓰기 별칭, 중복을 제거�
     normalizeFontNames(["맑은 고딕 (TrueType)", "@맑은 고딕", "맑은 고딕", "Arial (OpenType)"]),
     ["맑은 고딕", "Arial"].sort((a, b) => a.localeCompare(b, "ko"))
   );
+});
+
+test("Windows 글꼴 조회용 PowerShell은 표시 언어에 따라 바뀌지 않는다", (t) => {
+  t.after(() => i18n.setLocale(["ko"]));
+  i18n.setLocale(["ko"]);
+  const script = buildFontRegistryScript();
+  for (const locale of ["en", "ja", "zh-Hans", "zh-Hant"]) {
+    i18n.setLocale([locale]);
+    assert.equal(buildFontRegistryScript(), script, locale);
+  }
 });

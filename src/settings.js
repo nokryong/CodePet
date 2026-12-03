@@ -536,7 +536,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   function renderArtworkPreview() {
     const artwork = globalThis.codepetChatArtwork;
     const pack = $("#emoticon-pack").value;
-    const example = uiText("검토완료.png");
+    const example = "검토완료.png";
     const previews = ["gpt", "claude", "gemini"].map(folder => {
       const image = document.createElement("img");
       image.alt = "";
