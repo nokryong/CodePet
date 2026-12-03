@@ -30,8 +30,12 @@ test("failed refresh preserves stale readings only for the same signed-in accoun
   assert.equal(monitor.snapshot().providers[0].updatedAt, 100000);
   now += 300001; value = result("b", "조회 불가"); await monitor.refresh();
   assert.deepEqual(monitor.snapshot().providers[0].gauges, []);
-  now += 300001; value = result("b", "로그인 필요"); await monitor.refresh();
+  now += 300001;
+  value = result("b", "Sign in required");
+  value.usage.authRequired = true;
+  await monitor.refresh();
   assert.equal(monitor.snapshot().providers[0].connected, false);
+  assert.equal(monitor.snapshot().providers[0].error, "Sign in required");
 });
 
 test("AGY 인증이 끊기면 이전 한도 대신 조회 실패 상태를 게시한다", async () => {
