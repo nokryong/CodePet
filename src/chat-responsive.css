@@ -1,0 +1,400 @@
+/* --- 반응형 (900px / 560px) --- */
+/* --- 작업 패널 열림 시 컴포저 단일 행 · 폭 균형 --- */
+.app:has(#side-panel:not([hidden])) .composer {
+  padding: 8px 14px 12px;
+}
+
+.app:has(#side-panel:not([hidden])) .composer-box {
+  gap: 6px;
+  padding: 9px 10px 8px 12px;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .composer-toolbar {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .composer-pills {
+  flex-wrap: nowrap;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 5px;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .composer-attach-btn {
+  flex: none;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .agent-chip .agent-avatar {
+  width: 18px;
+  height: 18px;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .permission-pill {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .fast-mode-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .permission-pill:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) #permission-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  opacity: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .composer-send-btn {
+  flex: none;
+  margin-left: 0;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.app:is(.is-narrow, :has(#side-panel:not([hidden]))) .composer-send-btn span {
+  display: none;
+}
+
+@media (max-width: 1040px) {
+  .app:not(.is-narrow):has(#side-panel:not([hidden])) .sidebar {
+    max-width: 214px;
+  }
+
+  .app:has(#side-panel:not([hidden])) .side-panel {
+    --side-panel-default: clamp(248px, 31vw, 312px);
+  }
+}
+
+@media (640px < width <= 720px) {
+  .app:has(#side-panel:not([hidden])) .sidebar {
+    width: 0;
+    max-width: 0;
+  }
+
+  .app:has(#side-panel:not([hidden])) .sidebar-resizer {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .app.is-narrow .sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 7;
+  }
+
+  .app.is-narrow:not(.is-sidebar-collapsed) .sidebar {
+    box-shadow: var(--shadow-pop);
+  }
+
+  .app.is-narrow .sidebar-resizer {
+    position: absolute;
+    inset: 0 auto 0 var(--sidebar-width);
+  }
+
+  .app.is-narrow.is-sidebar-collapsed .sidebar-resizer {
+    left: 0;
+  }
+
+  .app.is-narrow .sidebar-resize-handle,
+  .app.is-narrow .agent-chip-label {
+    display: none;
+  }
+
+  .app.is-narrow .sidebar-toggle {
+    opacity: 1;
+  }
+
+  .app.is-narrow .room-bar {
+    padding-left: 40px;
+  }
+}
+
+@media (max-width: 620px) {
+  .side-panel,
+  .app:has(#side-panel:not([hidden])) .side-panel {
+    --side-panel-default: min(230px, 42vw);
+    min-width: 0;
+  }
+
+  .room-bar {
+    padding: 8px 12px;
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .room-actions {
+    min-width: 0;
+    justify-content: flex-end;
+  }
+
+  .chat-scroll {
+    padding: 14px 12px 10px;
+  }
+
+  .composer {
+    padding: 8px 10px 10px;
+  }
+
+  .composer-box {
+    padding: 8px 9px;
+  }
+
+  .turn-queue-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .turn-queue-actions {
+    justify-content: flex-end;
+  }
+
+  .doctor-backdrop {
+    padding: 12px;
+  }
+
+  .doctor-dialog {
+    padding: 17px;
+  }
+
+  .doctor-item {
+    grid-template-columns: 10px minmax(0, 1fr);
+  }
+
+  .doctor-item-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+}
+
+/* Work panel resizer: drag the left edge of the panel to any width. */
+.side-panel-resizer {
+  position: relative;
+  width: 8px;
+  flex: none;
+  margin-right: -4px;
+  margin-left: -4px;
+  z-index: 8;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.side-panel-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: opacity 120ms ease;
+}
+
+.side-panel-resizer:hover::before,
+.side-panel-resizer:focus-visible::before,
+.app.is-panel-resizing .side-panel-resizer::before {
+  background: var(--line-strong);
+}
+
+.app:has(#side-panel[hidden]) .side-panel-resizer {
+  display: none;
+}
+
+.app.is-panel-resizing,
+.app.is-panel-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+/* Rich chat content: markdown tables and interactive widget cards. */
+.md-table-wrap {
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m, 12px);
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.md-table th,
+.md-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-table th {
+  background: var(--fill);
+  color: var(--ink-soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.md-table tr:last-child td {
+  border-bottom: none;
+}
+
+.chat-widget {
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l, 14px);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.chat-widget-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 0;
+}
+
+.chat-widget-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.chat-widget-badge {
+  margin-left: auto;
+  flex: none;
+  color: var(--faint);
+  font-size: var(--text-xs);
+}
+
+.chat-widget-action {
+  flex: none;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.chat-widget-action:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.chat-widget-stage {
+  min-height: 60px;
+}
+
+.chat-widget-stage.is-note {
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.chat-widget-frame {
+  display: block;
+  width: 100%;
+  height: 160px;
+  border: 0;
+  background: transparent;
+}
+
+.chat-widget-run {
+  display: block;
+  margin: 14px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.chat-widget-code {
+  max-height: 320px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--code-bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--code-font-size, 12px);
+}
+
+.message-invocation {
+  justify-self: start;
+  max-width: 100%;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--muted);
+  font: 11px/1.45 var(--font-body);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+button.message-invocation { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.message.is-invocation-target .bubble { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.popover.invocation-popover {
+  width: min(540px, calc(100vw - 24px));
+  max-height: min(640px, calc(100vh - 32px));
+  overflow-y: auto;
+}
+
+.invocation-popover h3 { margin: 0 0 8px; }
+.invocation-popover p { color: var(--ink-soft); font-size: var(--text-sm); line-height: 1.6; }
+.invocation-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.invocation-filters select { min-width: 0; max-width: 100%; flex: 1 1 135px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.invocation-list { list-style: none; padding: 0; margin: 0 0 12px; }
+.invocation-list li { display: flex; flex-direction: column; gap: 5px; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.invocation-list li > span { font-size: var(--text-xs); color: var(--ink-soft); }
+.invocation-list li > button { align-self: flex-start; padding: 4px 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
+.invocation-list li > button:disabled { color: var(--ink-soft); cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,412 @@
+/* --- 리치 렌더링 (#33 모노크롬 문서 스타일) --- */
+.bubble.is-rich {
+  white-space: normal;
+}
+
+.md-paragraph {
+  margin: 0 0 8px;
+}
+
+.md-paragraph:last-child {
+  margin-bottom: 0;
+}
+
+.md-list {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.md-list:last-child {
+  margin-bottom: 0;
+}
+
+.md-heading {
+  margin: 12px 0 6px;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.md-heading:first-child {
+  margin-top: 0;
+}
+
+.md-heading:last-child {
+  margin-bottom: 0;
+}
+
+.md-heading-1 {
+  font-size: 1.25em;
+}
+
+.md-heading-2 {
+  font-size: 1.15em;
+}
+
+.md-heading-3 {
+  font-size: 1.06em;
+}
+
+.md-quote {
+  margin: 0 0 8px;
+  padding: 2px 0 2px 11px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.md-quote:last-child {
+  margin-bottom: 0;
+}
+
+.bubble del {
+  color: var(--faint);
+}
+
+/* 본문과 줄을 나누되 같은 말풍선 안에 놓이는 에이전트 이모티콘 */
+.message-emoticons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 7px 0;
+}
+
+.message-emoticons:first-child {
+  margin-top: 0;
+}
+
+.message-emoticons:last-child {
+  margin-bottom: 0;
+}
+
+.message-text-segment + .message-text-segment,
+.message-emoticons + .message-text-segment {
+  margin-top: 7px;
+}
+
+.message-emoticon {
+  display: block;
+  width: 78px;
+  height: 78px;
+  border-radius: 10px;
+  object-fit: contain;
+  background: transparent;
+  user-select: none;
+}
+
+.inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--fill);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.message.is-user .inline-code {
+  background: var(--surface);
+}
+
+.code-block {
+  margin: 10px 0;
+  max-width: 100%;
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.code-block:first-child {
+  margin-top: 0;
+}
+
+.code-block:last-child {
+  margin-bottom: 0;
+}
+
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 0 14px;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+}
+
+.code-copy {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  min-height: 24px;
+  font-size: var(--text-xs);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.code-copy:hover {
+  background: var(--fill-strong);
+  color: var(--ink);
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 8px 14px 12px;
+  overflow-x: auto;
+}
+
+.code-block code {
+  font-family: var(--font-mono);
+  font-size: var(--code-font-size, 12px);
+  line-height: 1.6;
+  color: var(--ink);
+  white-space: pre;
+}
+
+.bubble a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 2px;
+  cursor: default;
+}
+
+.bubble a:hover {
+  text-decoration-color: currentColor;
+}
+
+.bubble a.local-file-link {
+  cursor: pointer;
+}
+
+/* --- 라이브(스트리밍) 초안 --- */
+.bubble.is-live-bubble {
+  color: var(--muted);
+}
+
+.work-time {
+  flex: none;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.work-time.is-compact {
+  margin-left: 4px;
+}
+
+.live-status {
+  font-size: var(--text-xs);
+  color: var(--faint);
+}
+
+.live-status:empty {
+  display: none;
+}
+
+.live-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+}
+
+.live-text:empty {
+  display: none;
+}
+
+/* --- 첨부 --- */
+.icon-button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  font-size: var(--text-lg);
+  line-height: 1;
+  color: var(--muted);
+}
+
+.icon-button:hover {
+  color: var(--ink);
+  background: var(--fill);
+}
+
+.attachment-row {
+  max-width: var(--content-max-w);
+  margin: 0 auto 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attachment-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--fill);
+  border-radius: var(--radius-s);
+  padding: 4px 8px;
+  font-size: var(--text-xs);
+  max-width: 220px;
+}
+
+.attachment-thumb {
+  width: 24px;
+  height: 24px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: var(--fill-strong);
+}
+
+.attachment-icon {
+  font-size: var(--text-sm);
+}
+
+.attachment-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.attachment-remove {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  padding: 0 2px;
+}
+
+.attachment-remove:hover {
+  color: var(--danger);
+}
+
+.message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.message-image-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 600px);
+  margin-top: 10px;
+}
+
+.message-image-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+
+.message-image-tile {
+  min-width: 0;
+  min-height: 92px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--code-bg);
+  color: var(--ink);
+  cursor: zoom-in;
+}
+
+.message-image-tile img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+}
+
+.message-image-grid.is-single img { max-height: min(520px, 67vh); }
+.message-image-tile.is-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 14px 12px;
+  border-style: dashed;
+  cursor: default;
+  text-align: center;
+}
+.message-image-status { padding: 8px; font-size: var(--text-sm); color: var(--muted); }
+.message-image-tile.is-missing .message-image-status { padding: 0; }
+.message-image-missing-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--faint);
+}
+
+.message-image-viewer {
+  width: min(920px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.message-image-viewer::backdrop { background: rgb(0 0 0 / 55%); }
+
+.message-image-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.message-image-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-image-control {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  color: var(--ink);
+  background: var(--fill);
+}
+
+.message-image-control:disabled { opacity: .45; }
+
+.message-image-frame {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  padding: 4px;
+  background: var(--code-bg);
+  border-radius: var(--radius-s);
+}
+
+.message-image-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 104px);
+  object-fit: contain;
+}
+
+.message.is-user .attachment-pill {
+  background: var(--surface);
+  color: inherit;
+}
+
+.delivery-badge {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: var(--text-xs);
+  color: var(--warn-ink);
+  background: var(--warn-soft);
+}

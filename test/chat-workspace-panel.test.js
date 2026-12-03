@@ -72,7 +72,7 @@ test("changed files and diff IPC resolve the current project and allow only list
 
 test("work panel allows unrestricted width resizing up to full window width", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "src", "chat.html"), "utf8");
-  const css = fs.readFileSync(path.join(__dirname, "..", "src", "chat.css"), "utf8");
+  const css = require("./helpers/chat-css").readChatCss();
   const js = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
 
   assert.match(html, /id="btn-side-panel-expand"/);

@@ -79,11 +79,11 @@ function formatMessage(message, agents) {
 }
 
 function formatSessionMarkdown(meta = {}, messages = []) {
-  const title = compactLine(meta.title) || uiText("채팅 세션");
+  const title = compactLine(meta.title) || uiText("채팅 스레드");
   const sessionDate = formatDateTime(meta.createdAt || meta.updatedAt);
   const sections = [
     `# ${escapeInlineMarkdown(title)}`,
-    uiText`_세션 날짜: ${sessionDate}_`,
+    uiText`_스레드 날짜: ${sessionDate}_`,
   ];
   const entries = Array.isArray(messages) ? messages.filter(Boolean) : [];
   if (entries.length === 0) sections.push(uiText("_메시지가 없습니다._"));
@@ -98,7 +98,7 @@ function safeExportFileName(title) {
     .replace(/-+/gu, "-")
     .slice(0, 100)
     .replace(/[. ]+$/gu, "");
-  if (!base) base = uiText("채팅-세션");
+  if (!base) base = uiText("채팅-스레드");
   if (WINDOWS_RESERVED_NAME.test(base)) base = `_${base}`;
   return `${base}.md`;
 }

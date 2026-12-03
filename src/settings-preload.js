@@ -10,7 +10,6 @@ function resolveRendererLocale() {
   return systemLocale?.split("=")[1] || "ko";
 }
 const resolvedLocale = resolveRendererLocale();
-contextBridge.exposeInMainWorld("codepetSystemLocale", resolvedLocale);
 
 const CHANNELS = Object.freeze({
   GET: "settings:get",

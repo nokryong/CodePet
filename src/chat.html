@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>CodePet</title>
     <link rel="stylesheet" href="./chat.css" />
+    <link rel="stylesheet" href="./chat-side-panel.css" />
+    <link rel="stylesheet" href="./chat-sidebar.css" />
+    <link rel="stylesheet" href="./chat-thread.css" />
+    <link rel="stylesheet" href="./chat-composer.css" />
+    <link rel="stylesheet" href="./chat-content.css" />
+    <link rel="stylesheet" href="./chat-overlays.css" />
+    <link rel="stylesheet" href="./chat-responsive.css" />
     <link rel="stylesheet" href="./app-theme.css" />
     <link rel="stylesheet" href="./workspace-pages.css" />
   </head>
@@ -59,14 +66,14 @@
           <input
             id="session-search-input"
             type="search"
-            aria-label="세션 메시지 검색"
+            aria-label="스레드 메시지 검색"
             placeholder="스레드 검색  (Ctrl+K)"
             autocomplete="off"
             spellcheck="false"
           />
         </div>
 
-        <ul class="session-list" id="session-list" aria-label="세션 목록"></ul>
+        <ul class="session-list" id="session-list" aria-label="스레드 목록"></ul>
 
         <div class="sidebar-bottom">
           <section class="sidebar-usage" id="sidebar-usage-mini" aria-label="서비스 한도 요약">
@@ -109,37 +116,36 @@
             </button>
           </nav>
 
-          <div class="sidebar-foot">
-            <button class="text-button" id="btn-doctor" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2-5 4 10 2-5h5"/></svg><span>환경 진단</span></button>
-            <button class="text-button" id="btn-refresh-providers" type="button" title="설치된 CLI를 다시 탐지합니다"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg><span>CLI 다시 탐지</span></button>
-          </div>
         </div>
       </aside>
 
-      <div
-        class="sidebar-resizer"
-        id="sidebar-resizer"
-        role="separator"
-        aria-label="세션 사이드바 너비 조절"
-        aria-orientation="vertical"
-        tabindex="0"
-      >
+      <div class="sidebar-resizer">
+        <div
+          class="sidebar-resize-handle"
+          id="sidebar-resizer"
+          role="separator"
+          aria-label="스레드 사이드바 너비 조절"
+          aria-orientation="vertical"
+          aria-controls="sidebar"
+          tabindex="0"
+        ></div>
         <button
           class="sidebar-toggle"
           id="sidebar-toggle"
           type="button"
-          aria-label="세션 사이드바 접기"
+          aria-label="스레드 사이드바 접기"
+          aria-controls="sidebar"
           aria-expanded="true"
           title="사이드바 접기"
-        >‹</button>
+        ><svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m9.5 3.5-4 4.5 4 4.5"/></svg></button>
       </div>
 
       <div class="chat-main">
         <header class="room-bar">
           <div class="room-info">
-            <strong id="session-title" title="더블클릭하면 이름을 바꿀 수 있어요">세션</strong>
+            <strong id="session-title" title="더블클릭하면 이름을 바꿀 수 있어요">스레드</strong>
             <span class="room-sep" aria-hidden="true">/</span>
-            <button class="chip-button header-workspace-chip" id="btn-workspace" type="button" title="세션 워크스페이스 폴더">
+            <button class="chip-button header-workspace-chip" id="btn-workspace" type="button" title="스레드 워크스페이스 폴더">
               <svg class="chip-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M2.25 4.25A1.25 1.25 0 0 1 3.5 3h2.8l1.25 1.4h4.95a1.25 1.25 0 0 1 1.25 1.25v6.1A1.25 1.25 0 0 1 12.5 13h-9a1.25 1.25 0 0 1-1.25-1.25v-7.5Z" />
               </svg>
@@ -186,19 +192,11 @@
                   </svg>
                   <span>여기서 분기</span>
                 </button>
-                <button class="header-menu-item" id="btn-export-session" type="button" role="menuitem" title="현재 세션을 마크다운 파일로 내보내기">
+                <button class="header-menu-item" id="btn-export-session" type="button" role="menuitem" title="현재 스레드를 마크다운 파일로 내보내기">
                   <svg viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M8 2.5v7.5m-2.75-2.5L8 10.25l2.75-2.75M3 12.75h10" />
                   </svg>
                   <span>내보내기</span>
-                </button>
-                <div class="header-menu-sep" role="separator"></div>
-                <button class="header-menu-item" id="btn-add-account" type="button" role="menuitem" title="저장된 다른 계정을 이 스레드에 추가">
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="6.5" cy="5.5" r="2.25" />
-                    <path d="M2.5 12.75a4 4 0 0 1 8 0M12.25 5.25v4M10.25 7.25h4" />
-                  </svg>
-                  <span>에이전트 추가</span>
                 </button>
               </div>
             </details>
@@ -219,6 +217,14 @@
         <button type="button" class="jump-latest" id="btn-jump-latest" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg><span>최신 메시지</span></button>
 
         <footer class="composer">
+          <div class="empty-thread-intro" id="empty-thread-intro" hidden>
+            <div class="empty-thread-participants" id="empty-thread-participants" role="group" aria-label="참가자" hidden></div>
+            <h1>무엇이든 물어보세요</h1>
+            <div class="empty-thread-actions">
+              <button class="button" id="btn-empty-discussion" type="button">토론</button>
+              <button class="button" id="btn-empty-review" type="button">코드 리뷰</button>
+            </div>
+          </div>
           <div class="mention-popup" id="mention-popup" role="listbox" hidden></div>
           <div class="attachment-row" id="attachment-row" hidden></div>
           <section class="turn-queue-bar" id="turn-queue-bar" aria-label="발언 큐" hidden>
@@ -262,7 +268,9 @@
                     <path d="M8 3.25v9.5M3.25 8h9.5" />
                   </svg>
                 </button>
-                <div class="agent-chips" id="agent-chips" aria-label="참가자"></div>
+                <div class="agent-chips" id="agent-chips" role="group" aria-label="참가자">
+                  <div class="agent-chip-list"></div>
+                </div>
                 <button
                   class="icon-button agent-add-btn"
                   id="btn-add-agent"
@@ -318,7 +326,7 @@
           </div>
           <div class="composer-meta-row">
             <span class="enforcement-hint" id="enforcement-hint"></span>
-            <p class="composer-hint"><kbd>Enter</kbd> 보내기 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 줄바꿈 · <kbd>Ctrl</kbd>+<kbd>N</kbd> 새 스레드 · <kbd>Ctrl</kbd>+<kbd>K</kbd> 검색</p>
+            <p class="composer-hint" id="composer-hint" hidden><kbd>Enter</kbd> <span>보내기</span> · <kbd>Shift</kbd>+<kbd>Enter</kbd> <span>줄바꿈</span> · <kbd>Ctrl</kbd>+<kbd>N</kbd> <span>새 스레드</span> · <kbd>Ctrl</kbd>+<kbd>K</kbd> <span>검색</span></p>
           </div>
         </footer>
       </div>
@@ -464,6 +472,10 @@
         <path d="M6 4.5V3.25A1.25 1.25 0 0 1 7.25 2h1.5A1.25 1.25 0 0 1 10 3.25V4.5" />
         <path d="M4.5 4.5 5.1 12.6a1.25 1.25 0 0 0 1.24 1.15h3.32a1.25 1.25 0 0 0 1.24-1.15l.6-8.1" />
       </svg>
+    </template>
+
+    <template id="agent-settings-icon">
+      <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
     </template>
 
     <script src="./ui-messages.js"></script>

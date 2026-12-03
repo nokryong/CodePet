@@ -140,7 +140,7 @@ function persistAttachmentContent({
       if (currentSessionBytes + size > maxSessionBytes) {
         return {
           ok: false,
-          error: uiText`세션 첨부 용량 한도를 초과합니다. (최대 ${Math.floor(maxSessionBytes / 1024 / 1024)}MiB)`,
+          error: uiText`스레드 첨부 용량 한도를 초과합니다. (최대 ${Math.floor(maxSessionBytes / 1024 / 1024)}MiB)`,
         };
       }
       // 임시 파일에 쓴 뒤 rename: 복사 도중 종료돼도 깨진 첨부가 남지 않습니다.

@@ -50,6 +50,7 @@ const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git")
 const parseDiffLines = require("../chat-diff-lines");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
 const { normalizeGeneralSettings } = require("../appearance-settings");
+const { remainingQuotaPercent } = require("../usage-monitor");
 const { createLocalLinkActions } = require("./chat-local-links");
 
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
@@ -141,13 +142,9 @@ function createChatFeature(options) {
   const activeInvocations = new Set();
   let usageMiniKey = "[]";
   const activeQuotaAccounts = new Map();
+  const activeQuotaBalances = new Map();
   const savedQuota = new Map();
   const diagnosticProbes = new Map();
-
-  function quotaPercent(gauges) {
-    const used = gauges.map((gauge) => gauge.usedPercent).filter(Number.isFinite);
-    return used.length ? Math.round(100 - Math.max(0, Math.min(100, Math.max(...used)))) : null;
-  }
 
   function quotaAccount(sessionId, agent) {
     const provider = agent.providerId || agent.id;
@@ -173,7 +170,7 @@ function createChatFeature(options) {
       const entry = { started: now, remaining: previous?.remaining ?? null, updated: previous?.updated || 0 };
       savedQuota.set(key, entry);
       entry.pending = Promise.resolve().then(() => options.loadAccountQuota(provider, profile)).then((gauges) => {
-        entry.remaining = quotaPercent(gauges || []);
+        entry.remaining = remainingQuotaPercent(gauges || [], { includeOptional: true });
         entry.updated = Date.now();
       }).catch(() => { entry.remaining = null; }).finally(() => {
         entry.pending = null;
@@ -330,15 +327,15 @@ function createChatFeature(options) {
   }
 
   function updateUsageMini(snapshot) {
-    const accounts = new Map();
+    activeQuotaAccounts.clear();
+    activeQuotaBalances.clear();
     const rows = snapshot.providers.map(({ id, label, gauges, stale, accountKey }) => {
-      if (accountKey) accounts.set(id, accountKey);
-      const remaining = quotaPercent(gauges);
+      if (accountKey) activeQuotaAccounts.set(id, accountKey);
+      if (!stale) activeQuotaBalances.set(id, remainingQuotaPercent(gauges, { includeOptional: true }));
+      const remaining = remainingQuotaPercent(gauges);
       return { id, label: id === "agy" ? "Antigravity" : label, remaining, stale: Boolean(stale) };
     });
     const key = JSON.stringify(rows);
-    activeQuotaAccounts.clear();
-    for (const [id, account] of accounts) activeQuotaAccounts.set(id, account);
     usageMini = rows;
     if (options.getAutoDelegate?.()?.enabled) {
       for (const [sessionId, room] of rooms) {
@@ -481,7 +478,7 @@ function createChatFeature(options) {
     if (!ok) throw new Error(error);
     if (action === "attach") {
       requireWritableStore();
-      if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
+      if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
       const result = importPastedImages(sessionId, [{ name: source.name, data: bytes }]);
       if (result.errors.length) throw new Error(result.errors[0].error);
       return result;
@@ -507,7 +504,7 @@ function createChatFeature(options) {
       const providerId = agent.providerId || agent.id;
       if (!record || !meta) {
         return {
-          promise: Promise.resolve({ ok: false, error: uiText("세션 정보를 읽지 못했습니다.") }),
+          promise: Promise.resolve({ ok: false, error: uiText("스레드 정보를 읽지 못했습니다.") }),
           cancel: () => {},
         };
       }
@@ -803,8 +800,7 @@ function createChatFeature(options) {
           const entry = savedQuota.get(key);
           return entry && Date.now() - entry.updated < 90_000 ? entry.remaining : null;
         }
-        const row = usageMini.find((item) => item.id === provider);
-        return row && !row.stale && Number.isFinite(row.remaining) ? row.remaining : null;
+        return activeQuotaBalances.get(provider) ?? null;
       },
       prepareAgent: async (payload) => {
         const latestMeta = store?.readMeta(sessionId);
@@ -1035,7 +1031,7 @@ function createChatFeature(options) {
 
   function requireSession(sessionId) {
     if (!ensureStore()) throw new Error(storeError || uiText("저장소를 사용할 수 없습니다."));
-    if (!sessionId || !store.hasSession(sessionId)) throw new Error(uiText("세션을 찾을 수 없습니다."));
+    if (!sessionId || !store.hasSession(sessionId)) throw new Error(uiText("스레드를 찾을 수 없습니다."));
   }
 
   function activeWorkspace(sessionId) {
@@ -1129,7 +1125,7 @@ function createChatFeature(options) {
     requireSession(sessionId);
     requireStableWorkspace(sessionId);
     const meta = store.readMeta(sessionId);
-    if (meta?.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
+    if (meta?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
     if (meta?.projectId || meta?.worktree) throw new Error(uiText("이 스레드는 프로젝트나 Worktree 폴더를 사용합니다."));
   }
 
@@ -1284,7 +1280,7 @@ function createChatFeature(options) {
       const writableMeta = () => {
         if (listedWorkspace(sessionId, file) !== workspace) throw new Error(uiText("작업 폴더가 변경되었습니다."));
         const meta = store.readMeta(sessionId);
-        if (!meta || meta.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
+        if (!meta || meta.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
         return meta;
       };
       if (typeof removeId === "string" && removeId.length === 36) {
@@ -1313,7 +1309,7 @@ function createChatFeature(options) {
       requireWritableStore();
       const workspace = listedWorkspace(sessionId, file);
       requireStableWorkspace(sessionId);
-      if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
+      if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
       workspaceJobs.add(sessionId);
       try {
         return await applyFileHunk(workspace, file, { token, hunk, action }, () => {
@@ -1685,7 +1681,7 @@ function createChatFeature(options) {
         requireSession(sessionId);
         const meta = store.readMeta(sessionId);
         const saveOptions = {
-          title: uiText("채팅 세션 내보내기"),
+          title: uiText("채팅 스레드 내보내기"),
           defaultPath: safeExportFileName(meta?.title),
           buttonLabel: uiText("내보내기"),
           filters: [{ name: "Markdown", extensions: ["md"] }],
@@ -1698,7 +1694,7 @@ function createChatFeature(options) {
         if (result.canceled || !result.filePath) return { canceled: true };
 
         const session = store.getSession(sessionId);
-        if (!session) throw new Error(uiText("세션을 찾을 수 없습니다."));
+        if (!session) throw new Error(uiText("스레드를 찾을 수 없습니다."));
         const markdown = formatSessionMarkdown(session.meta, session.messages);
         await fs.promises.writeFile(result.filePath, markdown, "utf8");
         return { canceled: false, fileName: path.basename(result.filePath) };
@@ -1741,7 +1737,7 @@ function createChatFeature(options) {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
         requireWritableStore();
-        if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 세션입니다."));
+        if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
         if (typeof messageId !== "string" || !messageId || messageId.length > 160) throw new Error(uiText("대기 메시지를 찾지 못했습니다."));
         return getRoom(sessionId).sendQueuedNow(messageId);
       })
@@ -1802,7 +1798,7 @@ function createChatFeature(options) {
       "chat:workspace:choose",
       wrap(async ({ sessionId }) => {
         requireIndependentWorkspace(sessionId);
-        const workspace = await chooseWorkspaceFolder(uiText("세션 워크스페이스 선택"));
+        const workspace = await chooseWorkspaceFolder(uiText("스레드 워크스페이스 선택"));
         if (!workspace) return { canceled: true };
         requireIndependentWorkspace(sessionId);
         const firstWorkspace = !store.readMeta(sessionId).workspace && isEmptyThread(sessionId);
@@ -1916,7 +1912,7 @@ function createChatFeature(options) {
       if (record.catalogStatus !== "ready") throw new Error(record.reason || record.catalogReason);
       // Re-read after async discovery to preserve other configuration edits.
       const latest = store.readMeta(sessionId);
-      if (!latest || latest.readOnly) throw new Error(uiText("세션을 수정할 수 없습니다."));
+      if (!latest || latest.readOnly) throw new Error(uiText("스레드를 수정할 수 없습니다."));
       if (Object.values(latest.agents || {}).some(duplicate)) throw new Error(uiText("이 계정은 이미 참여 중입니다."));
       const firstIndex = localProfile ? 1 : 2;
       let index = Math.max(firstIndex, Number(latest.nextAccountAgentIndex?.[providerId]) || firstIndex,

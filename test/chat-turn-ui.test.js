@@ -8,7 +8,7 @@ function source(relativePath) {
 }
 
 const html = source("src/chat.html");
-const css = source("src/chat.css");
+const css = require("./helpers/chat-css").readChatCss();
 const renderer = source("src/chat.js");
 const preload = source("src/chat-preload.js");
 

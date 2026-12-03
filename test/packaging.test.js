@@ -111,7 +111,7 @@ test("위험 우회 플래그는 명시적 자동 승인 경로에만 있다", (
 });
 
 test("닫힌 팝오버는 CSS 우선순위와 무관하게 숨고 모델 직접 입력 UI가 없다", () => {
-  const css = fs.readFileSync(path.join(ROOT, "src", "chat.css"), "utf8");
+  const css = require("./helpers/chat-css").readChatCss();
   const renderer = fs.readFileSync(path.join(ROOT, "src", "chat.js"), "utf8");
   assert.match(css, /\.popover\[hidden\]\s*\{\s*display:\s*none/);
   assert.doesNotMatch(renderer, /직접 입력|customModelInput|__custom__/);
@@ -120,7 +120,7 @@ test("닫힌 팝오버는 CSS 우선순위와 무관하게 숨고 모델 직접 
 
 test("채팅 사이드바는 접기와 드래그 너비 조절을 지원하고 입력창은 그림자 표면이다", () => {
   const html = fs.readFileSync(path.join(ROOT, "src", "chat.html"), "utf8");
-  const css = fs.readFileSync(path.join(ROOT, "src", "chat.css"), "utf8");
+  const css = require("./helpers/chat-css").readChatCss();
   const renderer = fs.readFileSync(path.join(ROOT, "src", "chat.js"), "utf8");
   assert.match(html, /id="sidebar-resizer"/);
   assert.match(html, /id="sidebar-toggle"/);
@@ -136,7 +136,7 @@ test("채팅 사이드바는 접기와 드래그 너비 조절을 지원하고 �
 });
 
 test("에이전트 프로필 사진은 배경색과 합성하지 않고 앞 레이어에 표시한다", () => {
-  const css = fs.readFileSync(path.join(ROOT, "src", "chat.css"), "utf8");
+  const css = require("./helpers/chat-css").readChatCss();
   assert.doesNotMatch(css, /mix-blend-mode:\s*multiply/);
   assert.match(css, /\.message \.avatar::before[\s\S]*?z-index:\s*0/);
   assert.match(css, /\.message \.avatar img[\s\S]*?z-index:\s*1/);

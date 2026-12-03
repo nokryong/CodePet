@@ -1,4 +1,4 @@
-function mountSettings(root = document, { embedded = false } = {}) {
+function mountSettings(root = document, { embedded = false, providerRefreshTimeoutMs } = {}) {
   const api = window.settingsApi;
   const { effortLabel } = globalThis.chatModelLabels;
   const themeApi = globalThis.codepetTheme;
@@ -32,10 +32,23 @@ function mountSettings(root = document, { embedded = false } = {}) {
     defaultWorkspaceMode: "local",
   };
   const busyMessageModeDraft = new Map();
-  let themeAutoSaveTimer = null;
+  let saveDebounceTimer = null;
+  let saveInFlight = null;
+  let pendingSavePatch = null;
   let toastTimer = null;
   let instructionsLoaded = false;
   const chatModelCatalog = new Map();
+  const THEME_PATCH_KEYS = new Set([
+    "colorMode",
+    "themePreset",
+    "accentPreset",
+    "accentColor",
+    "uiFontSize",
+    "codeFontSize",
+    "reducedMotion",
+    "fontFamily",
+    "fontSize",
+  ]);
 
   function $(selector) {
     return root.querySelector(selector);
@@ -328,26 +341,11 @@ function mountSettings(root = document, { embedded = false } = {}) {
 
   function scheduleThemeAutoSave(delayMs = 180) {
     if (!state) return;
-    clearTimeout(themeAutoSaveTimer);
-    themeAutoSaveTimer = setTimeout(() => {
-      void saveThemeOnly();
-    }, delayMs);
-  }
-
-  async function saveThemeOnly() {
-    if (!state) return;
-    try {
-      const response = await api.save({
-        ...themeDraft,
-        fontFamily: selectedFont || null,
-        fontSize: selectedFontSize,
-      });
-      if (!response?.ok) throw new Error(responseError(response, uiText("테마를 저장하지 못했습니다.")));
-      hideError();
-      state = response.data;
-    } catch (error) {
-      showError(error.message || String(error));
-    }
+    queueSettingsSave({
+      ...themeDraft,
+      fontFamily: selectedFont || null,
+      fontSize: selectedFontSize,
+    }, { delayMs });
   }
 
   function updateThemeDraft(patch, { autoSave = true, delayMs = 180 } = {}) {
@@ -498,13 +496,38 @@ function mountSettings(root = document, { embedded = false } = {}) {
 
       row.append(cliCell, identityPair, petCell, modelPair, fastCell);
       fillChatModelChoices(row, modelSelect.dataset.savedValue, effortSelect.dataset.savedValue);
+      const saveModelDefaults = () => {
+        queueSettingsSave({
+          chatModelDefaults: {
+            [id]: {
+              model: modelSelect.value,
+              effort: effortSelect.value,
+              fastMode: fastInput?.checked === true,
+            },
+          },
+        });
+      };
+      nameInput.addEventListener("change", () => {
+        if (nameInput.value === nameInput.defaultValue) return;
+        queueSettingsSave({ chatAgentDefaults: { [id]: { name: nameInput.value } } });
+      });
+      mentionInput.addEventListener("change", () => {
+        if (mentionInput.value === mentionInput.defaultValue) return;
+        queueSettingsSave({ chatAgentDefaults: { [id]: { mention: mentionInput.value } } });
+      });
+      petSelect.addEventListener("change", () => {
+        queueSettingsSave({ chatPetKeys: { [id]: petSelect.value } });
+      });
       modelSelect.addEventListener("change", () => {
         const model = modelSelect.value;
         const option = chatModelCatalog.get(id)?.modelOptions?.find((entry) => entry.id === model);
         const effort = option?.efforts?.includes(effortSelect.value) ? effortSelect.value : "default";
         fillChatModelChoices(row, model, effort);
         if (fastInput?.disabled) fastInput.checked = false;
+        saveModelDefaults();
       });
+      effortSelect.addEventListener("change", saveModelDefaults);
+      fastInput?.addEventListener("change", saveModelDefaults);
       return row;
     });
     $("#chat-pets").replaceChildren(...groups);
@@ -526,6 +549,31 @@ function mountSettings(root = document, { embedded = false } = {}) {
     const preview = $("#local-character-preview");
     preview.src = avatar.src;
     preview.style.objectViewBox = avatar.crop;
+  }
+
+  function syncBubbleBgControl() {
+    const bgVal = state?.appearance?.bubbleBgColor || "";
+    $("#bubble-bg-color").value = bgVal;
+    if (/^#[0-9a-fA-F]{6}$/.test(bgVal) || /^#[0-9a-fA-F]{3}$/.test(bgVal) || /^#[0-9a-fA-F]{8}$/.test(bgVal)) {
+      $("#bubble-bg-picker").value = bgVal.slice(0, 7);
+    } else {
+      $("#bubble-bg-picker").value = "#ffffff";
+    }
+  }
+
+  function syncBubbleTextControl() {
+    const textVal = state?.appearance?.bubbleTextColor || "";
+    $("#bubble-text-color").value = textVal;
+    if (/^#[0-9a-fA-F]{6}$/.test(textVal) || /^#[0-9a-fA-F]{3}$/.test(textVal)) {
+      $("#bubble-text-picker").value = textVal.slice(0, 7);
+    } else {
+      $("#bubble-text-picker").value = "#09090b";
+    }
+  }
+
+  function syncBubbleColorControls() {
+    syncBubbleBgControl();
+    syncBubbleTextControl();
   }
 
   function renderGeneral({ resetAppearance = false } = {}) {
@@ -567,22 +615,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     renderArtworkPreview();
     $("#bubble-mode").value = state.activityBubbleMode;
     $("#work-mode").checked = Boolean(state.appearance.workMode);
-
-    const bgVal = state.appearance.bubbleBgColor || "";
-    $("#bubble-bg-color").value = bgVal;
-    if (/^#[0-9a-fA-F]{6}$/.test(bgVal) || /^#[0-9a-fA-F]{3}$/.test(bgVal) || /^#[0-9a-fA-F]{8}$/.test(bgVal)) {
-      $("#bubble-bg-picker").value = bgVal.slice(0, 7);
-    } else {
-      $("#bubble-bg-picker").value = "#ffffff";
-    }
-
-    const textVal = state.appearance.bubbleTextColor || "";
-    $("#bubble-text-color").value = textVal;
-    if (/^#[0-9a-fA-F]{6}$/.test(textVal) || /^#[0-9a-fA-F]{3}$/.test(textVal)) {
-      $("#bubble-text-picker").value = textVal.slice(0, 7);
-    } else {
-      $("#bubble-text-picker").value = "#09090b";
-    }
+    syncBubbleColorControls();
 
     // Agents panel
     renderChatDefaults();
@@ -699,13 +732,43 @@ function mountSettings(root = document, { embedded = false } = {}) {
     }).format(date)} 초기화`;
   }
 
-  function createUsageGauge(gauge) {
+  const openOptionalUsageProviders = new Set();
+
+  function usageWindowSortOrder(label) {
+    const text = String(label || "").trim();
+    if (text === uiText("5시간") || text === "5시간") return 0;
+    if (text === uiText("7일") || text === "7일") return 1;
+    return 2;
+  }
+
+  function orderUsageGauges(gauges) {
+    const groupRank = new Map();
+    return gauges
+      .map((gauge, index) => {
+        const group = String(gauge?.groupLabel || "");
+        if (!groupRank.has(group)) groupRank.set(group, groupRank.size);
+        return { gauge, index, groupOrder: groupRank.get(group), winOrder: usageWindowSortOrder(gauge?.label) };
+      })
+      .sort((a, b) => a.groupOrder - b.groupOrder || a.winOrder - b.winOrder || a.index - b.index)
+      .map(({ gauge }) => gauge);
+  }
+
+  function usageGaugeLabel(gauge, { includeGroup = true } = {}) {
+    const group = String(gauge?.groupLabel || "").trim();
+    const label = String(gauge?.label || "").trim();
+    if (includeGroup && group) return label ? `${group} · ${label}` : group;
+    return label || group;
+  }
+
+  function createUsageGauge(gauge, { includeGroup = true } = {}) {
     const used = clampPercent(gauge.usedPercent);
     const remaining = Math.round(100 - used);
     const container = createElement("div", "usage-gauge");
     const row = createElement("div", "usage-row");
+    const name = createElement("span", "", usageGaugeLabel(gauge, { includeGroup }));
+    name.title = usageGaugeLabel(gauge, { includeGroup: true });
     row.append(
-      createElement("span", "", gauge.label),
+      name,
       createElement("strong", "", uiText`${remaining}% 남음`)
     );
     const track = createElement("div", "usage-track");
@@ -734,7 +797,25 @@ function mountSettings(root = document, { embedded = false } = {}) {
       } else if (!item.gauges?.length) {
         card.appendChild(createElement("p", "usage-error", uiText("한도 정보 없음")));
       } else {
-        for (const gauge of item.gauges) card.appendChild(createUsageGauge(gauge));
+        const primaryGauges = orderUsageGauges(item.gauges.filter((gauge) => !gauge.optional));
+        const optionalGauges = orderUsageGauges(item.gauges.filter((gauge) => gauge.optional));
+        for (const gauge of primaryGauges) card.appendChild(createUsageGauge(gauge, { includeGroup: true }));
+        if (optionalGauges.length) {
+          const providerKey = item.id || item.label;
+          const details = createElement("details", "usage-optional");
+          details.open = openOptionalUsageProviders.has(providerKey);
+          details.addEventListener("toggle", () => {
+            if (details.open) openOptionalUsageProviders.add(providerKey);
+            else openOptionalUsageProviders.delete(providerKey);
+          });
+          details.appendChild(createElement("summary", "usage-optional-toggle", uiText("Claude·GPT 한도 보기")));
+          const list = createElement("div", "usage-optional-list");
+          const distinctGroups = new Set(optionalGauges.map((gauge) => String(gauge?.groupLabel || "").trim()).filter(Boolean));
+          const showOptionalGroup = distinctGroups.size > 1;
+          for (const gauge of optionalGauges) list.appendChild(createUsageGauge(gauge, { includeGroup: showOptionalGroup }));
+          details.appendChild(list);
+          card.appendChild(details);
+        }
       }
       container.appendChild(card);
     }
@@ -1013,107 +1094,282 @@ function mountSettings(root = document, { embedded = false } = {}) {
     }
   }
 
-  async function saveAllSettings(sourceButton) {
-    if (!state) return;
-    clearTimeout(themeAutoSaveTimer);
-    setButtonBusy(sourceButton, true, uiText("적용 중…"));
-    try {
-      const petKey = $("#pet").value;
-      const chatPetChanges = $$("[data-chat-pet-provider]")
-        .filter((select) => select.value !== select.dataset.savedValue)
-        .map((select) => [select.dataset.chatPetProvider, select.value]);
-      const identityChanges = $$("[data-chat-provider]").flatMap((group) => {
-        const fields = [...group.querySelectorAll('input[name="name"], input[name="mention"]')]
-          .filter((input) => input.value !== input.defaultValue)
-          .map((input) => [input.name, input.value]);
-        return fields.length ? [[group.dataset.chatProvider, Object.fromEntries(fields)]] : [];
-      });
-      const modelChanges = $$("[data-chat-provider]").flatMap((group) => {
-        const model = group.querySelector('[name="model"]');
-        const effort = group.querySelector('[name="effort"]');
-        const fast = group.querySelector('[name="fastMode"]');
-        const fastMode = fast?.checked === true;
-        if (model.value === model.dataset.savedValue && effort.value === effort.dataset.savedValue && fastMode === (fast?.defaultChecked === true)) return [];
-        return [[group.dataset.chatProvider, { model: model.value, effort: effort.value, fastMode }]];
-      });
-      const submittedBusyMessageMode = Object.fromEntries($$("[data-busy-message-mode]").map((select) => [
-        select.dataset.busyMessageMode, select.value,
-      ]));
-      const response = await api.save({
-        ...themeDraft,
-        fontFamily: selectedFont || null,
-        fontSize: selectedFontSize,
-        workMode: $("#work-mode").checked,
-        ...(petKey !== state.petKey ? { petKey } : {}),
-        ...($("#live-character").value !== (state.appearance.liveCharacter || "new")
-          ? { liveCharacter: $("#live-character").value } : {}),
-        ...($("#emoticon-pack").value !== (state.appearance.emoticonPack || "new")
-          ? { emoticonPack: $("#emoticon-pack").value } : {}),
-        ...($("#local-character").value !== (state.appearance.localCharacter || "codex")
-          ? { localCharacter: $("#local-character").value } : {}),
-        ...(chatPetChanges.length ? { chatPetKeys: Object.fromEntries(chatPetChanges) } : {}),
-        ...(identityChanges.length ? { chatAgentDefaults: Object.fromEntries(identityChanges) } : {}),
-        ...(modelChanges.length ? { chatModelDefaults: Object.fromEntries(modelChanges) } : {}),
-        chatAutoDelegate: {
-          enabled: $("#auto-delegate").checked,
-          threshold: Number($("#auto-delegate-threshold").value) || 10,
-        },
-        activityBubbleMode: $("#bubble-mode").value,
-        uiLanguage: $("#ui-language") ? $("#ui-language").value : generalDraft.uiLanguage,
-        autoStart: $("#autostart").checked,
-        closeToTray: $("#close-to-tray").checked,
-        autoUpdate: $("#auto-update").checked,
-        notifyOnComplete: $("#notify-on-complete").checked,
-        sendKey: generalDraft.sendKey,
-        busyMessageMode: submittedBusyMessageMode,
-        defaultPermissionMode: $("#default-permission-mode").value,
-        defaultWorkspaceMode: generalDraft.defaultWorkspaceMode,
-        bubbleBgColor: $("#bubble-bg-color").value.trim() || null,
-        bubbleTextColor: $("#bubble-text-color").value.trim() || null,
-      });
-      if (!response?.ok) throw new Error(responseError(response, uiText("설정을 적용하지 못했습니다.")));
-      for (const [providerId, mode] of busyMessageModeDraft) {
-        if (mode === submittedBusyMessageMode[providerId]) busyMessageModeDraft.delete(providerId);
+  function mergeSavePatch(target, patch) {
+    const merged = { ...(target || {}) };
+    for (const [key, value] of Object.entries(patch || {})) {
+      if (key === "chatAgentDefaults" && value && typeof value === "object") {
+        const nextDefaults = { ...(merged.chatAgentDefaults || {}) };
+        for (const [providerId, fields] of Object.entries(value)) {
+          nextDefaults[providerId] = { ...(nextDefaults[providerId] || {}), ...fields };
+        }
+        merged.chatAgentDefaults = nextDefaults;
+      } else if (
+        (key === "chatPetKeys" || key === "chatModelDefaults" || key === "busyMessageMode" || key === "chatAutoDelegate")
+        && value
+        && typeof value === "object"
+      ) {
+        merged[key] = { ...(merged[key] || {}), ...value };
+      } else {
+        merged[key] = value;
       }
-      hideError();
-      state = response.data;
-      renderAll({ resetAppearance: true });
+    }
+    return merged;
+  }
+
+  function hasPendingKey(key, subKey, nestedKey) {
+    if (!pendingSavePatch || !Object.hasOwn(pendingSavePatch, key)) return false;
+    if (subKey === undefined) return true;
+    const sub = pendingSavePatch[key];
+    if (!sub || typeof sub !== "object" || !Object.hasOwn(sub, subKey)) return false;
+    if (nestedKey === undefined) return true;
+    const nested = sub[subKey];
+    return Boolean(nested && typeof nested === "object" && Object.hasOwn(nested, nestedKey));
+  }
+
+  function syncBatchControls(batch, { revert = false } = {}) {
+    if (!state || !batch) return;
+    const committedGeneral = themeApi
+      ? themeApi.normalizeGeneralSettings(state.general)
+      : { ...generalDraft, ...(state.general || {}) };
+
+    if (Object.hasOwn(batch, "uiLanguage") && !hasPendingKey("uiLanguage")) {
+      generalDraft.uiLanguage = committedGeneral.uiLanguage;
+      if ($("#ui-language")) $("#ui-language").value = committedGeneral.uiLanguage || "system";
+    }
+    if (Object.hasOwn(batch, "autoStart") && !hasPendingKey("autoStart")) {
+      if ($("#autostart")) $("#autostart").checked = Boolean(state.autoStart);
+    }
+    if (Object.hasOwn(batch, "closeToTray") && !hasPendingKey("closeToTray")) {
+      generalDraft.closeToTray = committedGeneral.closeToTray;
+      if ($("#close-to-tray")) $("#close-to-tray").checked = committedGeneral.closeToTray !== false;
+    }
+    if (Object.hasOwn(batch, "autoUpdate") && !hasPendingKey("autoUpdate")) {
+      generalDraft.autoUpdate = committedGeneral.autoUpdate;
+      if ($("#auto-update")) $("#auto-update").checked = committedGeneral.autoUpdate !== false;
+    }
+    if (Object.hasOwn(batch, "notifyOnComplete") && !hasPendingKey("notifyOnComplete")) {
+      generalDraft.notifyOnComplete = committedGeneral.notifyOnComplete;
+      if ($("#notify-on-complete")) $("#notify-on-complete").checked = committedGeneral.notifyOnComplete !== false;
+    }
+    if (Object.hasOwn(batch, "sendKey") && !hasPendingKey("sendKey")) {
+      generalDraft.sendKey = committedGeneral.sendKey;
+      setSegmentedValue("[data-send-key]", "sendKey", generalDraft.sendKey);
+    }
+    if (Object.hasOwn(batch, "defaultPermissionMode") && !hasPendingKey("defaultPermissionMode")) {
+      generalDraft.defaultPermissionMode = committedGeneral.defaultPermissionMode;
+      if ($("#default-permission-mode")) $("#default-permission-mode").value = committedGeneral.defaultPermissionMode;
+    }
+    if (Object.hasOwn(batch, "defaultWorkspaceMode") && !hasPendingKey("defaultWorkspaceMode")) {
+      generalDraft.defaultWorkspaceMode = committedGeneral.defaultWorkspaceMode;
+      setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
+    }
+    if (Object.hasOwn(batch, "busyMessageMode")) {
+      generalDraft.busyMessageMode = { ...(generalDraft.busyMessageMode || {}), ...(committedGeneral.busyMessageMode || {}) };
+      for (const [providerId, submittedMode] of Object.entries(batch.busyMessageMode || {})) {
+        if (hasPendingKey("busyMessageMode", providerId)) continue;
+        if (revert || busyMessageModeDraft.get(providerId) === submittedMode) {
+          busyMessageModeDraft.delete(providerId);
+        }
+        const select = $$(`[data-busy-message-mode]`).find((item) => item.dataset.busyMessageMode === providerId);
+        if (select) {
+          select.value = busyMessageModeDraft.get(providerId) || committedGeneral.busyMessageMode?.[providerId] || "queue";
+        }
+      }
+    }
+
+    if (Object.hasOwn(batch, "petKey") && !hasPendingKey("petKey") && $("#pet")) {
+      $("#pet").value = state.petKey;
+    }
+    if (Object.hasOwn(batch, "liveCharacter") && !hasPendingKey("liveCharacter") && $("#live-character")) {
+      $("#live-character").value = state.appearance?.liveCharacter || "new";
+    }
+    let artworkChanged = false;
+    if (Object.hasOwn(batch, "emoticonPack") && !hasPendingKey("emoticonPack") && $("#emoticon-pack")) {
+      $("#emoticon-pack").value = state.appearance?.emoticonPack || "new";
+      artworkChanged = true;
+    }
+    if (Object.hasOwn(batch, "localCharacter") && !hasPendingKey("localCharacter") && $("#local-character")) {
+      $("#local-character").value = state.appearance?.localCharacter || "codex";
+      artworkChanged = true;
+    }
+    if (artworkChanged) renderArtworkPreview();
+    if (Object.hasOwn(batch, "activityBubbleMode") && !hasPendingKey("activityBubbleMode") && $("#bubble-mode")) {
+      $("#bubble-mode").value = state.activityBubbleMode;
+    }
+    if (Object.hasOwn(batch, "workMode") && !hasPendingKey("workMode") && $("#work-mode")) {
+      $("#work-mode").checked = Boolean(state.appearance?.workMode);
+    }
+    let bubbleColorChanged = false;
+    if (Object.hasOwn(batch, "bubbleBgColor") && !hasPendingKey("bubbleBgColor")) {
+      syncBubbleBgControl();
+      bubbleColorChanged = true;
+    }
+    if (Object.hasOwn(batch, "bubbleTextColor") && !hasPendingKey("bubbleTextColor")) {
+      syncBubbleTextControl();
+      bubbleColorChanged = true;
+    }
+    if (bubbleColorChanged) {
+      applyAppearance(currentThemePreviewPayload(), selectedFont);
+    }
+
+    if (Object.hasOwn(batch, "chatPetKeys")) {
+      for (const providerId of Object.keys(batch.chatPetKeys || {})) {
+        if (hasPendingKey("chatPetKeys", providerId)) continue;
+        const select = $$(`[data-chat-pet-provider]`).find((item) => item.dataset.chatPetProvider === providerId);
+        if (!select) continue;
+        const saved = state.chatPetKeys?.[providerId];
+        const selected = (state.pets || []).some((pet) => pet.key === saved) ? saved : "";
+        select.value = selected;
+        select.dataset.savedValue = selected;
+      }
+    }
+    if (Object.hasOwn(batch, "chatAgentDefaults")) {
+      for (const [providerId, fields] of Object.entries(batch.chatAgentDefaults || {})) {
+        const group = $$(`[data-chat-provider]`).find((item) => item.dataset.chatProvider === providerId);
+        if (!group) continue;
+        for (const fieldName of Object.keys(fields || {})) {
+          if (hasPendingKey("chatAgentDefaults", providerId, fieldName)) continue;
+          const input = group.querySelector(`input[name="${fieldName}"]`);
+          if (!input) continue;
+          const committed = state.chatAgentDefaults?.[providerId]?.[fieldName] || "";
+          input.value = committed;
+          input.defaultValue = committed;
+        }
+      }
+    }
+    if (Object.hasOwn(batch, "chatModelDefaults")) {
+      for (const providerId of Object.keys(batch.chatModelDefaults || {})) {
+        if (hasPendingKey("chatModelDefaults", providerId)) continue;
+        const group = $$(`[data-chat-provider]`).find((item) => item.dataset.chatProvider === providerId);
+        if (!group) continue;
+        const modelSelect = group.querySelector('[name="model"]');
+        const effortSelect = group.querySelector('[name="effort"]');
+        const fastInput = group.querySelector('[name="fastMode"]');
+        const savedDefaults = state.chatModelDefaults?.[providerId];
+        const committedModel = savedDefaults?.model || "default";
+        const committedEffort = savedDefaults?.effort || "default";
+        modelSelect.dataset.savedValue = committedModel;
+        effortSelect.dataset.savedValue = committedEffort;
+        fillChatModelChoices(group, committedModel, committedEffort);
+        if (fastInput) {
+          fastInput.checked = savedDefaults?.fastMode === true;
+          fastInput.defaultChecked = fastInput.checked;
+        }
+      }
+    }
+    if (Object.hasOwn(batch, "chatAutoDelegate") && !hasPendingKey("chatAutoDelegate")) {
+      if ($("#auto-delegate")) $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
+      if ($("#auto-delegate-threshold")) $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);
+    }
+
+    const batchHasTheme = Object.keys(batch).some((key) => THEME_PATCH_KEYS.has(key));
+    const hasPendingTheme = [...THEME_PATCH_KEYS].some((key) => hasPendingKey(key));
+    if (batchHasTheme && !hasPendingTheme) {
+      selectedFont = resolveInstalledFontFamily(state.appearance?.fontFamily);
+      selectedFontSize = Number(state.appearance?.fontSize) || 12;
+      themeDraft = themeApi
+        ? themeApi.normalizeThemeSettings(state.appearance)
+        : { ...themeDraft, fontSize: selectedFontSize };
+      renderThemeControls();
+      renderFonts();
       applyAppearance(state.appearance, selectedFont);
-    } catch (error) {
-      showError(error.message || String(error));
+    }
+  }
+
+  function queueSettingsSave(patch, { delayMs = 0 } = {}) {
+    if (!state || !patch || typeof patch !== "object") return Promise.resolve();
+    pendingSavePatch = mergeSavePatch(pendingSavePatch, patch);
+    if (delayMs > 0) {
+      clearTimeout(saveDebounceTimer);
+      saveDebounceTimer = setTimeout(() => {
+        saveDebounceTimer = null;
+        void flushSettingsSave();
+      }, delayMs);
+      return Promise.resolve();
+    }
+    clearTimeout(saveDebounceTimer);
+    saveDebounceTimer = null;
+    return flushSettingsSave();
+  }
+
+  async function flushSettingsSave() {
+    if (!state) return;
+    if (saveInFlight) return saveInFlight;
+    clearTimeout(saveDebounceTimer);
+    saveDebounceTimer = null;
+    saveInFlight = (async () => {
+      while (pendingSavePatch) {
+        const batch = pendingSavePatch;
+        pendingSavePatch = null;
+        try {
+          const response = await api.save(batch);
+          if (!response?.ok) throw new Error(responseError(response, uiText("설정을 저장하지 못했습니다.")));
+          hideError();
+          state = response.data;
+          syncBatchControls(batch, { revert: false });
+        } catch (error) {
+          showError(error.message || String(error));
+          syncBatchControls(batch, { revert: true });
+        }
+      }
+    })();
+    try {
+      await saveInFlight;
     } finally {
-      setButtonBusy(sourceButton, false);
+      saveInFlight = null;
+      if (pendingSavePatch && !saveDebounceTimer) void flushSettingsSave();
     }
   }
 
   function registerThemeControls() {
     for (const button of $$("[data-color-mode-choice]")) {
       button.addEventListener("click", () => {
-        updateThemeDraft({ colorMode: button.dataset.colorModeChoice }, { delayMs: 40 });
+        updateThemeDraft({ colorMode: button.dataset.colorModeChoice }, { delayMs: 0 });
       });
     }
 
     $("#theme-preset").addEventListener("change", (event) => {
-      updateThemeDraft({ themePreset: event.target.value }, { delayMs: 40 });
+      updateThemeDraft({ themePreset: event.target.value }, { delayMs: 0 });
     });
 
     $("#accent-preset").addEventListener("change", (event) => {
       const preset = event.target.value;
       const patch = { accentPreset: preset };
       if (preset !== "custom") patch.accentColor = "";
-      updateThemeDraft(patch, { delayMs: 40 });
+      updateThemeDraft(patch, { delayMs: 0 });
     });
 
     $("#accent-color-picker").addEventListener("input", (event) => {
       updateThemeDraft({ accentPreset: "custom", accentColor: event.target.value }, { delayMs: 180 });
     });
+    $("#accent-color-picker").addEventListener("change", (event) => {
+      updateThemeDraft({ accentPreset: "custom", accentColor: event.target.value }, { delayMs: 0 });
+    });
 
     $("#accent-color").addEventListener("input", (event) => {
-      const hex = themeApi?.normalizeHexColor?.(event.target.value) || "";
-      if (!event.target.value.trim()) {
-        updateThemeDraft({ accentPreset: "default", accentColor: "" }, { delayMs: 220 });
+      const raw = event.target.value;
+      const hex = themeApi?.normalizeHexColor?.(raw) || "";
+      if (!raw.trim()) {
+        themeDraft = { ...themeDraft, accentPreset: "default", accentColor: "" };
+        applyAppearance(currentThemePreviewPayload(), selectedFont);
       } else if (hex) {
-        updateThemeDraft({ accentPreset: "custom", accentColor: hex }, { delayMs: 220 });
+        themeDraft = { ...themeDraft, accentPreset: "custom", accentColor: hex };
+        $("#accent-preset").value = "custom";
+        $("#accent-color-picker").value = hex;
+        applyAppearance(currentThemePreviewPayload(), selectedFont);
+      }
+    });
+    $("#accent-color").addEventListener("change", (event) => {
+      const raw = event.target.value.trim();
+      const hex = themeApi?.normalizeHexColor?.(raw) || "";
+      if (!raw) {
+        updateThemeDraft({ accentPreset: "default", accentColor: "" }, { delayMs: 0 });
+      } else if (hex) {
+        updateThemeDraft({ accentPreset: "custom", accentColor: hex }, { delayMs: 0 });
+      } else {
+        themeDraft = themeApi ? themeApi.normalizeThemeSettings(state?.appearance) : themeDraft;
+        renderThemeControls();
+        applyAppearance(currentThemePreviewPayload(), selectedFont);
       }
     });
 
@@ -1125,29 +1381,65 @@ function mountSettings(root = document, { embedded = false } = {}) {
       renderThemeControls();
       renderFonts();
       applyAppearance(currentThemePreviewPayload(), selectedFont);
-      scheduleThemeAutoSave(40);
+      scheduleThemeAutoSave(0);
     });
 
     $("#ui-font-size").addEventListener("input", (event) => {
+      const raw = Number(event.target.value);
+      if (Number.isFinite(raw) && raw >= 11 && raw <= 18) {
+        themeDraft = { ...themeDraft, uiFontSize: Math.round(raw) };
+        applyAppearance(currentThemePreviewPayload(), selectedFont);
+      }
+    });
+    $("#ui-font-size").addEventListener("change", (event) => {
       const size = themeApi?.normalizeUiFontSize?.(event.target.value, themeDraft.uiFontSize) ?? Number(event.target.value);
-      if (Number.isFinite(size)) updateThemeDraft({ uiFontSize: size }, { delayMs: 180 });
+      if (Number.isFinite(size)) updateThemeDraft({ uiFontSize: size }, { delayMs: 0 });
     });
 
     $("#code-font-size").addEventListener("input", (event) => {
       const size = themeApi?.normalizeCodeFontSize?.(event.target.value, themeDraft.codeFontSize) ?? Number(event.target.value);
       updateThemeDraft({ codeFontSize: size }, { delayMs: 180 });
     });
+    $("#code-font-size").addEventListener("change", (event) => {
+      const size = themeApi?.normalizeCodeFontSize?.(event.target.value, themeDraft.codeFontSize) ?? Number(event.target.value);
+      updateThemeDraft({ codeFontSize: size }, { delayMs: 0 });
+    });
 
     for (const button of $$("[data-reduced-motion]")) {
       button.addEventListener("click", () => {
-        updateThemeDraft({ reducedMotion: button.dataset.reducedMotion }, { delayMs: 40 });
+        updateThemeDraft({ reducedMotion: button.dataset.reducedMotion }, { delayMs: 0 });
       });
     }
+
+    $("#ui-language")?.addEventListener("change", () => {
+      generalDraft.uiLanguage = $("#ui-language").value;
+      void queueSettingsSave({ uiLanguage: $("#ui-language").value });
+    });
+    $("#autostart")?.addEventListener("change", () => {
+      void queueSettingsSave({ autoStart: $("#autostart").checked });
+    });
+    $("#close-to-tray")?.addEventListener("change", () => {
+      generalDraft.closeToTray = $("#close-to-tray").checked;
+      void queueSettingsSave({ closeToTray: generalDraft.closeToTray });
+    });
+    $("#auto-update")?.addEventListener("change", () => {
+      generalDraft.autoUpdate = $("#auto-update").checked;
+      void queueSettingsSave({ autoUpdate: generalDraft.autoUpdate });
+    });
+    $("#notify-on-complete")?.addEventListener("change", () => {
+      generalDraft.notifyOnComplete = $("#notify-on-complete").checked;
+      void queueSettingsSave({ notifyOnComplete: generalDraft.notifyOnComplete });
+    });
+    $("#default-permission-mode")?.addEventListener("change", () => {
+      generalDraft.defaultPermissionMode = $("#default-permission-mode").value;
+      void queueSettingsSave({ defaultPermissionMode: generalDraft.defaultPermissionMode });
+    });
 
     for (const button of $$("[data-send-key]")) {
       button.addEventListener("click", () => {
         generalDraft.sendKey = button.dataset.sendKey;
         setSegmentedValue("[data-send-key]", "sendKey", generalDraft.sendKey);
+        void queueSettingsSave({ sendKey: generalDraft.sendKey });
       });
     }
 
@@ -1155,6 +1447,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
       button.addEventListener("click", () => {
         generalDraft.defaultWorkspaceMode = button.dataset.workspaceMode;
         setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
+        void queueSettingsSave({ defaultWorkspaceMode: generalDraft.defaultWorkspaceMode });
       });
     }
 
@@ -1174,8 +1467,37 @@ function mountSettings(root = document, { embedded = false } = {}) {
   }
 
   function registerAppearanceControls() {
-    $("#emoticon-pack").addEventListener("change", renderArtworkPreview);
-    $("#local-character").addEventListener("change", renderArtworkPreview);
+    $("#pet")?.addEventListener("change", () => {
+      void queueSettingsSave({ petKey: $("#pet").value });
+    });
+    $("#live-character")?.addEventListener("change", () => {
+      void queueSettingsSave({ liveCharacter: $("#live-character").value });
+    });
+    $("#emoticon-pack").addEventListener("change", () => {
+      renderArtworkPreview();
+      void queueSettingsSave({ emoticonPack: $("#emoticon-pack").value });
+    });
+    $("#local-character").addEventListener("change", () => {
+      renderArtworkPreview();
+      void queueSettingsSave({ localCharacter: $("#local-character").value });
+    });
+    $("#bubble-mode")?.addEventListener("change", () => {
+      void queueSettingsSave({ activityBubbleMode: $("#bubble-mode").value });
+    });
+    $("#work-mode")?.addEventListener("change", () => {
+      void queueSettingsSave({ workMode: $("#work-mode").checked });
+    });
+    const saveAutoDelegate = () => {
+      void queueSettingsSave({
+        chatAutoDelegate: {
+          enabled: $("#auto-delegate").checked,
+          threshold: Number($("#auto-delegate-threshold").value) || 10,
+        },
+      });
+    };
+    $("#auto-delegate")?.addEventListener("change", saveAutoDelegate);
+    $("#auto-delegate-threshold")?.addEventListener("change", saveAutoDelegate);
+
     fontSearch.addEventListener("input", () => {
       clearTimeout(fontSearchTimer);
       fontSearchTimer = setTimeout(renderFonts, 100);
@@ -1192,7 +1514,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
       selectedFont = fontSelect.value;
       updateFontPreview();
       scheduleFontPreviews();
-      scheduleThemeAutoSave(120);
+      scheduleThemeAutoSave(0);
     });
     fontSizeInput.addEventListener("input", () => {
       selectedFontSize = Number(fontSizeInput.value) || 12;
@@ -1200,16 +1522,75 @@ function mountSettings(root = document, { embedded = false } = {}) {
       updateFontPreview();
       scheduleThemeAutoSave(180);
     });
-    for (const saveButton of $$("[data-save-settings]")) {
-      saveButton.addEventListener("click", (event) => {
-        void saveAllSettings(event.currentTarget);
-      });
-    }
+    fontSizeInput.addEventListener("change", () => {
+      selectedFontSize = Number(fontSizeInput.value) || 12;
+      themeDraft = { ...themeDraft, fontSize: selectedFontSize };
+      updateFontPreview();
+      scheduleThemeAutoSave(0);
+    });
     for (const select of $$("[data-busy-message-mode]")) {
       select.addEventListener("change", () => {
-        busyMessageModeDraft.set(select.dataset.busyMessageMode, select.value);
+        const providerId = select.dataset.busyMessageMode;
+        busyMessageModeDraft.set(providerId, select.value);
+        void queueSettingsSave({ busyMessageMode: { [providerId]: select.value } });
       });
     }
+  }
+
+  function registerCliDiagnosticsControls() {
+    const doctorButton = $("#settings-open-doctor");
+    const refreshButton = $("#settings-refresh-providers");
+    const refreshStatus = $("#settings-refresh-providers-status");
+    let refreshingProviders = false;
+
+    doctorButton?.addEventListener("click", () => {
+      const doctorBackdrop = document.getElementById("doctor-backdrop");
+      const detail = { handled: false };
+      const event = new CustomEvent("codepet:open-doctor", { cancelable: true, detail });
+      document.dispatchEvent(event);
+      const opened = event.defaultPrevented || detail.handled || Boolean(doctorBackdrop && !doctorBackdrop.hidden);
+      if (!opened) {
+        showError(uiText("환경 진단을 열지 못했습니다. 채팅 창에서 다시 시도해 주세요."));
+      }
+    });
+
+    refreshButton?.addEventListener("click", () => {
+      if (refreshingProviders) return;
+      refreshingProviders = true;
+      setButtonBusy(refreshButton, true, uiText("확인 중…"));
+      if (refreshStatus) refreshStatus.textContent = uiText("설치된 CLI를 다시 확인하고 있습니다.");
+
+      let settled = false;
+      let timer = null;
+      const done = (ok, message) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        refreshingProviders = false;
+        setButtonBusy(refreshButton, false);
+        if (ok) {
+          hideError();
+          if (refreshStatus) refreshStatus.textContent = message || uiText("CLI 탐지를 새로 고쳤습니다.");
+        } else {
+          const errorMessage = message || uiText("CLI를 다시 탐지하지 못했습니다.");
+          if (refreshStatus) refreshStatus.textContent = errorMessage;
+          showError(errorMessage);
+        }
+      };
+
+      const timeoutMs = Number.isFinite(providerRefreshTimeoutMs)
+        ? providerRefreshTimeoutMs
+        : (embedded ? 60000 : 800);
+      timer = setTimeout(() => {
+        done(false, uiText("CLI 다시 탐지 응답이 없습니다. 채팅 창에서 다시 시도해 주세요."));
+      }, timeoutMs);
+
+      const event = new CustomEvent("codepet:refresh-providers", {
+        cancelable: true,
+        detail: { done },
+      });
+      document.dispatchEvent(event);
+    });
   }
 
   function registerProviderControls() {
@@ -1248,6 +1629,8 @@ function mountSettings(root = document, { embedded = false } = {}) {
 
   function registerAppearanceUpdates() {
     api.onAppearance((appearance) => {
+      if (state) state.appearance = { ...state.appearance, ...appearance };
+      if (saveInFlight || pendingSavePatch || saveDebounceTimer) return;
       if (Number.isFinite(Number(appearance?.fontSize))) {
         selectedFontSize = Number(appearance.fontSize);
         fontSizeInput.value = String(selectedFontSize);
@@ -1258,7 +1641,6 @@ function mountSettings(root = document, { embedded = false } = {}) {
         renderThemeControls();
       }
       applyAppearance(appearance, appearance?.fontFamily ?? selectedFont);
-      if (state) state.appearance = { ...state.appearance, ...appearance };
     });
   }
 
@@ -1299,9 +1681,19 @@ function mountSettings(root = document, { embedded = false } = {}) {
       bgInput.value = bgPicker.value;
       updateLiveColors();
     });
+    bgPicker.addEventListener("change", () => {
+      bgInput.value = bgPicker.value;
+      updateLiveColors();
+      void queueSettingsSave({ bubbleBgColor: bgInput.value.trim() || null });
+    });
     textPicker.addEventListener("input", () => {
       textInput.value = textPicker.value;
       updateLiveColors();
+    });
+    textPicker.addEventListener("change", () => {
+      textInput.value = textPicker.value;
+      updateLiveColors();
+      void queueSettingsSave({ bubbleTextColor: textInput.value.trim() || null });
     });
 
     bgInput.addEventListener("input", () => {
@@ -1311,12 +1703,28 @@ function mountSettings(root = document, { embedded = false } = {}) {
       }
       updateLiveColors();
     });
+    bgInput.addEventListener("change", () => {
+      const val = bgInput.value.trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(val) || /^#[0-9a-fA-F]{3}$/.test(val) || /^#[0-9a-fA-F]{8}$/.test(val)) {
+        bgPicker.value = val.slice(0, 7);
+      }
+      updateLiveColors();
+      void queueSettingsSave({ bubbleBgColor: val || null });
+    });
     textInput.addEventListener("input", () => {
       const val = textInput.value.trim();
       if (/^#[0-9a-fA-F]{6}$/.test(val) || /^#[0-9a-fA-F]{3}$/.test(val)) {
         textPicker.value = val.slice(0, 7);
       }
       updateLiveColors();
+    });
+    textInput.addEventListener("change", () => {
+      const val = textInput.value.trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(val) || /^#[0-9a-fA-F]{3}$/.test(val)) {
+        textPicker.value = val.slice(0, 7);
+      }
+      updateLiveColors();
+      void queueSettingsSave({ bubbleTextColor: val || null });
     });
 
     function updateLiveColors() {
@@ -1408,6 +1816,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
     registerNavigation();
     registerThemeControls();
     registerAppearanceControls();
+    registerCliDiagnosticsControls();
     registerProviderControls();
     registerLocalModelControls();
     registerAppearanceUpdates();
