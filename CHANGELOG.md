@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.5.1 — 2026-12-03
+
+### 한국어
+
+- 영어·일본어·중국어 간체·번체의 추론 단계, 명령 승인, 터미널 종료 코드, 프로필 안내 문구를 다듬었습니다.
+- 각 언어 README의 메뉴와 권한 이름을 실제 앱 화면에 맞췄습니다.
+
+### English
+
+- Refined English, Japanese, Simplified Chinese, and Traditional Chinese wording for reasoning levels, command approval, terminal exit codes, and profile messages.
+- Aligned menu and permission names in the multilingual READMEs with the app.
+
+### 日本語
+
+- 英語、日本語、簡体字中国語、繁体字中国語で、推論レベル、コマンドの承認、ターミナルの終了コード、プロフィールに関する文言を見直しました。
+- 各言語の README に記載するメニュー名と権限名をアプリの表示に合わせました。
+
+### 简体中文
+
+- 优化了英语、日语、简体中文和繁体中文中的推理级别、命令审批、终端退出代码和配置提示。
+- 将各语言 README 中的菜单和权限名称与应用界面统一。
+
+### 繁體中文
+
+- 調整了英文、日文、簡體中文與繁體中文中的推理層級、指令核准、終端機結束代碼及設定檔提示。
+- 將各語言 README 中的選單和權限名稱與應用程式介面統一。
+
 ## 1.4.9 — 2026-12-03
 
 ### 한국어

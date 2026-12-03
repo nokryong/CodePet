@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.4.9](https://github.com/nokryong/CodePet/releases/tag/v1.4.9) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.5.1](https://github.com/nokryong/CodePet/releases/tag/v1.5.1) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫이자 멀티 에이전트 작업 공간입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 협업할 수 있습니다.
 
@@ -45,7 +45,9 @@ Windows, Linux, macOS를 지원하며, 한국어·영어·일본어·중국어 �
 
 </details>
 
-## 1.4.9 업데이트
+## 최근 업데이트
+
+- **1.5.1:** 추론 단계, 명령 승인, 터미널, 프로필 번역을 다듬고 다국어 README의 메뉴와 권한 이름을 앱 화면과 맞췄습니다.
 
 - **5개 언어 번역 교정 및 다국어 README:** 채팅·설정·Live·남은 한도 화면의 영어·일본어·중국어 간체·번체 번역을 교정하고, Windows에서 앱 표시 언어와 관계없이 설치된 글꼴을 조회하도록 수정했으며 일본어·중국어 간체·번체 README를 추가했습니다.
 - **즉시 저장 설정 및 UI 개선:** **설정 → 일반 → 앱 표시 언어**에서 재시작 없이 언어를 전환하고, 모든 설정이 변경 즉시 저장됩니다. 참가자 이름·아바타 클릭으로 `@멘션`을 입력하고, 좁은 창에서는 사이드바가 자동으로 접힙니다.
