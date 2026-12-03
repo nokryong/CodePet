@@ -29,7 +29,10 @@ function startServer(extra = () => {}) {
   return server((message, send) => {
     const { id, method } = message;
     if (method === "initialize") send({ id, result: {} });
-    if (["thread/start", "thread/resume"].includes(method)) send({ id, result: { thread: { id: "01911111-1111-7111-8111-111111111111" } } });
+    if (["thread/start", "thread/resume"].includes(method) && !message.params?.ephemeral) {
+      send({ id, result: { thread: { id: "01911111-1111-7111-8111-111111111111" } } });
+    }
+    if (method === "thread/unsubscribe") send({ id, result: { status: "unsubscribed" } });
     if (method === "turn/start") send({ id, result: { turn: { id: "turn-one" } } });
     extra(message, send);
   });
@@ -87,22 +90,53 @@ test("manual decisions answer each native command without restarting the turn", 
   assert.equal((await run.promise).approvalRequired, undefined);
 });
 
-test("resuming a workspace conversation uses current Codex settings over saved approvals", async () => {
-  const fake = startServer((message, send) => {
-    if (message.method === "config/read") send({ id: message.id,
-      result: { config: { approval_policy: "on-request", approvals_reviewer: "auto_review" } } });
+for (const [approvalPolicy, approvalsReviewer] of [["on-request", "user"], ["on-request", "auto_review"], ["never", "user"]]) {
+  test(`resuming uses the current ${approvalPolicy}/${approvalsReviewer} settings over saved approvals`, async () => {
+    const fake = startServer((message, send) => {
+      if (message.method === "thread/start" && message.params.ephemeral) send({ id: message.id,
+        result: { thread: { id: "settings-thread" }, approvalPolicy, approvalsReviewer } });
+    });
+    const sessions = [];
+    const run = runCodexLive({ commandPath: "codex",
+      argv: ["exec", "--sandbox", "workspace-write", "--cd", "/project", "resume", "saved-thread", "-"],
+      spawnProcess: () => fake.child, parseLine: createLineParser("codex", () => {}, id => sessions.push(id)) });
+    await ready(run);
+    assert.deepEqual(fake.requests.filter(message => message.method?.startsWith("thread/")).map(({ method, params }) => ({ method, params })), [
+      { method: "thread/start", params: { cwd: "/project", sandbox: "workspace-write", ephemeral: true } },
+      { method: "thread/unsubscribe", params: { threadId: "settings-thread" } },
+      { method: "thread/resume", params: { cwd: "/project", sandbox: "workspace-write", threadId: "saved-thread", excludeTurns: true,
+        approvalPolicy, approvalsReviewer } },
+    ]);
+    assert.deepEqual(sessions, ["01911111-1111-7111-8111-111111111111"]);
+    run.cancel();
+    await run.promise;
   });
+}
+
+test("resuming a read-only conversation keeps approvals disabled without a settings thread", async () => {
+  const fake = startServer();
   const run = runCodexLive({ commandPath: "codex",
-    argv: ["exec", "--sandbox", "workspace-write", "--cd", "/project", "resume", "saved-thread", "-"],
+    argv: ["exec", "--sandbox", "read-only", "--cd", "/project", "resume", "saved-thread", "-"],
     spawnProcess: () => fake.child });
   await ready(run);
-  assert.deepEqual(fake.requests.find(message => message.method === "config/read").params, { cwd: "/project", includeLayers: false });
+  assert.equal(fake.requests.some(message => message.method === "thread/start"), false);
   assert.deepEqual(fake.requests.find(message => message.method === "thread/resume").params, {
-    cwd: "/project", sandbox: "workspace-write", threadId: "saved-thread", excludeTurns: true,
-    approvalPolicy: "on-request", approvalsReviewer: "auto_review",
+    cwd: "/project", sandbox: "read-only", threadId: "saved-thread", excludeTurns: true, approvalPolicy: "never",
   });
   run.cancel();
   await run.promise;
+});
+
+test("missing approval policy stops resume before the old configuration can be reused", async () => {
+  const fake = startServer((message, send) => {
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "settings-thread" } } });
+  });
+  const run = runCodexLive({ commandPath: "codex",
+    argv: ["exec", "--sandbox", "workspace-write", "resume", "saved-thread", "-"], spawnProcess: () => fake.child });
+  const result = await run.promise;
+  assert.equal(result.ok, false);
+  assert.equal(result.liveUnavailable, undefined);
+  assert.equal(fake.requests.some(message => ["thread/resume", "turn/start"].includes(message.method)), false);
 });
 
 test("foreign, unsupported and cancelled approval requests never acquire permission", async () => {

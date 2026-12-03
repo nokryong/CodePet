@@ -304,14 +304,18 @@ function runCodexLive(options) {
       child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);
       const approvalOverrides = {};
       if (invocation.resumeId && invocation.thread.sandbox === "workspace-write") {
-        // App Server otherwise restores the approval settings saved in the rollout.
-        const loaded = await request("config/read", { cwd: invocation.thread.cwd, includeLayers: false }).catch(error => {
+        // A fresh thread resolves defaults and managed settings. Reading raw config
+        // misses unset values and would let resume restore the old thread's choices.
+        const current = await request("thread/start", { ...invocation.thread, ephemeral: true });
+        const currentThreadId = current.thread?.id;
+        if (!currentThreadId || current.approvalPolicy == null) {
+          throw new Error(uiText("현재 Codex 승인 설정을 확인할 수 없습니다."));
+        }
+        await request("thread/unsubscribe", { threadId: currentThreadId }).catch(error => {
           if (error.rpcCode !== -32601) throw error;
-          return null;
         });
-        const config = loaded?.config;
-        if (config?.approval_policy != null) approvalOverrides.approvalPolicy = config.approval_policy;
-        if (config?.approvals_reviewer != null) approvalOverrides.approvalsReviewer = config.approvals_reviewer;
+        approvalOverrides.approvalPolicy = current.approvalPolicy;
+        approvalOverrides.approvalsReviewer = current.approvalsReviewer ?? "user";
       }
       const response = await request(invocation.resumeId ? "thread/resume" : "thread/start", {
         ...invocation.thread, ...approvalOverrides,
