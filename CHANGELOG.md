@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.8 — 2026-12-03
+
+### 한국어
+
+- 채팅 창에서 설정이 열리지 않던 문제를 수정했습니다. 설정은 변경 즉시 저장되며, 에이전트 탭에서 환경 진단과 CLI 다시 탐지를 실행할 수 있습니다.
+- 채팅에서 참가자 이름이나 아바타로 멘션을 입력할 수 있습니다. 좁은 창에서는 사이드바가 자동으로 접히고, 빈 스레드의 토론·코드 리뷰 버튼은 입력창에 초안을 채웁니다. 채팅·설정·Live 화면의 가독성도 개선했습니다.
+- 제미나이 한도는 5시간, 7일 순으로 표시합니다. Antigravity의 Claude·GPT 한도는 필요할 때 펼쳐 볼 수 있습니다.
+
+### English
+
+- Fixed Settings failing to open from chat. Changes now save as you make them, and the Agents tab offers environment diagnostics and CLI detection.
+- Click a participant’s name or avatar to insert a mention. The sidebar collapses in narrow windows, and the discussion and code review buttons in empty threads fill in a draft. Chat, Settings, and Live are easier to read.
+- Gemini limits show 5 hours before 7 days. Expand the optional section to see Antigravity’s Claude and GPT limits.
+
+### 日本語
+
+- チャットから設定を開けない問題を修正しました。変更はその場で保存され、エージェントタブから環境診断と CLI の再検出を実行できます。
+- 参加者の名前やアバターをクリックするとメンションを入力できます。狭いウィンドウではサイドバーが自動で閉じます。空のスレッドからは討論やコードレビューの下書きを作れます。チャット、設定、Live の視認性も改善しました。
+- Gemini の利用上限は 5 時間、7 日間の順に表示されます。Antigravity の Claude・GPT の利用上限は詳細を開くと確認できます。
+
+### 简体中文
+
+- 修复了无法从聊天窗口打开设置的问题。设置更改会即时保存，可在智能体选项卡运行环境诊断和重新检测 CLI。
+- 点击参与者的名称或头像即可插入提及。窄窗口会自动收起侧边栏，空会话中的讨论和代码审查按钮可生成草稿。聊天、设置和 Live 的可读性也有所改善。
+- Gemini 用量限额按 5 小时、7 天的顺序显示。展开选项可查看 Antigravity 的 Claude 和 GPT 限额。
+
+### 繁體中文
+
+- 修正無法從聊天視窗開啟設定的問題。設定變更會即時儲存，可在代理程式分頁執行環境診斷和重新偵測 CLI。
+- 點按參與者的名稱或頭像即可插入提及。較窄的視窗會自動收合側邊欄，空白會話中的討論和程式碼審查按鈕可產生草稿。聊天、設定和 Live 的可讀性也有所改善。
+- Gemini 用量限額依 5 小時、7 天的順序顯示。展開選項可查看 Antigravity 的 Claude 和 GPT 限額。
+
 ## 1.4.7 — 2026-12-03
 
 ### 한국어
