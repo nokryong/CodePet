@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.4.7 — 2026-12-03
+
+### 한국어
+
+- **설정 → 일반 → 앱 표시 언어**에서 한국어, 영어, 일본어, 중국어 간체 또는 번체를 선택할 수 있습니다. 기본값은 **시스템 언어 따름**입니다.
+- **적용**을 누르면 앱을 다시 시작하지 않아도 열린 창과 트레이 메뉴에 새 언어가 반영됩니다. 선택한 언어는 다음 실행에도 유지됩니다.
+
+### English
+
+- Choose Korean, English, Japanese, Simplified Chinese, or Traditional Chinese under **Settings → General → App display language**. The default follows your system language.
+- Select **Apply** to update open windows and the tray menu without restarting. CodePet remembers your choice the next time it opens.
+
+### 日本語
+
+- **設定 → 一般 → アプリの表示言語**で、韓国語、英語、日本語、中国語（簡体字・繁体字）を選べます。既定ではシステムの言語に従います。
+- **適用**を押すと、再起動せずに開いているウィンドウとトレイメニューに反映されます。選んだ言語は次回の起動時にも使われます。
+
+### 简体中文
+
+- 在**设置 → 常规 → 应用显示语言**中，可以选择韩语、英语、日语、简体中文或繁体中文。默认跟随系统语言。
+- 点击**应用**后，打开的窗口和托盘菜单会立即切换语言，无需重启。下次启动时会保留选择。
+
+### 繁體中文
+
+- 在**設定 → 一般 → 應用程式顯示語言**中，可選擇韓文、英文、日文、簡體中文或繁體中文。預設跟隨系統語言。
+- 按下**套用**後，已開啟的視窗和系統匣選單會立即切換語言，無須重新啟動。下次啟動時會保留選擇。
+
 ## 1.4.6 — 2026-12-03
 
 ### 한국어
