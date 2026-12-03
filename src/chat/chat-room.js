@@ -265,17 +265,24 @@ class ChatRoom extends EventEmitter {
     return result;
   }
 
-  requestApproval(agent, approval) {
+  requestApproval(agent, approval, signal) {
+    if (signal?.aborted) return Promise.resolve(false);
     this.approvalSeq += 1;
     const approvalId = `a${this.sessionId || "s"}-${this.approvalSeq}`;
     return new Promise((resolve) => {
-      this.pendingApprovals.set(approvalId, resolve);
+      const abort = () => this.resolveApproval(approvalId, "deny");
+      this.pendingApprovals.set(approvalId, (approved) => {
+        signal?.removeEventListener("abort", abort);
+        this.emit("approval-resolved", { approvalId });
+        resolve(approved);
+      });
+      signal?.addEventListener("abort", abort, { once: true });
       this.emit("approval-request", {
         approvalId,
         agentId: agent.id,
         summary: approval?.summary || uiText("도구 실행 권한이 필요합니다."),
         detail: approval?.detail || "",
-        retryScope: "turn",
+        retryScope: approval?.retryScope || "turn",
       });
     });
   }
@@ -801,6 +808,7 @@ class ChatRoom extends EventEmitter {
           attachments: context.attachments || [],
           emitEvent,
           autoApprove: agent.autoApprove || approvedRetry,
+          onCommandApproval: (approval, signal) => this.requestApproval(agent, approval, signal),
         });
         this.cancels.add(run.cancel);
         const activeSteer = { run, promptContext };

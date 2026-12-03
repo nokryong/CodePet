@@ -501,7 +501,7 @@ function createChatFeature(options) {
   }
 
   function makeRunAgent(sessionId) {
-    return ({ agent, prompt, promptContext, runId, attachments, emitEvent, autoApprove = false }) => {
+    return ({ agent, prompt, promptContext, runId, attachments, emitEvent, onCommandApproval, autoApprove = false }) => {
       const meta = store?.readMeta(sessionId);
       const record = participantRecord(meta, agent.id);
       const providerId = agent.providerId || agent.id;
@@ -631,6 +631,7 @@ function createChatFeature(options) {
           const processRun = runAgentProcess({
             commandPath: record.commandPath,
             liveCodex: providerId === "codex",
+            onCommandApproval,
             needsShell: record.needsShell,
             argv: runtime ? [...continuedInvocation.argv, ...(account ? FILE_AUTH_ARGS : []), ...runtime.argv] : continuedInvocation.argv,
             env: runtime?.env || (providerId === "claude" ? withRealPwshPath(env) : account?.env),
@@ -855,6 +856,7 @@ function createChatFeature(options) {
       notifyChat(sessionId, payload.agentId, "waiting", uiText("작업 승인을 기다리고 있습니다."));
       broadcast("chat:approval-request", { sessionId, ...payload });
     });
+    room.on("approval-resolved", (payload) => broadcast("chat:approval-resolved", { sessionId, ...payload }));
     room.on("busy", (busy) => {
       if (shuttingDown) return;
       store.setSessionStatus(sessionId, busy ? "running" : "idle");
