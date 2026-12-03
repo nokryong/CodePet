@@ -1,5 +1,16 @@
 const { contextBridge, ipcRenderer } = require("electron");
-const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
+function resolveRendererLocale() {
+  try {
+    if (typeof ipcRenderer?.sendSync === "function") {
+      const live = ipcRenderer.sendSync("ui:get-locale");
+      if (typeof live === "string" && live) return live;
+    }
+  } catch {}
+  const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
+  return systemLocale?.split("=")[1] || "ko";
+}
+const resolvedLocale = resolveRendererLocale();
+contextBridge.exposeInMainWorld("codepetSystemLocale", resolvedLocale);
 
 const CHANNELS = Object.freeze({
   GET: "settings:get",
@@ -16,7 +27,7 @@ const CHANNELS = Object.freeze({
 });
 
 contextBridge.exposeInMainWorld("settingsApi", {
-  locale: systemLocale?.split("=")[1] || "ko",
+  locale: resolvedLocale,
   get: () => ipcRenderer.invoke(CHANNELS.GET),
   save: (value) => ipcRenderer.invoke(CHANNELS.SAVE, value),
   localModel: (input) => ipcRenderer.invoke("settings:local-model", input),

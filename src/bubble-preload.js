@@ -1,6 +1,15 @@
 const { contextBridge, ipcRenderer } = require("electron");
-const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
-contextBridge.exposeInMainWorld("codepetSystemLocale", systemLocale?.split("=")[1] || "ko");
+function resolveRendererLocale() {
+  try {
+    if (typeof ipcRenderer?.sendSync === "function") {
+      const live = ipcRenderer.sendSync("ui:get-locale");
+      if (typeof live === "string" && live) return live;
+    }
+  } catch {}
+  const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
+  return systemLocale?.split("=")[1] || "ko";
+}
+contextBridge.exposeInMainWorld("codepetSystemLocale", resolveRendererLocale());
 
 // 말풍선 창 전용 IPC 채널입니다. main.js의 BUBBLE_CHANNELS와 같은 문자열을 사용해야 합니다.
 const BUBBLE_CHANNELS = Object.freeze({

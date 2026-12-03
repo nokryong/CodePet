@@ -1,6 +1,15 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
-const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
-contextBridge.exposeInMainWorld("codepetSystemLocale", systemLocale?.split("=")[1] || "ko");
+function resolveRendererLocale() {
+  try {
+    if (typeof ipcRenderer?.sendSync === "function") {
+      const live = ipcRenderer.sendSync("ui:get-locale");
+      if (typeof live === "string" && live) return live;
+    }
+  } catch {}
+  const systemLocale = process.argv.find((arg) => arg.startsWith("--codepet-ui-locale="));
+  return systemLocale?.split("=")[1] || "ko";
+}
+contextBridge.exposeInMainWorld("codepetSystemLocale", resolveRendererLocale());
 
 // invoke 채널은 모두 { ok, ... } 형태로 응답합니다.
 const INVOKE = Object.freeze({

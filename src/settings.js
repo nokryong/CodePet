@@ -22,6 +22,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
   let selectedFontSize = 12;
   let themeDraft = themeApi ? { ...themeApi.DEFAULT_THEME_SETTINGS } : {};
   let generalDraft = themeApi ? { ...themeApi.DEFAULT_GENERAL_SETTINGS } : {
+    uiLanguage: "system",
     closeToTray: true,
     autoUpdate: true,
     notifyOnComplete: true,
@@ -541,6 +542,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
       : { ...generalDraft, ...(state.general || {}) };
 
     // General panel
+    if ($("#ui-language")) $("#ui-language").value = generalDraft.uiLanguage || "system";
     $("#autostart").checked = Boolean(state.autoStart);
     $("#close-to-tray").checked = generalDraft.closeToTray !== false;
     $("#auto-update").checked = generalDraft.autoUpdate !== false;
@@ -1057,6 +1059,7 @@ function mountSettings(root = document, { embedded = false } = {}) {
           threshold: Number($("#auto-delegate-threshold").value) || 10,
         },
         activityBubbleMode: $("#bubble-mode").value,
+        uiLanguage: $("#ui-language") ? $("#ui-language").value : generalDraft.uiLanguage,
         autoStart: $("#autostart").checked,
         closeToTray: $("#close-to-tray").checked,
         autoUpdate: $("#auto-update").checked,

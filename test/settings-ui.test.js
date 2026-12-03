@@ -166,3 +166,25 @@ test("메뉴에서 사용량 보기와 활동 말풍선 항목을 제거하고 �
     /function showWatcherActivityBubble[\s\S]*pendingBubbleData && !pendingBubbleData\.activityPrivacy/
   );
 });
+
+test("일반 설정은 수동 표시 언어 선택과 즉시 반영 경로를 제공한다", () => {
+  assert.match(settingsHtml, /<select id="ui-language"[^>]*>/);
+  for (const code of ["system", "ko", "en", "ja", "zh-Hans", "zh-Hant"]) {
+    assert.match(settingsHtml, new RegExp(`<option value="${code}">`));
+  }
+  assert.match(settingsJs, /#ui-language/);
+  assert.match(settingsJs, /uiLanguage:\s*\$\("#ui-language"\)/);
+  assert.match(mainJs, /resolvePreferredLocales\(readSavedUiLanguage\(\)/);
+  assert.match(mainJs, /ipcMain\.on\("ui:get-locale"/);
+  assert.match(mainJs, /function applyUiLocaleChange\(/);
+  for (const preloadFile of [
+    "src/chat-preload.js",
+    "src/settings-preload.js",
+    "src/live-preload.js",
+    "src/usage-preload.js",
+    "src/bubble-preload.js",
+    "src/preload.js",
+  ]) {
+    assert.match(source(preloadFile), /sendSync\("ui:get-locale"\)/, preloadFile);
+  }
+});
