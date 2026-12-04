@@ -11,18 +11,21 @@ const fixtureStart = `
   const send = row => process.stdout.write(JSON.stringify(row) + "\\n");
 `;
 
-function start(id, script) {
+function start(id, script, options = {}) {
   const sessions = [], trace = [];
   const invocation = buildAgentInvocation({
     provider: {
       id, name: id, status: "cli", version: id === "claude" ? "2.1.323" : "1.5.21",
-      permissions: { chat: { supported: true } }, catalogStatus: "ready", modelOptions: [{ id: "test" }],
+      permissions: { chat: { supported: true }, "workspace-write": { supported: true } },
+      catalogStatus: "ready", modelOptions: [{ id: "test" }],
     },
     chatCwd: os.tmpdir(), cliSessionId: sessionId,
+    ...(options.onCommandApproval && { permissionMode: "workspace-write", workspace: os.tmpdir() }),
   });
   assert.equal(invocation.ok, true);
   const run = runAgentProcess({
     ...invocation,
+    ...options,
     provider: id, commandPath: process.execPath, argv: ["-e", fixtureStart + script],
     prompt: "first", timeoutMs: 12000, parseLine: createLineParser(id, e => trace.push(e), session => sessions.push(session)),
   });
@@ -54,6 +57,39 @@ test("Claude accepts a followup in the same child, keeping its tool traces and c
   assert.equal(trace[0].tool, "Read");
   assert.equal(run.canSteer, false);
   assert.equal(await run.steer("too late"), false);
+});
+
+test("AGY command approval round-trips through the normal process runner without offering a turn retry", async () => {
+  let prompts = 0;
+  const { run } = start("agy", `
+    let prompt;
+    read.on("line", line => {
+      const { id, method, params, result } = JSON.parse(line);
+      const reply = result => send({ jsonrpc: "2.0", id, result });
+      if (method === "initialize") return reply({ protocolVersion: 1 });
+      if (method === "session/resume") return reply({ sessionId: params.sessionId });
+      if (method === "session/set_mode" && params.modeId === "accept-edits") return reply({});
+      if (method === "session/prompt") {
+        prompt = id;
+        send({ jsonrpc: "2.0", id: "approval", method: "session/request_permission", params: {
+          sessionId: params.sessionId, toolCall: { kind: "execute", rawInput: { CommandLine: "npm run build" } },
+          options: [{ kind: "allow_once", optionId: "yes" }, { kind: "reject_once", optionId: "no" }],
+        } });
+        return;
+      }
+      if (id !== "approval" || result?.outcome?.optionId !== "no") process.exit(4);
+      process.stderr.write("ERROR tools: user denied permission to run command\\n");
+      send({ jsonrpc: "2.0", id: prompt, result: { stopReason: "cancelled" } });
+    });
+  `, { onCommandApproval: async request => {
+    prompts++;
+    assert.match(request.detail, /npm run build/);
+    return false;
+  } });
+  const result = await run.promise;
+  assert.equal(prompts, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.approvalRequired, undefined);
 });
 
 test("AGY accepts a followup sent during ACP startup, with both prompts in the resumed plan session", async () => {

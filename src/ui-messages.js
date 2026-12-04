@@ -713,6 +713,8 @@
   "이 컴퓨터에서 실행 중인 서버의 localhost 또는 루프백 주소를 입력해 주세요.": ["Enter the localhost or loopback address of a server running on this computer.", "このコンピューターで実行中のサーバーの localhost またはループバックアドレスを入力してください。", "请输入此电脑上运行的服务器的 localhost 或环回地址。", "請輸入此電腦上執行的伺服器的 localhost 或迴路位址。"],
   "이 턴 승인 후 다시 실행": ["Approve and rerun this turn", "承認してこのターンを再実行", "批准并重新运行此轮", "核准並重新執行此輪"],
   "이 명령만 승인": ["Approve this command only", "このコマンドのみ承認", "仅批准此命令", "僅核准此命令"],
+  "이 요청만 승인": ["Approve this request only", "このリクエストのみ承認", "仅批准此请求", "僅核准此要求"],
+  "파일 읽기 승인이 필요합니다.": ["Approval is required to read this file.", "ファイルを読み取るには承認が必要です。", "读取此文件需要批准。", "讀取此檔案需要核准。"],
   "현재 Codex 승인 설정을 확인할 수 없습니다.": ["Unable to determine the current Codex approval settings.", "現在の Codex の承認設定を確認できません。", "无法确认当前的 Codex 审批设置。", "無法確認目前的 Codex 審批設定。"],
   "작업 폴더: {0}": ["Working directory: {0}", "作業フォルダー：{0}", "工作目录：{0}", "工作目錄：{0}"],
   "이 파일은 직접 열 수 없습니다. 우클릭하여 폴더에서 볼 수 있습니다.": ["This file cannot be opened directly. Right-click to show it in its folder.", "このファイルは直接開けません。右クリックするとフォルダーで表示できます。", "无法直接打开此文件。可右键在文件夹中查看。", "無法直接開啟此檔案。可按右鍵在資料夾中檢視。"],

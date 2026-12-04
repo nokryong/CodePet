@@ -4477,8 +4477,10 @@ function showNextApproval() {
   approvalSummary.textContent = `${agent?.name || activeApproval.agentId}: ${activeApproval.summary}`;
   approvalDetail.textContent = activeApproval.detail || uiText("세부 정보가 없습니다.");
   const singleCommand = activeApproval.retryScope === "command";
-  document.getElementById("approval-warning").hidden = singleCommand;
-  approvalApprove.textContent = singleCommand ? uiText("이 명령만 승인") : uiText("이 턴 승인 후 다시 실행");
+  const singleTool = activeApproval.retryScope === "tool";
+  document.getElementById("approval-warning").hidden = singleCommand || singleTool;
+  approvalApprove.textContent = singleCommand ? uiText("이 명령만 승인")
+    : singleTool ? uiText("이 요청만 승인") : uiText("이 턴 승인 후 다시 실행");
   approvalBackdrop.hidden = false;
 }
 async function answerApproval(decision) {
