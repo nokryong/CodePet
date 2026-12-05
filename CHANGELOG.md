@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.6.1 — 2026-12-05
+
+### 한국어
+
+- 쓰기 모드에서 제미나이(Antigravity)가 도구 실행 권한을 요청하면 채팅에 승인 카드를 표시합니다. 승인하면 같은 대화 턴에서 해당 도구 호출을 이어서 실행합니다.
+
+### English
+
+- Gemini (Antigravity) tool permission requests now appear as approval cards in chat when the workspace is in write mode. Approving a request resumes that tool call in the same turn.
+
+### 日本語
+
+- 書き込みモードで Gemini（Antigravity）がツールの実行権限を求めると、チャットに承認カードが表示されます。承認すると、同じターンでそのツール呼び出しが再開されます。
+
+### 简体中文
+
+- 在写入模式下，Gemini（Antigravity）请求运行工具的权限时，聊天中会显示审批卡片。批准后，该工具调用会在同一轮对话中继续执行。
+
+### 繁體中文
+
+- 在寫入模式下，Gemini（Antigravity）請求執行工具的權限時，聊天中會顯示核准卡片。核准後，該工具呼叫會在同一輪對話中繼續執行。
+
 ## 1.6.0 — 2026-12-05
 
 ### 한국어
