@@ -53,6 +53,18 @@ test("Codex MCP events count a repeated completion for the same item once", () =
   assert.deepEqual(feed("codex", ["a", "a", "b", "c"].map(complete)), [{ count: 3 }]);
 });
 
+test("Codex failure status counts when an exit code or separate MCP error is absent", () => {
+  const items = [
+    { type: "command_execution", command: "npm test", exit_code: null, aggregated_output: "Could not start the process" },
+    { type: "mcp_tool_call", server: "docs", tool: "lookup", arguments: null, error: null,
+      result: { content: [{ type: "text", text: "Missing document" }] } },
+  ];
+  for (const item of items) {
+    const events = [1, 2, 3].map(id => ({ type: "item.completed", item: { id, status: "failed", ...item } }));
+    assert.deepEqual(feed("codex", events), [{ count: 3 }], item.type);
+  }
+});
+
 test("legacy Codex exec_command events and AGY step updates are detected", () => {
   const legacy = [1, 2, 3].flatMap((n) => [
     { msg: { type: "exec_command_begin", call_id: `c${n}`, command: ["bash", "-lc", "cargo build"] } },
@@ -114,6 +126,28 @@ test("a real CLI run emits one repeat-failure event and keeps running to its ans
   const notices = events.filter((event) => event.kind === "repeat-failure");
   assert.equal(notices.length, 1);
   assert.deepEqual(notices[0].failure, { count: 3 });
+});
+
+test("reused tool IDs after a trace lookup count in the same chat run", async () => {
+  const notices = [];
+  let processes = 0;
+  const result = await runWithTraceAccess({
+    traceStore: null, sessionId: "room", agentId: "codex", runId: "r1", prompt: "lint",
+    emitEvent(event) { if (event.kind === "repeat-failure") notices.push(event.failure); },
+    startRun({ onTrace }) {
+      processes += 1;
+      const parse = createLineParser("codex", onTrace);
+      const ids = processes === 1 ? ["item_0", "item_1"] : ["item_0"];
+      for (const id of ids) {
+        for (const event of codexShell(id, 1)) parse(JSON.stringify(event));
+      }
+      const answer = processes === 1 ? '[[CODEPET_TRACE:{"agent":"claude"}]]' : "Finished";
+      return { promise: Promise.resolve({ ok: true, text: answer }), cancel() {} };
+    },
+  }).promise;
+  assert.equal(result.text, "Finished");
+  assert.equal(processes, 2);
+  assert.deepEqual(notices, [{ count: 3 }]);
 });
 
 test("the chat room posts the notice once as a system message and the run still answers", async () => {

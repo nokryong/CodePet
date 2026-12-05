@@ -38,7 +38,7 @@ function outcome(event) {
 function failureKey(event, call) {
   const tool = event.tool || call?.tool;
   const command = event.command ?? call?.command;
-  const input = event.input ?? call?.input;
+  const input = event.input === undefined ? call?.input : event.input;
   if (!tool || (command === undefined && input === undefined)) return null;
 
   const error = typeof event.error === "boolean" ? "" : textOf(event.error);
@@ -84,7 +84,14 @@ function createRepeatFailureDetector() {
     return { count: streak };
   }
 
-  return { observe };
+  return {
+    observe,
+    startProcess() {
+      // A new CLI process may reuse tool IDs from the preceding process.
+      calls.clear();
+      counted.clear();
+    },
+  };
 }
 
 function repeatFailureNotice(name, { count }) {

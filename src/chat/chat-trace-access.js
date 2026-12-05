@@ -90,6 +90,7 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
     try {
       for (let reads = 0; reads <= MAX_READS; reads += 1) {
         if (cancelled) return { ok: false, cancelled: true, error: "중지됨" };
+        repeatFailures.startProcess();
         active = startRun({
           prompt: [basePrompt, ...history].join("\n"),
           continuationPrompt: reads > 0 ? history[history.length - 1] : null,
