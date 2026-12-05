@@ -3,6 +3,7 @@
   else root.codepetUiMessages = messages;
 })(globalThis, {
   // Translation columns: English, Japanese, Simplified Chinese, Traditional Chinese.
+  "이 스킬의 지침을 함께 전달했습니다.": ["This skill's instructions were sent with the message.", "このスキルの指示を一緒に渡しました。", "已随消息传递此技能的说明。", "已隨訊息傳遞此技能的說明。"],
   "중지하고 이어 맡기기": ["Stop and hand off", "停止して引き継ぐ", "停止并交接", "停止並交接"],
   "이 실행을 바로 중지할 수 없습니다. 종료 뒤 이어서 맡길 수 있습니다.": ["This run cannot be stopped now. You can hand it off when it ends.", "この実行はすぐに停止できません。終了後に引き継げます。", "现在无法停止此运行，可以在结束后交接。", "現在無法停止此執行，可以在結束後交接。"],
   "대화를 열어 확인해 주세요.": ["Open the thread to check.", "会話を開いて確認してください。", "请打开对话查看。", "請開啟對話查看。"],

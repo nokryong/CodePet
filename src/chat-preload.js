@@ -36,6 +36,7 @@ const INVOKE = Object.freeze({
   SIDEBAR_UPDATE: "chat:sidebar:update",
   SESSION_EXPORT: "chat:session:export",
   SEND: "chat:send",
+  SKILLS_LIST: "chat:skills:list",
   STOP: "chat:stop",
   TURN_INTERJECT: "chat:turn:interject",
   TURN_CANCEL: "chat:turn:cancel",
@@ -99,8 +100,9 @@ contextBridge.exposeInMainWorld("chatApi", {
   updateSidebar: (action) => ipcRenderer.invoke(INVOKE.SIDEBAR_UPDATE, action),
   sessionExport: (sessionId) => ipcRenderer.invoke(INVOKE.SESSION_EXPORT, { sessionId }),
 
-  send: (sessionId, text, attachmentIds, replyTo) =>
-    ipcRenderer.invoke(INVOKE.SEND, { sessionId, text, attachmentIds, replyTo }),
+  send: (sessionId, text, attachmentIds, replyTo, skillIds) =>
+    ipcRenderer.invoke(INVOKE.SEND, { sessionId, text, attachmentIds, replyTo, skillIds }),
+  listSkills: (sessionId) => ipcRenderer.invoke(INVOKE.SKILLS_LIST, { sessionId }),
   stop: (sessionId) => ipcRenderer.invoke(INVOKE.STOP, { sessionId }),
   turnInterject: (sessionId) => ipcRenderer.invoke(INVOKE.TURN_INTERJECT, { sessionId }),
   turnCancel: (sessionId, turnId) =>

@@ -289,6 +289,23 @@
   margin-top: 8px;
 }
 
+.message-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.message-skill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--agent-color, var(--muted)) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--agent-color, var(--muted)) 40%, transparent);
+}
+
 .message-image-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

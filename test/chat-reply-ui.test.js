@@ -26,9 +26,9 @@ test("메시지 인용 버튼과 작성 중 인용 미리보기·해제 UI가 �
 test("인용 스냅숏은 전송 payload에 포함되고 성공·세션 전환·초기화 때 정리된다", () => {
   assert.match(
     preload,
-    /send: \(sessionId, text, attachmentIds, replyTo\) =>\s*ipcRenderer\.invoke\(INVOKE\.SEND, \{ sessionId, text, attachmentIds, replyTo \}\)/s
+    /send: \(sessionId, text, attachmentIds, replyTo, skillIds\) =>\s*ipcRenderer\.invoke\(INVOKE\.SEND, \{ sessionId, text, attachmentIds, replyTo, skillIds \}\)/s
   );
-  assert.match(renderer, /chatApi\.send\(sessionId, text, attachmentIds, replyTo\)/);
+  assert.match(renderer, /chatApi\.send\(sessionId, text, attachmentIds, replyTo, skillIds\)/);
   assert.match(renderer, /if \(pendingReplyTo === replyTo\) clearPendingReply\(\)/);
   assert.match(renderer, /if \(previousSessionId !== activeSessionId\) clearPendingReply\(\)/);
   assert.match(renderer, /onReset\([\s\S]*?clearPendingReply\(\)/);

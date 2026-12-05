@@ -3443,6 +3443,20 @@ function renderMessage(message) {
     }
     if (files.length) bubble.append(attachWrap);
   }
+  // Which $skills were found and handed to the agents, so a typo or a missing skill is visible.
+  if (isUser && Array.isArray(message.skills) && message.skills.length > 0) {
+    const skillWrap = document.createElement("div");
+    skillWrap.className = "message-skills";
+    for (const skill of message.skills) {
+      const pill = document.createElement("span");
+      pill.className = "message-skill";
+      pill.style.setProperty("--agent-color", skillColor(skill.provider));
+      pill.textContent = `$${skill.name} · ${SKILL_PROVIDER_LABELS[skill.provider] || skill.provider}`;
+      pill.title = uiText("이 스킬의 지침을 함께 전달했습니다.");
+      skillWrap.append(pill);
+    }
+    bubble.append(skillWrap);
+  }
   if (message.skippedImages > 0) {
     const status = document.createElement("div");
     status.className = "delivery-badge";
@@ -3980,16 +3994,75 @@ function mentionTargets() {
 }
 
 function closeMentionPopup() {
+  skillPopupRequest += 1;
   mentionState = null;
   mentionPopup.hidden = true;
   mentionPopup.textContent = "";
+  composerInput.removeAttribute("aria-activedescendant");
 }
 
 const PARTIAL_MENTION = /(^|[\s([{])@([\p{L}\p{N}_-]*)$/u;
+const PARTIAL_SKILL = /(^|[\s([{])\$([\p{L}\p{N}_:.-]*)$/u;
+const SKILL_PROVIDER_LABELS = Object.freeze({ claude: "Claude", codex: "Codex", agy: "AGY" });
+const SKILL_POPUP_LIMIT = 60;
+
+// Skills from every CLI on this computer and in the thread's workspace, for the $ picker.
+let skillCatalog = { sessionId: null, at: 0, skills: [], loading: null };
+let skillPopupRequest = 0;
+// Which entry the user picked for a $name, so a name two CLIs share sends the chosen one.
+const pickedSkills = new Map();
+
+function loadSkillCatalog() {
+  const sessionId = activeSessionId;
+  if (skillCatalog.sessionId === sessionId && (skillCatalog.loading || Date.now() - skillCatalog.at < 10_000)) {
+    return skillCatalog.loading || Promise.resolve(skillCatalog.skills);
+  }
+  const loading = window.chatApi.listSkills(sessionId).then((result) => {
+    const skills = Array.isArray(result?.skills) ? result.skills : [];
+    if (skillCatalog.loading === loading) skillCatalog = { sessionId, at: Date.now(), skills, loading: null };
+    return skills;
+  }).catch(() => {
+    if (skillCatalog.loading === loading) skillCatalog = { ...skillCatalog, loading: null, at: Date.now() };
+    return [];
+  });
+  skillCatalog = { sessionId, at: skillCatalog.sessionId === sessionId ? skillCatalog.at : 0,
+    skills: skillCatalog.sessionId === sessionId ? skillCatalog.skills : [], loading };
+  return loading;
+}
+
+function skillColor(providerId) {
+  return agents.find((agent) => (agent.providerId || agent.id) === providerId)?.color || "#71717a";
+}
+
+function skillTargets(query) {
+  const needle = query.toLowerCase();
+  const scored = [];
+  for (const skill of skillCatalog.skills) {
+    const name = skill.name.toLowerCase();
+    const rank = name.startsWith(needle) ? 0 : name.includes(needle) ? 1
+      : needle && String(skill.description || "").toLowerCase().includes(needle) ? 2 : -1;
+    if (rank >= 0) scored.push({ rank, skill });
+  }
+  scored.sort((a, b) => a.rank - b.rank || a.skill.name.localeCompare(b.skill.name));
+  return scored.slice(0, SKILL_POPUP_LIMIT).map(({ skill }) => ({
+    kind: "skill",
+    alias: skill.name,
+    key: skill.id,
+    id: skill.id,
+    label: SKILL_PROVIDER_LABELS[skill.provider] || skill.provider,
+    description: skill.description,
+    color: skillColor(skill.provider),
+  }));
+}
 
 function updateMentionPopup() {
   const caret = composerInput.selectionStart;
   const value = composerInput.value.slice(0, caret);
+  const skillMatch = value.match(PARTIAL_SKILL);
+  if (skillMatch) {
+    updateSkillPopup(caret, skillMatch[2]);
+    return;
+  }
   const match = value.match(PARTIAL_MENTION);
   if (!match) {
     closeMentionPopup();
@@ -4038,11 +4111,107 @@ function updateMentionPopup() {
   mentionPopup.hidden = false;
 }
 
+function updateSkillPopup(caret, query) {
+  const sessionId = activeSessionId;
+  if (skillCatalog.sessionId !== sessionId || Date.now() - skillCatalog.at >= 10_000) {
+    closeMentionPopup();
+    const request = ++skillPopupRequest;
+    loadSkillCatalog().then(() => {
+      // Redraw only if the user is still typing the same $ token in the same thread.
+      if (request !== skillPopupRequest || sessionId !== activeSessionId || document.activeElement !== composerInput) return;
+      const now = composerInput.value.slice(0, composerInput.selectionStart).match(PARTIAL_SKILL);
+      if (now) updateSkillPopup(composerInput.selectionStart, now[2]);
+    });
+    return;
+  }
+  const options = skillTargets(query);
+  if (options.length === 0) {
+    closeMentionPopup();
+    return;
+  }
+  const previousKey = mentionState?.kind === "skill" ? mentionState.options[mentionState.index]?.key : null;
+  const keptIndex = options.findIndex((option) => option.key === previousKey);
+  mentionState = { kind: "skill", start: caret - query.length, query, options, index: keptIndex >= 0 ? keptIndex : 0 };
+
+  mentionPopup.textContent = "";
+  options.forEach((option, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mention-option skill-option";
+    button.id = `skill-pick-${index}`;
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(index === mentionState.index));
+    if (index === mentionState.index) button.classList.add("is-active");
+    button.style.setProperty("--agent-color", option.color);
+    button.title = option.description || option.alias;
+
+    const dot = document.createElement("i");
+    dot.className = "dot";
+    const text = document.createElement("span");
+    text.className = "skill-text";
+    const alias = document.createElement("span");
+    alias.className = "alias";
+    alias.textContent = `$${option.alias}`;
+    const summary = document.createElement("span");
+    summary.className = "skill-summary";
+    summary.textContent = option.description || "";
+    text.append(alias, summary);
+    const desc = document.createElement("span");
+    desc.className = "desc";
+    desc.textContent = option.label;
+    button.append(dot, text, desc);
+    button.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      acceptMention(index);
+    });
+    mentionPopup.append(button);
+  });
+  mentionPopup.hidden = false;
+  sizeSkillPopup();
+  focusSkillOption();
+}
+
+function sizeSkillPopup() {
+  if (mentionPopup.hidden || mentionState?.kind !== "skill") return;
+  const room = Math.max(24, composerBox.getBoundingClientRect().top - 24);
+  mentionPopup.style.setProperty("--skill-popup-room", `${room}px`);
+}
+
+window.addEventListener("resize", sizeSkillPopup);
+
+function focusSkillOption() {
+  const active = mentionPopup.children[mentionState.index];
+  if (!active) return;
+  composerInput.setAttribute("aria-activedescendant", active.id);
+  active.scrollIntoView?.({ block: "nearest" });
+}
+
 function acceptMention(index) {
   if (!mentionState) return;
   const option = mentionState.options[index];
   if (!option) return;
-  insertAgentMention(option.alias);
+  if (option.kind === "skill") insertSkill(option);
+  else insertAgentMention(option.alias);
+}
+
+function insertSkill(option) {
+  const { value, selectionStart, selectionEnd } = composerInput;
+  const partial = value.slice(0, selectionStart).match(PARTIAL_SKILL);
+  if (!partial) return;
+  const start = selectionStart - partial[2].length - 1;
+  const end = selectionStart === selectionEnd
+    ? selectionEnd + (value.slice(selectionEnd).match(/^[\p{L}\p{N}_:.-]*/u)?.[0].length ?? 0)
+    : selectionEnd;
+  const existingSpace = /[ \t]/u.test(value[end] || "");
+  pickedSkills.set(option.alias.toLowerCase(), option.id);
+  replaceComposerText(`$${option.alias}${existingSpace ? value[end] : " "}`, start, end + Number(existingSpace));
+}
+
+// The picks whose $name is still in the text being sent.
+function pickedSkillIds(text) {
+  const names = new Set([...String(text).matchAll(/(^|[\s([{])\$([\p{L}\p{N}_][\p{L}\p{N}_:.-]*)/gu)]
+    .map((match) => match[2].replace(/[.:]+$/, "").toLowerCase()));
+  return [...pickedSkills].filter(([name]) => names.has(name)).map(([, id]) => id);
 }
 
 function insertAgentMention(alias) {
@@ -4085,7 +4254,10 @@ function moveMentionSelection(delta) {
   mentionState.index = (mentionState.index + delta + count) % count;
   [...mentionPopup.children].forEach((child, index) => {
     child.classList.toggle("is-active", index === mentionState.index);
+    if (mentionState.kind === "skill") child.setAttribute("aria-selected", String(index === mentionState.index));
   });
+  if (mentionState.kind === "skill") focusSkillOption();
+  else mentionPopup.children[mentionState.index]?.scrollIntoView?.({ block: "nearest" });
 }
 
 // --- 입력창 ---
@@ -4100,10 +4272,12 @@ async function sendCurrentMessage() {
   const sessionId = activeSessionId;
   const attachmentIds = pendingAttachments.map((attachment) => attachment.id);
   const replyTo = pendingReplyTo;
+  const skillIds = pickedSkillIds(text);
   composerInput.value = "";
+  pickedSkills.clear();
   closeMentionPopup();
   autoresize();
-  const result = await call(window.chatApi.send(sessionId, text, attachmentIds, replyTo));
+  const result = await call(window.chatApi.send(sessionId, text, attachmentIds, replyTo, skillIds));
   if (result && sessionId === activeSessionId) {
     pendingAttachments = [];
     renderPendingAttachments();
@@ -4121,6 +4295,11 @@ composerInput.addEventListener("click", updateMentionPopup);
 
 composerInput.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
+  if (event.key === "Escape" && skillCatalog.loading && mentionPopup.hidden) {
+    event.preventDefault();
+    closeMentionPopup();
+    return;
+  }
   const ctrlEnter = currentAppearance?.sendKey === "ctrl-enter";
   const enterToSend = event.key === "Enter" && event.ctrlKey === ctrlEnter && !event.shiftKey && !event.altKey && !event.metaKey;
   if (mentionState && !mentionPopup.hidden) {
@@ -4399,6 +4578,10 @@ function applyFullState(full) {
   }
   if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
   if (previousSessionId !== activeSessionId) workReview.close();
+  if (previousSessionId !== activeSessionId) {
+    closeMentionPopup();
+    pickedSkills.clear();
+  }
   if (previousSessionId !== activeSessionId) setSidePanelOpen(false);
   if (previousSessionId !== activeSessionId) chatImages.close();
   if (previousSessionId !== activeSessionId) clearPendingReply();

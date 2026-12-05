@@ -200,6 +200,7 @@ class ChatRoom extends EventEmitter {
     const payload = typeof input === "string" ? { text: input } : input || {};
     const trimmed = String(payload.text || "").trim();
     const attachments = Array.isArray(payload.attachments) ? payload.attachments : [];
+    const skills = Array.isArray(payload.skills) ? payload.skills.slice(0, 8) : [];
     const replyTo = sanitizeReplyTo(payload.replyTo);
     if (!trimmed && attachments.length === 0) return null;
 
@@ -208,6 +209,7 @@ class ChatRoom extends EventEmitter {
       author: "user",
       text: trimmed,
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(skills.length > 0 ? { skills } : {}),
       ...(replyTo ? { replyTo } : {}),
     });
 
@@ -830,6 +832,8 @@ class ChatRoom extends EventEmitter {
           promptContext,
           runId,
           attachments: context.attachments || [],
+          // Skills the user named apply to the agents that message addressed, not to later handoffs.
+          skills: context.userMessage?.skills || [],
           emitEvent,
           autoApprove: agent.autoApprove || approvedRetry,
           onCommandApproval: (approval, signal) => this.requestApproval(agent, approval, signal),

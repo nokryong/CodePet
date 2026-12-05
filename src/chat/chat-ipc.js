@@ -52,6 +52,7 @@ const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = req
 const { normalizeGeneralSettings } = require("../appearance-settings");
 const { remainingQuotaPercent } = require("../usage-monitor");
 const { createLocalLinkActions } = require("./chat-local-links");
+const { discoverSkills, publicSkill, resolveMessageSkills, skillPromptLines } = require("./chat-skills");
 
 // How long a room must stay idle after a reply before the thread counts as finished.
 const TURN_SETTLE_MS = 300;
@@ -543,8 +544,26 @@ function createChatFeature(options) {
     return {};
   }
 
+  // Skills are found in every CLI's folders and the thread's workspace. A short cache keeps the
+  // $ picker quick while typing; a new skill folder shows up within a few seconds.
+  const skillCache = new Map();
+  function sessionSkills(sessionId, { fresh = false } = {}) {
+    const workspace = store?.readMeta(sessionId)?.workspace || null;
+    const key = workspace || "";
+    const cached = skillCache.get(key);
+    if (!fresh && cached && Date.now() - cached.at < 5000) return cached.skills;
+    let skills = [];
+    try { skills = discoverSkills({ env: options.env || process.env, home: options.home || os.homedir(), workspace }); } catch {}
+    skillCache.set(key, { at: Date.now(), skills });
+    return skills;
+  }
+
+  function selectedSkillLines(sessionId, skills) {
+    return skills?.length ? skillPromptLines(skills, { known: sessionSkills(sessionId) }) : [];
+  }
+
   function makeRunAgent(sessionId) {
-    return ({ agent, prompt, promptContext, runId, attachments, emitEvent, onCommandApproval, autoApprove = false }) => {
+    return ({ agent, prompt, promptContext, runId, attachments, skills = [], emitEvent, onCommandApproval, autoApprove = false }) => {
       const meta = store?.readMeta(sessionId);
       const record = participantRecord(meta, agent.id);
       const providerId = agent.providerId || agent.id;
@@ -565,7 +584,8 @@ function createChatFeature(options) {
         const profile = options.getLocalModels?.().find((entry) => entry.key === config.profileKey);
         if (!profile) throw new Error(uiText("등록된 로컬 모델을 찾지 못했습니다."));
         const deliveries = buildDeliveries({ providerId, permissionMode: meta.permissionMode, attachments: enriched });
-        const lines = attachmentContextLines({ attachments: enriched, deliveries, attachmentsDir });
+        const lines = [...attachmentContextLines({ attachments: enriched, deliveries, attachmentsDir }),
+          ...selectedSkillLines(sessionId, skills)];
         const run = runLocalModel(profile, localChatMessages(promptContext, lines), deliveries);
         pendingProcesses.add(run.promise);
         run.promise.finally(() => pendingProcesses.delete(run.promise));
@@ -606,6 +626,7 @@ function createChatFeature(options) {
         deliveries: invocation.deliveries,
         attachmentsDir,
       });
+      extraLines.push(...selectedSkillLines(sessionId, skills));
       if (extraLines.length > 0) fullPrompt = `${prompt}\n${extraLines.join("\n")}`;
 
       const permissionMode = meta.permissionMode || "chat";
@@ -777,7 +798,8 @@ function createChatFeature(options) {
           const imagePaths = files.filter((_, index) => deliveries[index].method === "native-image").map(file => file.path);
           let excludeFromReplay = false;
           try {
-            excludeFromReplay = await run.steer(steeringPrompt(message, promptContext.agents, lines), { imagePaths });
+            excludeFromReplay = await run.steer(steeringPrompt(message, promptContext.agents,
+              [...lines, ...selectedSkillLines(sessionId, message.skills)]), { imagePaths });
             return excludeFromReplay;
           } catch (error) {
             excludeFromReplay = error?.code === "STEER_DELIVERY_UNKNOWN";
@@ -1845,7 +1867,7 @@ function createChatFeature(options) {
 
     ipcMain.handle(
       "chat:send",
-      wrap(async ({ sessionId, text, attachmentIds, replyTo }) => {
+      wrap(async ({ sessionId, text, attachmentIds, replyTo, skillIds }) => {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
         const room = getRoom(sessionId);
@@ -1858,9 +1880,20 @@ function createChatFeature(options) {
             pending.delete(id);
           }
         }
-        const entry = room.sendUserMessage({ text, attachments, replyTo });
+        const skills = /\$[\p{L}\p{N}_]/u.test(String(text || "")) || (Array.isArray(skillIds) && skillIds.length)
+          ? resolveMessageSkills(text, sessionSkills(sessionId, { fresh: true }), skillIds).map(publicSkill)
+          : [];
+        const entry = room.sendUserMessage({ text, attachments, replyTo, skills });
         if (!entry) throw new Error(uiText("보낼 내용이 없습니다."));
         return {};
+      })
+    );
+
+    ipcMain.handle(
+      "chat:skills:list",
+      wrap(async ({ sessionId }) => {
+        requireSession(sessionId);
+        return { skills: sessionSkills(sessionId, { fresh: true }).map(publicSkill) };
       })
     );
 

@@ -242,6 +242,7 @@
 }
 
 .composer-box {
+  position: relative;
   max-width: var(--content-max-w);
   min-width: 0;
   margin: 0 auto;
@@ -771,7 +772,7 @@
 /* --- 멘션 자동완성 --- */
 .mention-popup {
   position: absolute;
-  bottom: calc(100% - 2px);
+  bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
   width: min(340px, calc(100% - 32px));
@@ -819,4 +820,36 @@
 
 .mention-option.is-unavailable {
   opacity: 0.45;
+}
+
+/* The $ skill list can hold dozens of skills from three CLIs, so it scrolls and shows a summary line. */
+.mention-popup:has(.skill-option) {
+  width: min(460px, calc(100% - 32px));
+  max-height: min(320px, 50vh, var(--skill-popup-room, 50vh));
+  overflow-y: auto;
+}
+
+.skill-option .skill-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.skill-option .alias {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-option .skill-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--faint);
+}
+
+.skill-option .desc {
+  flex: none;
 }

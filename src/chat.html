@@ -226,7 +226,6 @@
               <button class="button" id="btn-empty-review" type="button">코드 리뷰</button>
             </div>
           </div>
-          <div class="mention-popup" id="mention-popup" role="listbox" hidden></div>
           <div class="attachment-row" id="attachment-row" hidden></div>
           <section class="turn-queue-bar" id="turn-queue-bar" aria-label="발언 큐" hidden>
             <div class="turn-queue-status" aria-live="polite">
@@ -248,12 +247,15 @@
           </section>
 
           <div class="composer-box" id="composer-box">
+            <div class="mention-popup" id="mention-popup" role="listbox" hidden></div>
             <div class="composer-input-row">
               <textarea
                 id="composer-input"
                 rows="1"
                 placeholder="메시지 보내기  ·  @로 에이전트 지정"
                 autocomplete="off"
+                aria-autocomplete="list"
+                aria-controls="mention-popup"
               ></textarea>
             </div>
             <div class="composer-toolbar">
