@@ -8,6 +8,7 @@ const { traceEvents } = require("../src/chat/chat-trace-events");
 const { createLineParser } = require("../src/chat/chat-events");
 const { runAgentProcess } = require("../src/chat/chat-agent-runner");
 const { runWithTraceAccess } = require("../src/chat/chat-trace-access");
+const { ChatTraceStore } = require("../src/chat/chat-traces");
 const { ChatRoom } = require("../src/chat/chat-room");
 
 function feed(provider, rawEvents, detector = createRepeatFailureDetector()) {
@@ -165,4 +166,58 @@ test("the chat room posts the notice once as a system message and the run still 
   assert.match(system[0].text, /짚 실행에서 같은 호출이 같은 오류로 3번 연속 실패/);
   assert.equal(room.messages.at(-1).author, "codex");
   assert.match(room.messages.at(-1).text, /건너뛰었어요/);
+});
+
+test("work traces keep a redacted, thread-scoped preview and verified handoff evidence after restart", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "codepet-work-review-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = new ChatTraceStore({ root });
+  let traceId;
+  const result = await runWithTraceAccess({
+    traceStore: store, sessionId: "room", agentId: "codex", runId: "r1", prompt: "lint", workScope: "scope", taskMessageId: "task",
+    emitEvent(event) { if (event.kind === "repeat-failure") traceId = event.traceId; },
+    startRun({ onTrace }) {
+      onTrace({ kind: "file-change", status: "completed", changes: [{ path: "src/app.js" }] });
+      onTrace({ kind: "tool-result", id: "ok", tool: "shell", command: "npm test", exitCode: 0 });
+      for (const id of ["one", "two", "three"]) {
+        onTrace({ kind: "tool-result", id, tool: "shell", command: "npm run lint", exitCode: 1, output: "api_key=secret-fixture" });
+      }
+      return { promise: Promise.resolve({ ok: true, text: "done" }), cancel() {} };
+    },
+  }).promise;
+  const reopened = new ChatTraceStore({ root });
+  const detail = await reopened.workDetails("room", traceId);
+  assert.equal(await reopened.workDetails("another-room", traceId), null);
+  assert.equal(detail.status, "completed");
+  assert.equal(detail.work.terminationConfirmed, true);
+  assert.equal(detail.work.taskMessageId, "task");
+  assert.equal(detail.work.scope, "scope");
+  assert.deepEqual(result.workEvidence, { traceId, files: ["src/app.js"], checks: { test: "passed", lint: "failed" } });
+  assert.equal(detail.work.attempts.length, 3);
+  assert.match(detail.work.attempts[0].error, /REDACTED/);
+  assert.doesNotMatch(JSON.stringify(detail.work), /secret-fixture/);
+});
+
+test("mention and manual recovery carry evidence, and context usage survives reopening the room", async () => {
+  const agents = ["codex", "claude"].map(id => ({ id, name: id, aliases: [id], available: true, enabled: true }));
+  const evidence = { traceId: "trace", files: ["src/app.js"], checks: { test: "passed" } };
+  const calls = [];
+  const room = new ChatRoom({ agents, runAgent({ agent, prompt, emitEvent }) {
+    calls.push({ id: agent.id, prompt });
+    if (agent.id === "codex") emitEvent({ kind: "context-usage", used: 100, limit: 400 });
+    const result = agent.id === "codex" ? { ok: true, text: "@claude please review", workEvidence: evidence } : { ok: true, text: "done" };
+    return { promise: Promise.resolve(result), cancel() {} };
+  } });
+  const task = room.sendUserMessage("@codex verify this branch");
+  await room.waitForIdle();
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].prompt, /src\/app\.js/);
+  assert.match(calls[1].prompt, /"test":"passed"/);
+  assert.equal(room.continueWork({ sourceId: "codex", targetId: "codex", task, evidence }), false);
+  assert.equal(room.continueWork({ sourceId: "codex", targetId: "claude", task, evidence }), true);
+  await room.waitForIdle();
+  assert.match(calls[2].prompt, /verify this branch/);
+  assert.match(calls[2].prompt, /"traceId":"trace"/);
+  const reopened = new ChatRoom({ agents, initialMessages: room.messages });
+  assert.deepEqual(reopened.contextUsage.get("codex"), { used: 100, limit: 400 });
 });

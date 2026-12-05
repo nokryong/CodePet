@@ -63,6 +63,23 @@ const commandRequest = (id, params = {}) => ({ id, method: "item/commandExecutio
 } });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
+test("live token usage reports the last context sample and ignores a missing window", async () => {
+  const fake = startServer();
+  const events = [];
+  const run = runCodexLive({ commandPath: "codex", argv: ["exec", "--sandbox", "read-only"],
+    spawnProcess: () => fake.child, onEvent: event => events.push(event) });
+  await ready(run);
+  const report = limit => fake.send({ method: "thread/tokenUsage/updated", params: {
+    threadId: "01911111-1111-7111-8111-111111111111", turnId: "turn-one",
+    tokenUsage: { last: { totalTokens: 200 }, total: { totalTokens: 6000 }, modelContextWindow: limit },
+  } });
+  report(null);
+  report(1000);
+  fake.send({ method: "turn/completed", params: { turn: { status: "completed" } } });
+  assert.equal((await run.promise).ok, true);
+  assert.deepEqual(events.filter(event => event.kind === "context-usage"), [{ kind: "context-usage", used: 200, limit: 1000 }]);
+});
+
 test("manual decisions answer each native command without restarting the turn", async () => {
   const fake = startServer((message, send) => {
     if (message.method === "turn/start") send(commandRequest(40));

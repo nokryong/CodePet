@@ -188,11 +188,11 @@ class ChatTraceStore {
 
   async writeMeta(entry) {
     await this.checkDirectory(entry);
-    const { v, id, sessionId, agentId, runId, ts, status, count, truncated = false } = entry;
+    const { v, id, sessionId, agentId, runId, ts, status, count, truncated = false, work } = entry;
     const file = path.join(this.directory(entry), "meta.json");
     const temporary = file + `.${randomUUID()}.tmp`;
     try {
-      await fs.writeFile(temporary, JSON.stringify({ v, id, sessionId, agentId, runId, ts, status, count, truncated }), { mode: 0o600, flag: "wx" });
+      await fs.writeFile(temporary, JSON.stringify({ v, id, sessionId, agentId, runId, ts, status, count, truncated, work }), { mode: 0o600, flag: "wx" });
       await fs.rename(temporary, file);
     } finally { await fs.unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; }); }
   }
@@ -331,6 +331,15 @@ class ChatTraceStore {
   async list(sessionId, offset = 0) {
     await this.flushPending(sessionId);
     return this.serial(() => this.sessionEntries(sessionId).slice(offset, offset + 4).map(publicMeta));
+  }
+
+  async workDetails(sessionId, id) {
+    await this.flushPending(sessionId);
+    return this.serial(() => {
+      const entry = this.sessionEntries(sessionId).find(item => item.id === id);
+      if (!entry) return null;
+      return { ...publicMeta(entry), work: entry.work || null };
+    });
   }
 
   async readChunk(entry, chunk) {

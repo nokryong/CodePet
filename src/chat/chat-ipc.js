@@ -133,6 +133,7 @@ function createChatFeature(options) {
   const indexedRooms = new Set();
   const legacyGeneratedImages = new Map(); // sessionId -> Map<legacyId, { filePath }>
   let traceStore = null;
+  const pendingWorkHandoffs = new Set();
   let storeError = null;
   let capabilityService = null;
   let providerRefresh = null;
@@ -574,6 +575,8 @@ function createChatFeature(options) {
         sessionId,
         agentId: agent.id,
         runId,
+        workScope: workTraceScope(meta),
+        taskMessageId: promptContext?.workTaskMessageId,
         prompt: fullPrompt,
         emitEvent,
         startRun: ({ prompt: nextPrompt, continuationPrompt, traceContext, onTrace, onEvent }) => {
@@ -906,6 +909,7 @@ function createChatFeature(options) {
       history: { before: page.before, hasMore: page.hasMore },
       typing: room.state().typing,
       turnState: room.turnState(),
+      contextUsage: Object.fromEntries(room.contextUsage),
       pendingAttachments: [...pendingFor(sessionId).values()].map(publicAttachment),
     };
   }
@@ -1165,6 +1169,10 @@ function createChatFeature(options) {
     throw new Error(uiText("선택한 폴더를 확인할 수 없습니다."));
   }
 
+  function workTraceScope(meta) {
+    return createHash("sha256").update(JSON.stringify([meta?.workspace || "", meta?.permissionMode || "chat"])).digest("hex");
+  }
+
   function wrap(handler) {
     return async (event, input) => {
       try {
@@ -1237,6 +1245,57 @@ function createChatFeature(options) {
 
   function registerIpcHandlers() {
     ipcMain.handle("chat:state", wrap(async (input) => fullState(input)));
+
+    ipcMain.handle("chat:work-trace", wrap(async ({ sessionId, id, offset }, event) => {
+      requireLocalLinkWindow(event);
+      requireSession(sessionId);
+      const detail = await traceStore?.workDetails(sessionId, id);
+      if (!detail) throw new Error(uiText("이 스레드에서 실행 기록을 찾지 못했습니다."));
+      const { work, ...info } = detail;
+      const canContinue = Boolean(work && !store.readMeta(sessionId)?.readOnly &&
+        work.scope === workTraceScope(store.readMeta(sessionId)) && (detail.status === "running" || work.terminationConfirmed));
+      const page = Number.isSafeInteger(offset) && offset >= 0 ? await traceStore.read(sessionId, { id, offset }) : null;
+      return { ...info, canContinue, files: work?.files || [], checks: work?.checks || {}, attempts: work?.attempts || [], page };
+    }));
+
+    ipcMain.handle("chat:work-continue", wrap(async ({ sessionId, id, targetId }, event) => {
+      requireLocalLinkWindow(event);
+      requireSession(sessionId);
+      requireWritableStore();
+      requireStableWorkspace(sessionId);
+      const room = getRoom(sessionId);
+      const key = `${sessionId}:${id}`;
+      if (pendingWorkHandoffs.has(key)) throw new Error(uiText("이 실행은 이미 이어받기를 기다리고 있습니다."));
+      const generation = room.generation;
+      pendingWorkHandoffs.add(key);
+      try {
+        const source = await traceStore?.workDetails(sessionId, id);
+        const target = room.findAgent(targetId);
+        if (!source?.work || !target?.available || target.enabled === false || source.agentId === targetId) {
+          throw new Error(uiText("이어받을 실행과 참가자를 확인해 주세요."));
+        }
+        await room.waitForIdle();
+        const detail = await traceStore.workDetails(sessionId, id);
+        if (!detail?.work?.terminationConfirmed || detail.status === "running") {
+          throw new Error(uiText("기존 실행이 종료된 것을 확인하지 못했습니다."));
+        }
+        await room.waitForIdle();
+        requireStableWorkspace(sessionId);
+        const meta = store.readMeta(sessionId);
+        if (!meta || meta.readOnly || room.generation !== generation || detail.work.scope !== workTraceScope(meta)) {
+          throw new Error(uiText("스레드 상태 또는 작업 폴더가 바뀌었습니다. 기록에서 다시 요청해 주세요."));
+        }
+        const task = detail.work.taskMessageId ? store.readMessagesPage(sessionId, {
+          limit: 1, filter: message => message.id === detail.work.taskMessageId && message.authorType === "user",
+        }).messages[0] : null;
+        const evidence = { traceId: id, files: detail.work.files, checks: detail.work.checks };
+        if (!room.continueWork({ targetId, sourceId: detail.agentId, task, evidence })) {
+          throw new Error(uiText("이어받을 참가자를 확인해 주세요."));
+        }
+      } finally {
+        pendingWorkHandoffs.delete(key);
+      }
+    }));
     ipcMain.handle("chat:invocations", wrap(async (input = {}) => {
       if (!ensureStore()) return { accounts: [], rows: [], total: 0, legacyAnswers: 0 };
       if (input.sessionId) requireSession(input.sessionId);

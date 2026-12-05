@@ -1,5 +1,6 @@
 const { TraceCollector, validTraceAgent } = require("./chat-traces");
 const { createRepeatFailureDetector } = require("./chat-repeat-failure");
+const { createWorkEvidence } = require("./chat-work-evidence");
 
 const PREFIX = "[[CODEPET_TRACE:";
 const MAX_READS = 3;
@@ -70,7 +71,7 @@ function recentActivity(collector) {
   return `이 턴에서 이미 수행한 작업의 최근 기록입니다. 완료한 명령이나 수정을 반복하지 말고 현재 작업 상태를 이어서 확인하세요.\n${lines.join("")}`;
 }
 
-function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, startRun, emitEvent = () => {} }) {
+function runWithTraceAccess({ traceStore, sessionId, agentId, runId, workScope, taskMessageId, prompt, startRun, emitEvent = () => {} }) {
   let active = null;
   let cancelled = false;
   let finished = false;
@@ -78,6 +79,7 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
   let nextProcess = new Promise(resolve => { wake = resolve; });
   let collector = new TraceCollector();
   const repeatFailures = createRepeatFailureDetector();
+  const evidence = createWorkEvidence();
   const cancel = () => { cancelled = true; wake(null); active?.cancel(); };
   const promise = (async () => {
     let result;
@@ -91,14 +93,20 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
       for (let reads = 0; reads <= MAX_READS; reads += 1) {
         if (cancelled) return { ok: false, cancelled: true, error: "중지됨" };
         repeatFailures.startProcess();
+        evidence.startProcess();
         active = startRun({
           prompt: [basePrompt, ...history].join("\n"),
           continuationPrompt: reads > 0 ? history[history.length - 1] : null,
           traceContext: traceStore ? traceInstructions(entries.filter(entry => entry.id !== collector.entry?.id)) : "",
           onTrace: (event) => {
             try {
+              evidence.observe(event);
               const failure = repeatFailures.observe(event);
-              if (failure) emitEvent({ kind: "repeat-failure", failure });
+              if (failure) {
+                const traceId = collector.entry?.id;
+                if (traceId) collector.entry.work = { ...evidence.summary(), scope: workScope, attempts: repeatFailures.attempts() };
+                emitEvent({ kind: "repeat-failure", failure, ...(traceId ? { traceId } : {}) });
+              }
             } catch { /* The notice is advisory and must not touch the run or its trace. */ }
             return collector.add(event);
           },
@@ -143,6 +151,15 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
       finished = true;
       active = null;
       wake(null);
+      const summary = evidence.summary();
+      if (collector.entry && collector.workEvents) {
+        collector.entry.work = { ...collector.entry.work, ...summary, scope: workScope, taskMessageId,
+          terminationConfirmed: Boolean(result && !result.terminationFailed) };
+        summary.traceId = collector.entry.id;
+      }
+      if (result && (summary.traceId || summary.files.length || Object.keys(summary.checks).length)) {
+        result.workEvidence = summary;
+      }
       try {
         await traceStore?.save({ sessionId, agentId, runId, collector, status: cancelled || result?.cancelled ? "cancelled" : result?.ok ? "completed" : "failed" });
       } catch (error) { traceError = error; }

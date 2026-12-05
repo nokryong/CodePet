@@ -95,6 +95,10 @@ let activeSessionId = null;
 let sessionMeta = null;
 let providersLoading = false;
 let agents = [];
+let contextUsage = {};
+const workReview = window.ChatWorkReview.createWorkReview({
+  api: window.chatApi, text: uiText, getSession: () => activeSessionId, getAgents: () => agents,
+});
 let chatPetSprites = {};
 const petAvatarImages = new Map();
 let pendingAttachments = [];
@@ -2270,6 +2274,16 @@ agentChipObserver.observe(agentChips);
 agentChipObserver.observe(agentChipList);
 agentChips.addEventListener("scroll", updateAgentChipEdges);
 
+function showContextUsage(node, sample) {
+  const hasSample = Number.isFinite(sample?.used) && Number.isFinite(sample?.limit) && sample.limit > 0;
+  node.hidden = !hasSample;
+  if (!hasSample) return;
+  const percent = Math.round(sample.used / sample.limit * 100);
+  node.textContent = `${percent}%`;
+  node.title = `${uiText("직전 요청 컨텍스트")} · ${sample.used.toLocaleString()} / ${sample.limit.toLocaleString()}`;
+  node.setAttribute("aria-label", `${node.title} (${percent}%)`);
+}
+
 function renderAgents() {
   const chips = document.createDocumentFragment();
   const portraits = document.createDocumentFragment();
@@ -2316,7 +2330,10 @@ function renderAgents() {
     settings.setAttribute("aria-expanded", "false");
     settings.append(agentSettingsIcon.content.cloneNode(true));
     settings.addEventListener("click", () => openAgentPopover(settings, agent.id));
-    chip.append(mention, settings);
+    const context = document.createElement("span");
+    context.className = "agent-context-usage";
+    showContextUsage(context, contextUsage[agent.id]);
+    chip.append(mention, context, settings);
     chips.append(chip);
 
     const portrait = makeAgentAvatar(agent, "agent-avatar");
@@ -3312,6 +3329,7 @@ function renderMessage(message) {
     const bubble = document.createElement("div");
     bubble.className = "bubble";
     bubble.textContent = message.text;
+    if (message.workTrace?.id) bubble.append(workReview.button(message.workTrace, uiText("실패 기록 보기")));
     item.append(bubble);
     return item;
   }
@@ -3339,6 +3357,7 @@ function renderMessage(message) {
   const timeEl = document.createElement("span");
   timeEl.textContent = formatTime(message.ts);
   meta.append(nameEl, timeEl);
+  if (message.workTrace?.id) meta.append(workReview.button(message.workTrace));
   if (!isUser && Number.isFinite(message.durationMs)) {
     const worked = document.createElement("span");
     worked.className = "work-time";
@@ -3589,6 +3608,13 @@ function scheduleLiveUpdate() {
 function handleRunEvent(payload) {
   if (payload.sessionId !== activeSessionId) return;
   const { runId, agentId, kind } = payload;
+  if (kind === "context-usage") {
+    contextUsage[agentId] = { used: payload.used, limit: payload.limit };
+    const chip = [...agentChipList.children].find(item => item.dataset.agentId === agentId);
+    const indicator = chip?.querySelector(".agent-context-usage");
+    if (indicator) showContextUsage(indicator, contextUsage[agentId]);
+    return;
+  }
 
   if (kind === "run-start") {
     const stick = isNearBottom();
@@ -4346,6 +4372,7 @@ function applyFullState(full) {
     newProjectButton.disabled = storeReadOnly;
   }
   if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
+  if (previousSessionId !== activeSessionId) workReview.close();
   if (previousSessionId !== activeSessionId) setSidePanelOpen(false);
   if (previousSessionId !== activeSessionId) chatImages.close();
   if (previousSessionId !== activeSessionId) clearPendingReply();
@@ -4355,6 +4382,7 @@ function applyFullState(full) {
     if (full.session.providers) providers = full.session.providers;
     sessionMeta = full.session.meta;
     agents = full.session.agents || [];
+    contextUsage = full.session.contextUsage || {};
     turnState = normalizeTurnState(full.session.turnState);
     typingAgents.clear();
     for (const agentId of full.session.typing || []) typingAgents.add(agentId);

@@ -1,3 +1,5 @@
+const { failurePreview } = require("./chat-work-evidence");
+
 const THRESHOLD = 3;
 
 function stableJson(value) {
@@ -54,6 +56,7 @@ function createRepeatFailureDetector() {
   let lastFailure = null;
   let streak = 0;
   let reported = false;
+  let attempts = [];
 
   function observe(event) {
     if (reported || !event || typeof event !== "object") return null;
@@ -71,9 +74,9 @@ function createRepeatFailureDetector() {
       calls.delete(event.id);
     }
     const key = result === "failed" ? failureKey(event, call) : null;
-    if (!key) streak = 0;
-    else if (key === lastFailure) streak += 1;
-    else streak = 1;
+    if (key !== lastFailure || !key) attempts = [];
+    if (key) attempts.push(failurePreview(event, call));
+    streak = attempts.length;
     lastFailure = key;
     if (streak < THRESHOLD) return null;
 
@@ -86,6 +89,7 @@ function createRepeatFailureDetector() {
 
   return {
     observe,
+    attempts() { return attempts.slice(); },
     startProcess() {
       // A new CLI process may reuse tool IDs from the preceding process.
       calls.clear();

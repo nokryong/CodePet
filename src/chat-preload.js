@@ -115,6 +115,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   workspaceChoose: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CHOOSE, { sessionId }),
   workspaceClear: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CLEAR, { sessionId }),
   workspaceChanges: (sessionId) => ipcRenderer.invoke(INVOKE.WORKSPACE_CHANGES, { sessionId }),
+  workTrace: (sessionId, id, offset) => ipcRenderer.invoke("chat:work-trace", { sessionId, id, offset }),
+  continueWork: (sessionId, id, targetId) => ipcRenderer.invoke("chat:work-continue", { sessionId, id, targetId }),
   workspaceDiff: (sessionId, path) => ipcRenderer.invoke(INVOKE.WORKSPACE_DIFF, { sessionId, path }),
   applyWorkspaceHunk: (sessionId, path, token, hunk, action) => ipcRenderer.invoke("chat:workspace:hunk", { sessionId, path, token, hunk, action }),
   commentWorkspaceDiff: (sessionId, path, comment) => ipcRenderer.invoke("chat:workspace:comment", { sessionId, path, ...comment }),

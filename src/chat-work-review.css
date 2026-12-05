@@ -1,0 +1,52 @@
+.work-review {
+  box-sizing: border-box;
+  inline-size: min(680px, calc(100% - 24px));
+  max-block-size: calc(100% - 32px);
+  padding: 0;
+  border: 1px solid var(--line-strong, #aaa);
+  border-radius: 12px;
+  background: var(--surface, Canvas);
+  color: var(--ink, CanvasText);
+}
+
+.work-review::backdrop { background: rgb(0 0 0 / 36%); }
+.work-review-header, .work-review-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+.work-review-header h2 { margin: 0; font-size: 1rem; }
+.work-review-header { border-bottom: 1px solid var(--line, #aaa); }
+.work-review-content, .work-review-status { padding-inline: 16px; }
+.work-review-controls:empty, .work-review-status:empty { display: none; }
+.work-review-section { margin-block: 14px; }
+.work-review-section h3 { margin-block: 0 8px; font-size: .875rem; }
+.work-review-attempts, .work-review-files { padding-inline-start: 20px; margin-block: 0; overflow-wrap: anywhere; }
+.work-review-attempts li + li { margin-block-start: 10px; }
+.work-review pre {
+  max-block-size: 210px;
+  padding: 8px;
+  margin-block: 6px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 6px;
+  background: var(--code-bg, ButtonFace);
+  color: var(--ink, CanvasText);
+  font-size: .75rem;
+}
+.work-review-button, .work-review-controls select {
+  border: 1px solid var(--line, #aaa);
+  background: var(--surface, Canvas);
+  color: var(--ink, CanvasText);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font: inherit;
+}
+.work-review-button:not(:disabled) { cursor: pointer; }
+.work-review-button:focus-visible, .work-review-controls select:focus-visible { outline: 2px solid var(--accent, Highlight); }
+.work-review-launch { margin-inline-start: 7px; }
+.agent-context-usage { color: var(--muted, GrayText); font-size: .7rem; white-space: nowrap; }

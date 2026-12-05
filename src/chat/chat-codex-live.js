@@ -186,6 +186,13 @@ function runCodexLive(options) {
       return;
     }
     if (message.method === "turn/started") turnId = params.turn?.id || turnId;
+    if (message.method === "thread/tokenUsage/updated") {
+      const { last, modelContextWindow: limit } = params.tokenUsage || {};
+      const used = last?.totalTokens;
+      if (Number.isSafeInteger(used) && used >= 0 && Number.isSafeInteger(limit) && limit > 0) {
+        emit({ kind: "context-usage", used, limit });
+      }
+    }
     if (message.method === "item/started" || message.method === "item/completed") {
       const item = execItem(params.item);
       if (item) synthetic({ type: message.method.replace("/", "."), item });
