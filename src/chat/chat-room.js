@@ -835,7 +835,7 @@ class ChatRoom extends EventEmitter {
           onCommandApproval: (approval, signal) => this.requestApproval(agent, approval, signal),
         });
         this.cancels.add(run.cancel);
-        const activeSteer = { run, promptContext };
+        const activeSteer = { run, runId, promptContext };
         this.steerRuns.set(agent.id, activeSteer);
         this.emitTurnState();
         for (const item of [...this.turnQueue, ...this.deferredTurnQueue]) {
@@ -882,7 +882,10 @@ class ChatRoom extends EventEmitter {
         return this.delegate(agent, { ...context, delegationProgress: { partial, lastStatus },
           handoffEvidence: result.workEvidence }, generation, "running", { ...next, own: pendingHandoff.own });
       }
-      if (result?.cancelled) return;
+      if (result?.cancelled) {
+        emitEvent({ kind: "run-end", ok: false });
+        return;
+      }
       emitEvent({ kind: "run-end", ok: Boolean(result?.ok) });
       if (!result?.approvalRequired || result?.text || result?.attachments?.length || result?.sideEffectsPossible || agent.autoApprove || approvedRetry) break;
       const approved = await this.requestApproval(agent, result.approval);
@@ -1026,6 +1029,13 @@ class ChatRoom extends EventEmitter {
       handoffTask: task?.text || null,
       invocationSource: { kind: "delegation", author: sourceId, name: sourceName, messageId: task?.id || null },
     });
+    return true;
+  }
+
+  stopWorkRun(sourceId, runId) {
+    const source = this.steerRuns.get(sourceId);
+    if (!source || source.runId !== runId || source.run.canCancelForHandoff === false) return false;
+    source.run.cancel();
     return true;
   }
 

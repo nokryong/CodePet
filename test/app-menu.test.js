@@ -24,7 +24,7 @@ function setup({ petVisible, taskbarVisible }) {
     liveFeature: { openWindow: () => calls.live++ },
     isCodexProxyModeEnabled: () => false, isAutoLaunchEnabled: () => false,
   };
-  for (const name of ["openChatWindow", "showPetWindowFromTray", "hidePetWindowToTray", "setCodexProxyMode", "toggleManualPause", "toggleAutoLaunch", "quitApp"]) context[name] = () => {};
+  for (const name of ["openChatWindow", "showPetWindowFromTray", "hidePetWindowToTray", "setCodexProxyMode", "toggleManualPause", "toggleAutoLaunch", "quitApp", "applyChatAttentionBadge"]) context[name] = () => {};
   for (const name of ["buildProviderAccountSubmenu", "buildPetSelectionSubmenu", "buildManualMotionSubmenu"]) context[name] = () => [];
   vm.createContext(context);
   vm.runInContext(["buildAppMenu", "refreshTrayMenu", "showContextMenu"].map(declaration).join("\n"), context);

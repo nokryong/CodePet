@@ -10,8 +10,8 @@ const chatJs = fs.readFileSync(path.join(__dirname, "../src/chat.js"), "utf8");
 const sidebarLayoutLib = require("../src/chat-sidebar-layout");
 
 const sidebarSource = [
-  chatJs.slice(chatJs.indexOf("function renderSessions("), chatJs.indexOf("function applyProjectState(")),
-  chatJs.slice(chatJs.indexOf("function makeSessionItem("), chatJs.indexOf("function resetSessionSearchState(")),
+  chatJs.slice(chatJs.indexOf("function renderSidebarAttention("), chatJs.indexOf("function applyProjectState(")),
+  chatJs.slice(chatJs.indexOf("function sessionRowState("), chatJs.indexOf("function resetSessionSearchState(")),
 ].join("\n");
 
 class ClassList {
@@ -205,12 +205,15 @@ function createFixture({ readOnly = false } = {}) {
     window: win,
     document: {
       body,
+      hasFocus: () => true,
       documentElement: { dataset: { reducedMotion: "on" } },
       createElement: (tag) => new Element(tag),
       createDocumentFragment: () => new Element("#fragment"),
       getElementById: (id) => templates[id] || null,
     },
     sessionListEl,
+    sidebarToggle: new Element("button"),
+    appEl: new Element("main"),
     sessionSearchQuery: "",
     sidebarOrdering: sidebarLayoutLib,
     sidebarLayout: sidebarLayoutLib.normalizeLayout(),

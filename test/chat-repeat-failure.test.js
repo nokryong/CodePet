@@ -221,3 +221,14 @@ test("mention and manual recovery carry evidence, and context usage survives reo
   const reopened = new ChatRoom({ agents, initialMessages: room.messages });
   assert.deepEqual(reopened.contextUsage.get("codex"), { used: 100, limit: 400 });
 });
+
+test("stopping for handoff only cancels the matching active run", () => {
+  const room = new ChatRoom();
+  let stopped = 0;
+  room.steerRuns.set("codex", { runId: "run-a", run: { cancel() { stopped += 1; } } });
+  room.steerRuns.set("claude", { runId: "run-b", run: { canCancelForHandoff: false, cancel() { stopped += 1; } } });
+  assert.equal(room.stopWorkRun("codex", "older-run"), false);
+  assert.equal(room.stopWorkRun("claude", "run-b"), false);
+  assert.equal(room.stopWorkRun("codex", "run-a"), true);
+  assert.equal(stopped, 1);
+});

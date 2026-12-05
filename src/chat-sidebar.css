@@ -95,6 +95,21 @@
   transform: scaleX(-1);
 }
 
+.app.is-sidebar-collapsed .sidebar-toggle[data-attention-count]::after {
+  content: attr(data-attention-count);
+  position: absolute;
+  inset-block-start: -5px;
+  inset-inline-end: -6px;
+  min-inline-size: 15px;
+  padding-inline: 2px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: var(--text-xs);
+  line-height: 15px;
+  text-align: center;
+}
+
 .app.is-sidebar-collapsed .room-bar {
   padding-left: 40px;
 }
@@ -562,8 +577,33 @@ body.is-sidebar-reordering .project-head:hover {
   background: var(--ok);
 }
 
-.session-status.is-interrupted {
+.session-status.is-interrupted,
+.session-status.is-approval {
   background: var(--warn);
+}
+
+.session-status.is-failed { background: var(--danger); }
+.session-status.is-done { background: var(--accent); }
+
+.session-item.has-done .session-name,
+.session-item.has-failed .session-name,
+.session-item.has-approval .session-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.session-state-label { flex: none; font-weight: 600; }
+.session-state-label.is-running { color: var(--ok); }
+.session-state-label.is-done { color: var(--accent); }
+.session-state-label.is-failed { color: var(--danger-ink); }
+.session-state-label.is-approval { color: var(--warn-ink); }
+
+@keyframes session-status-pulse {
+  50% { opacity: .5; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .session-status.is-running { animation: session-status-pulse 1.4s ease-in-out infinite; }
 }
 
 .session-item.is-active .session-meta {

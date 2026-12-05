@@ -156,8 +156,7 @@ function setSidebarCollapsed(collapsed, persist = true) {
   sidebarEl.inert = collapsed;
   sidebarResizer.tabIndex = narrowLayout.matches || collapsed ? -1 : 0;
   sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
-  sidebarToggle.setAttribute("aria-label", collapsed ? uiText("스레드 사이드바 펼치기") : uiText("스레드 사이드바 접기"));
-  sidebarToggle.title = collapsed ? uiText("사이드바 펼치기") : uiText("사이드바 접기");
+  renderSidebarAttention();
   if (persist && !narrowLayout.matches) localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
 }
 
@@ -838,7 +837,19 @@ function renderSessionSearchResults() {
   }
 }
 
+function renderSidebarAttention() {
+  const collapsed = appEl.classList.contains("is-sidebar-collapsed");
+  const count = sessions.filter(entry => sessionRowState(entry)?.key && entry.status !== "interrupted").length;
+  if (count) sidebarToggle.dataset.attentionCount = String(Math.min(count, 99));
+  else delete sidebarToggle.dataset.attentionCount;
+  const label = collapsed ? uiText("스레드 사이드바 펼치기") : uiText("스레드 사이드바 접기");
+  const summary = count ? uiText`작업 상태가 있는 스레드 ${count}개` : "";
+  sidebarToggle.title = [label, summary].filter(Boolean).join(" · ");
+  sidebarToggle.setAttribute("aria-label", sidebarToggle.title);
+}
+
 function renderSessions() {
+  renderSidebarAttention();
   // Session activity may arrive during an active drag. Keep the rows alive until it ends.
   if (sidebarDrag?.active) {
     sidebarRenderPending = true;
@@ -1280,6 +1291,18 @@ function openProjectMenu(anchor, project) {
   input.select();
 }
 
+// An approval request needs the user even mid-run, so it outranks running; a finished thread
+// keeps its mark until it is opened. The active thread never shows "unseen" marks.
+function sessionRowState(entry) {
+  const attention = entry.id === activeSessionId && document.hasFocus() ? null : entry.attention;
+  if (entry.attention === "approval") return { key: "approval", label: uiText("승인 대기"), title: uiText("작업 승인을 기다리고 있습니다.") };
+  if (entry.status === "running") return { key: "running", label: uiText("작업 중"), title: uiText("실행 중") };
+  if (attention === "failed") return { key: "failed", label: uiText("확인 필요"), title: uiText("작업 실패") };
+  if (attention === "done") return { key: "done", label: uiText("새 답변"), title: uiText("작업 완료") };
+  if (entry.status === "interrupted") return { key: "interrupted", label: "", title: uiText("이전 실행이 중단되었습니다") };
+  return null;
+}
+
 function makeSessionItem(entry, group, project = null) {
   const item = document.createElement("li");
   item.className = "session-item";
@@ -1293,16 +1316,13 @@ function makeSessionItem(entry, group, project = null) {
 
   const titleLine = document.createElement("span");
   titleLine.className = "session-title-line";
-  if (entry.status === "running") {
+  const state = sessionRowState(entry);
+  if (state) {
     const dot = document.createElement("i");
-    dot.className = "session-status is-running";
-    dot.title = uiText("실행 중");
+    dot.className = `session-status is-${state.key}`;
+    dot.title = state.title;
     titleLine.append(dot);
-  } else if (entry.status === "interrupted") {
-    const dot = document.createElement("i");
-    dot.className = "session-status is-interrupted";
-    dot.title = uiText("이전 실행이 중단되었습니다");
-    titleLine.append(dot);
+    item.classList.add(`has-${state.key}`);
   }
   const titleText = document.createElement("span");
   titleText.className = "session-name";
@@ -1311,6 +1331,12 @@ function makeSessionItem(entry, group, project = null) {
 
   const metaLine = document.createElement("span");
   metaLine.className = "session-meta";
+  if (state?.label) {
+    const badge = document.createElement("span");
+    badge.className = `session-state-label is-${state.key}`;
+    badge.textContent = state.label;
+    metaLine.append(badge);
+  }
   const time = document.createElement("span");
   time.textContent = formatRelativeTime(entry.updatedAt);
   metaLine.append(time);

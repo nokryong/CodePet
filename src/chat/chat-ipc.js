@@ -53,6 +53,9 @@ const { normalizeGeneralSettings } = require("../appearance-settings");
 const { remainingQuotaPercent } = require("../usage-monitor");
 const { createLocalLinkActions } = require("./chat-local-links");
 
+// How long a room must stay idle after a reply before the thread counts as finished.
+const TURN_SETTLE_MS = 300;
+
 // 채팅 기능 전체(저장소·세션·프로바이더 실행·IPC·창)를 묶는 조립 모듈.
 // main.js는 createChatFeature() 한 번과 openWindow()/shutdown()만 호출합니다.
 
@@ -351,8 +354,22 @@ function createChatFeature(options) {
     }
   }
 
+  let publishedAttentionCount = null;
+
+  function publishAttentionCount(list) {
+    const count = list.filter(entry => entry.attention).length;
+    if (count === publishedAttentionCount) return;
+    publishedAttentionCount = count;
+    try { options.onAttentionCount?.(count); } catch { /* The badge does not affect chat functionality. */ }
+  }
+
+  function refreshAttentionBadge() {
+    publishAttentionCount(ensureStore() ? store.listSessions() : []);
+  }
+
   function sessionsPayload() {
     const list = ensureStore() ? store.listSessions() : [];
+    publishAttentionCount(list);
     return {
       sessions: list,
       projects: store?.listProjects() || [],
@@ -403,6 +420,34 @@ function createChatFeature(options) {
     if (shuttingDown || !store?.hasSession(sessionId)) return;
     options.onChatNotification?.({ sessionId, agentId, kind, text,
       agentName: rooms.get(sessionId)?.findAgent(agentId)?.name || agentId });
+  }
+
+  function chatWindowFocused() {
+    return Boolean(chatWindow && !chatWindow.isDestroyed() && chatWindow.isVisible?.() !== false
+      && chatWindow.isFocused?.() && !chatWindow.isMinimized?.());
+  }
+
+  // Marks a thread the user has not seen finish. A thread open in the focused window needs no mark,
+  // and the OS notification is only for when the chat window is not in front.
+  function markAttention(sessionId, kind, agentId, text) {
+    if (shuttingDown || !store?.hasSession(sessionId)) return false;
+    const focused = chatWindowFocused();
+    if (kind !== "approval" && focused && getActiveSessionId() === sessionId) return false;
+    const changed = store.setSessionAttention(sessionId, kind);
+    if (!focused) {
+      try { if (chatWindow && !chatWindow.isDestroyed()) chatWindow.flashFrame?.(true); } catch {}
+      try {
+        options.onChatAttention?.({ sessionId, kind, text, title: store.readMeta(sessionId)?.title || "",
+          agentName: rooms.get(sessionId)?.findAgent(agentId)?.name || agentId || "" });
+      } catch { /* A notification failure must not affect the chat. */ }
+    }
+    return changed;
+  }
+
+  function clearAttention(sessionId) {
+    if (!sessionId || !store?.hasSession(sessionId)) return false;
+    if (rooms.get(sessionId)?.pendingApprovals.size && store.readMeta(sessionId)?.attention === "approval") return false;
+    return store.setSessionAttention(sessionId, null);
   }
 
   function pendingFor(sessionId) {
@@ -823,6 +868,23 @@ function createChatFeature(options) {
       meta: { permissionMode: meta.permissionMode || "chat", workMode: Boolean(options.getAppearance?.().workMode) },
     });
 
+    // A room goes idle before its last reply is appended, and a reply can hand off to the next agent.
+    // So the mark waits a moment and is set only when the room is still idle with a reply in hand.
+    let turnOutcome = null;
+    let settleTimer = null;
+    const settleTurn = () => {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
+        if (!turnOutcome || room.activeRuns > 0 || shuttingDown) return;
+        const outcome = turnOutcome;
+        turnOutcome = null;
+        if (markAttention(sessionId, outcome.failed ? "failed" : "done", outcome.agentId, outcome.text)) {
+          broadcast("chat:sessions-changed", sessionsPayload());
+        }
+      }, TURN_SETTLE_MS);
+      settleTimer.unref?.();
+    };
     room.on("message", (message) => {
       store.appendEvent(sessionId, { kind: "message", message });
       // renderer로는 첨부 내부 레코드(fileName/sha256)를 제거한 사본만 보냅니다.
@@ -831,7 +893,11 @@ function createChatFeature(options) {
         : message;
       broadcast("chat:message", { sessionId, message: outbound });
       broadcast("chat:sessions-changed", sessionsPayload());
-      if (message.authorType === "agent") notifyChat(sessionId, message.author, message.error ? "failed" : "completed", message.text);
+      if (message.authorType === "agent") {
+        notifyChat(sessionId, message.author, message.error ? "failed" : "completed", message.text);
+        turnOutcome = { agentId: message.author, failed: Boolean(turnOutcome?.failed || message.error), text: message.text };
+        settleTurn();
+      }
     });
     room.on("invocation", (event) => {
       if (event.action === "start") activeInvocations.add(event.invocation.id);
@@ -852,13 +918,23 @@ function createChatFeature(options) {
     });
     room.on("agents", (agents) => broadcast("chat:agents", { sessionId, agents }));
     room.on("approval-request", (payload) => {
-      notifyChat(sessionId, payload.agentId, "waiting", uiText("작업 승인을 기다리고 있습니다."));
+      const label = uiText("작업 승인을 기다리고 있습니다.");
+      notifyChat(sessionId, payload.agentId, "waiting", label);
+      if (markAttention(sessionId, "approval", payload.agentId, label)) broadcast("chat:sessions-changed", sessionsPayload());
       broadcast("chat:approval-request", { sessionId, ...payload });
     });
-    room.on("approval-resolved", (payload) => broadcast("chat:approval-resolved", { sessionId, ...payload }));
+    room.on("approval-resolved", (payload) => {
+      if (!room.pendingApprovals.size && store.readMeta(sessionId)?.attention === "approval" && clearAttention(sessionId)) {
+        broadcast("chat:sessions-changed", sessionsPayload());
+      }
+      broadcast("chat:approval-resolved", { sessionId, ...payload });
+    });
     room.on("busy", (busy) => {
       if (shuttingDown) return;
       store.setSessionStatus(sessionId, busy ? "running" : "idle");
+      if (!busy && !room.pendingApprovals.size && store.readMeta(sessionId)?.attention === "approval") clearAttention(sessionId);
+      if (busy) clearTimeout(settleTimer);
+      else if (turnOutcome) settleTurn();
       broadcast("chat:sessions-changed", sessionsPayload());
     });
 
@@ -1251,14 +1327,14 @@ function createChatFeature(options) {
       requireSession(sessionId);
       const detail = await traceStore?.workDetails(sessionId, id);
       if (!detail) throw new Error(uiText("이 스레드에서 실행 기록을 찾지 못했습니다."));
-      const { work, ...info } = detail;
+      const { work, runId: _runId, ...info } = detail;
       const canContinue = Boolean(work && !store.readMeta(sessionId)?.readOnly &&
         work.scope === workTraceScope(store.readMeta(sessionId)) && (detail.status === "running" || work.terminationConfirmed));
       const page = Number.isSafeInteger(offset) && offset >= 0 ? await traceStore.read(sessionId, { id, offset }) : null;
       return { ...info, canContinue, files: work?.files || [], checks: work?.checks || {}, attempts: work?.attempts || [], page };
     }));
 
-    ipcMain.handle("chat:work-continue", wrap(async ({ sessionId, id, targetId }, event) => {
+    ipcMain.handle("chat:work-continue", wrap(async ({ sessionId, id, targetId, stopFirst }, event) => {
       requireLocalLinkWindow(event);
       requireSession(sessionId);
       requireWritableStore();
@@ -1273,6 +1349,12 @@ function createChatFeature(options) {
         const target = room.findAgent(targetId);
         if (!source?.work || !target?.available || target.enabled === false || source.agentId === targetId) {
           throw new Error(uiText("이어받을 실행과 참가자를 확인해 주세요."));
+        }
+        if (source.work.scope !== workTraceScope(store.readMeta(sessionId))) {
+          throw new Error(uiText("스레드 상태 또는 작업 폴더가 바뀌었습니다. 기록에서 다시 요청해 주세요."));
+        }
+        if (stopFirst === true && source.status === "running" && !room.stopWorkRun(source.agentId, source.runId)) {
+          throw new Error(uiText("이 실행을 바로 중지할 수 없습니다. 종료 뒤 이어서 맡길 수 있습니다."));
         }
         await room.waitForIdle();
         const detail = await traceStore.workDetails(sessionId, id);
@@ -1669,6 +1751,7 @@ function createChatFeature(options) {
       wrap(async ({ sessionId }) => {
         requireSession(sessionId);
         setActiveSessionId(sessionId);
+        clearAttention(sessionId);
         refreshProvidersInBackground();
         refreshRoomAgents(sessionId);
         return { ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(sessionId) };
@@ -2134,6 +2217,7 @@ function createChatFeature(options) {
     if (sessionId !== null) {
       if (!ensureStore()?.hasSession(sessionId)) return null;
       setActiveSessionId(sessionId);
+      if (clearAttention(sessionId)) broadcast("chat:sessions-changed", sessionsPayload());
     }
     if (chatWindow && !chatWindow.isDestroyed()) {
       if (chatWindow.isMinimized?.()) chatWindow.restore();
@@ -2154,6 +2238,10 @@ function createChatFeature(options) {
       },
     });
     chatWindow.on("hide", closeWorkspaceTools);
+    chatWindow.on("focus", () => {
+      try { chatWindow?.flashFrame?.(false); } catch {}
+      if (clearAttention(getActiveSessionId())) broadcast("chat:sessions-changed", sessionsPayload());
+    });
     chatWindow.on("minimize", closeWorkspaceTools);
     chatWindow.on("close", (event) => options.onWindowClose?.(event, chatWindow));
     chatWindow.webContents.on?.("render-process-gone", closeWorkspaceTools);
@@ -2189,7 +2277,7 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, shutdown };
 }
 
 module.exports = {

@@ -338,7 +338,7 @@ class ChatTraceStore {
     return this.serial(() => {
       const entry = this.sessionEntries(sessionId).find(item => item.id === id);
       if (!entry) return null;
-      return { ...publicMeta(entry), work: entry.work || null };
+      return { ...publicMeta(entry), runId: entry.runId, work: entry.work || null };
     });
   }
 

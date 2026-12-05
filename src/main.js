@@ -88,6 +88,7 @@ const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
 const { changeLocalModels, listLocalModels, localBaseUrl } = require("./chat/local-models");
 const { localCharacter } = require("./chat-artwork");
 const { createChatFeature } = require("./chat/chat-ipc");
+const { badgeBitmap, badgeLabel, withAttentionDot } = require("./chat-attention-badge");
 const { createLiveFeature } = require("./live/live-feature");
 const { buildWindowsCodexLaunchScript } = require("./codex-desktop-launch");
 const { AppUpdateChecker, registerUpdateIpc } = require("./app-updates");
@@ -456,10 +457,16 @@ const liveFeature = createLiveFeature({
   onWindowReady: () => sendAppearanceToWindows(),
 });
 let chatActivityState = null;
+let chatAttentionCount = 0;
+let trayBaseIcon = null;
+let trayBadgeIcon = null;
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
   electron: { ipcMain, dialog, BrowserWindow, shell, Menu, clipboard },
-  onWindowReady: () => sendAppearanceToWindows(),
+  onWindowReady: () => {
+    sendAppearanceToWindows();
+    applyChatAttentionBadge();
+  },
   getAppearance: () => getAppearancePayload(),
   getChatAppearance: getChatAppearancePayload,
   getGeneralSettings: readGeneralSettings,
@@ -484,6 +491,8 @@ const chatFeature = createChatFeature({
     else resumeAutoMovement("chat");
   },
   onChatNotification: (notification) => showChatNotificationBubble(notification),
+  onChatAttention: (attention) => showChatAttentionNotification(attention),
+  onAttentionCount: (count) => applyChatAttentionBadge(count),
   onWindowClose: (event, win) => {
     if (isQuitting) return;
     const { closeToTray } = readGeneralSettings();
@@ -2047,8 +2056,42 @@ function buildAppMenu() {
 // 트레이 메뉴는 현재 표시 상태, 일시정지 상태, 펫 선택 상태를 반영해야 하므로 상태가 바뀔 때마다 다시 만듭니다.
 function refreshTrayMenu() {
   if (!tray) return;
-  tray.setToolTip("CodePet");
   tray.setContextMenu(buildAppMenu());
+  applyChatAttentionBadge();
+}
+
+// Unseen chat threads show as a count on the chat window's taskbar button (Windows), the menu bar
+// title (macOS, whose Dock icon CodePet hides) or the launcher (Linux), and as a red dot on the tray
+// icon, which stays visible even when the chat window is closed.
+function applyChatAttentionBadge(count = chatAttentionCount) {
+  chatAttentionCount = Math.max(0, Math.floor(Number(count) || 0));
+  const label = badgeLabel(chatAttentionCount);
+  const description = chatAttentionCount ? uiText`확인할 대화 ${chatAttentionCount}개` : "";
+  try {
+    if (process.platform === "win32") {
+      const win = chatFeature.getWindow?.();
+      if (win && !win.isDestroyed()) {
+        win.setOverlayIcon(chatAttentionCount
+          ? nativeImage.createFromBitmap(badgeBitmap(chatAttentionCount, 32), { width: 32, height: 32 })
+          : null, description);
+      }
+    } else if (process.platform === "darwin") {
+      app.dock?.setBadge?.(label);
+      tray?.setTitle?.(label ? ` ${label}` : "");
+    } else {
+      app.setBadgeCount?.(chatAttentionCount);
+    }
+  } catch { /* Some desktops have no badge support; the sidebar still shows the threads. */ }
+  try {
+    if (tray && trayBaseIcon && process.platform !== "darwin") {
+      if (chatAttentionCount && !trayBadgeIcon && !trayBaseIcon.isEmpty()) {
+        const base = trayBaseIcon.resize({ width: 32, height: 32 });
+        trayBadgeIcon = nativeImage.createFromBitmap(withAttentionDot(base.toBitmap(), 32), { width: 32, height: 32 });
+      }
+      tray.setImage(chatAttentionCount && trayBadgeIcon ? trayBadgeIcon : trayBaseIcon);
+    }
+    if (tray) tray.setToolTip(chatAttentionCount ? `CodePet · ${description}` : "CodePet");
+  } catch { /* The tray badge is decoration only. */ }
 }
 
 // 시스템 트레이를 생성합니다.
@@ -2056,7 +2099,8 @@ function refreshTrayMenu() {
 function createTray() {
   if (tray) return;
 
-  tray = new Tray(createTrayIcon());
+  trayBaseIcon = createTrayIcon();
+  tray = new Tray(trayBaseIcon);
   tray.on("click", () => usageWindows?.togglePopup(tray.getBounds()));
   tray.on("double-click", showPetWindowFromTray);
   refreshTrayMenu();
@@ -2632,6 +2676,27 @@ function suppressSuccessNotification() {
     restoreActiveActivityBubble();
   }
   return true;
+}
+
+// The pet bubble is easy to miss while the chat window is behind other windows, so a finished,
+// failed or waiting thread also gets one OS notification. A newer one for the same thread replaces it.
+const chatAttentionNotices = new Map();
+const CHAT_ATTENTION_TITLES = Object.freeze({ done: () => uiText("작업 완료"), failed: () => uiText("확인 필요"), approval: () => uiText("승인 대기") });
+
+function showChatAttentionNotification(attention) {
+  const label = CHAT_ATTENTION_TITLES[attention?.kind]?.();
+  const sessionId = typeof attention?.sessionId === "string" ? attention.sessionId : "";
+  if (!label || !sessionId || isQuitting || !Notification.isSupported()) return;
+  if (attention.kind === "done" && !readGeneralSettings().notifyOnComplete) return;
+  chatAttentionNotices.get(sessionId)?.close();
+  const thread = String(attention.title || "").trim() || uiText("CodePet 채팅");
+  const agent = String(attention.agentName || "").trim();
+  const body = attention.kind === "approval" ? uiText("작업 승인을 기다리고 있습니다.") : uiText("대화를 열어 확인해 주세요.");
+  const notice = new Notification({ title: `${thread} · ${label}`, body: agent ? `${agent} · ${body}` : body });
+  chatAttentionNotices.set(sessionId, notice);
+  notice.once("click", () => chatFeature.openWindow(sessionId));
+  notice.once("close", () => { if (chatAttentionNotices.get(sessionId) === notice) chatAttentionNotices.delete(sessionId); });
+  notice.show();
 }
 
 function showChatNotificationBubble(notification) {
@@ -3622,6 +3687,7 @@ if (!relaunchingForX11) app.whenReady().then(() => {
     registerExternalWatcher(antigravityWatcher, "AGY");
     registerExternalWatcher(claudeWatcher, "Claude");
     createTray();
+    chatFeature.refreshAttentionBadge();
   }
   usageMonitor = new UsageMonitor([
     { id: "codex", label: "Codex", load: async () => {

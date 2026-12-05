@@ -112,24 +112,31 @@
             picker.append(option);
           }
           const key = `${sessionId}:${trace.id}`;
-          const handoff = button(text("이어서 맡기기"), async () => {
+          const setBusy = busy => {
+            picker.disabled = busy;
+            handoff.disabled = busy;
+            if (stop) stop.disabled = busy;
+          };
+          const submit = async stopFirst => {
             pending.add(key);
-            handoff.disabled = true;
-            picker.disabled = true;
+            setBusy(true);
             status.textContent = text("진행 중인 작업이 끝나면 이어서 맡깁니다.");
             try {
-              const result = await api.continueWork(sessionId, trace.id, picker.value);
+              const result = await api.continueWork(sessionId, trace.id, picker.value, stopFirst);
               if (active()) status.textContent = result.ok ? text("이어받기를 시작했습니다.") : result.error;
-              if (!result.ok && active()) handoff.disabled = picker.disabled = false;
+              if (!result.ok && active()) setBusy(false);
             } catch (error) {
               if (active()) {
                 status.textContent = error.message;
-                handoff.disabled = picker.disabled = false;
+                setBusy(false);
               }
             } finally { pending.delete(key); }
-          });
-          handoff.disabled = picker.disabled = pending.has(key);
+          };
+          const handoff = button(text("이어서 맡기기"), () => void submit(false));
+          const stop = detail.status === "running" ? button(text("중지하고 이어 맡기기"), () => void submit(true)) : null;
+          setBusy(pending.has(key));
           controls.append(picker, handoff);
+          if (stop) controls.append(stop);
         }
       } catch (error) {
         if (active()) status.textContent = error.message;

@@ -12,6 +12,7 @@ const STORE_SCHEMA_VERSION = 1;
 const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const AUTO_TITLE_MAX_LENGTH = 30;
 const DEFAULT_SESSION_TITLE = uiText("새 스레드");
+const ATTENTION_KINDS = new Set(["done", "failed", "approval"]);
 const SEARCH_RESULT_LIMIT = 50;
 const SEARCH_RESULTS_PER_SESSION = 3;
 const SEARCH_CONTEXT_LENGTH = 40;
@@ -388,6 +389,7 @@ class ChatStore {
       projectId: meta.projectId ?? null,
       permissionMode: meta.permissionMode || "chat",
       status: meta.status || "idle",
+      ...(ATTENTION_KINDS.has(meta.attention) ? { attention: meta.attention } : {}),
     };
   }
 
@@ -634,6 +636,23 @@ class ChatStore {
     return this.updateMeta(id, { status });
   }
 
+  // What the user has not looked at yet: a finished turn, a failed one, or an approval request.
+  // Seeing or clearing it is not activity, so updatedAt (the sidebar order) stays as it was.
+  setSessionAttention(id, attention) {
+    const value = ATTENTION_KINDS.has(attention) ? attention : null;
+    const meta = this.readMeta(id);
+    if (!meta || this.readOnly || meta.readOnly) return false;
+    if ((meta.attention || null) === value) return false;
+    const next = { ...meta };
+    if (value) next.attention = value;
+    else delete next.attention;
+    writeJsonAtomic(this.metaPath(id), next);
+    const entryIndex = this.index.sessions.findIndex((entry) => entry.id === id);
+    if (entryIndex >= 0) this.index.sessions[entryIndex] = this.indexEntryFrom(next);
+    this.persistIndex();
+    return true;
+  }
+
   // 앱이 실행 중 종료되면 status가 "running"으로 남습니다.
   // 다음 시작 때 중단됨으로 표시하고 시스템 메시지를 남깁니다.
   markInterruptedSessions() {
@@ -652,7 +671,7 @@ class ChatStore {
           text: uiText("이전 실행이 앱 종료로 중단되었습니다."),
         },
       });
-      this.updateMeta(entry.id, { status: "interrupted" });
+      this.updateMeta(entry.id, { status: "interrupted", attention: "failed" });
     }
   }
 

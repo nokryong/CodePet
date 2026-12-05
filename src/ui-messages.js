@@ -3,6 +3,14 @@
   else root.codepetUiMessages = messages;
 })(globalThis, {
   // Translation columns: English, Japanese, Simplified Chinese, Traditional Chinese.
+  "중지하고 이어 맡기기": ["Stop and hand off", "停止して引き継ぐ", "停止并交接", "停止並交接"],
+  "이 실행을 바로 중지할 수 없습니다. 종료 뒤 이어서 맡길 수 있습니다.": ["This run cannot be stopped now. You can hand it off when it ends.", "この実行はすぐに停止できません。終了後に引き継げます。", "现在无法停止此运行，可以在结束后交接。", "現在無法停止此執行，可以在結束後交接。"],
+  "대화를 열어 확인해 주세요.": ["Open the thread to check.", "会話を開いて確認してください。", "请打开对话查看。", "請開啟對話查看。"],
+  "확인할 대화 {0}개": ["{0} threads to check", "確認する会話 {0} 件", "{0} 个待查看对话", "{0} 個待查看對話"],
+  "작업 상태가 있는 스레드 {0}개": ["{0} threads with work updates", "作業状況のあるスレッド {0} 件", "{0} 个有工作动态的线程", "{0} 個有工作動態的討論串"],
+  "새 답변": ["New reply", "新しい返信", "新回复", "新回覆"],
+  "확인 필요": ["Needs review", "要確認", "需要确认", "需要確認"],
+  "승인 대기": ["Approval pending", "承認待ち", "等待批准", "等待核准"],
   "작업 기록": ["Work trace","作業記録","工作记录","工作記錄"],
   "실패 기록 보기": ["View failures","失敗記録を表示","查看失败记录","檢視失敗記錄"],
   "반복 실패": ["Repeated failures","繰り返した失敗","重复失败","重複失敗"],
