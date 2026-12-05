@@ -196,6 +196,7 @@ function runCliProcess({
   maxLineBytes = MAX_LINE_BYTES,
   promptTransport = "stdin",
   createInputSession = null,
+  onCommandApproval = null,
   promptFileFlag = "--prompt-file",
   promptFileDirectory = os.tmpdir(),
   provider = "",
@@ -490,7 +491,7 @@ function runCliProcess({
       };
 
       // 1) 파서가 만든 구조화 승인 이벤트는 그대로 신뢰합니다.
-      if (parsedApproval) {
+      if (parsedApproval && !inputSession?.handledPermissionRequest) {
         failWith({ ok: false, approvalRequired: true, approval: parsedApproval });
         return;
       }
@@ -511,7 +512,7 @@ function runCliProcess({
       //    승격합니다. 판정 근거는 마지막 구조화 오류와 stderr 끝부분만 봅니다.
       const permissionText = `${parsedError || ""}\n${String(stderr || "").slice(-4000)}`.trim();
       const approvalHint = matchApprovalHint(permissionText);
-      if (approvalHint) {
+      if (approvalHint && !inputSession?.handledPermissionRequest) {
         failWith({
           ok: false,
           approvalRequired: true,
@@ -540,6 +541,7 @@ function runCliProcess({
       child.stdin.on("error", () => inputSession?.close());
       try {
         inputSession = createInputSession({
+          onCommandApproval,
           write(value) {
             if (cancelled || settled || child.stdin.destroyed || child.stdin.writableEnded) {
               throw new Error(uiText("CLI 입력 연결이 닫혔습니다."));
@@ -570,8 +572,8 @@ function runCliProcess({
   const cancel = () => {
     if (settled || cancelled) return;
     userCancelled = true;
-    cancelled = true;
     inputSession?.close();
+    cancelled = true;
     terminate();
   };
 

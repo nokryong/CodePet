@@ -1,6 +1,7 @@
 const { t: uiText } = require("../ui-i18n");
 const { version } = require("../../package.json");
 const { textTail } = require("./chat-agent-runner");
+const { redactSensitiveText } = require("./chat-run-diagnostics");
 
 function deliveryUnknown() {
   const error = new Error(uiText("AGY가 추가 메시지를 수신했는지 확인할 수 없습니다."));
@@ -11,6 +12,8 @@ function deliveryUnknown() {
 function createAgyInputSession(io, options = {}) {
   const requests = new Map();
   const tools = new Map();
+  const approvals = new Map();
+  let handledPermissionRequest = false;
   let sequence = 0;
   let sessionId = null;
   let started = false;
@@ -53,6 +56,7 @@ function createAgyInputSession(io, options = {}) {
       pending.reject(pending.kind === "steer" ? deliveryUnknown() : new Error(uiText("AGY 입력 연결이 닫혔습니다.")));
     }
     requests.clear();
+    cancelApprovals();
     tools.clear();
   }
 
@@ -83,6 +87,7 @@ function createAgyInputSession(io, options = {}) {
     if (result) lastResult = result;
     if (promptCount > 0) return;
     active = false;
+    cancelApprovals();
     ended = true;
     if (lastResult?.stopReason === "cancelled") {
       io.emit({ event: "result", result: { status: "ERROR", error: uiText("AGY 실행이 취소됐습니다.") } });
@@ -133,14 +138,63 @@ function createAgyInputSession(io, options = {}) {
     if (["completed", "failed", "cancelled"].includes(update.status)) tools.delete(update.toolCallId);
   }
 
+  function respondToApproval(id, optionId) {
+    const outcome = optionId == null ? { outcome: "cancelled" } : { outcome: "selected", optionId };
+    io.write({ jsonrpc: "2.0", id, result: { outcome } });
+  }
+
+  function cancelApprovals() {
+    for (const [id, controller] of approvals) {
+      controller.abort();
+      try { respondToApproval(id); } catch { /* The process may already have disconnected. */ }
+    }
+    approvals.clear();
+  }
+
+  async function handleApproval({ id, params }) {
+    if (approvals.has(id)) return;
+    handledPermissionRequest = true;
+    const toolCall = { ...tools.get(params?.toolCall?.toolCallId), ...params?.toolCall };
+    const readingFile = toolCall.kind === "read";
+    const target = readingFile ? toolCall.rawInput?.Path : toolCall.rawInput?.CommandLine;
+    const directory = toolCall.rawInput?.Cwd || options.cwd;
+    const choices = Array.isArray(params?.options) ? params.options : [];
+    const findOnce = kind => choices.find(choice => choice?.kind === kind &&
+      typeof choice.optionId === "string" && choice.optionId &&
+      choices.filter(other => other?.optionId === choice.optionId).length === 1)?.optionId;
+    const allow = findOnce("allow_once");
+    const reject = findOnce("reject_once");
+    if (!active || params?.sessionId !== sessionId || options.permissionMode !== "workspace-write" ||
+      typeof io.onCommandApproval !== "function" || (!readingFile && toolCall.kind && toolCall.kind !== "execute") ||
+      typeof target !== "string" || !target.trim() || target.length > 12000 || !allow) {
+      respondToApproval(id);
+      io.emit({ event: "step_update", step_update: {
+        state: "ERROR", tool_name: toolCall.title || uiText("도구"),
+        error: { message: uiText("도구 실행에 권한 승인이 필요합니다.") },
+      } });
+      return;
+    }
+
+    const controller = new AbortController();
+    approvals.set(id, controller);
+    const detail = [target, typeof directory === "string" && directory && uiText`작업 폴더: ${directory}`]
+      .filter(Boolean).join("\n\n");
+    let approved = false;
+    try {
+      approved = await io.onCommandApproval({
+        summary: readingFile ? uiText("파일 읽기 승인이 필요합니다.") : uiText("명령 실행 승인이 필요합니다."),
+        detail: redactSensitiveText(detail), retryScope: readingFile ? "tool" : "command",
+      }, controller.signal) === true;
+    } catch { /* An unavailable approval prompt cannot authorize execution. */ }
+    if (approvals.get(id) !== controller) return;
+    approvals.delete(id);
+    respondToApproval(id, approved ? allow : reject);
+  }
+
   function receive(row) {
     if (closed || !row || row.jsonrpc !== "2.0") return;
     if (row.method === "session/request_permission" && row.id !== undefined) {
-      io.write({ jsonrpc: "2.0", id: row.id, result: { outcome: { outcome: "cancelled" } } });
-      io.emit({ event: "step_update", step_update: {
-        state: "ERROR", tool_name: row.params?.toolCall?.title || uiText("도구"),
-        error: { message: uiText("도구 실행에 권한 승인이 필요합니다.") },
-      } });
+      handleApproval(row).catch(fail);
       return;
     }
     if (row.method && row.id !== undefined) {
@@ -190,7 +244,9 @@ function createAgyInputSession(io, options = {}) {
     return true;
   }
 
-  return { start, receive, steer, close, get canSteer() { return started && !closed && !ended; } };
+  return { start, receive, steer, close,
+    get handledPermissionRequest() { return handledPermissionRequest; },
+    get canSteer() { return started && !closed && !ended; } };
 }
 
 module.exports = { createAgyInputSession };

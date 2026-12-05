@@ -2,12 +2,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createAgyInputSession } = require("../src/chat/agy-input-session");
 
-function fixture(options = {}) {
+function fixture({ onCommandApproval, ...options } = {}) {
   const writes = [];
   const events = [];
   const failures = [];
   let ended = 0;
   const session = createAgyInputSession({
+    onCommandApproval,
     write: value => writes.push(value),
     emit: value => events.push(value),
     end: () => ended++,
@@ -43,6 +44,95 @@ function fixture(options = {}) {
   } });
   return { session, writes, events, failures, boot, reply, flush, update, get ended() { return ended; } };
 }
+
+const permissionOptions = [
+  { optionId: "once", kind: "allow_once" }, { optionId: "always", kind: "allow_always" },
+  { optionId: "no", kind: "reject_once" },
+];
+
+function askForCommand(f, params = {}) {
+  f.session.receive({ jsonrpc: "2.0", id: 42, method: "session/request_permission", params: {
+    sessionId: "room", options: permissionOptions,
+    toolCall: { toolCallId: "command", kind: "execute", rawInput: { CommandLine: "npm run build", Cwd: "C:/work" } },
+    ...params,
+  } });
+}
+
+test("AGY returns the user's one-time command decision to the active session", async t => {
+  for (const approved of [true, false]) {
+    let decide;
+    let prompts = 0;
+    const f = fixture({ permissionMode: "workspace-write", onCommandApproval: (request, signal) => {
+      prompts++;
+      assert.equal(request.retryScope, "command");
+      assert.match(request.detail, /npm run build.*C:\/work/s);
+      assert.equal(signal.aborted, false);
+      return new Promise(resolve => { decide = resolve; });
+    } });
+    t.after(() => f.session.close());
+    await f.boot();
+    askForCommand(f);
+    askForCommand(f);
+    assert.equal(prompts, 1);
+    assert.equal(f.writes.some(row => row.id === 42), false);
+    decide(approved);
+    await f.flush();
+    assert.deepEqual(f.writes.at(-1), { jsonrpc: "2.0", id: 42,
+      result: { outcome: { outcome: "selected", optionId: approved ? "once" : "no" } } });
+  }
+});
+
+test("AGY cancels approvals for unrelated sessions, read-only rooms, and persistent-only choices", async t => {
+  for (const [permissionMode, params] of [
+    ["workspace-read", {}],
+    ["workspace-write", { sessionId: "other" }],
+    ["workspace-write", { options: [permissionOptions[1]] }],
+    ["workspace-write", { toolCall: { toolCallId: "write", kind: "edit", rawInput: { Path: "C:/work/readme.md" } } }],
+  ]) {
+    let prompts = 0;
+    const f = fixture({ permissionMode, onCommandApproval: () => { prompts++; } });
+    t.after(() => f.session.close());
+    await f.boot();
+    askForCommand(f, params);
+    assert.equal(prompts, 0);
+    assert.deepEqual(f.writes.at(-1).result, { outcome: { outcome: "cancelled" } });
+  }
+});
+
+test("AGY shows the exact file path and returns one-time consent for a read", async t => {
+  let approval;
+  const f = fixture({ permissionMode: "workspace-write", onCommandApproval: async request => {
+    approval = request;
+    return true;
+  } });
+  t.after(() => f.session.close());
+  await f.boot();
+  askForCommand(f, { toolCall: { toolCallId: "read", kind: "read", rawInput: { Path: "C:/docs/manual.md" } } });
+  await f.flush();
+  assert.equal(approval.retryScope, "tool");
+  assert.match(approval.detail, /^C:\/docs\/manual\.md\n/);
+  assert.deepEqual(f.writes.at(-1).result, { outcome: { outcome: "selected", optionId: "once" } });
+});
+
+test("an ended ACP turn withdraws a pending approval and ignores a late click", async () => {
+  let decision;
+  let signal;
+  const f = fixture({ permissionMode: "workspace-write", onCommandApproval: (_, value) => {
+    signal = value;
+    return new Promise(resolve => { decision = resolve; });
+  } });
+  const prompt = await f.boot();
+  askForCommand(f);
+  f.reply(prompt, { stopReason: "cancelled" });
+  await f.flush();
+  assert.equal(signal.aborted, true);
+  decision(true);
+  await f.flush();
+  assert.deepEqual(f.writes.filter(row => row.id === 42).map(row => row.result), [
+    { outcome: { outcome: "cancelled" } },
+  ]);
+  f.session.close();
+});
 
 test("AGY restores a native session, permission mode, model and effort before prompting", async t => {
   const f = fixture({ cliSessionId: "old-native", permissionMode: "workspace-read", model: "gemini-4-neon-high", effort: "high" });
