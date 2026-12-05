@@ -321,6 +321,43 @@ test("AGY headless auto-denial requests approval even when the CLI exits zero", 
   assert.equal(result.diagnostics.exitCode, 0);
 });
 
+test("an AGY live denial sends reject_once and never offers a retry for the entire turn", async () => {
+  const { createAgyInputSession } = require("../src/chat/agy-input-session");
+  const script = `
+    const send = row => console.log(JSON.stringify({ jsonrpc: "2.0", ...row }));
+    let promptId;
+    require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+      const row = JSON.parse(line);
+      if (row.id === "ask") {
+        if (row.result?.outcome?.optionId !== "reject-once") process.exit(2);
+        console.error("tool requires approval");
+        process.exitCode = 1;
+        send({ id: promptId, result: { stopReason: "end_turn" } });
+      } else if (row.method === "session/prompt") {
+        promptId = row.id;
+        send({ id: "ask", method: "session/request_permission", params: {
+          sessionId: "room", toolCall: { toolCallId: "shell", title: "echo demo" }, options: [
+            { optionId: "once", kind: "allow_once", name: "Allow once" },
+            { optionId: "reject-once", kind: "reject_once", name: "Reject" },
+          ],
+        } });
+      } else {
+        send({ id: row.id, result: row.method === "session/new" ? { sessionId: "room" } : {} });
+      }
+    });`;
+  const approvals = [];
+  const result = await runNode(script, {
+    provider: "agy",
+    promptTransport: "protocol",
+    createInputSession: io => createAgyInputSession(io, { cwd: os.tmpdir(), permissionMode: "workspace-write" }),
+    onCommandApproval(approval) { approvals.push(approval); return false; },
+  }).promise;
+  assert.equal(approvals.length, 1);
+  assert.match(approvals[0].detail, /echo demo/);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.approvalRequired, undefined);
+});
+
 test("Codex sandbox setup errors do not offer an unsandboxed retry", async () => {
   for (const error of [
     "windows sandbox failed: helper_sandbox_lock_failed: SetNamedSecurityInfoW sandbox dir failed: 5",

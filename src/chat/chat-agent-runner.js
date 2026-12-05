@@ -196,6 +196,7 @@ function runCliProcess({
   maxLineBytes = MAX_LINE_BYTES,
   promptTransport = "stdin",
   createInputSession = null,
+  onCommandApproval = null,
   promptFileFlag = "--prompt-file",
   promptFileDirectory = os.tmpdir(),
   provider = "",
@@ -213,6 +214,7 @@ function runCliProcess({
   let cancelCleanupStarted = false;
   let cancellation = null;
   let inputSession = null;
+  let liveApprovalDenied = false;
   let cancelCleanup = Promise.resolve();
   let closing;
   const closed = new Promise((resolve) => { closing = resolve; });
@@ -489,8 +491,9 @@ function runCliProcess({
         });
       };
 
-      // 1) 파서가 만든 구조화 승인 이벤트는 그대로 신뢰합니다.
-      if (parsedApproval) {
+      // 실시간으로 처리한 개별 요청은 턴 전체 승인으로 다시 올리지 않습니다.
+      const canRetryForApproval = !inputSession?.handledPermissionRequest;
+      if (parsedApproval && canRetryForApproval) {
         failWith({ ok: false, approvalRequired: true, approval: parsedApproval });
         return;
       }
@@ -510,7 +513,7 @@ function runCliProcess({
       // 3) 실패한 실행에서 명시적인 승인 요청 문구가 보일 때만 승인 UI로
       //    승격합니다. 판정 근거는 마지막 구조화 오류와 stderr 끝부분만 봅니다.
       const permissionText = `${parsedError || ""}\n${String(stderr || "").slice(-4000)}`.trim();
-      const approvalHint = matchApprovalHint(permissionText);
+      const approvalHint = canRetryForApproval && matchApprovalHint(permissionText);
       if (approvalHint) {
         failWith({
           ok: false,
@@ -525,9 +528,10 @@ function runCliProcess({
         return;
       }
       const detail = redactSensitiveText(
-        parsedError || String(stderr || "").trim().split(/\r?\n/).slice(-3).join(" ")
+        parsedError || parsedApproval?.detail || String(stderr || "").trim().split(/\r?\n/).slice(-3).join(" ")
       ).trim();
-      failWith({ ok: false, error: detail || (code !== 0 ? uiText`종료 코드 ${code}` : uiText("빈 응답")) });
+      failWith({ ok: false, error: detail || (liveApprovalDenied ? uiText("권한 요청을 거부했습니다.")
+        : code !== 0 ? uiText`종료 코드 ${code}` : uiText("빈 응답")) });
     });
 
     if (promptTransport === "protocol") {
@@ -549,6 +553,11 @@ function runCliProcess({
           end: () => { if (!child.stdin.writableEnded) child.stdin.end(); },
           emit: value => emit(parseLine?.(JSON.stringify(value))),
           fail: failInput,
+          onCommandApproval: typeof onCommandApproval === "function" ? async (approval, signal) => {
+            const approved = await onCommandApproval(approval, signal);
+            if (approved === false && !signal?.aborted) liveApprovalDenied = true;
+            return approved;
+          } : null,
         });
         Promise.resolve(inputSession.start(prompt)).catch(error => failInput(error.message));
       } catch (error) { failInput(error.message); }

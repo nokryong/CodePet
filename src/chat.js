@@ -4713,9 +4713,10 @@ function showNextApproval() {
   const agent = agentById(activeApproval.agentId);
   approvalSummary.textContent = `${agent?.name || activeApproval.agentId}: ${activeApproval.summary}`;
   approvalDetail.textContent = activeApproval.detail || uiText("세부 정보가 없습니다.");
-  const singleCommand = activeApproval.retryScope === "command";
-  document.getElementById("approval-warning").hidden = singleCommand;
-  approvalApprove.textContent = singleCommand ? uiText("이 명령만 승인") : uiText("이 턴 승인 후 다시 실행");
+  const scope = activeApproval.retryScope;
+  document.getElementById("approval-warning").hidden = scope === "command" || scope === "tool";
+  approvalApprove.textContent = scope === "command" ? uiText("이 명령만 승인")
+    : scope === "tool" ? uiText("이 작업만 승인") : uiText("이 턴 승인 후 다시 실행");
   approvalBackdrop.hidden = false;
 }
 async function answerApproval(decision) {

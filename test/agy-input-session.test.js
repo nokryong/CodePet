@@ -12,6 +12,7 @@ function fixture(options = {}) {
     emit: value => events.push(value),
     end: () => ended++,
     fail: message => failures.push(message),
+    onCommandApproval: options.onCommandApproval,
   }, { cwd: "C:/fixture", permissionMode: "chat", ...options });
   const reply = (request, result = {}) => session.receive({ jsonrpc: "2.0", id: request.id, result });
   const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -42,6 +43,18 @@ function fixture(options = {}) {
     sessionId: options.cliSessionId || "room", update: value,
   } });
   return { session, writes, events, failures, boot, reply, flush, update, get ended() { return ended; } };
+}
+
+const permissionOptions = [
+  { kind: "allow_always", optionId: "always", name: "Always allow" },
+  { kind: "allow_once", optionId: "once", name: "Allow once" },
+  { kind: "reject_once", optionId: "reject", name: "Reject" },
+];
+
+function requestPermission(f, id, extras = {}) {
+  f.session.receive({ jsonrpc: "2.0", id, method: "session/request_permission", params: {
+    sessionId: "room", toolCall: { toolCallId: "tool" }, options: permissionOptions, ...extras,
+  } });
 }
 
 test("AGY restores a native session, permission mode, model and effort before prompting", async t => {
@@ -143,9 +156,74 @@ test("permissions are declined and surfaced, tool metadata survives status updat
   f.update({ sessionUpdate: "tool_call_update", toolCallId: "tool", status: "completed", content: [{ type: "content", content: { type: "text", text: "C:/fixture" } }] });
   assert.equal(f.events.at(-1).step_update.tool_name, "run_command");
   assert.equal(f.events.at(-1).step_update.tool_info.output, "C:/fixture");
-  f.session.receive({ jsonrpc: "2.0", id: "permission", method: "session/request_permission", params: { toolCall: { title: "write" } } });
+  requestPermission(f, "permission", { toolCall: { toolCallId: "write", title: "write" }, options: [] });
   assert.deepEqual(f.writes.at(-1).result, { outcome: { outcome: "cancelled" } });
   assert.equal(f.events.at(-1).step_update.state, "ERROR");
+});
+
+test("AGY keeps a write turn open for approval and applies the selected option to that tool", async t => {
+  const approvals = [];
+  const f = fixture({ permissionMode: "workspace-write", onCommandApproval: (approval, signal) =>
+    new Promise(resolve => approvals.push({ approval, signal, resolve })) });
+  t.after(() => f.session.close());
+  const prompt = await f.boot();
+  f.update({ sessionUpdate: "tool_call", toolCallId: "tool", title: "Read report", kind: "execute",
+    rawInput: { command: "Get-Content report.txt" }, status: "pending" });
+
+  requestPermission(f, "approve");
+  requestPermission(f, "approve");
+  assert.equal(approvals.length, 1);
+  assert.equal(approvals[0].approval.retryScope, "tool");
+  assert.match(approvals[0].approval.detail, /Get-Content report\.txt/);
+  assert.equal(f.writes.some(row => row.id === "approve"), false);
+  approvals[0].resolve(true);
+  await f.flush();
+  assert.deepEqual(f.writes.at(-1).result.outcome, { outcome: "selected", optionId: "once" });
+
+  requestPermission(f, "deny");
+  approvals[1].resolve(false);
+  await f.flush();
+  assert.deepEqual(f.writes.at(-1).result.outcome, { outcome: "selected", optionId: "reject" });
+  f.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done" } });
+  f.reply(prompt, { stopReason: "end_turn" });
+  await f.flush();
+  assert.equal(f.events.at(-1).result.response, "Done");
+  assert.deepEqual(f.failures, []);
+});
+
+test("AGY cancels requests from restricted modes, unrelated sessions or without a one-time permission", async t => {
+  const onCommandApproval = t.mock.fn(() => true);
+  const write = fixture({ permissionMode: "workspace-write", onCommandApproval });
+  const read = fixture({ permissionMode: "workspace-read", onCommandApproval });
+  t.after(() => { write.session.close(); read.session.close(); });
+  await write.boot();
+  await read.boot();
+  const toolCall = { toolCallId: "tool", title: "Read report" };
+  requestPermission(write, "other-session", { sessionId: "other-room", toolCall });
+  requestPermission(write, "always-only", { options: permissionOptions.slice(0, 1), toolCall });
+  const ambiguous = permissionOptions.map(choice => ({ ...choice, optionId: "same" }));
+  requestPermission(write, "ambiguous", { options: ambiguous, toolCall });
+  requestPermission(read, "restricted", { toolCall });
+  for (const id of ["other-session", "always-only", "ambiguous"]) {
+    assert.deepEqual(write.writes.find(row => row.id === id).result.outcome, { outcome: "cancelled" });
+  }
+  assert.deepEqual(read.writes.find(row => row.id === "restricted").result.outcome, { outcome: "selected", optionId: "reject" });
+  assert.equal(onCommandApproval.mock.callCount(), 0);
+});
+
+test("closing AGY dismisses a pending permission and ignores a late approval", async () => {
+  let resolveApproval, approvalSignal;
+  const f = fixture({ permissionMode: "workspace-write", onCommandApproval: (_approval, signal) => {
+    approvalSignal = signal;
+    return new Promise(resolve => { resolveApproval = resolve; });
+  } });
+  await f.boot();
+  requestPermission(f, "approval", { toolCall: { toolCallId: "tool", title: "Read report" } });
+  f.session.close();
+  assert.equal(approvalSignal.aborted, true);
+  resolveApproval(true);
+  await f.flush();
+  assert.equal(f.writes.some(row => row.id === "approval"), false);
 });
 
 test("close rejects an in-flight steering delivery as unknown and prevents further writes", async () => {
