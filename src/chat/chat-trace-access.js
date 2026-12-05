@@ -1,4 +1,5 @@
 const { TraceCollector, validTraceAgent } = require("./chat-traces");
+const { createRepeatFailureDetector } = require("./chat-repeat-failure");
 
 const PREFIX = "[[CODEPET_TRACE:";
 const MAX_READS = 3;
@@ -76,6 +77,7 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
   let wake;
   let nextProcess = new Promise(resolve => { wake = resolve; });
   let collector = new TraceCollector();
+  const repeatFailures = createRepeatFailureDetector();
   const cancel = () => { cancelled = true; wake(null); active?.cancel(); };
   const promise = (async () => {
     let result;
@@ -92,7 +94,13 @@ function runWithTraceAccess({ traceStore, sessionId, agentId, runId, prompt, sta
           prompt: [basePrompt, ...history].join("\n"),
           continuationPrompt: reads > 0 ? history[history.length - 1] : null,
           traceContext: traceStore ? traceInstructions(entries.filter(entry => entry.id !== collector.entry?.id)) : "",
-          onTrace: (event) => collector.add(event),
+          onTrace: (event) => {
+            try {
+              const failure = repeatFailures.observe(event);
+              if (failure) emitEvent({ kind: "repeat-failure", failure });
+            } catch { /* The notice is advisory and must not touch the run or its trace. */ }
+            return collector.add(event);
+          },
           onEvent: traceEventFilter(emitEvent),
         });
         wake(active);

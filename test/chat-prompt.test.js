@@ -156,6 +156,38 @@ test("에이전트가 매 답변에 이모티콘 한 개를 선택하도록 안�
   assert.match(prompt, /검토완료/);
 });
 
+test("매 턴 추가하는 그룹 채팅 안내는 2,800자 이내다", () => {
+  const agents = [
+    { ...AGENTS[0], mention: "클" },
+    { ...AGENTS[1], mention: "짚" },
+    { id: "agy", name: "Antigravity", mention: "앤" },
+    { id: "local-1", providerId: "local", name: "Local model", mention: "로컬" },
+  ];
+  const modes = {
+    "동시 응답": { broadcast: { parallel: true } },
+    "순차 응답": { broadcast: { total: agents.length, position: agents.length } },
+    "자율 토론": { discussion: { turn: 10 } },
+    "작업 모드": { workMode: true },
+  };
+  const budget = 2_800;
+
+  for (const agent of agents) {
+    for (const [name, mode] of Object.entries(modes)) {
+      const prompt = buildAgentPrompt({
+        agent,
+        agents,
+        activeAgentIds: agents.map(({ id }) => id),
+        permissionMode: "workspace-write",
+        messages: [message("user", "긴 요청 ".repeat(1_000), "user")],
+        ...mode,
+      });
+      const historyStart = prompt.indexOf("\n\n=== 대화 ===\n");
+      assert.ok(historyStart > 0, "그룹 채팅 안내 뒤에 대화 기록이 있어야 합니다.");
+      assert.ok(historyStart <= budget, `${agent.id} ${name} 안내가 ${historyStart}자입니다. 상한은 ${budget}자입니다.`);
+    }
+  }
+});
+
 test("인용 답장은 대상 발언과 발췌를 사용자 메시지 앞에 표시한다", () => {
   const prompt = buildAgentPrompt({
     agent: AGENTS[0],

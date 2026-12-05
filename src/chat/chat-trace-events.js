@@ -23,7 +23,7 @@ function traceEvents(provider, event) {
     if (item && event.type === "item.completed") {
       if (item.type === "command_execution") return [{ kind: "tool-result", id: item.id, tool: "shell", command: item.command, output: item.aggregated_output, exitCode: item.exit_code }];
       if (item.type === "file_change") return [{ kind: "file-change", id: item.id, status: item.status, changes: item.changes }];
-      if (item.type === "mcp_tool_call") return [{ kind: "tool-result", tool: `${item.server}/${item.tool}`, input: item.arguments, output: toolContent(item.result?.content), error: item.error }];
+      if (item.type === "mcp_tool_call") return [{ kind: "tool-result", id: item.id, tool: `${item.server}/${item.tool}`, input: item.arguments, output: toolContent(item.result?.content), error: item.error }];
       if (item.type === "web_search") return [{ kind: "tool-result", tool: "web_search", query: item.query }];
     }
     if (item?.type === "command_execution" && event.type === "item.started") return [{ kind: "tool-call", id: item.id, tool: "shell", command: item.command }];

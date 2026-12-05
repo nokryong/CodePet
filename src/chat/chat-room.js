@@ -6,6 +6,7 @@ const { agentMention } = require("./chat-agent-identity");
 const { parseMentions } = require("./chat-mention");
 const { buildAgentPrompt, DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
+const { repeatFailureNotice } = require("./chat-repeat-failure");
 const { localCharacter } = require("../chat-artwork");
 
 // 채팅방 오케스트레이션.
@@ -770,10 +771,18 @@ class ChatRoom extends EventEmitter {
       this.emit("invocation", { action: "start", invocation });
       let partial = "";
       let lastStatus = "";
+      let repeatFailureNoticed = false;
       let pendingHandoff = null;
       const sourceQuotaIdentity = this.quotaIdentity(agent);
       const emitEvent = (event) => {
         if (generation !== this.generation || !event) return;
+        if (event.kind === "repeat-failure") {
+          if (!repeatFailureNoticed && event.failure) {
+            repeatFailureNoticed = true;
+            this.appendSystem(repeatFailureNotice(agent.name || agent.id, event.failure));
+          }
+          return;
+        }
         if (event.kind === "delta") partial = (partial + String(event.text || "")).slice(-4000);
         if (event.kind === "status") lastStatus = String(event.label || "").slice(0, 200);
         this.emit("run-event", { runId, agentId: agent.id, ...event });
