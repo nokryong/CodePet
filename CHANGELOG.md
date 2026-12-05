@@ -1,5 +1,42 @@
 # Release notes / 릴리즈 노트
 
+## 1.6.0 — 2026-12-05
+
+### 한국어
+
+- 채팅에 `$`를 입력해 Codex·Claude Code·Antigravity의 스킬을 찾고 선택할 수 있습니다. 선택한 스킬은 다른 CLI에도 전달되며, 진행 중인 응답에 즉시 보내는 메시지에도 적용됩니다.
+- 사이드바에 작업 중, 승인 대기, 확인 필요, 새 답변 상태를 표시합니다. OS 알림과 작업표시줄·메뉴 막대·지원되는 런처 배지로 확인할 스레드를 알 수 있습니다.
+- 같은 도구 호출이 같은 오류로 세 번 연속 실패하면 알려 줍니다. 실패 내역과 실행 로그를 확인하거나, 작업 종료를 확인한 뒤 다른 에이전트에게 작업을 이어 맡길 수 있습니다.
+- 멘션이나 사용 한도로 작업을 넘길 때 확인한 변경 파일, 검증 결과와 작업 기록을 전달합니다. Codex가 제공하는 컨텍스트 사용량은 참가자 옆에 표시합니다.
+
+### English
+
+- Type `$` in chat to find and select skills from Codex, Claude Code, and Antigravity. Send a selected skill to another CLI or apply it to a message sent during an active response.
+- The sidebar shows working, approval pending, needs review, and new reply states. System notifications and badges on the taskbar, menu bar, or supported launcher show which threads need attention.
+- Get a notice after the same tool call fails three times in a row with the same error. Open the failures and run log, or hand off the work to another agent once the original run has stopped.
+- Mention and usage-limit handoffs carry observed changed files, check results, and the work trace. Codex context usage appears next to the participant when available.
+
+### 日本語
+
+- チャットで `$` を入力すると、Codex・Claude Code・Antigravity のスキルを検索して選べます。選んだスキルは別の CLI にも渡せます。応答中に送るメッセージにも適用されます。
+- サイドバーに作業中、承認待ち、要確認、新しい返信を表示します。OS の通知と、タスクバー・メニューバー・対応ランチャーのバッジで確認が必要なスレッドがわかります。
+- 同じツール呼び出しが同じエラーで 3 回連続で失敗すると通知します。失敗の内容と実行ログを開いたり、元の実行が終わってから別のエージェントに引き継いだりできます。
+- メンションや利用上限による引き継ぎでは、確認できた変更ファイル、検証結果、作業記録を渡します。Codex のコンテキスト使用量は取得できる場合に参加者名の横に表示します。
+
+### 简体中文
+
+- 在聊天中输入 `$`，即可搜索并选择 Codex、Claude Code 和 Antigravity 的技能。可以把技能交给其他 CLI，也可以将其应用到回复进行中发送的消息。
+- 侧栏显示工作中、等待批准、需要确认和新回复。系统通知以及任务栏、菜单栏或支持的启动器徽章会提示哪些线程需要查看。
+- 同一工具调用因同一错误连续失败三次时会收到提醒。可以查看失败详情和运行日志，也可以在原运行结束后把工作交给其他智能体。
+- 通过提及或达到用量上限交接时，会传递已确认的更改文件、检查结果和工作记录。若 Codex 提供上下文用量，会在参与者旁显示。
+
+### 繁體中文
+
+- 在聊天中輸入 `$`，即可搜尋並選擇 Codex、Claude Code 和 Antigravity 的技能。可以把技能交給其他 CLI，也可將技能套用到回覆進行中送出的訊息。
+- 側邊欄顯示工作中、等待核准、需要確認和新回覆。系統通知與工作列、選單列或支援的啟動器徽章會提醒哪些討論串需要查看。
+- 相同工具呼叫因相同錯誤連續失敗三次時會顯示提醒。可以查看失敗詳情和執行記錄，也可在原執行結束後把工作交給其他代理程式。
+- 透過提及或達到用量上限交接時，會傳遞已確認的變更檔案、檢查結果和工作記錄。若 Codex 提供上下文用量，會顯示在參與者旁。
+
 ## 1.5.1 — 2026-12-03
 
 ### 한국어

@@ -98,9 +98,14 @@ test("the prompt block carries the skill body and folder, and refuses files disc
   write(outside, "secret");
   assert.deepEqual(skillPromptLines([{ ...review, file: outside }], { known: skills }), []);
   assert.deepEqual(skillPromptLines([{ ...review, file: path.join(f.root, "notes.txt") }]), []);
-  const big = path.join(f.root, "big", "SKILL.md");
+  const alias = path.join(f.root, "codex-alias");
+  fs.symlinkSync(f.env.CODEX_HOME, alias, process.platform === "win32" ? "junction" : "dir");
+  const big = path.join(alias, "skills", "big", "SKILL.md");
   write(big, `---\nname: big\n---\n${"x".repeat(60 * 1024)}`);
-  assert.match(skillPromptLines([{ name: "big", provider: "codex", file: big }]).join("\n"), /앞부분만 넣었습니다/);
+  const throughAlias = discoverSkills({ ...f, env: { ...f.env, CODEX_HOME: alias } });
+  const longSkill = throughAlias.find(skill => skill.name === "big");
+  assert.equal(longSkill.file, fs.realpathSync(big));
+  assert.match(skillPromptLines([publicSkill(longSkill)], { known: throughAlias }).join("\n"), /앞부분만 넣었습니다/);
 });
 
 test("a $skill sent in the chat reaches the addressed agent's prompt and is shown on the message", async (t) => {

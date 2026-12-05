@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.5.1](https://github.com/nokryong/CodePet/releases/tag/v1.5.1) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.6.0](https://github.com/nokryong/CodePet/releases/tag/v1.6.0) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -46,6 +46,8 @@ Supports Windows, Linux, and macOS, with UI support for Korean, English, Japanes
 </details>
 
 ## Recent updates
+
+- **1.6.0:** Pick shared CLI skills with `$`, review repeated failures, and hand work off from chat. Thread status, system notifications, and badges show when a thread needs attention.
 
 - **1.5.1:** Refined translations for reasoning, approval, terminal, and profile messages. The multilingual READMEs now use the same menu and permission labels as the app.
 

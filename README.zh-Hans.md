@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.5.1](https://github.com/nokryong/CodePet/releases/tag/v1.5.1) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.6.0](https://github.com/nokryong/CodePet/releases/tag/v1.6.0) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -46,6 +46,8 @@
 </details>
 
 ## 最近更新
+
+- **1.6.0：** 在聊天中用 `$` 选择 CLI 技能、查看重复失败或把工作交给其他智能体。线程状态、系统通知和徽章会提醒哪些线程需要查看。
 
 - **1.5.1：** 优化了推理级别、命令审批、终端和配置提示的翻译，并统一了各语言 README 与应用界面中的菜单和权限名称。
 
