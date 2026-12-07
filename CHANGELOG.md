@@ -1,5 +1,42 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.0 — 2026-12-07
+
+### 한국어
+
+- 안드로이드 CodePet에서 PC를 여러 대 등록하고 전환할 수 있습니다. PC에서 원격 접속을 켠 뒤 각 PC의 QR 코드를 한 번씩 스캔하세요. 선택한 PC가 오프라인이면 연결 상태를 표시하고 자동으로 다시 시도합니다.
+- 폰에서 대화방을 만들고, 방 설정과 기억을 관리하고, 사진을 첨부하거나 촬영할 수 있습니다. 에이전트 이모티콘과 실시간 작업 단계도 표시됩니다.
+- 안드로이드 앱의 **업데이트 확인**에서 새 APK를 받을 수 있습니다. 설치는 안드로이드 확인 화면에서 진행됩니다.
+- QR 연결 코드 인식과 Windows의 기억 동기화 임시 폴더 정리를 수정했습니다.
+
+### English
+
+- Pair several PCs with CodePet on Android and switch between them. Enable remote access on each PC and scan its QR code once. The app shows when the selected PC is offline and retries the connection.
+- Create and configure rooms, manage memories, attach or take photos, and see agent emotes and live work steps on the phone.
+- Use **Check for updates** to download a newer Android APK. Android asks for confirmation before installing it.
+- Fixed pairing-code recognition and temporary-folder cleanup for memory sync on Windows.
+
+### 日本語
+
+- Android の CodePet で複数の PC を登録し、切り替えられます。各 PC でリモートアクセスを有効にし、QR コードを一度読み取ってください。オフライン時は接続状態を表示し、自動で再試行します。
+- スマートフォンからルームの作成や設定、メモリの管理、写真の添付や撮影ができます。エージェントの絵文字と作業状況も表示されます。
+- **更新を確認**から新しい APK をダウンロードできます。インストールは Android の確認画面で行います。
+- ペアリングコードの認識と、Windows のメモリ同期の一時フォルダーの削除を修正しました。
+
+### 简体中文
+
+- Android 版 CodePet 支持注册和切换多台电脑。在每台电脑上启用远程访问并扫描一次二维码。所选电脑离线时，应用会显示状态并自动重试。
+- 在手机上创建和设置对话、管理记忆、附加或拍摄照片，并查看智能体表情和实时工作步骤。
+- 在 **检查更新** 中下载新版 APK，通过 Android 确认安装。
+- 修复了配对码识别和 Windows 记忆同步临时文件夹清理问题。
+
+### 繁體中文
+
+- Android 版 CodePet 支援註冊和切換多台電腦。在每台電腦上啟用遠端存取並掃描一次 QR 碼。所選電腦離線時，應用程式會顯示狀態並自動重試。
+- 在手機上建立和設定對話、管理記憶、附加或拍攝照片，並查看代理程式表情和即時工作步驟。
+- 在 **檢查更新** 中下載新版 APK，並透過 Android 確認安裝。
+- 修正配對碼辨識及 Windows 記憶同步暫存資料夾清理問題。
+
 ## 1.8.0-rc.1 — 2026-12-07
 
 ### 한국어

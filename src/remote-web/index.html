@@ -81,6 +81,7 @@
 
               <button class="btn btn-primary btn-block" id="btn-pair-submit" type="submit">PC에 연결</button>
             </form>
+            <button class="text-btn android-update-link" data-app-update type="button" hidden>업데이트 확인</button>
           </div>
         </div>
       </section>
@@ -120,6 +121,7 @@
           </div>
           <p class="empty-state" id="rooms-empty" hidden>표시할 대화방이 없어요.</p>
           <ul class="room-list" id="room-list" aria-label="대화방 목록"></ul>
+          <button class="text-btn android-update-link" data-app-update type="button" hidden>업데이트 확인</button>
         </main>
       </section>
 
@@ -275,6 +277,19 @@
       </div>
 
       <!-- 이미지 라이트박스 모달 -->
+      <div class="sheet-backdrop" id="sheet-app-update" role="dialog" aria-modal="true" aria-label="업데이트 확인" hidden>
+        <div class="sheet-card">
+          <div class="sheet-head">
+            <h2>업데이트 확인</h2>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-app-update" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-form">
+            <p id="app-update-status" role="status"></p>
+            <button class="btn btn-primary btn-block" id="btn-download-app-update" type="button" hidden>새 버전 다운로드</button>
+          </div>
+        </div>
+      </div>
+
       <div class="lightbox-modal" id="lightbox-modal" role="dialog" aria-modal="true" aria-label="이미지 크게 보기" hidden>
         <div class="lightbox-bar">
           <span class="lightbox-title" id="lightbox-title"></span>
@@ -323,6 +338,7 @@
     <script src="./protocol-client.js"></script>
     <script src="./markdown-lite.js"></script>
     <script src="./state.js"></script>
+    <script src="./app-update.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>

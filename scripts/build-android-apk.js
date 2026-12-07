@@ -12,6 +12,7 @@ const WEB_ASSET_FILES = [
   "protocol-client.js",
   "markdown-lite.js",
   "state.js",
+  "app-update.js",
   "app.js",
 ];
 const SHARED_ASSET_FILES = ["ui-messages.js", "ui-i18n.js"];

@@ -1733,3 +1733,9 @@ body {
   font-size: 13px;
   color: var(--muted);
 }
+
+.android-update-link {
+  display: block;
+  margin: 14px auto 0;
+  min-height: 44px;
+}

@@ -24,6 +24,7 @@ import android.widget.FrameLayout;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
@@ -39,6 +40,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> pendingImageSelection;
     private String pendingOpenRoomId;
     private boolean pageReady;
+    private final AtomicBoolean checkingUpdate = new AtomicBoolean();
 
     private final RemoteNodeManager.StatusListener tailnetListener = (statusJson) ->
             runOnUiThread(() -> dispatchTailnetStatus(statusJson));
@@ -296,6 +298,41 @@ public final class MainActivity extends Activity {
     }
 
     private final class AndroidBridge {
+        @JavascriptInterface
+        public void checkAppUpdate() {
+            if (!checkingUpdate.compareAndSet(false, true)) return;
+            new Thread(() -> {
+                String currentVersion = "";
+                String releases = null;
+                try {
+                    currentVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                    releases = RemoteAppUpdates.fetchReleases();
+                } catch (Exception ignored) {
+                    // The UI shows a retryable error without exposing network internals.
+                }
+                String args = JSONObject.quote(currentVersion) + "," + (releases == null ? "null" : JSONObject.quote(releases));
+                runOnUiThread(() -> {
+                    checkingUpdate.set(false);
+                    if (pageReady && webView != null && !isDestroyed()) {
+                        webView.evaluateJavascript("window.codepetRemote?.onAppUpdate(" + args + ")", null);
+                    }
+                });
+            }, "CodePet-UpdateCheck").start();
+        }
+
+        @JavascriptInterface
+        public void openAppUpdate(String version) {
+            String url = RemoteAppUpdates.downloadUrl(version);
+            if (url == null) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    if (webView != null) webView.evaluateJavascript("window.codepetRemote?.onAppUpdateDownloadError()", null);
+                }
+            });
+        }
+
         @JavascriptInterface
         public String getDeviceName() {
             return Build.MODEL != null && !Build.MODEL.isEmpty() ? Build.MODEL : "Android";

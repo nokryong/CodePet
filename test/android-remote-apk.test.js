@@ -63,10 +63,12 @@ test("Android Java 소스는 tsnet AAR·appassets origin·보안 제약과 JS �
   assert.match(webApp, /androidBridge\?\.openTailnetLogin/);
   assert.match(webApp, /androidBridge\?\.notify/);
   assert.match(webApp, /androidBridge\?\.onConnectionState/);
+  assert.match(activity, /public void checkAppUpdate\(\)/);
+  assert.match(activity, /RemoteAppUpdates\.downloadUrl\(version\)/);
 });
 
 test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 라이브러리가 포함되고 mock-server는 제외된다", (t) => {
-  const apkPath = path.join(ROOT, "artifacts", "CodePet-Remote-debug.apk");
+  const apkPath = process.env.CODEPET_ANDROID_TEST_APK || path.join(ROOT, "artifacts", "CodePet-Remote-debug.apk");
   if (!fs.existsSync(apkPath)) {
     t.skip("CodePet-Remote-debug.apk not built yet");
     return;
@@ -77,6 +79,7 @@ test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 
   assert.ok(entries.has("classes.dex"));
   assert.ok(entries.has("assets/index.html"));
   assert.ok(entries.has("assets/app.js"));
+  assert.ok(entries.has("assets/app-update.js"));
   assert.ok(entries.has("assets/ui-messages.js"));
   assert.ok(entries.has("assets/ui-i18n.js"));
   assert.ok(entries.has("assets/avatar-claude.webp"));
