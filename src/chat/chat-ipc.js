@@ -7,6 +7,8 @@ const { createHash } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { normalizeWebUrl } = require("../chat-web-url");
 const { ChatStore } = require("./chat-store");
+const { ChatMemoryStore } = require("./chat-memory-store");
+const { applyMemoryUpdates } = require("./chat-memory-protocol");
 const {
   createCapabilityService,
   toPublicProviders,
@@ -138,6 +140,7 @@ function createChatFeature(options) {
   const legacyGeneratedImages = new Map(); // sessionId -> Map<legacyId, { filePath }>
   let traceStore = null;
   const pendingWorkHandoffs = new Set();
+  let memoryStore = null;
   let storeError = null;
   let capabilityService = null;
   let providerRefresh = null;
@@ -265,6 +268,7 @@ function createChatFeature(options) {
       openedStore = options.store || new ChatStore({ root: options.storeRoot }).init();
       const runtime = options.codexRuntime || new CodexChatRuntime({ root: path.join(openedStore.root, "runtime", "codex"), platform: options.platform });
       const traces = openedStore.readOnly ? null : new ChatTraceStore({ root: openedStore.root, hasSession: (id) => openedStore.hasSession(id) });
+      memoryStore = ChatMemoryStore.forChatStore(openedStore);
       store = openedStore;
       codexRuntime = runtime;
       traceStore = traces;
@@ -275,6 +279,32 @@ function createChatFeature(options) {
       console.warn("[code-pet] 채팅 저장소 초기화 실패:", storeError);
     }
     return store;
+  }
+
+  function readProjectMemory(sessionId, query) {
+    const meta = store?.readMeta(sessionId);
+    if (!meta?.projectId) return null;
+    try {
+      const { memories, ...snapshot } = memoryStore.snapshot(meta.projectId, { query: query.slice(0, 2000), limit: 6, maxChars: 1500 });
+      return { ...snapshot, entries: memories, workspace: meta.workspace, writable: !meta.readOnly && memoryStore.canWrite(meta.projectId) };
+    } catch {
+      console.warn("[code-pet] 프로젝트 기억 읽기 실패");
+      return null;
+    }
+  }
+
+  function memoryScopeMatches(meta, memory) {
+    return Boolean(meta && meta.projectId === memory.projectId && meta.workspace === memory.workspace);
+  }
+
+  function writeProjectMemory(sessionId, input) {
+    const meta = store?.readMeta(sessionId);
+    if (!input.memory.writable || !memoryScopeMatches(meta, input.memory) || meta.readOnly || store.readOnly) return;
+    try {
+      if (applyMemoryUpdates(memoryStore, sessionId, input)) broadcast("chat:memory:changed", { projectId: meta.projectId });
+    } catch {
+      console.warn("[code-pet] 프로젝트 기억 저장 실패");
+    }
   }
 
   function ensureCapabilityService() {
@@ -573,6 +603,10 @@ function createChatFeature(options) {
           cancel: () => {},
         };
       }
+      if (promptContext?.memorySnapshot && !memoryScopeMatches(meta, promptContext.memorySnapshot)) {
+        promptContext = { ...promptContext, memorySnapshot: null };
+        prompt = [buildAgentPrompt(promptContext), promptContext.delegationNote].filter(Boolean).join("\n\n");
+      }
       const config = meta.agents?.[agent.id] || {};
       const attachmentsDir = store.attachmentsDir(sessionId);
       const enriched = (attachments || []).map((attachment) => ({
@@ -646,6 +680,9 @@ function createChatFeature(options) {
         prompt: fullPrompt,
         emitEvent,
         startRun: ({ prompt: nextPrompt, continuationPrompt, traceContext, onTrace, onEvent }) => {
+          if (promptContext?.memorySnapshot && !memoryScopeMatches(store.readMeta(sessionId), promptContext.memorySnapshot)) {
+            throw new Error(uiText("스레드의 프로젝트가 바뀌었어요."));
+          }
           const service = config.profileKey ? accountService(providerId) : null;
           const account = service?.prepare(config.profileKey);
           const env = account?.env || options.env || process.env;
@@ -668,6 +705,7 @@ function createChatFeature(options) {
               legacyScope: runtime ? { ...scope, home: sourceHome } : null,
               migrate: runtime?.migrate,
               protectedScopes,
+              memoryProjectId: meta.projectId || null,
             });
             if (providerId === "codex" && native.cliSessionId) codexRooms.set(native.cliSessionId, sessionId);
           }
@@ -785,8 +823,10 @@ function createChatFeature(options) {
         }),
         cancel: () => { cancelled = true; run.cancel(); },
         get canSteer() { return canDeliverDuringRun && run.canSteer; },
-        async steer(message) {
+        async steer(message, memory) {
           if (!canDeliverDuringRun || cancelled || message?.authorType !== "user") return false;
+          const currentMeta = store.readMeta(sessionId);
+          if (meta.projectId !== currentMeta?.projectId || (memory && !memoryScopeMatches(currentMeta, memory))) return false;
           const files = (message.attachments || []).map(file => ({ ...file, path: path.join(attachmentsDir, file.fileName) }));
           // An already running workspace CLI can receive inline text without
           // extending the attachment directory access it was granted at startup.
@@ -799,7 +839,7 @@ function createChatFeature(options) {
           let excludeFromReplay = false;
           try {
             excludeFromReplay = await run.steer(steeringPrompt(message, promptContext.agents,
-              [...lines, ...selectedSkillLines(sessionId, message.skills)]), { imagePaths });
+              [...lines, ...selectedSkillLines(sessionId, message.skills)], memory), { imagePaths });
             return excludeFromReplay;
           } catch (error) {
             excludeFromReplay = error?.code === "STEER_DELIVERY_UNKNOWN";
@@ -846,6 +886,9 @@ function createChatFeature(options) {
         filter: (message) => message.authorType !== "system" && !message.error,
       }).messages,
       runAgent: makeRunAgent(sessionId),
+      readMemory: (query) => readProjectMemory(sessionId, query),
+      validateMemory: (memory) => memoryScopeMatches(store.readMeta(sessionId), memory),
+      writeMemory: (input) => writeProjectMemory(sessionId, input),
       busyMessageMode: id => generalSettings().busyMessageMode[room.findAgent(id)?.providerId || id] || "queue",
       canSteerAgent: id => {
         const agent = room.findAgent(id);
@@ -1142,6 +1185,23 @@ function createChatFeature(options) {
     return store.readMeta(sessionId)?.workspace || null;
   }
 
+  function activeMemoryProject(sessionId, expectedProjectId, event) {
+    requireLocalLinkWindow(event);
+    requireSession(sessionId);
+    if (sessionId !== getActiveSessionId()) throw new Error(uiText("현재 스레드의 프로젝트 기억만 볼 수 있어요."));
+    const meta = store.readMeta(sessionId);
+    if (expectedProjectId !== meta?.projectId) throw new Error(uiText("스레드의 프로젝트가 바뀌었어요."));
+    return meta;
+  }
+
+  function publicProjectMemory(projectId, memory) {
+    const source = memory.source;
+    if (source?.sessionId && store.readMeta(source.sessionId)?.projectId !== projectId) {
+      return { ...memory, source: { ...source, sessionId: null, messageId: null } };
+    }
+    return memory;
+  }
+
   function listedWorkspace(sessionId, file) {
     const workspace = activeWorkspace(sessionId);
     if (!workspace || changeListing?.sessionId !== sessionId || changeListing.workspace !== workspace || !changeListing.files.has(file)) {
@@ -1304,7 +1364,7 @@ function createChatFeature(options) {
       closeWorkspaceTools();
       return {};
     }
-    if (!["changes", "files", "terminal", "browser"].includes(tab)) throw new Error(uiText("알 수 없는 작업 탭입니다."));
+    if (!["changes", "files", "terminal", "browser", "memory"].includes(tab)) throw new Error(uiText("알 수 없는 작업 탭입니다."));
     const workspace = activeWorkspace(sessionId);
     if (workspaceTools && (workspaceTools.sessionId !== sessionId || workspaceTools.workspace !== workspace)) {
       closeWorkspaceTools();
@@ -1415,6 +1475,28 @@ function createChatFeature(options) {
     ipcMain.handle("chat:messages:history", wrap(async ({ sessionId, before }) => {
       requireSession(sessionId);
       return publicMessagePage(sessionId, store.readMessagesPage(sessionId, { before }));
+    }));
+
+    ipcMain.handle("chat:memory:list", wrap(({ sessionId, projectId: expectedProjectId, query }, event) => {
+      const { projectId, readOnly } = activeMemoryProject(sessionId, expectedProjectId, event);
+      const text = typeof query === "string" ? query.trim().slice(0, 300) : "";
+      const results = text ? memoryStore.search(projectId, text, { limit: 100 }).results : memoryStore.list(projectId);
+      const memories = results.map(memory => ({
+        ...publicProjectMemory(projectId, memory),
+        history: memory.supersedes ? memoryStore.history(projectId, memory.id).slice(0, -1)
+          .map(entry => publicProjectMemory(projectId, entry)) : [],
+      }));
+      return { projectId, memories, readOnly: Boolean(readOnly || !memoryStore.canWrite(projectId)) };
+    }));
+    ipcMain.handle("chat:memory:forget", wrap(({ sessionId, projectId: expectedProjectId, id, rev }, event) => {
+      const { projectId, readOnly } = activeMemoryProject(sessionId, expectedProjectId, event);
+      requireWritableStore();
+      if (readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
+      const memory = memoryStore.get(projectId, id);
+      const result = memory?.status === "active" && memoryStore.forget(projectId, id, { baseRev: rev ?? memory.rev });
+      if (!result?.ok) throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+      broadcast("chat:memory:changed", { projectId });
+      return { deleted: result.deleted };
     }));
 
     ipcMain.handle("chat:workspace:changes", wrap(async ({ sessionId }) => {

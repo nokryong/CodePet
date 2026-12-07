@@ -1185,15 +1185,16 @@ function applyProjectState(result) {
   sessions = result.sessions || sessions;
   if (result.sidebarLayout) sidebarLayout = result.sidebarLayout;
   const prevWorkspace = sessionMeta?.workspace || null;
+  const prevProjectId = sessionMeta?.projectId || null;
   if (result.meta && sessionMeta && result.meta.id === sessionMeta.id) {
     sessionMeta = result.meta;
-    if (prevWorkspace !== (sessionMeta.workspace || null)) setSidePanelOpen(false);
+    if (prevWorkspace !== (sessionMeta.workspace || null) || prevProjectId !== (sessionMeta.projectId || null)) setSidePanelOpen(false);
     renderHeader();
   } else {
     const entry = activeSessionEntry();
     if (entry && sessionMeta && (entry.projectId !== sessionMeta.projectId || entry.workspace !== sessionMeta.workspace)) {
       sessionMeta = { ...sessionMeta, projectId: entry.projectId, workspace: entry.workspace };
-      if (prevWorkspace !== (sessionMeta.workspace || null)) setSidePanelOpen(false);
+      if (prevWorkspace !== (sessionMeta.workspace || null) || prevProjectId !== (sessionMeta.projectId || null)) setSidePanelOpen(false);
       renderHeader();
     }
   }
@@ -1691,6 +1692,7 @@ let sideTab = "changes";
 let sideTabRequest = 0;
 let terminalView;
 let browserView;
+let memoryView;
 
 function changesNotice(text) {
   const item = document.createElement("p");
@@ -1726,6 +1728,8 @@ function setSidePanelOpen(open) {
     terminalView = null;
     browserView?.dispose();
     browserView = null;
+    memoryView?.dispose?.();
+    memoryView = null;
     window.chatApi.activateWorkspaceTool(activeSessionId, null).catch(() => {});
   }
 }
@@ -1754,11 +1758,31 @@ async function selectSideTab(tab, focusTerminal = false) {
   const result = await window.chatApi.activateWorkspaceTool(sessionId, tab).catch(() => null);
   if (request !== sideTabRequest) return;
   if (!result?.ok) {
-    panel.replaceChildren(changesNotice(result?.error || uiText("작업 탭을 열지 못했습니다.")));
-    return;
+    if (tab === "memory") {
+      if (browserView) await window.chatApi.activateWorkspaceTool(sessionId, "changes").catch(() => null);
+      if (request !== sideTabRequest) return;
+    } else {
+      panel.replaceChildren(changesNotice(result?.error || uiText("작업 탭을 열지 못했습니다.")));
+      return;
+    }
   }
   if (tab === "changes") {
     void refreshWorkspaceChanges();
+    return;
+  }
+  if (tab === "memory") {
+    if (!panel.childElementCount && window.chatMemoryPanel?.mountMemoryPanel) {
+      memoryView = window.chatMemoryPanel.mountMemoryPanel(panel, {
+        sessionId,
+        projectId: sessionMeta?.projectId || null,
+        api: window.chatApi,
+        navigateToMessage,
+        formatRelativeTime,
+        appendHighlightedText,
+      });
+    } else {
+      void memoryView?.reload?.();
+    }
     return;
   }
   if ((tab === "files" || tab === "terminal") && !sessionMeta?.workspace) {
@@ -3586,25 +3610,29 @@ async function loadOlderMessages() {
   }
 }
 
+async function navigateToMessage(sessionId, messageId) {
+  if (!sessionId || !messageId) return;
+  if (appEl.classList.contains("is-side-panel-full") || chatMainEl.clientWidth < 180) setSidePanelOpen(false);
+  await selectSession(sessionId);
+  if (activeSessionId !== sessionId) return;
+  let target = [...messageList.children].find((item) => item.dataset.messageId === messageId);
+  while (!target && historyHasMore && !historyLoading && activeSessionId === sessionId) {
+    const before = historyBefore;
+    await loadOlderMessages();
+    if (activeSessionId !== sessionId) return;
+    target = [...messageList.children].find((item) => item.dataset.messageId === messageId);
+    if (before === historyBefore) break;
+  }
+  if (!target) { flashNotice(uiText("연결된 메시지를 불러오지 못했어요.")); return; }
+  target.scrollIntoView({ block: "center" });
+  target.classList.add("is-invocation-target");
+  setTimeout(() => target.classList.remove("is-invocation-target"), 2000);
+}
+
 historyLoadButton.addEventListener("click", loadOlderMessages);
 window.ChatInvocations.init({
   openPopover, closePopover, activeSession: () => activeSessionId,
-  navigateToMessage: async (sessionId, messageId) => {
-    await selectSession(sessionId);
-    if (activeSessionId !== sessionId) return;
-    let target = [...messageList.children].find((item) => item.dataset.messageId === messageId);
-    while (!target && historyHasMore && !historyLoading && activeSessionId === sessionId) {
-      const before = historyBefore;
-      await loadOlderMessages();
-      if (activeSessionId !== sessionId) return;
-      target = [...messageList.children].find((item) => item.dataset.messageId === messageId);
-      if (before === historyBefore) break;
-    }
-    if (!target) { flashNotice(uiText("연결된 메시지를 불러오지 못했어요.")); return; }
-    target.scrollIntoView({ block: "center" });
-    target.classList.add("is-invocation-target");
-    setTimeout(() => target.classList.remove("is-invocation-target"), 2000);
-  },
+  navigateToMessage,
 });
 chatScroll.addEventListener("scroll", () => {
   const top = chatScroll.scrollTop;
@@ -4404,7 +4432,7 @@ emptyThreadProject?.addEventListener("change", async () => {
     if (projectId === undefined || activeSessionId !== sessionId) return;
     const result = await call(window.chatApi.sessionSetProject(sessionId, projectId));
     if (result?.meta && activeSessionId === sessionId) {
-      if (sessionMeta?.workspace !== result.meta.workspace) setSidePanelOpen(false);
+      if (sessionMeta?.workspace !== result.meta.workspace || sessionMeta?.projectId !== result.meta.projectId) setSidePanelOpen(false);
       sessionMeta = result.meta;
       applyProjectState(result);
       renderHeader();

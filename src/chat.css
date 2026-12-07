@@ -134,13 +134,13 @@ summary:focus-visible {
 }
 
 .side-panel-head {
-  height: var(--header-h);
+  min-height: var(--header-h);
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 0 8px 0 10px;
+  padding: 6px 8px 6px 10px;
   border-bottom: 1px solid var(--line);
   font-size: var(--text-sm);
   color: var(--ink-soft);
@@ -148,12 +148,11 @@ summary:focus-visible {
 
 .side-panel-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .side-panel-head-actions {
@@ -206,12 +205,8 @@ summary:focus-visible {
   color: var(--ink);
 }
 
-.side-panel-tabs::-webkit-scrollbar {
-  display: none;
-}
-
 .side-panel-tab {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   height: 28px;
   padding: 0 8px;
   border: none;

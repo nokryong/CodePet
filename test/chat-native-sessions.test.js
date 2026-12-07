@@ -65,6 +65,21 @@ test("protection matches the original provider and full execution scope only", t
   }
 });
 
+test("native sessions containing project memory cannot resume after detaching the project", t => {
+  const store = temporaryStore(t), room = store.createSession({}).id;
+  const scope = { providerId: "codex", cwd: "same-folder" };
+  const nativeId = randomUUID();
+  new NativeSessionLink(store, room, "codex", scope).observe(nativeId);
+  const project = new NativeSessionLink(store, room, "codex", scope, { memoryProjectId: "project-a" });
+  assert.equal(project.cliSessionId, nativeId, "pre-memory sessions still resume");
+  project.delivered("m1");
+  const same = new NativeSessionLink(store, room, "codex", scope, { memoryProjectId: "project-a" });
+  assert.equal(same.lastMessageId, "m1");
+  const detached = new NativeSessionLink(store, room, "codex", scope);
+  assert.equal(detached.cliSessionId, null);
+  assert.equal(detached.lastMessageId, null);
+});
+
 test("incremental context retains all unseen messages and honors a concurrent broadcast snapshot", t => {
   const store = temporaryStore(t), room = store.createSession({}).id;
   const append = (id, authorType = "user", author = "user") => store.appendEvent(room, { kind: "message", message: { id, text: `한글 ${id}`, authorType, author } });

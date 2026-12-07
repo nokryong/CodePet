@@ -7,6 +7,7 @@ const { parseMentions } = require("./chat-mention");
 const { buildAgentPrompt, DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
 const { repeatFailureNotice } = require("./chat-repeat-failure");
+const { extractMemoryUpdates, memoryEventFilter } = require("./chat-memory-protocol");
 const { localCharacter } = require("../chat-artwork");
 
 // 채팅방 오케스트레이션.
@@ -79,6 +80,9 @@ class ChatRoom extends EventEmitter {
     this.agents = options.agents || [];
     this.maxPromptMessages = options.maxPromptMessages;
     this.loadPromptMessages = options.loadPromptMessages;
+    this.readMemory = options.readMemory;
+    this.validateMemory = options.validateMemory;
+    this.writeMemory = options.writeMemory;
     this.maxStoredMessages = options.maxStoredMessages || Infinity;
     // runAgent({agent, prompt, runId, attachments, emitEvent}) => { promise, cancel }
     this.runAgent = options.runAgent;
@@ -234,6 +238,7 @@ class ChatRoom extends EventEmitter {
     }
 
     if (respondents.length > 0) {
+      const memorySnapshot = this.readMemory?.(entry.text) ?? null;
       const hasMentions = mentionedIds.length > 0;
       const order = hasMentions
         ? respondents
@@ -242,6 +247,7 @@ class ChatRoom extends EventEmitter {
         this.scheduleResponse(agent, {
           attachments,
           userMessage: entry,
+          memorySnapshot,
           invocationSource: { kind: "user", messageId: entry.id, author: "user", name: uiText("나") },
           turnRootId: entry.id,
           parallelBatch: order.length > 1 ? entry.id : null,
@@ -420,7 +426,10 @@ class ChatRoom extends EventEmitter {
         let accepted = false;
         let unknown = false;
         try {
-          accepted = await active.run.steer(item.context.userMessage) === true;
+          const memory = item.context.memorySnapshot;
+          accepted = await (memory
+            ? active.run.steer(item.context.userMessage, memory)
+            : active.run.steer(item.context.userMessage)) === true;
         } catch (error) {
           unknown = error?.code === "STEER_DELIVERY_UNKNOWN";
         }
@@ -432,6 +441,7 @@ class ChatRoom extends EventEmitter {
         }
         if (accepted && !active.retiring && item.generation === this.generation) {
           active.promptContext.steeredMessageIds.add(messageId);
+          if (item.context.memorySnapshot) active.promptContext.steeredMemory = item.context.memorySnapshot;
           if (!this.steeredMessages.has(item.agent.id)) this.steeredMessages.set(item.agent.id, new Map());
           this.steeredMessages.get(item.agent.id).set(messageId, item.context.userMessage);
           this.removeQueuedTurn(item.turnId, true);
@@ -725,6 +735,9 @@ class ChatRoom extends EventEmitter {
       const history = visibleMessages.filter(message => message.id !== context.userMessage.id);
       visibleMessages = [...(historyCount ? history.slice(-historyCount) : []), context.userMessage];
     }
+    const memorySnapshot = context.memorySnapshot === undefined
+      ? this.readMemory?.(context.userMessage?.text || messages.at(-1)?.text || "") ?? null
+      : context.memorySnapshot;
     const promptContext = {
       agent,
       agents: promptAgents,
@@ -742,6 +755,7 @@ class ChatRoom extends EventEmitter {
       activeAgentIds: this.currentTurns.map((item) => item.agent.id),
       mentionsEnabled: !context.discussion,
       steeredMessageIds: new Set(),
+      memorySnapshot: memorySnapshot && this.validateMemory?.(memorySnapshot) !== false ? memorySnapshot : null,
     };
     const delegatedAgent = context.delegatedFrom ? this.findAgent(context.delegatedFrom) : null;
     if (delegatedAgent) {
@@ -779,6 +793,10 @@ class ChatRoom extends EventEmitter {
         accountLabel: account?.label || agent.accountLabel || "", providerId: agent.providerId || agent.id,
         accountId: createHash("sha256").update(String(account?.key || this.quotaIdentity(agent))).digest("hex"),
         model: agent.model || "default", source,
+        ...(promptContext.memorySnapshot ? { memorySnapshot: {
+          revision: promptContext.memorySnapshot.revision,
+          ids: promptContext.memorySnapshot.entries.map(entry => entry.id),
+        } } : {}),
       };
       this.emit("invocation", { action: "start", invocation });
       let partial = "";
@@ -834,7 +852,7 @@ class ChatRoom extends EventEmitter {
           attachments: context.attachments || [],
           // Skills the user named apply to the agents that message addressed, not to later handoffs.
           skills: context.userMessage?.skills || [],
-          emitEvent,
+          emitEvent: promptContext.memorySnapshot ? memoryEventFilter(emitEvent) : emitEvent,
           autoApprove: agent.autoApprove || approvedRetry,
           onCommandApproval: (approval, signal) => this.requestApproval(agent, approval, signal),
         });
@@ -948,7 +966,9 @@ class ChatRoom extends EventEmitter {
       if (match) rawText = rawText.slice(0, match.index).trim();
     }
 
-    const extracted = extractEmoticons(rawText, undefined, characterId);
+    const memory = promptContext.steeredMemory || promptContext.memorySnapshot;
+    const parsedMemory = memory ? extractMemoryUpdates(rawText) : { text: rawText, updates: [] };
+    const extracted = extractEmoticons(parsedMemory.text, undefined, characterId);
     let text = extracted.text;
     const emoticons = this.meta.workMode ? [] : extracted.emoticons;
     if (context.discussion) {
@@ -984,6 +1004,11 @@ class ChatRoom extends EventEmitter {
       ...(result.workEvidence?.traceId ? { workTrace: { id: result.workEvidence.traceId, agentId: agent.id } } : {}),
       ...(contextUsage ? { contextUsage } : {}),
     });
+    if (parsedMemory.updates.length) {
+      const userMessages = [context.userMessage, ...this.messages.filter(message => promptContext.steeredMessageIds.has(message.id))]
+        .filter(Boolean);
+      this.writeMemory?.({ memory, updates: parsedMemory.updates, userMessages, responseMessage });
+    }
     // 토론 모드는 자체 턴 오케스트레이션이 있으므로 멘션 호출을 만들지 않습니다.
     if (!context.discussion) {
       this.scheduleMentionReplies(

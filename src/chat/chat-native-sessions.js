@@ -13,12 +13,13 @@ function scopeKey(scope) {
 // A tiny cursor per participant, separate from renderer-visible metadata and
 // the append-only transcript. Native histories remain owned by each CLI.
 class NativeSessionLink {
-  constructor(store, sessionId, agentId, scope, { legacyScope, migrate, protectedScopes = [] } = {}) {
+  constructor(store, sessionId, agentId, scope, { legacyScope, migrate, protectedScopes = [], memoryProjectId = null } = {}) {
     this.store = store;
     this.sessionId = sessionId;
     this.agentId = agentId;
     this.file = path.join(store.sessionDir(sessionId), "native-sessions.json");
     this.scope = scopeKey(scope);
+    this.memoryProjectId = memoryProjectId;
     this.token = randomUUID();
     const previous = this.read()[agentId];
     if (previous && (typeof previous !== "object" || typeof previous.scope !== "string" ||
@@ -26,14 +27,15 @@ class NativeSessionLink {
       throw new Error(uiText("CLI 세션 연결 정보가 손상되었습니다."));
     }
     // A temporary catalog fallback is not a user-requested scope change.
-    if (UUID.test(previous?.cliSessionId) && previous.scope !== this.scope &&
+    const projectMatches = previous?.memoryProjectId === undefined || previous.memoryProjectId === memoryProjectId;
+    if (projectMatches && UUID.test(previous?.cliSessionId) && previous.scope !== this.scope &&
         protectedScopes.some((candidate) => previous.scope === scopeKey(candidate))) {
       throw new Error(uiText("지정한 모델 또는 추론 단계를 지금 사용할 수 없어 기존 CLI 대화 연결을 유지했습니다. 모델 목록을 새로고침하거나 이 채팅방의 모델·추론 설정을 직접 변경해 주세요."));
     }
     const legacyHash = legacyScope && scopeKey(legacyScope);
-    const migrating = previous?.scope === legacyHash && UUID.test(previous?.cliSessionId) && typeof migrate === "function";
+    const migrating = projectMatches && previous?.scope === legacyHash && UUID.test(previous?.cliSessionId) && typeof migrate === "function";
     if (migrating) migrate(previous.cliSessionId); // Failure leaves the original cursor intact.
-    this.cliSessionId = (previous?.scope === this.scope || migrating) && UUID.test(previous.cliSessionId) ? previous.cliSessionId : null;
+    this.cliSessionId = projectMatches && (previous?.scope === this.scope || migrating) && UUID.test(previous.cliSessionId) ? previous.cliSessionId : null;
     this.lastMessageId = this.cliSessionId ? previous.lastMessageId || null : null;
     this.deliveredAhead = new Set(this.cliSessionId && Array.isArray(previous.deliveredAhead)
       ? previous.deliveredAhead.filter(id => typeof id === "string") : []);
@@ -59,6 +61,7 @@ class NativeSessionLink {
     if (!begin && links[this.agentId]?.token !== this.token) return false;
     links[this.agentId] = { scope: this.scope, token: this.token,
       cliSessionId: this.cliSessionId, lastMessageId: this.lastMessageId,
+      ...(this.memoryProjectId ? { memoryProjectId: this.memoryProjectId } : {}),
       ...(this.deliveredAhead.size ? { deliveredAhead: [...this.deliveredAhead] } : {}) };
     writeJsonAtomic(this.file, links);
     return true;

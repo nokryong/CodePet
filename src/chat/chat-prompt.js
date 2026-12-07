@@ -1,6 +1,7 @@
 const DEFAULT_MAX_MESSAGES = 40;
 const { emoticonPromptRules } = require("./chat-emoticons");
 const { agentMention } = require("./chat-agent-identity");
+const { memoryContext, memoryInstructions } = require("./chat-memory-protocol");
 
 function speakerLabel(message, agentsById) {
   if (message.authorType === "user") return message.authorName || "User";
@@ -43,12 +44,13 @@ function permissionRule(permissionMode) {
   return "- 도구 실행이나 파일 수정 없이 대화로만 답하세요.";
 }
 
-function steeringPrompt(message, agents, attachmentLines = []) {
+function steeringPrompt(message, agents, attachmentLines = [], memorySnapshot) {
   const agentsById = new Map(agents.map(agent => [agent.id, agent]));
   return [
     `[User] ${replyPrefix(message, agentsById)}${message.text || ""}${attachmentSuffix(message)}`,
+    memoryContext(memorySnapshot),
     ...attachmentLines,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 function groupInstructions({
@@ -61,6 +63,7 @@ function groupInstructions({
   broadcast = null,
   activeAgentIds = [],
   mentionsEnabled = !discussion,
+  memorySnapshot = null,
 }) {
   const others = agents.filter((entry) => entry.id !== agent.id);
 
@@ -109,6 +112,7 @@ function groupInstructions({
       `- 사용자 메시지에 참가자 ${broadcast.total}명이 차례로 답하는 중이고, 당신은 ${broadcast.position}번째입니다. 앞선 참가자의 답변을 읽고, 겹치는 내용은 반복하지 말고 보완하거나 다른 관점만 더하세요.`
     );
   }
+  if (memorySnapshot) lines.push(...memoryInstructions(memorySnapshot.writable));
   if (discussion) {
     lines.push(
       `- 지금은 자율 토론 ${discussion.turn}턴입니다. 앞선 답변을 검토해 새 근거가 있을 때만 짧게 기여하세요.`
@@ -135,6 +139,7 @@ function buildAgentPrompt(context) {
     );
   }
   lines.push("=== 대화 끝 ===");
+  if (context.memorySnapshot) lines.push(memoryContext(context.memorySnapshot));
   for (const line of extraLines) lines.push(line);
   lines.push("");
   lines.push(`지금 "@${agentMention(agent)}"로서 답할 차례입니다.`);
@@ -156,7 +161,7 @@ function localChatMessages(context, attachmentLines) {
     else result.push({ role, content });
   }
   if (result.at(-1).role !== "user") result.push({ role: "user", content: `@${agentMention(agent)}, 이 대화를 이어주세요.` });
-  result.at(-1).content = [result.at(-1).content, context.delegationNote, ...attachmentLines].filter(Boolean).join("\n\n");
+  result.at(-1).content = [result.at(-1).content, context.delegationNote, memoryContext(context.memorySnapshot), ...attachmentLines].filter(Boolean).join("\n\n");
   return result;
 }
 
