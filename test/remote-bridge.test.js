@@ -204,3 +204,117 @@ test("serves the mobile web app but never the mock server or paths outside it", 
   assert.equal((await call("/..%2Fpackage.json")).status, 404);
   assert.equal((await call("/mock-server.js")).status, 404);
 });
+
+function v2Api(base) {
+  const images = new Map();
+  const rooms = [{ id: "s1", title: "방", projectId: "p1", projectName: "CodePet", permissionMode: "chat", updatedAt: 1,
+    agents: [{ id: "claude", name: "클", mention: "클", providerId: "claude", enabled: true, available: true }] }];
+  return Object.assign(base, {
+    rooms,
+    getRoom: id => rooms.find(room => room.id === id),
+    listProjects: () => [{ id: "p1", name: "CodePet", workspace: "C:/work/CodePet" }],
+    createRoom: async ({ projectId, title }) => {
+      const room = { id: `s${rooms.length + 1}`, title: title || "새 스레드", projectId, permissionMode: "chat", updatedAt: 2, agents: [] };
+      rooms.push(room);
+      base.hasRoom = id => rooms.some(entry => entry.id === id);
+      return room;
+    },
+    updateRoom: (id, patch) => {
+      if (patch.permissionMode === "workspace-write") throw new Error("먼저 워크스페이스 폴더를 선택해 주세요.");
+      const room = rooms.find(entry => entry.id === id);
+      Object.assign(room, patch.title ? { title: patch.title } : {}, patch.permissionMode ? { permissionMode: patch.permissionMode } : {});
+      return room;
+    },
+    addImage: (_sessionId, { name, data }) => {
+      const attachment = { id: `att-${images.size + 1}`, name, kind: "image", mime: "image/png" };
+      images.set(attachment.id, data);
+      return attachment;
+    },
+    readImage: (_sessionId, id) => {
+      if (!images.has(id)) throw new Error("missing");
+      return { bytes: images.get(id), mime: "image/png" };
+    },
+    listMemories: ({ scope }) => ({ memories: [{ id: "mem1", text: scope === "user" ? "답변은 짧게" : "배포 전 스모크" }], readOnly: false }),
+    forgetMemory: ({ id, rev }) => {
+      if (rev !== 3) throw new Error("기억이 바뀌었거나 이미 삭제됐어요.");
+      return { ok: true, id };
+    },
+  });
+}
+
+test("v2: projects, room creation and settings, images, memories, and assets", async t => {
+  const { api, call, pairDevice } = await startBridge(t);
+  v2Api(api);
+  const token = await pairDevice();
+  const json = async (pathname, options) => {
+    const response = await call(pathname, { token, ...options });
+    return { status: response.status, body: await response.json() };
+  };
+
+  assert.deepEqual((await json("/v1/projects")).body.projects.map(project => project.name), ["CodePet"]);
+  const listed = (await json("/v1/rooms")).body.rooms[0];
+  assert.equal(listed.permissionMode, "chat");
+  assert.equal(listed.agents[0].avatarUrl, "v1/assets/avatars/claude.png");
+
+  const created = await json("/v1/rooms", { method: "POST", body: { projectId: "p1", title: "폰에서 만든 방" } });
+  assert.equal(created.body.room.title, "폰에서 만든 방");
+  assert.equal((await json(`/v1/rooms/${created.body.room.id}`)).body.room.projectId, "p1");
+
+  assert.equal((await json("/v1/rooms/s1", { method: "PATCH", body: { title: "이름 변경" } })).body.room.title, "이름 변경");
+  assert.equal((await json("/v1/rooms/s1", { method: "PATCH", body: { permissionMode: "root" } })).status, 400);
+  const refused = await json("/v1/rooms/s1", { method: "PATCH", body: { permissionMode: "workspace-write" } });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.message, /워크스페이스/);
+
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const uploaded = await json("/v1/rooms/s1/attachments", { method: "POST", body: { name: "shot", mime: "image/png", dataBase64: png.toString("base64") } });
+  assert.equal(uploaded.status, 200);
+  assert.equal(uploaded.body.attachment.name, "shot.png");
+  assert.equal(uploaded.body.attachment.url, "v1/rooms/s1/attachments/att-1");
+  const image = await call(`/${uploaded.body.attachment.url}`, { token });
+  assert.equal(image.headers.get("content-type"), "image/png");
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+  assert.equal((await json("/v1/rooms/s1/attachments", { method: "POST", body: { name: "x.svg", mime: "image/svg+xml", dataBase64: "AA==" } })).status, 415);
+  assert.equal((await json("/v1/rooms/s1/attachments", { method: "POST", body: { name: "shot.png", mime: "image/png", dataBase64: "Qk0=" } })).status, 415);
+  assert.equal((await call("/v1/rooms/s1/attachments/nope", { token })).status, 404);
+
+  const sent = await json("/v1/rooms/s1/messages", { method: "POST", body: { text: "", attachmentIds: ["att-1"], clientId: "img-1" } });
+  assert.equal(sent.status, 200);
+
+  assert.equal((await json("/v1/memories?scope=user")).body.memories[0].text, "답변은 짧게");
+  assert.equal((await json("/v1/memories/mem1?scope=project&projectId=p1&rev=2", { method: "DELETE" })).status, 409);
+  assert.equal((await json("/v1/memories/mem1?scope=project&projectId=p1&rev=3", { method: "DELETE" })).body.ok, true);
+
+  const avatar = await call("/v1/assets/avatars/claude.png");
+  assert.equal(avatar.status, 200);
+  assert.equal(avatar.headers.get("content-type"), "image/png");
+  const emoticon = await call(`/v1/assets/emoticons/classic/claude/${encodeURIComponent("검토완료.png")}`);
+  assert.equal(emoticon.status, 200);
+  assert.equal((await call("/v1/assets/emoticons/classic/claude/..%2F..%2Fmanifest.json")).status, 404);
+  assert.equal((await call("/v1/assets/avatars/..%2Fchat.html")).status, 404);
+});
+
+test("v2: agent emoticons become parts with asset urls, and tool steps stream", async t => {
+  const { api, bridge, call, pairDevice } = await startBridge(t);
+  v2Api(api);
+  const token = await pairDevice();
+  const message = bridge.publicMessage("s1", { id: "m1", author: "claude", authorType: "agent", text: "끝났어요\n[[CODEPET_EMOTE:검토완료]]", ts: 1 });
+  assert.equal(message.text, "끝났어요");
+  assert.equal(message.emoticons[0].key, "검토완료");
+  assert.match(message.emoticons[0].url, /^v1\/assets\/emoticons\/(new|classic)\/claude\//);
+  assert.equal((await call(`/${message.emoticons[0].url}`)).status, 200);
+
+  const stream = await call("/v1/events", { token });
+  const pending = readEvents(stream, 5);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  bridge.handleChatEvent("chat:run-event", { sessionId: "s1", agentId: "codex", kind: "tool-call", id: "t1", tool: "shell", command: "npm test" });
+  bridge.handleChatEvent("chat:run-event", { sessionId: "s1", agentId: "codex", kind: "tool-result", id: "t1", tool: "shell", error: true });
+  api.rooms.push({ id: "s9", title: "새 방", updatedAt: 3 });
+  bridge.handleChatEvent("chat:sessions-changed", {});
+  const events = await pending;
+  assert.deepEqual(events.slice(0, 2).map(event => event.event), ["step.updated", "step.updated"]);
+  assert.equal(events.at(-1).event, "rooms.changed");
+  assert.ok(events.some(event => event.event === "room.updated" && event.data.room.id === "s9"));
+  assert.deepEqual(events[0].data.step, { id: "t1", toolName: "shell", state: "active", summary: "npm test" });
+  assert.equal(events[1].data.step.state, "error");
+});

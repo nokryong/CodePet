@@ -1,10 +1,26 @@
 (() => {
   const STORAGE_KEY = "codepet.remote.session.v1";
-  const { createRemoteClient, parsePairingQr, parseTailnetAddress, normalizeBaseUrl, MAX_MESSAGE_CHARS } = globalThis.codepetRemoteClient;
+  const {
+    createRemoteClient,
+    parsePairingQr,
+    parseTailnetAddress,
+    normalizeBaseUrl,
+    emoticonAssetPath,
+    MAX_MESSAGE_CHARS,
+    MAX_IMAGE_BYTES,
+    ALLOWED_IMAGE_TYPES,
+  } = globalThis.codepetRemoteClient;
   const { renderMarkdownInto } = globalThis.codepetRemoteMarkdown;
   const { createRemoteState } = globalThis.codepetRemoteState;
   const uiText = globalThis.uiText;
   const androidBridge = globalThis.CodePetAndroid || null;
+
+  const BUNDLED_AVATARS = Object.freeze({
+    claude: "./avatar-claude.webp",
+    codex: "./avatar-gpt.webp",
+    agy: "./avatar-gemini.webp",
+    gemini: "./avatar-gemini.webp",
+  });
 
   const store = createRemoteState();
   const client = createRemoteClient({
@@ -14,8 +30,12 @@
   let streamHandle = null;
   let scannerStream = null;
   let scannerRaf = null;
+  let cameraSession = null;
   let sending = false;
+  let uploading = false;
   let loadingMore = false;
+  let memoryScope = "user";
+  let memorySearchTimer = null;
   const busyApprovals = new Set();
 
   // DOM refs
@@ -39,8 +59,11 @@
   const roomsConnDot = document.getElementById("rooms-conn-dot");
   const roomsPcName = document.getElementById("rooms-pc-name");
   const roomsConnLabel = document.getElementById("rooms-conn-label");
+  const newRoomBtn = document.getElementById("btn-new-room");
+  const openMemoriesBtn = document.getElementById("btn-open-memories");
   const roomsRefreshBtn = document.getElementById("btn-rooms-refresh");
   const disconnectBtn = document.getElementById("btn-disconnect");
+  const projectFilterBar = document.getElementById("project-filter-bar");
   const globalApprovalsEl = document.getElementById("global-approvals");
   const roomsEmptyEl = document.getElementById("rooms-empty");
   const roomListEl = document.getElementById("room-list");
@@ -50,22 +73,65 @@
   const chatRoomTitle = document.getElementById("chat-room-title");
   const chatRoomSubtitle = document.getElementById("chat-room-subtitle");
   const chatCancelBtn = document.getElementById("btn-chat-cancel");
+  const chatMemoriesBtn = document.getElementById("btn-chat-memories");
+  const chatSettingsBtn = document.getElementById("btn-chat-settings");
   const roomApprovalsEl = document.getElementById("room-approvals");
   const chatScrollEl = document.getElementById("chat-scroll");
   const loadMoreBtn = document.getElementById("btn-load-more");
   const messageListEl = document.getElementById("message-list");
+  const liveStepsHost = document.getElementById("live-steps-host");
   const turnStatusBar = document.getElementById("turn-status-bar");
 
+  const replyBar = document.getElementById("reply-bar");
+  const replyBarAuthor = document.getElementById("reply-bar-author");
+  const replyBarExcerpt = document.getElementById("reply-bar-excerpt");
+  const replyCancelBtn = document.getElementById("btn-reply-cancel");
+  const attachmentStrip = document.getElementById("attachment-strip");
   const mentionChipsEl = document.getElementById("mention-chips");
   const composerError = document.getElementById("composer-error");
   const composerForm = document.getElementById("composer-form");
+  const composerFileInput = document.getElementById("composer-file-input");
+  const attachImageBtn = document.getElementById("btn-attach-image");
+  const openCameraBtn = document.getElementById("btn-open-camera");
   const composerInput = document.getElementById("composer-input");
   const sendBtn = document.getElementById("btn-send");
+
+  // Sheets & modals
+  const sheetNewRoom = document.getElementById("sheet-new-room");
+  const newRoomForm = document.getElementById("new-room-form");
+  const newRoomProject = document.getElementById("new-room-project");
+  const newRoomTitle = document.getElementById("new-room-title");
+  const newRoomError = document.getElementById("new-room-error");
+  const newRoomSubmitBtn = document.getElementById("btn-new-room-submit");
+
+  const sheetRoomSettings = document.getElementById("sheet-room-settings");
+  const roomRenameForm = document.getElementById("room-rename-form");
+  const settingsRoomTitle = document.getElementById("settings-room-title");
+  const settingsPermissionGroup = document.getElementById("settings-permission-group");
+  const settingsAgentList = document.getElementById("settings-agent-list");
+  const roomSettingsError = document.getElementById("room-settings-error");
+
+  const sheetMemories = document.getElementById("sheet-memories");
+  const memoryScopeTabs = document.getElementById("memory-scope-tabs");
+  const memoryProjectSelect = document.getElementById("memory-project-select");
+  const memorySearchInput = document.getElementById("memory-search-input");
+  const memoriesError = document.getElementById("memories-error");
+  const memoriesEmpty = document.getElementById("memories-empty");
+  const memoryList = document.getElementById("memory-list");
+
+  const lightboxModal = document.getElementById("lightbox-modal");
+  const lightboxTitle = document.getElementById("lightbox-title");
+  const lightboxImg = document.getElementById("lightbox-img");
+  const lightboxCloseBtn = document.getElementById("btn-lightbox-close");
+  const lightboxStage = document.getElementById("lightbox-stage");
 
   const scannerModal = document.getElementById("scanner-modal");
   const scannerCloseBtn = document.getElementById("btn-scanner-close");
   const scannerVideo = document.getElementById("scanner-video");
-  const scannerHint = document.getElementById("scanner-hint");
+  const cameraModal = document.getElementById("camera-modal");
+  const cameraCloseBtn = document.getElementById("btn-camera-close");
+  const cameraVideo = document.getElementById("camera-video");
+  const cameraCaptureBtn = document.getElementById("btn-camera-capture");
 
   function loadSavedSession() {
     try {
@@ -137,12 +203,92 @@
     return uiText("연결 끊김");
   }
 
+  function permissionText(mode) {
+    if (mode === "workspace-write") return uiText("수정 허용");
+    if (mode === "workspace-read") return uiText("읽기 허용");
+    return uiText("대화 전용");
+  }
+
   function agentDisplayName(agent) {
     if (agent === "claude") return uiText("클");
     if (agent === "codex") return uiText("짚");
     if (agent === "agy") return uiText("젬");
     if (agent === "user") return uiText("나");
     return String(agent || "");
+  }
+
+  function agentKeyFor(author, room = null) {
+    if (author === "claude" || author === "codex" || author === "agy" || author === "grok") return author;
+    const found = room?.agents?.find((entry) => entry.id === author || entry.providerId === author);
+    if (found?.providerId) return found.providerId;
+    return author || "";
+  }
+
+  function createAvatarElement(providerId, displayName, { small = false, avatarUrl = null } = {}) {
+    const ring = document.createElement("span");
+    const known = ["claude", "codex", "agy", "grok"].includes(providerId) ? ` avatar-${providerId}` : "";
+    ring.className = `avatar-ring${known}${small ? " avatar-sm" : ""}`;
+    ring.setAttribute("aria-hidden", "true");
+
+    const bundled = BUNDLED_AVATARS[providerId];
+    if (bundled) {
+      const img = document.createElement("img");
+      img.src = bundled;
+      img.alt = "";
+      img.addEventListener("error", () => {
+        if (avatarUrl && !img.dataset.retriedRemote) {
+          img.dataset.retriedRemote = "1";
+          hydrateAuthImage(img, avatarUrl, {
+            auth: false,
+            fallbackText: String(displayName || providerId || "?").slice(0, 1),
+            fallbackTarget: ring,
+          });
+          return;
+        }
+        img.remove();
+        ring.textContent = String(displayName || providerId || "?").slice(0, 1);
+      });
+      ring.append(img);
+      return ring;
+    }
+
+    if (avatarUrl) {
+      const img = document.createElement("img");
+      img.alt = "";
+      ring.append(img);
+      hydrateAuthImage(img, avatarUrl, { auth: false, fallbackText: String(displayName || "?").slice(0, 1), fallbackTarget: ring });
+      return ring;
+    }
+
+    ring.textContent = String(displayName || providerId || "?").slice(0, 1);
+    return ring;
+  }
+
+  function hydrateAuthImage(img, relativeUrl, { auth = true, fallbackText = "", fallbackTarget = null } = {}) {
+    if (!relativeUrl) return;
+    img.dataset.assetUrl = relativeUrl;
+    client.fetchBlobUrl(relativeUrl, { auth }).then((blobUrl) => {
+      if (img.dataset.assetUrl === relativeUrl) {
+        img.src = blobUrl;
+      }
+    }).catch(() => {
+      if (fallbackTarget) {
+        img.remove();
+        fallbackTarget.textContent = fallbackText;
+      }
+    });
+  }
+
+  function openLightbox(src, title = "") {
+    if (!src) return;
+    lightboxTitle.textContent = title || "";
+    lightboxImg.src = src;
+    lightboxModal.hidden = false;
+  }
+
+  function closeLightbox() {
+    lightboxModal.hidden = true;
+    lightboxImg.removeAttribute("src");
   }
 
   function showPairError(message) {
@@ -156,17 +302,44 @@
   }
 
   function setScreen(screen) {
+    if (screen !== "chat") stopPhotoCamera();
     viewPair.hidden = screen !== "pair";
     viewRooms.hidden = screen !== "rooms";
     viewChat.hidden = screen !== "chat";
   }
 
   function isNearBottom() {
-    return chatScrollEl.scrollHeight - chatScrollEl.scrollTop - chatScrollEl.clientHeight < 72;
+    return chatScrollEl.scrollHeight - chatScrollEl.scrollTop - chatScrollEl.clientHeight < 84;
   }
 
   function scrollToBottom() {
     chatScrollEl.scrollTop = chatScrollEl.scrollHeight;
+  }
+
+  async function copyToClipboard(text, buttonEl = null) {
+    const value = String(text || "");
+    if (!value) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = value;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.append(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      if (buttonEl) {
+        const orig = buttonEl.textContent;
+        buttonEl.textContent = uiText("복사됨");
+        setTimeout(() => {
+          buttonEl.textContent = orig;
+        }, 1200);
+      }
+    } catch {}
   }
 
   function renderApprovals(host, approvals) {
@@ -231,6 +404,144 @@
     host.replaceChildren(...cards);
   }
 
+  function renderProjectFilters(state) {
+    const hasUngrouped = state.rooms.some((room) => !room.projectId && !room.projectName);
+    if (!state.projects.length) {
+      projectFilterBar.hidden = true;
+      projectFilterBar.replaceChildren();
+      return;
+    }
+    projectFilterBar.hidden = false;
+    const chips = [
+      { id: "all", label: uiText("전체") },
+      ...state.projects.map((project) => ({ id: project.id, label: project.name })),
+      ...(hasUngrouped ? [{ id: "none", label: uiText("일반") }] : []),
+    ];
+    const buttons = chips.map((item) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `filter-chip${state.projectFilter === item.id ? " is-active" : ""}`;
+      btn.textContent = item.label;
+      btn.addEventListener("click", () => store.setProjectFilter(item.id));
+      return btn;
+    });
+    projectFilterBar.replaceChildren(...buttons);
+  }
+
+  function filteredRooms(state) {
+    if (state.projectFilter === "all") return state.rooms;
+    if (state.projectFilter === "none") return state.rooms.filter((room) => !room.projectId && !room.projectName);
+    return state.rooms.filter((room) => room.projectId === state.projectFilter);
+  }
+
+  function buildStepsDetails(steps, { title = "", open = false, className = "msg-steps" } = {}) {
+    const details = document.createElement("details");
+    details.className = className;
+    if (open) details.open = true;
+
+    const summary = document.createElement("summary");
+    const activeStep = steps.find((step) => step.state === "active");
+    const label = document.createElement("span");
+    label.textContent = title || (activeStep
+      ? uiText`${activeStep.toolName} 실행 중`
+      : uiText`도구 실행 ${steps.length}건`);
+    const count = document.createElement("span");
+    count.textContent = `${steps.length}`;
+    summary.append(label, count);
+
+    const list = document.createElement("ul");
+    list.className = "steps-list";
+    for (const step of steps) {
+      const li = document.createElement("li");
+      li.className = "step-item";
+      const badge = document.createElement("span");
+      badge.className = `step-state is-${step.state || "active"}`;
+      badge.textContent = step.state === "done" ? "✓" : step.state === "error" ? "!" : "●";
+      const tool = document.createElement("strong");
+      tool.textContent = step.toolName || "tool";
+      li.append(badge, tool);
+      if (step.summary) {
+        const text = document.createElement("span");
+        text.className = "step-summary";
+        text.textContent = step.summary;
+        li.append(text);
+      }
+      list.append(li);
+    }
+    details.append(summary, list);
+    return details;
+  }
+
+  function renderMentionChips(activeRoom) {
+    const enabledAgents = Array.isArray(activeRoom?.agents)
+      ? activeRoom.agents.filter((agent) => agent.enabled !== false)
+      : [];
+    const items = enabledAgents.length > 0
+      ? enabledAgents.map((agent) => ({
+          mention: `@${agent.mention || agent.name || agent.id}`,
+          providerId: agent.providerId || agent.id,
+        }))
+      : [
+          { mention: "@클", providerId: "claude" },
+          { mention: "@짚", providerId: "codex" },
+          { mention: "@젬", providerId: "agy" },
+        ];
+    const buttons = items.map((item) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const tone = ["claude", "codex", "agy"].includes(item.providerId) ? ` chip-${item.providerId}` : "";
+      btn.className = `chip${tone}`;
+      btn.dataset.mention = item.mention;
+      btn.textContent = item.mention;
+      return btn;
+    });
+    mentionChipsEl.replaceChildren(...buttons);
+  }
+
+  function renderRoomSettingsSheet(activeRoom) {
+    if (sheetRoomSettings.hidden || !activeRoom) return;
+    if (document.activeElement !== settingsRoomTitle) {
+      settingsRoomTitle.value = activeRoom.title || "";
+    }
+    const mode = activeRoom.permissionMode || "chat";
+    for (const btn of settingsPermissionGroup.querySelectorAll("[data-perm]")) {
+      btn.classList.toggle("is-active", btn.dataset.perm === mode);
+    }
+    const agents = Array.isArray(activeRoom.agents) ? activeRoom.agents : [];
+    if (!agents.length) {
+      const emptyLi = document.createElement("li");
+      emptyLi.className = "empty-state";
+      emptyLi.textContent = uiText("이 방에서 에이전트 목록을 지원하지 않아요.");
+      settingsAgentList.replaceChildren(emptyLi);
+      return;
+    }
+    const rows = agents.map((agent) => {
+      const li = document.createElement("li");
+      li.className = "agent-toggle-row";
+
+      const info = document.createElement("div");
+      info.className = "agent-toggle-info";
+      info.append(createAvatarElement(agent.providerId || agent.id, agent.name, { small: true, avatarUrl: agent.avatarUrl }));
+      const textWrap = document.createElement("div");
+      const name = document.createElement("strong");
+      name.textContent = agent.name || agentDisplayName(agent.id);
+      const sub = document.createElement("small");
+      sub.textContent = agent.available === false ? uiText("사용 불가") : `@${agent.mention || agent.name || agent.id}`;
+      textWrap.append(name, sub);
+      info.append(textWrap);
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = `switch-btn${agent.enabled !== false ? " is-on" : ""}`;
+      toggle.textContent = agent.enabled !== false ? uiText("켜짐") : uiText("꺼짐");
+      toggle.addEventListener("click", () => void updateRoomPatch({ agentId: agent.id, enabled: agent.enabled === false }));
+
+      li.append(info, toggle);
+      return li;
+    });
+    settingsAgentList.replaceChildren(...rows);
+  }
+
   function render(state) {
     const connClass = `conn-dot is-${state.connection}`;
     roomsConnDot.className = connClass;
@@ -240,9 +551,12 @@
     androidBridge?.onConnectionState?.(state.connection);
 
     // Rooms view
+    renderProjectFilters(state);
     renderApprovals(globalApprovalsEl, state.approvals);
-    roomsEmptyEl.hidden = state.rooms.length > 0;
-    const roomItems = state.rooms.map((room) => {
+    const visibleRooms = filteredRooms(state);
+    roomsEmptyEl.hidden = visibleRooms.length > 0;
+
+    const roomItems = visibleRooms.map((room) => {
       const li = document.createElement("li");
       const btn = document.createElement("button");
       btn.type = "button";
@@ -255,6 +569,7 @@
       const title = document.createElement("span");
       title.className = "room-card-title";
       title.textContent = room.title || uiText("새 스레드");
+
       const meta = document.createElement("div");
       meta.className = "room-card-meta";
       if (room.projectName) {
@@ -263,6 +578,12 @@
         tag.textContent = room.projectName;
         meta.append(tag);
       }
+      if (room.permissionMode && room.permissionMode !== "chat") {
+        const perm = document.createElement("span");
+        perm.className = `room-perm-tag${room.permissionMode === "workspace-write" ? " is-write" : ""}`;
+        perm.textContent = permissionText(room.permissionMode);
+        meta.append(perm);
+      }
       const time = document.createElement("span");
       time.textContent = formatTime(room.updatedAt);
       meta.append(time);
@@ -270,13 +591,31 @@
 
       const side = document.createElement("div");
       side.className = "room-card-side";
+
+      const activeAgents = Array.isArray(room.agents)
+        ? room.agents.filter((a) => a.enabled !== false).slice(0, 3)
+        : [];
+      if (activeAgents.length > 0) {
+        const stack = document.createElement("div");
+        stack.className = "room-agent-stack";
+        for (const ag of activeAgents) {
+          stack.append(createAvatarElement(ag.providerId || ag.id, ag.name, { small: true, avatarUrl: ag.avatarUrl }));
+        }
+        side.append(stack);
+      }
+
       if (room.busy) {
         const busy = document.createElement("span");
         busy.className = "room-busy-pill";
         busy.textContent = uiText("작업 중");
         side.append(busy);
       }
-      if (Number(room.unread) > 0) {
+      if (room.unread === true) {
+        const dot = document.createElement("span");
+        dot.className = "room-unread-dot";
+        dot.setAttribute("aria-label", uiText("읽지 않은 메시지"));
+        side.append(dot);
+      } else if (Number(room.unread) > 0) {
         const unread = document.createElement("span");
         unread.className = "room-unread-badge";
         unread.textContent = String(room.unread);
@@ -291,11 +630,58 @@
 
     // Chat view
     if (!state.activeRoomId) return;
-    const activeRoom = state.rooms.find((entry) => entry.id === state.activeRoomId);
+    const activeRoom = state.rooms.find((entry) => entry.id === state.activeRoomId) || null;
     chatRoomTitle.textContent = activeRoom?.title || uiText("대화방");
-    chatRoomSubtitle.textContent = activeRoom?.projectName || connectionText(state.connection);
+    const subParts = [];
+    if (activeRoom?.projectName) subParts.push(activeRoom.projectName);
+    if (activeRoom?.permissionMode) subParts.push(permissionText(activeRoom.permissionMode));
+    if (!subParts.length) subParts.push(connectionText(state.connection));
+    chatRoomSubtitle.textContent = subParts.join(" · ");
+
+    renderMentionChips(activeRoom);
+    renderRoomSettingsSheet(activeRoom);
+
+    // Reply bar
+    const replyTarget = state.replyToByRoom[state.activeRoomId] || null;
+    if (replyTarget) {
+      replyBar.hidden = false;
+      replyBarAuthor.textContent = uiText`${replyTarget.authorName || agentDisplayName(replyTarget.author)}에게 답장`;
+      replyBarExcerpt.textContent = replyTarget.excerpt || "";
+    } else {
+      replyBar.hidden = true;
+    }
+
+    // Pending attachment previews
+    const pendingAtts = state.pendingAttachmentsByRoom[state.activeRoomId] || [];
+    if (pendingAtts.length > 0) {
+      attachmentStrip.hidden = false;
+      const chips = pendingAtts.map((att) => {
+        const chip = document.createElement("div");
+        chip.className = "att-chip";
+        const img = document.createElement("img");
+        img.alt = att.name || "";
+        if (att.previewUrl) {
+          img.src = att.previewUrl;
+        } else if (att.url) {
+          hydrateAuthImage(img, att.url, { auth: true });
+        }
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "att-chip-remove";
+        rm.textContent = "×";
+        rm.setAttribute("aria-label", uiText("첨부 제거"));
+        rm.addEventListener("click", () => store.removePendingAttachment(state.activeRoomId, att.id));
+        chip.append(img, rm);
+        return chip;
+      });
+      attachmentStrip.replaceChildren(...chips);
+    } else {
+      attachmentStrip.hidden = true;
+      attachmentStrip.replaceChildren();
+    }
 
     const activeTurns = state.turnsByRoom[state.activeRoomId] || {};
+    const activeTurnLabels = state.turnLabelsByRoom[state.activeRoomId] || {};
     const turnEntries = Object.entries(activeTurns);
     const isRoomBusy = Boolean(activeRoom?.busy || turnEntries.length > 0);
     chatCancelBtn.hidden = !isRoomBusy;
@@ -308,37 +694,181 @@
     loadMoreBtn.hidden = !state.hasMoreByRoom[state.activeRoomId];
     loadMoreBtn.disabled = loadingMore;
 
+    const copyLabel = uiText("복사");
     const msgNodes = messages.map((msg) => {
       const li = document.createElement("li");
       const roleClass = msg.author === "user" ? "is-user" : msg.author === "system" ? "is-system" : "is-agent";
       li.className = `msg-row ${roleClass}${msg.status === "streaming" ? " is-streaming" : ""}${msg.status === "error" ? " is-error" : ""}`;
       li.dataset.messageId = msg.id;
 
+      const providerKey = agentKeyFor(msg.author, activeRoom);
+      const authorLabel = msg.author === "user" ? uiText("나") : (msg.authorName || agentDisplayName(msg.author));
+
+      if (roleClass === "is-agent") {
+        const agentMeta = activeRoom?.agents?.find((a) => a.id === msg.author || a.providerId === providerKey);
+        li.append(createAvatarElement(providerKey, authorLabel, { avatarUrl: agentMeta?.avatarUrl }));
+      }
+
+      const col = document.createElement("div");
+      col.className = "msg-col";
+
       if (msg.author !== "user") {
         const head = document.createElement("div");
         head.className = "msg-head";
         const name = document.createElement("span");
-        name.className = "msg-author-badge";
-        name.textContent = msg.authorName || agentDisplayName(msg.author);
+        const colorCls = ["claude", "codex", "agy"].includes(providerKey) ? ` msg-author-${providerKey}` : "";
+        name.className = `msg-author-badge${colorCls}`;
+        name.textContent = authorLabel;
         const time = document.createElement("span");
         time.textContent = formatTime(msg.ts);
         head.append(name, time);
-        li.append(head);
+        col.append(head);
       }
 
-      const bubble = document.createElement("div");
-      bubble.className = "msg-bubble";
-      renderMarkdownInto(bubble, msg.text || "", document);
-      li.append(bubble);
+      if (Array.isArray(msg.steps) && msg.steps.length > 0) {
+        col.append(buildStepsDetails(msg.steps, { className: "msg-steps" }));
+      }
+
+      const parts = Array.isArray(msg.parts) && msg.parts.length > 0 ? msg.parts : null;
+      const textParts = parts ? parts.filter((p) => p.type === "text" && String(p.text || "").trim()) : [];
+      const emoticonParts = parts
+        ? parts.filter((p) => p.type === "emoticon")
+        : (Array.isArray(msg.emoticons) ? msg.emoticons : []);
+
+      const attachments = Array.isArray(msg.attachments) ? msg.attachments.filter((a) => a && a.isImage && a.url) : [];
+      const respImages = Array.isArray(msg.images) ? msg.images.filter((i) => i && i.url) : [];
+      const allImages = [...attachments, ...respImages];
+
+      const hasBubbleText = parts ? textParts.length > 0 : Boolean(String(msg.text || "").trim());
+      if (hasBubbleText || allImages.length > 0 || msg.replyTo || msg.status === "streaming") {
+        const bubble = document.createElement("div");
+        bubble.className = "msg-bubble";
+
+        if (msg.replyTo) {
+          const quote = document.createElement("div");
+          quote.className = "msg-reply-quote";
+          const qAuthor = document.createElement("strong");
+          qAuthor.textContent = msg.replyTo.authorType === "user"
+            ? uiText("나")
+            : agentDisplayName(msg.replyTo.author);
+          const qText = document.createElement("span");
+          qText.textContent = String(msg.replyTo.excerpt || "").slice(0, 120);
+          quote.append(qAuthor, qText);
+          bubble.append(quote);
+        }
+
+        if (hasBubbleText || msg.status === "streaming") {
+          const mdHost = document.createElement("div");
+          const combinedText = parts
+            ? textParts.map((p) => p.text).join("\n\n")
+            : String(msg.text || "");
+          renderMarkdownInto(mdHost, combinedText, document, { copyLabel });
+          bubble.append(mdHost);
+        }
+
+        if (allImages.length > 0) {
+          const grid = document.createElement("div");
+          grid.className = "msg-images-grid";
+          for (const item of allImages) {
+            const thumbBtn = document.createElement("button");
+            thumbBtn.type = "button";
+            thumbBtn.className = "msg-thumb-btn";
+            const img = document.createElement("img");
+            img.className = "msg-thumb-img";
+            img.alt = item.name || uiText("첨부 이미지");
+            hydrateAuthImage(img, item.url, { auth: true });
+            thumbBtn.addEventListener("click", () => {
+              if (img.src) openLightbox(img.src, item.name || "");
+            });
+            thumbBtn.append(img);
+            grid.append(thumbBtn);
+          }
+          bubble.append(grid);
+        }
+
+        col.append(bubble);
+      }
+
+      if (emoticonParts.length > 0) {
+        for (const emote of emoticonParts) {
+          const assetPath = emoticonAssetPath(emote);
+          if (!assetPath) continue;
+          const wrap = document.createElement("div");
+          wrap.className = "msg-emoticon-wrap";
+          const img = document.createElement("img");
+          img.className = "msg-emoticon-img";
+          img.alt = emote.key || "";
+          hydrateAuthImage(img, assetPath, { auth: false });
+          img.addEventListener("click", () => {
+            if (img.src) openLightbox(img.src, emote.key || "");
+          });
+          wrap.append(img);
+          col.append(wrap);
+        }
+      }
+
+      if (msg.status !== "streaming" && msg.author !== "system") {
+        const actions = document.createElement("div");
+        actions.className = "msg-actions";
+
+        const replyBtn = document.createElement("button");
+        replyBtn.type = "button";
+        replyBtn.className = "msg-action-btn";
+        replyBtn.textContent = uiText("답장");
+        replyBtn.addEventListener("click", () => {
+          store.setReplyTo(state.activeRoomId, {
+            messageId: msg.id,
+            author: msg.author,
+            authorType: msg.author === "user" ? "user" : "agent",
+            authorName: authorLabel,
+            excerpt: String(msg.text || "").replace(/\s+/g, " ").trim().slice(0, 120),
+          });
+          composerInput.focus();
+        });
+
+        actions.append(replyBtn);
+        if (String(msg.text || "").trim()) {
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "msg-action-btn";
+          copyBtn.textContent = copyLabel;
+          copyBtn.addEventListener("click", () => void copyToClipboard(msg.text, copyBtn));
+          actions.append(copyBtn);
+        }
+        col.append(actions);
+      }
+
+      li.append(col);
       return li;
     });
     messageListEl.replaceChildren(...msgNodes);
+
+    // Live steps panel
+    const liveStepsByAgent = state.stepsByRoom[state.activeRoomId] || {};
+    const liveStepEntries = Object.entries(liveStepsByAgent).filter(([, list]) => Array.isArray(list) && list.length > 0);
+    if (liveStepEntries.length > 0) {
+      liveStepsHost.hidden = false;
+      const cards = liveStepEntries.map(([agent, steps]) => {
+        const name = agentDisplayName(agent);
+        const active = [...steps].reverse().find((s) => s.state === "active");
+        const title = active
+          ? uiText`${name} · ${active.toolName} 실행 중`
+          : uiText`${name} · 도구 실행 ${steps.length}건`;
+        return buildStepsDetails(steps, { title, open: true, className: "steps-card" });
+      });
+      liveStepsHost.replaceChildren(...cards);
+    } else {
+      liveStepsHost.hidden = true;
+      liveStepsHost.replaceChildren();
+    }
 
     if (turnEntries.length > 0) {
       turnStatusBar.hidden = false;
       turnStatusBar.textContent = turnEntries
         .map(([agent, turnState]) => {
           const name = agentDisplayName(agent);
+          const customLabel = activeTurnLabels[agent];
+          if (customLabel) return `${name}: ${customLabel}`;
           return turnState === "thinking"
             ? uiText`${name} 생각하는 중…`
             : uiText`${name} 작업 중…`;
@@ -353,6 +883,15 @@
   }
 
   store.subscribe(render);
+
+  async function refreshProjects() {
+    try {
+      const res = await client.listProjects();
+      store.setProjects(res.projects || []);
+    } catch {
+      // v1 서버에서는 /v1/projects가 없을 수 있어요.
+    }
+  }
 
   async function refreshRooms() {
     const res = await client.listRooms();
@@ -409,12 +948,305 @@
     }
   }
 
+  // --- New Room Sheet ---
+  function openNewRoomSheet() {
+    newRoomError.hidden = true;
+    newRoomTitle.value = "";
+    const projects = store.getState().projects;
+    const opts = [
+      { value: "", label: uiText("프로젝트 없음 (일반 대화)") },
+      ...projects.map((project) => ({ value: project.id, label: project.name })),
+    ];
+    newRoomProject.replaceChildren(
+      ...opts.map((item) => {
+        const opt = document.createElement("option");
+        opt.value = item.value;
+        opt.textContent = item.label;
+        return opt;
+      })
+    );
+    const activeFilter = store.getState().projectFilter;
+    if (activeFilter && activeFilter !== "all" && activeFilter !== "none") {
+      newRoomProject.value = activeFilter;
+    }
+    sheetNewRoom.hidden = false;
+  }
+
+  async function handleCreateRoom(event) {
+    event.preventDefault();
+    newRoomError.hidden = true;
+    newRoomSubmitBtn.disabled = true;
+    try {
+      const projectId = newRoomProject.value || null;
+      const title = newRoomTitle.value.trim();
+      const res = await client.createRoom({ projectId, title: title || undefined });
+      if (res?.room) {
+        store.upsertRoom(res.room);
+        sheetNewRoom.hidden = true;
+        await openRoom(res.room.id);
+      }
+    } catch (error) {
+      newRoomError.textContent = error?.message || uiText("대화방을 만들지 못했어요.");
+      newRoomError.hidden = false;
+    } finally {
+      newRoomSubmitBtn.disabled = false;
+    }
+  }
+
+  // --- Room Settings Sheet ---
+  function openRoomSettingsSheet() {
+    const state = store.getState();
+    const room = state.rooms.find((r) => r.id === state.activeRoomId);
+    if (!room) return;
+    roomSettingsError.hidden = true;
+    sheetRoomSettings.hidden = false;
+    renderRoomSettingsSheet(room);
+  }
+
+  async function updateRoomPatch(patch) {
+    const roomId = store.getState().activeRoomId;
+    if (!roomId) return;
+    roomSettingsError.hidden = true;
+    try {
+      const res = await client.updateRoom(roomId, patch);
+      if (res?.room) store.upsertRoom(res.room);
+    } catch (error) {
+      roomSettingsError.textContent = error?.message || uiText("설정을 변경하지 못했어요.");
+      roomSettingsError.hidden = false;
+    }
+  }
+
+  // --- Memories Sheet ---
+  function openMemoriesSheet() {
+    memoriesError.hidden = true;
+    const state = store.getState();
+    const activeRoom = state.rooms.find((r) => r.id === state.activeRoomId);
+    memoryProjectSelect.replaceChildren(
+      ...state.projects.map((project) => {
+        const opt = document.createElement("option");
+        opt.value = project.id;
+        opt.textContent = project.name;
+        return opt;
+      })
+    );
+    if (activeRoom?.projectId && state.projects.some((p) => p.id === activeRoom.projectId)) {
+      memoryProjectSelect.value = activeRoom.projectId;
+      memoryScope = "project";
+    } else {
+      memoryScope = "user";
+    }
+    syncMemoryScopeUi();
+    sheetMemories.hidden = false;
+    void loadMemories();
+  }
+
+  function syncMemoryScopeUi() {
+    for (const btn of memoryScopeTabs.querySelectorAll("[data-scope]")) {
+      btn.classList.toggle("is-active", btn.dataset.scope === memoryScope);
+    }
+    memoryProjectSelect.hidden = memoryScope !== "project" || memoryProjectSelect.options.length === 0;
+  }
+
+  async function loadMemories() {
+    memoriesError.hidden = true;
+    const projectId = memoryScope === "project" ? memoryProjectSelect.value : null;
+    if (memoryScope === "project" && !projectId) {
+      memoriesEmpty.hidden = false;
+      memoryList.replaceChildren();
+      return;
+    }
+    try {
+      const res = await client.listMemories({
+        scope: memoryScope,
+        projectId,
+        query: memorySearchInput.value.trim(),
+      });
+      const items = Array.isArray(res?.memories) ? res.memories : [];
+      const readOnly = Boolean(res?.readOnly);
+      memoriesEmpty.hidden = items.length > 0;
+      const nodes = items.map((mem) => {
+        const li = document.createElement("li");
+        li.className = "memory-card";
+
+        const head = document.createElement("div");
+        head.className = "memory-card-head";
+        const tags = document.createElement("div");
+        tags.className = "memory-card-tags";
+        if (mem.key) {
+          const badge = document.createElement("span");
+          badge.className = "memory-badge";
+          badge.textContent = mem.key;
+          tags.append(badge);
+        }
+        if (mem.type) {
+          const typeTag = document.createElement("small");
+          typeTag.textContent = mem.type;
+          tags.append(typeTag);
+        }
+        head.append(tags);
+
+        if (!readOnly && mem.id) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "text-btn";
+          delBtn.textContent = uiText("삭제");
+          delBtn.addEventListener("click", async () => {
+            try {
+              await client.deleteMemory(mem.id, { scope: memoryScope, projectId, rev: mem.rev });
+              await loadMemories();
+            } catch (error) {
+              memoriesError.textContent = error?.message || uiText("기억을 삭제하지 못했어요.");
+              memoriesError.hidden = false;
+            }
+          });
+          head.append(delBtn);
+        }
+
+        const body = document.createElement("p");
+        body.className = "memory-text";
+        body.textContent = mem.text || "";
+
+        li.append(head, body);
+        return li;
+      });
+      memoryList.replaceChildren(...nodes);
+    } catch (error) {
+      memoriesError.textContent = error?.message || uiText("기억을 불러오지 못했어요.");
+      memoriesError.hidden = false;
+    }
+  }
+
+  // --- Image Attachments ---
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const comma = result.indexOf(",");
+        resolve({
+          dataUrl: result,
+          dataBase64: comma !== -1 ? result.slice(comma + 1) : result,
+        });
+      };
+      reader.onerror = () => reject(new Error("read_failed"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleImageFiles(files) {
+    const roomId = store.getState().activeRoomId;
+    if (!roomId || !files?.length || uploading) return;
+    uploading = true;
+    attachImageBtn.disabled = true;
+    openCameraBtn.disabled = true;
+    showComposerError("");
+    try {
+      for (const file of Array.from(files).slice(0, 6)) {
+        const mime = String(file.type || "").toLowerCase();
+        if (!ALLOWED_IMAGE_TYPES.has(mime)) {
+          showComposerError(uiText("PNG, JPEG, WebP, GIF 이미지만 첨부할 수 있어요."));
+          continue;
+        }
+        if (file.size > MAX_IMAGE_BYTES) {
+          showComposerError(uiText("이미지는 5MB 이하만 첨부할 수 있어요."));
+          continue;
+        }
+        const { dataUrl, dataBase64 } = await readFileAsBase64(file);
+        const uploaded = await client.uploadAttachment(roomId, {
+          name: file.name || "phone-image",
+          mime,
+          dataBase64,
+        });
+        if (uploaded?.attachment) {
+          store.addPendingAttachment(roomId, {
+            ...uploaded.attachment,
+            previewUrl: dataUrl,
+          });
+        }
+      }
+    } catch (error) {
+      showComposerError(error?.message || uiText("이미지를 업로드하지 못했어요."));
+    } finally {
+      uploading = false;
+      attachImageBtn.disabled = false;
+      openCameraBtn.disabled = false;
+      composerFileInput.value = "";
+    }
+  }
+
+  function stopPhotoCamera() {
+    for (const track of cameraSession?.stream?.getTracks() || []) track.stop();
+    cameraSession = null;
+    cameraVideo.srcObject = null;
+    cameraCaptureBtn.disabled = true;
+    cameraModal.hidden = true;
+  }
+
+  async function openPhotoCamera() {
+    const roomId = store.getState().activeRoomId;
+    if (!roomId || cameraSession || uploading) return;
+    const current = { roomId, stream: null };
+    cameraSession = current;
+    cameraModal.hidden = false;
+    showComposerError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1600 }, height: { ideal: 1200 } },
+      });
+      if (cameraSession !== current) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
+      current.stream = stream;
+      if (document.hidden) {
+        stopPhotoCamera();
+        return;
+      }
+      cameraVideo.srcObject = stream;
+      await cameraVideo.play();
+      if (cameraSession === current) cameraCaptureBtn.disabled = false;
+    } catch {
+      if (cameraSession !== current) return;
+      stopPhotoCamera();
+      showComposerError(uiText("카메라를 열지 못했어요. 카메라 권한을 확인해 주세요."));
+    }
+  }
+
+  async function capturePhoto() {
+    const current = cameraSession;
+    const { videoWidth, videoHeight } = cameraVideo;
+    if (!current?.stream || !videoWidth || !videoHeight) return;
+    cameraCaptureBtn.disabled = true;
+    try {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 1600 / Math.max(videoWidth, videoHeight));
+      canvas.width = Math.round(videoWidth * scale);
+      canvas.height = Math.round(videoHeight * scale);
+      canvas.getContext("2d").drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.86));
+      if (cameraSession !== current) return;
+      stopPhotoCamera();
+      if (current.roomId !== store.getState().activeRoomId) return;
+      if (!blob) throw new Error("photo_encoding_failed");
+      await handleImageFiles([new File([blob], "photo.jpg", { type: blob.type })]);
+    } catch {
+      if (cameraSession === current) stopPhotoCamera();
+      showComposerError(uiText("사진을 첨부하지 못했어요."));
+    }
+  }
+
   function startEventStream() {
     streamHandle?.close();
     streamHandle = client.connectEvents({
       since: store.getState().lastEventSeq,
       onStateChange: (next) => store.setConnection(next),
       onEvent: (evt) => {
+        if (evt.event === "rooms.changed") {
+          void refreshRooms().catch(() => {});
+          void refreshProjects();
+          return;
+        }
         store.applyEvent(evt);
         if (evt.event === "approval.requested" && evt.data?.summary) {
           androidBridge?.notify?.(
@@ -433,6 +1265,7 @@
       },
       onResync: async () => {
         try {
+          await refreshProjects();
           await refreshRooms();
           const roomId = store.getState().activeRoomId;
           if (roomId) {
@@ -447,6 +1280,7 @@
   function handleUnauthorized() {
     streamHandle?.close();
     streamHandle = null;
+    client.revokeBlobUrls();
     clearSavedSession();
     store.reset();
     setScreen("pair");
@@ -522,7 +1356,7 @@
       if (health?.pcName) store.setIdentity({ pcName: health.pcName });
     } catch {}
     try {
-      await refreshRooms();
+      await Promise.all([refreshRooms(), refreshProjects()]);
       startEventStream();
     } catch (error) {
       if (error?.status !== 401) {
@@ -646,12 +1480,20 @@
     void submitPairing(pairInput.value);
   });
 
-  roomsRefreshBtn.addEventListener("click", () => void refreshRooms().catch(() => {}));
+  newRoomBtn.addEventListener("click", openNewRoomSheet);
+  openMemoriesBtn.addEventListener("click", openMemoriesSheet);
+  chatMemoriesBtn.addEventListener("click", openMemoriesSheet);
+  chatSettingsBtn.addEventListener("click", openRoomSettingsSheet);
+  roomsRefreshBtn.addEventListener("click", () => {
+    void refreshRooms().catch(() => {});
+    void refreshProjects();
+  });
 
   disconnectBtn.addEventListener("click", () => {
     if (!globalThis.confirm(uiText("이 기기의 연결을 해제할까요?"))) return;
     streamHandle?.close();
     streamHandle = null;
+    client.revokeBlobUrls();
     clearSavedSession();
     store.reset();
     setScreen("pair");
@@ -677,6 +1519,29 @@
 
   loadMoreBtn.addEventListener("click", () => void loadOlderMessages());
 
+  replyCancelBtn.addEventListener("click", () => {
+    const roomId = store.getState().activeRoomId;
+    if (roomId) store.setReplyTo(roomId, null);
+  });
+
+  attachImageBtn.addEventListener("click", () => {
+    composerFileInput.click();
+  });
+  openCameraBtn.hidden = !navigator.mediaDevices?.getUserMedia;
+  openCameraBtn.addEventListener("click", () => void openPhotoCamera());
+  cameraCloseBtn.addEventListener("click", stopPhotoCamera);
+  cameraCaptureBtn.addEventListener("click", () => void capturePhoto());
+  window.addEventListener("pagehide", stopPhotoCamera);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && cameraSession?.stream) stopPhotoCamera();
+  });
+
+  composerFileInput.addEventListener("change", () => {
+    if (composerFileInput.files?.length) {
+      void handleImageFiles(composerFileInput.files);
+    }
+  });
+
   mentionChipsEl.addEventListener("click", (event) => {
     const chip = event.target.closest("[data-mention]");
     if (!chip) return;
@@ -686,6 +1551,13 @@
     composerInput.focus();
   });
 
+  // Code block copy button delegation
+  messageListEl.addEventListener("click", (event) => {
+    const copyBtn = event.target.closest(".rm-code-copy");
+    if (!copyBtn) return;
+    void copyToClipboard(copyBtn.dataset.copyCode || "", copyBtn);
+  });
+
   composerInput.addEventListener("input", () => {
     composerInput.style.height = "auto";
     composerInput.style.height = `${Math.min(composerInput.scrollHeight, 140)}px`;
@@ -693,9 +1565,13 @@
 
   composerForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const roomId = store.getState().activeRoomId;
+    const state = store.getState();
+    const roomId = state.activeRoomId;
     const text = composerInput.value.trim();
-    if (!roomId || !text || sending) return;
+    const pendingAtts = state.pendingAttachmentsByRoom[roomId] || [];
+    const attachmentIds = pendingAtts.map((att) => att.id);
+    const replyTarget = state.replyToByRoom[roomId] || null;
+    if (!roomId || (!text && attachmentIds.length === 0) || sending || uploading) return;
     if (text.length > MAX_MESSAGE_CHARS) {
       showComposerError(uiText`메시지는 최대 ${MAX_MESSAGE_CHARS}자까지 보낼 수 있어요.`);
       return;
@@ -704,10 +1580,20 @@
     sendBtn.disabled = true;
     showComposerError("");
     try {
-      const res = await client.sendMessage(roomId, { text });
+      const replyPayload = replyTarget
+        ? {
+            messageId: replyTarget.messageId,
+            author: replyTarget.author,
+            authorType: replyTarget.authorType,
+            excerpt: replyTarget.excerpt,
+          }
+        : null;
+      const res = await client.sendMessage(roomId, { text, attachmentIds, replyTo: replyPayload });
       if (res?.message) store.addOrUpdateMessage(res.message);
       composerInput.value = "";
       composerInput.style.height = "auto";
+      store.setReplyTo(roomId, null);
+      store.clearPendingAttachments(roomId);
       scrollToBottom();
     } catch (error) {
       showComposerError(error?.message || uiText("메시지를 보내지 못했어요."));
@@ -715,6 +1601,52 @@
       sending = false;
       sendBtn.disabled = false;
     }
+  });
+
+  // Sheet controls & backdrop dismiss
+  document.addEventListener("click", (event) => {
+    const closeBtn = event.target.closest("[data-sheet-close]");
+    if (closeBtn) {
+      const sheet = document.getElementById(closeBtn.dataset.sheetClose);
+      if (sheet) sheet.hidden = true;
+      return;
+    }
+    if (event.target.classList?.contains("sheet-backdrop")) {
+      event.target.hidden = true;
+    }
+  });
+
+  newRoomForm.addEventListener("submit", (event) => void handleCreateRoom(event));
+
+  roomRenameForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const title = settingsRoomTitle.value.trim();
+    if (title) void updateRoomPatch({ title });
+  });
+
+  settingsPermissionGroup.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-perm]");
+    if (!btn) return;
+    void updateRoomPatch({ permissionMode: btn.dataset.perm });
+  });
+
+  memoryScopeTabs.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-scope]");
+    if (!btn) return;
+    memoryScope = btn.dataset.scope;
+    syncMemoryScopeUi();
+    void loadMemories();
+  });
+
+  memoryProjectSelect.addEventListener("change", () => void loadMemories());
+  memorySearchInput.addEventListener("input", () => {
+    clearTimeout(memorySearchTimer);
+    memorySearchTimer = setTimeout(() => void loadMemories(), 220);
+  });
+
+  lightboxCloseBtn.addEventListener("click", closeLightbox);
+  lightboxStage.addEventListener("click", (event) => {
+    if (event.target === lightboxStage) closeLightbox();
   });
 
   // Expose native Android callbacks
@@ -730,6 +1662,26 @@
       if (roomId && client.getToken()) void openRoom(roomId);
     },
     goBack: () => {
+      if (!cameraModal.hidden) {
+        stopPhotoCamera();
+        return true;
+      }
+      if (!lightboxModal.hidden) {
+        closeLightbox();
+        return true;
+      }
+      if (!sheetMemories.hidden) {
+        sheetMemories.hidden = true;
+        return true;
+      }
+      if (!sheetRoomSettings.hidden) {
+        sheetRoomSettings.hidden = true;
+        return true;
+      }
+      if (!sheetNewRoom.hidden) {
+        sheetNewRoom.hidden = true;
+        return true;
+      }
       if (!scannerModal.hidden) {
         stopScanner();
         return true;

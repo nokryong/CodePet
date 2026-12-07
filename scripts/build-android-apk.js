@@ -15,6 +15,11 @@ const WEB_ASSET_FILES = [
   "app.js",
 ];
 const SHARED_ASSET_FILES = ["ui-messages.js", "ui-i18n.js"];
+const AVATAR_ASSET_SOURCES = [
+  { src: path.join(ROOT, "src", "chat-icon", "emoticons", "new", "claude", "검토완료.webp"), dest: "avatar-claude.webp" },
+  { src: path.join(ROOT, "src", "chat-icon", "emoticons", "new", "gpt", "검토완료.webp"), dest: "avatar-gpt.webp" },
+  { src: path.join(ROOT, "src", "chat-icon", "emoticons", "new", "gemini", "검토완료.webp"), dest: "avatar-gemini.webp" },
+];
 
 function isWin() {
   return process.platform === "win32";
@@ -197,6 +202,11 @@ function buildAndroidApk({
     }
     for (const file of SHARED_ASSET_FILES) {
       fs.copyFileSync(path.join(ROOT, "src", file), path.join(assetsDir, file));
+    }
+    for (const entry of AVATAR_ASSET_SOURCES) {
+      if (fs.existsSync(entry.src)) {
+        fs.copyFileSync(entry.src, path.join(assetsDir, entry.dest));
+      }
     }
     fs.copyFileSync(path.join(ROOT, "THIRD_PARTY_NOTICES.md"), path.join(assetsDir, "THIRD_PARTY_NOTICES.md"));
 

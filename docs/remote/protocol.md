@@ -108,6 +108,60 @@ otherwise sends `event: resync` and the client reloads `/v1/rooms`.
 
 ## Limits
 
-- Request body ≤ 64 KB. Message text ≤ 16,000 chars.
+- Request body ≤ 64 KB (except image attachment upload ≤ 8 MB). Message text ≤ 16,000 chars.
 - Pairing: 5 failed codes per minute → 429.
-- Attachments, file browsing, terminal are out of scope for v1.
+- File browsing and terminal remain out of scope for v2.
+
+## v2 Extensions (Full Mobile CodePet Upgrade)
+
+All v2 additions are backward-compatible with v1 clients.
+
+### Extended `Room` and `Message` fields
+
+- `Room` adds optional:
+  - `projectId`: string | null
+  - `permissionMode`: `"chat" | "workspace-read" | "workspace-write"`
+  - `agents`: `[{ id, name, mention, providerId, enabled, available }]`
+- `Message` adds optional:
+  - `parts`: `[{ type: "text", text } | { type: "emoticon", key, folder, file }]`
+  - `emoticons`: `[{ key, folder, file }]`
+  - `replyTo`: `{ messageId, author, authorType, excerpt }`
+  - `attachments`: `[{ id, name, mime, isImage, url }]` (`url` is relative, e.g. `v1/rooms/<id>/attachments/<attId>`)
+  - `images`: `[{ id, name, url }]` (response images referenced by agents)
+  - `steps`: `[{ id, toolName, state: "active" | "done" | "error", summary? }]`
+
+### Additional HTTP API (v2)
+
+| Method | Path | Body / query | Result |
+|-|-|-|-|
+| GET | `/v1/projects` | – | `{"projects":[{id,name,workspace}]}` |
+| POST | `/v1/rooms` | `{"projectId"?:string\|null,"title"?:string}` | `{"room":Room}` |
+| PATCH | `/v1/rooms/:id` | `{"title"?,"permissionMode"?,"agentId"?,"enabled"?}` | `{"room":Room}` |
+| POST | `/v1/rooms/:id/attachments` | `{"name","mime","dataBase64"}` (image ≤ 5 MB raw, body ≤ 8 MB) | `{"attachment":{id,name,mime,isImage,url}}` |
+| GET | `/v1/rooms/:id/attachments/:attachmentId` | – | Image bytes (`png\|jpeg\|webp\|gif`, `X-Content-Type-Options: nosniff`) |
+| POST | `/v1/rooms/:id/messages` | `{"text","clientId","attachmentIds"?:[],"replyTo"?:{...}}` | `{"message":Message}` |
+| GET | `/v1/memories` | `?scope=user\|project&projectId=<id>&query=<q>` | `{"memories":[...],"readOnly":bool}` |
+| DELETE | `/v1/memories/:id` | `?scope=user\|project&projectId=<id>&rev=<n>` | `{"ok":true}` |
+| GET | `/v1/assets/emoticons/:pack/:folder/:file` | – | Static emoticon/avatar image (`Cache-Control: public, max-age=604800`, path traversal blocked; `:pack` is `new` or `classic`) |
+
+### Additional SSE events (v2)
+
+| type | data |
+|-|-|
+| `step.updated` | `{sessionId, agent, step:{id, toolName, state:"active"\|"done"\|"error", summary?}}` |
+| `rooms.changed` | `{}` (client reloads `/v1/rooms`) |
+
+### Security rules (v2)
+
+- Image attachment uploads allow only `image/png`, `image/jpeg`, `image/webp`, `image/gif`, max 5 MB decoded bytes; stored through the same room attachment pipeline as desktop.
+- Emoticon asset route serves only files inside `src/chat-icon/emoticons/` matching safe basename checks (no `..`, no symlinks outside root).
+- Memory endpoints follow the same `readOnly` and `baseRev` conflict guards as desktop IPC.
+
+### Server notes (v2, implemented in `src/remote/remote-bridge.js`)
+
+- `GET /v1/rooms/:id` returns `{"room":Room}` with `agents`.
+- Each `agents[]` item adds `avatarUrl` (`v1/assets/avatars/<gpt|claude|gemini|grok>.png`).
+- Emoticon items in `parts`/`emoticons` add `url` (`v1/assets/emoticons/<new|classic>/<folder>/<file>`). Resolve against the base URL like other relative paths.
+- `turn.status` may include `label` (agent progress text).
+- `step.updated.summary` is redacted and trimmed to 120 characters.
+- Failed desktop checks (for example, a write mode without a workspace) return `409 {"error":"rejected","message":...}` with the same text the desktop shows.

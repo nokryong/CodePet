@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#141518" />
+    <meta name="theme-color" content="#12141a" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>CodePet 원격</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -14,7 +14,11 @@
       <section class="remote-view view-pair" id="view-pair" aria-label="PC 연결">
         <div class="pair-shell">
           <header class="pair-brand">
-            <span class="brand-badge" aria-hidden="true">CP</span>
+            <div class="pair-avatars" aria-hidden="true">
+              <span class="avatar-ring avatar-claude"><img src="./avatar-claude.webp" alt="" /></span>
+              <span class="avatar-ring avatar-codex"><img src="./avatar-gpt.webp" alt="" /></span>
+              <span class="avatar-ring avatar-agy"><img src="./avatar-gemini.webp" alt="" /></span>
+            </div>
             <div>
               <h1>CodePet 원격</h1>
               <p>집 PC의 CodePet에 연결해 어디서나 대화하고 승인할 수 있어요.</p>
@@ -89,10 +93,14 @@
             </div>
           </div>
           <div class="top-bar-actions">
+            <button class="btn btn-primary btn-compact" id="btn-new-room" type="button">새 방</button>
+            <button class="btn btn-ghost btn-compact" id="btn-open-memories" type="button">기억</button>
             <button class="icon-btn" id="btn-rooms-refresh" type="button" aria-label="목록 새로고침" title="새로고침">↻</button>
             <button class="text-btn" id="btn-disconnect" type="button">연결 해제</button>
           </div>
         </header>
+
+        <div class="project-filter-bar" id="project-filter-bar" role="tablist" aria-label="프로젝트 필터" hidden></div>
 
         <div class="global-approvals" id="global-approvals" hidden></div>
 
@@ -115,6 +123,8 @@
           </div>
           <div class="top-bar-actions">
             <button class="btn btn-danger btn-compact" id="btn-chat-cancel" type="button" hidden>응답 중단</button>
+            <button class="icon-btn" id="btn-chat-memories" type="button" aria-label="기억 보기" title="기억">✦</button>
+            <button class="icon-btn" id="btn-chat-settings" type="button" aria-label="방 설정" title="방 설정">⚙</button>
           </div>
         </header>
 
@@ -123,17 +133,39 @@
         <main class="chat-scroll" id="chat-scroll">
           <button class="btn btn-ghost btn-load-more" id="btn-load-more" type="button" hidden>이전 메시지 불러오기</button>
           <ol class="message-list" id="message-list" aria-live="polite"></ol>
+          <div class="live-steps-host" id="live-steps-host" hidden></div>
           <div class="turn-status-bar" id="turn-status-bar" role="status" aria-live="polite" hidden></div>
         </main>
 
         <footer class="composer">
-          <div class="mention-chips" id="mention-chips" role="group" aria-label="빠른 멘션">
-            <button class="chip" type="button" data-mention="@클">@클</button>
-            <button class="chip" type="button" data-mention="@짚">@짚</button>
-            <button class="chip" type="button" data-mention="@젬">@젬</button>
+          <div class="reply-bar" id="reply-bar" hidden>
+            <div class="reply-bar-copy">
+              <strong id="reply-bar-author"></strong>
+              <span id="reply-bar-excerpt"></span>
+            </div>
+            <button class="icon-btn btn-mini" id="btn-reply-cancel" type="button" aria-label="답장 취소">×</button>
           </div>
+
+          <div class="attachment-strip" id="attachment-strip" hidden></div>
+
+          <div class="mention-chips" id="mention-chips" role="group" aria-label="빠른 멘션">
+            <button class="chip chip-claude" type="button" data-mention="@클">@클</button>
+            <button class="chip chip-codex" type="button" data-mention="@짚">@짚</button>
+            <button class="chip chip-agy" type="button" data-mention="@젬">@젬</button>
+          </div>
+
           <p class="composer-error" id="composer-error" role="alert" hidden></p>
+
           <form class="composer-form" id="composer-form">
+            <input
+              id="composer-file-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              hidden
+            />
+            <button class="icon-btn composer-attach-btn" id="btn-attach-image" type="button" aria-label="이미지 첨부" title="이미지 첨부">+</button>
+            <button class="btn btn-ghost composer-camera-btn" id="btn-open-camera" type="button" hidden>카메라</button>
             <textarea
               id="composer-input"
               rows="1"
@@ -147,6 +179,99 @@
         </footer>
       </section>
 
+      <!-- 새 방 만들기 바텀시트 -->
+      <div class="sheet-backdrop" id="sheet-new-room" role="dialog" aria-modal="true" aria-label="새 대화방 만들기" hidden>
+        <div class="sheet-card">
+          <div class="sheet-head">
+            <strong>새 대화방 만들기</strong>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-new-room" aria-label="닫기">×</button>
+          </div>
+          <form class="sheet-form" id="new-room-form">
+            <label class="field">
+              <span>프로젝트</span>
+              <select id="new-room-project"></select>
+            </label>
+            <label class="field">
+              <span>대화방 이름</span>
+              <input id="new-room-title" type="text" maxlength="80" placeholder="비워 두면 기본 이름으로 생성돼요" autocomplete="off" />
+            </label>
+            <p class="sheet-error" id="new-room-error" role="alert" hidden></p>
+            <button class="btn btn-primary btn-block" id="btn-new-room-submit" type="submit">대화방 만들기</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 방 설정 바텀시트 -->
+      <div class="sheet-backdrop" id="sheet-room-settings" role="dialog" aria-modal="true" aria-label="방 설정" hidden>
+        <div class="sheet-card">
+          <div class="sheet-head">
+            <strong>방 설정</strong>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-room-settings" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-body">
+            <form class="inline-rename-form" id="room-rename-form">
+              <label class="field">
+                <span>대화방 이름</span>
+                <div class="inline-row">
+                  <input id="settings-room-title" type="text" maxlength="80" autocomplete="off" />
+                  <button class="btn btn-primary btn-compact" id="btn-save-room-title" type="submit">저장</button>
+                </div>
+              </label>
+            </form>
+
+            <div class="settings-section">
+              <span class="settings-label">권한 모드</span>
+              <div class="segmented" id="settings-permission-group" role="radiogroup" aria-label="권한 모드">
+                <button class="seg-btn" type="button" data-perm="chat">대화 전용</button>
+                <button class="seg-btn" type="button" data-perm="workspace-read">읽기 허용</button>
+                <button class="seg-btn" type="button" data-perm="workspace-write">수정 허용</button>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <span class="settings-label">참여 에이전트</span>
+              <ul class="agent-toggle-list" id="settings-agent-list"></ul>
+            </div>
+
+            <p class="sheet-error" id="room-settings-error" role="alert" hidden></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 기억 바텀시트 -->
+      <div class="sheet-backdrop" id="sheet-memories" role="dialog" aria-modal="true" aria-label="기억" hidden>
+        <div class="sheet-card sheet-tall">
+          <div class="sheet-head">
+            <strong>기억</strong>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-memories" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-body">
+            <div class="segmented" id="memory-scope-tabs" role="tablist">
+              <button class="seg-btn is-active" type="button" data-scope="user">내 기억</button>
+              <button class="seg-btn" type="button" data-scope="project">프로젝트 기억</button>
+            </div>
+            <div class="memory-controls">
+              <select id="memory-project-select" hidden></select>
+              <input id="memory-search-input" type="search" placeholder="기억 검색" autocomplete="off" />
+            </div>
+            <p class="sheet-error" id="memories-error" role="alert" hidden></p>
+            <p class="empty-state" id="memories-empty" hidden>저장된 기억이 없어요.</p>
+            <ul class="memory-list" id="memory-list"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- 이미지 라이트박스 모달 -->
+      <div class="lightbox-modal" id="lightbox-modal" role="dialog" aria-modal="true" aria-label="이미지 크게 보기" hidden>
+        <div class="lightbox-bar">
+          <span class="lightbox-title" id="lightbox-title"></span>
+          <button class="icon-btn lightbox-close" id="btn-lightbox-close" type="button" aria-label="닫기">×</button>
+        </div>
+        <div class="lightbox-stage" id="lightbox-stage">
+          <img class="lightbox-img" id="lightbox-img" alt="" />
+        </div>
+      </div>
+
       <!-- 브라우저 QR 카메라 스캐너 오버레이 -->
       <div class="scanner-modal" id="scanner-modal" role="dialog" aria-modal="true" aria-label="QR 코드 스캔" hidden>
         <div class="scanner-card">
@@ -156,6 +281,16 @@
           </div>
           <video class="scanner-video" id="scanner-video" playsinline muted></video>
           <p class="scanner-hint" id="scanner-hint">PC 화면의 QR 코드를 사각형 안에 맞춰 주세요.</p>
+        </div>
+      </div>
+      <div class="scanner-modal" id="camera-modal" role="dialog" aria-modal="true" aria-label="사진 촬영" hidden>
+        <div class="scanner-card">
+          <div class="scanner-head">
+            <strong>사진 촬영</strong>
+            <button class="icon-btn" id="btn-camera-close" type="button" aria-label="닫기">×</button>
+          </div>
+          <video class="scanner-video" id="camera-video" playsinline muted></video>
+          <button class="btn btn-primary btn-block" id="btn-camera-capture" type="button" disabled>찍기</button>
         </div>
       </div>
     </div>

@@ -2,12 +2,22 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { timingSafeEqual } = require("node:crypto");
+const { sniffImageMime } = require("../chat/chat-attachments");
+const { extractEmoticons } = require("../chat/chat-emoticons");
+const { redactSensitiveText } = require("../chat/chat-run-diagnostics");
 
 // 폰 CodePet이 집 PC의 CodePet을 조종하는 원격 창구입니다. 규격은 docs/remote/protocol.md.
 // 127.0.0.1에서만 열리고, 바깥 연결은 tsnet 사이드카를 거쳐서만 들어옵니다.
 
 const ANDROID_ASSET_ORIGIN = "https://appassets.androidplatform.net";
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_UPLOAD_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const EMOTICON_ROOT = path.join(__dirname, "..", "chat-icon", "emoticons");
+const AVATAR_ROOT = path.join(__dirname, "..", "chat-assets");
+const ART_FOLDERS = new Set(["gpt", "claude", "gemini", "grok", "default"]);
+const PERMISSION_MODES = new Set(["chat", "workspace-read", "workspace-write"]);
 const MAX_TEXT_LENGTH = 16_000;
 const EVENT_BUFFER = 500;
 const PING_MS = 25_000;
@@ -36,13 +46,13 @@ function sameSecret(a, b) {
   return left.length > 0 && left.length === right.length && timingSafeEqual(left, right);
 }
 
-function readBody(req) {
+function readBody(req, limit = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > limit) {
         reject(new HttpError(413, "too_large", "Request body is too large."));
         req.destroy();
         return;
@@ -166,7 +176,7 @@ class RemoteBridge {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     res.setHeader("Access-Control-Max-Age", "600");
   }
 
@@ -192,8 +202,12 @@ class RemoteBridge {
     const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     if (parts[0] !== "v1") return this.serveStatic(req, res, url.pathname);
 
-    const route = `${req.method} /${parts.slice(1).map((part, index) =>
-      (parts[1] === "rooms" && index === 1) || (parts[1] === "approvals" && index === 1) ? ":id" : part).join("/")}`;
+    if (parts[1] === "assets" && req.method === "GET") return this.serveAsset(res, parts.slice(2));
+    const route = `${req.method} /${parts.slice(1).map((part, index) => {
+      if (index === 1 && ["rooms", "approvals", "memories"].includes(parts[1])) return ":id";
+      if (index === 3 && parts[1] === "rooms" && parts[3] === "attachments") return ":attachmentId";
+      return part;
+    }).join("/")}`;
 
     if (route === "GET /health") return this.json(res, 200, { ok: true, pcName: this.pcName, pcId: this.auth.pcId, version: this.version });
     if (route === "POST /pair") return this.pair(req, res);
@@ -201,6 +215,22 @@ class RemoteBridge {
     const device = this.requireDevice(req);
     switch (route) {
       case "GET /rooms": return this.json(res, 200, { rooms: this.listRooms() });
+      case "POST /rooms": return this.createRoom(req, res);
+      case "GET /rooms/:id": {
+        this.requireRoom(parts[2]);
+        return this.json(res, 200, { room: this.roomView(this.api.getRoom(parts[2])) });
+      }
+      case "PATCH /rooms/:id": return this.updateRoom(req, res, parts[2]);
+      case "POST /rooms/:id/attachments": return this.uploadImage(req, res, parts[2]);
+      case "GET /rooms/:id/attachments/:attachmentId": return this.serveImage(res, parts[2], parts[4]);
+      case "GET /projects": return this.json(res, 200, { projects: this.call(() => this.api.listProjects()) });
+      case "GET /memories": return this.json(res, 200, this.call(() => this.api.listMemories({
+        scope: url.searchParams.get("scope"), projectId: url.searchParams.get("projectId"), query: url.searchParams.get("query"),
+      })));
+      case "DELETE /memories/:id": return this.json(res, 200, this.call(() => this.api.forgetMemory({
+        scope: url.searchParams.get("scope"), projectId: url.searchParams.get("projectId"), id: parts[2],
+        rev: url.searchParams.has("rev") ? Number.parseInt(url.searchParams.get("rev"), 10) : undefined,
+      })));
       case "GET /rooms/:id/messages": return this.json(res, 200, this.messages(parts[2], url.searchParams));
       case "POST /rooms/:id/messages": return this.send(req, res, parts[2]);
       case "POST /rooms/:id/cancel": {
@@ -269,28 +299,182 @@ class RemoteBridge {
   }
 
   listRooms() {
-    return this.api.listRooms().map(room => ({
+    return this.api.listRooms().map(room => this.roomView(room));
+  }
+
+  roomView(room) {
+    if (!room) throw new HttpError(404, "room_not_found", "The thread was not found.");
+    return {
       id: room.id,
       title: room.title || "",
+      projectId: room.projectId ?? null,
       projectName: room.projectName || null,
+      permissionMode: room.permissionMode || "chat",
       updatedAt: room.updatedAt || 0,
       busy: Boolean(room.busy),
       unread: Boolean(room.unread),
-    }));
+      ...(Array.isArray(room.agents) ? { agents: room.agents.map(agent => ({
+        ...agent, avatarUrl: this.avatarUrl(agent.providerId || agent.id),
+      })) } : {}),
+    };
+  }
+
+  // 데스크톱 기능 오류는 409로 돌려주고, 원격 창구 내부 오류만 500으로 남깁니다.
+  call(fn) {
+    try {
+      return fn();
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(409, "rejected", error?.message || "The PC rejected the request.");
+    }
+  }
+
+  async callAsync(fn) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(409, "rejected", error?.message || "The PC rejected the request.");
+    }
+  }
+
+  async createRoom(req, res) {
+    const body = await readBody(req);
+    const projectId = typeof body.projectId === "string" ? body.projectId : null;
+    const title = typeof body.title === "string" ? body.title.slice(0, 80) : undefined;
+    const room = await this.callAsync(() => this.api.createRoom({ projectId, title }));
+    return this.json(res, 200, { room: this.roomView(room) });
+  }
+
+  async updateRoom(req, res, sessionId) {
+    this.requireRoom(sessionId);
+    const body = await readBody(req);
+    const patch = {};
+    if (typeof body.title === "string") patch.title = body.title.slice(0, 80);
+    if (body.permissionMode !== undefined) {
+      if (!PERMISSION_MODES.has(body.permissionMode)) throw new HttpError(400, "bad_permission", "Unknown permission mode.");
+      patch.permissionMode = body.permissionMode;
+    }
+    if (typeof body.agentId === "string" && typeof body.enabled === "boolean") {
+      patch.agentId = body.agentId.slice(0, 80);
+      patch.enabled = body.enabled;
+    }
+    if (!Object.keys(patch).length) throw new HttpError(400, "empty_patch", "Nothing to change.");
+    const room = this.call(() => this.api.updateRoom(sessionId, patch));
+    return this.json(res, 200, { room: this.roomView(room) });
+  }
+
+  async uploadImage(req, res, sessionId) {
+    this.requireRoom(sessionId);
+    const body = await readBody(req, MAX_UPLOAD_BODY_BYTES);
+    const mime = String(body.mime || "").toLowerCase();
+    if (!IMAGE_TYPES.has(mime)) throw new HttpError(415, "unsupported_type", "Only PNG, JPEG, WebP, and GIF images are allowed.");
+    if (typeof body.dataBase64 !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.dataBase64)) {
+      throw new HttpError(400, "bad_image", "The image data is not valid.");
+    }
+    const data = Buffer.from(body.dataBase64, "base64");
+    if (!data.length) throw new HttpError(400, "bad_image", "The image is empty.");
+    if (data.length > MAX_IMAGE_BYTES) throw new HttpError(413, "too_large", "Images must be 5 MB or smaller.");
+    if (sniffImageMime(data) !== mime) throw new HttpError(415, "unsupported_type", "The image content does not match its declared type.");
+    const extension = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" }[mime];
+    const base = path.basename(String(body.name || "phone-image")).replace(/[^\p{L}\p{N}._ -]/gu, "").slice(0, 100) || "phone-image";
+    const name = /\.(png|jpe?g|webp|gif)$/i.test(base) ? base : `${base}${extension}`;
+    const attachment = this.call(() => this.api.addImage(sessionId, { name, data }));
+    return this.json(res, 200, { attachment: this.publicAttachment(sessionId, attachment) });
+  }
+
+  serveImage(res, sessionId, attachmentId) {
+    this.requireRoom(sessionId);
+    if (typeof attachmentId !== "string" || !/^[A-Za-z0-9:_-]{1,200}$/.test(attachmentId)) throw new HttpError(404, "not_found", "Not found.");
+    let image;
+    try { image = this.api.readImage(sessionId, attachmentId); } catch { throw new HttpError(404, "not_found", "Not found."); }
+    if (!IMAGE_TYPES.has(image?.mime) || !image.bytes) throw new HttpError(404, "not_found", "Not found.");
+    const bytes = Buffer.from(image.bytes);
+    res.writeHead(200, { "Content-Type": image.mime, "Content-Length": bytes.length, "Cache-Control": "private, max-age=86400" });
+    res.end(bytes);
+  }
+
+  // 이모티콘과 프로필 이미지는 정해진 폴더 안의 파일만 내줍니다.
+  serveAsset(res, parts) {
+    let file = null;
+    if (parts[0] === "emoticons" && parts.length === 4 && ["new", "classic"].includes(parts[1]) && ART_FOLDERS.has(parts[2])) {
+      const name = parts[3];
+      if (/^[^\\/:*?"<>|\x00-\x1f]{1,100}\.(png|webp)$/u.test(name) && !name.includes("..")) {
+        file = parts[1] === "new" ? path.join(EMOTICON_ROOT, "new", parts[2], name) : path.join(EMOTICON_ROOT, parts[2], name);
+      }
+    } else if (parts[0] === "avatars" && parts.length === 2 && /^(gpt|claude|gemini|grok)\.png$/.test(parts[1])) {
+      file = path.join(AVATAR_ROOT, parts[1]);
+    }
+    let real = null;
+    try { real = file && fs.realpathSync(file); } catch {}
+    const roots = [fs.realpathSync(EMOTICON_ROOT), fs.existsSync(AVATAR_ROOT) ? fs.realpathSync(AVATAR_ROOT) : null].filter(Boolean);
+    if (!real || !roots.some(root => real.startsWith(root + path.sep)) || !fs.statSync(real).isFile()) {
+      throw new HttpError(404, "not_found", "Not found.");
+    }
+    const body = fs.readFileSync(real);
+    res.writeHead(200, {
+      "Content-Type": real.endsWith(".webp") ? "image/webp" : "image/png",
+      "Content-Length": body.length,
+      "Cache-Control": "public, max-age=604800",
+    });
+    res.end(body);
+  }
+
+  avatarUrl(providerId) {
+    const folder = { codex: "gpt", claude: "claude", agy: "gemini", gemini: "gemini", grok: "grok" }[providerId];
+    return folder ? `v1/assets/avatars/${folder}.png` : null;
+  }
+
+  emoticonUrl(folder, file) {
+    if (!ART_FOLDERS.has(folder) || typeof file !== "string") return null;
+    const key = file.replace(/\.png$/i, "");
+    if (folder !== "grok" && folder !== "default" && fs.existsSync(path.join(EMOTICON_ROOT, "new", folder, `${key}.webp`))) {
+      return `v1/assets/emoticons/new/${folder}/${encodeURIComponent(`${key}.webp`)}`;
+    }
+    return `v1/assets/emoticons/classic/${folder}/${encodeURIComponent(file)}`;
+  }
+
+  publicAttachment(sessionId, attachment) {
+    const isImage = attachment.kind === "image" || IMAGE_TYPES.has(attachment.mime);
+    return {
+      id: String(attachment.id || ""),
+      name: String(attachment.name || ""),
+      mime: attachment.mime || null,
+      isImage,
+      ...(isImage ? { url: `v1/rooms/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachment.id)}` } : {}),
+    };
   }
 
   publicMessage(sessionId, message) {
     const authorType = message.authorType || (message.author === "user" ? "user" : "agent");
     const author = authorType === "user" ? "user" : authorType === "system" ? "system" : String(message.author || "system");
-    return {
+    const raw = typeof message.text === "string" ? message.text : "";
+    const result = {
       id: String(message.id || ""),
       sessionId,
       author,
       authorName: authorType === "user" ? "" : authorType === "system" ? "CodePet" : this.api.agentName(sessionId, author) || author,
-      text: typeof message.text === "string" ? message.text : "",
+      text: raw,
       ts: Number.isFinite(message.ts) ? message.ts : 0,
       status: message.error ? "error" : "done",
     };
+    if (authorType === "agent" && raw.includes("[[CODEPET_EMOTE:")) {
+      try {
+        const extracted = extractEmoticons(raw, 1, author);
+        const decorate = item => ({ ...item, url: this.emoticonUrl(item.folder, item.file) });
+        result.text = extracted.text;
+        result.parts = extracted.parts.map(part => (part.type === "emoticon" ? decorate(part) : part));
+        result.emoticons = extracted.emoticons.map(decorate);
+      } catch {}
+    }
+    if (message.replyTo && typeof message.replyTo === "object") {
+      const { messageId, author: replyAuthor, authorType: replyType, excerpt } = message.replyTo;
+      result.replyTo = { messageId, author: replyAuthor, authorType: replyType, excerpt };
+    }
+    if (Array.isArray(message.attachments) && message.attachments.length) {
+      result.attachments = message.attachments.map(attachment => this.publicAttachment(sessionId, attachment));
+    }
+    return result;
   }
 
   // 대화 기록은 바이트 위치로 넘기므로, 폰이 보낸 메시지 id를 그 위치로 바꿉니다.
@@ -336,15 +520,18 @@ class RemoteBridge {
     this.requireRoom(sessionId);
     const body = await readBody(req);
     const text = typeof body.text === "string" ? body.text.trim() : "";
-    if (!text) throw new HttpError(400, "empty_text", "Write a message first.");
+    if (!text && !(Array.isArray(body.attachmentIds) && body.attachmentIds.length)) throw new HttpError(400, "empty_text", "Write a message first.");
     if (text.length > MAX_TEXT_LENGTH) throw new HttpError(413, "too_large", "The message is too long.");
     const clientId = typeof body.clientId === "string" && body.clientId.length <= 100 ? body.clientId : null;
     const key = clientId && `${sessionId}:${clientId}`;
     this.pruneClientIds();
     if (key && this.clientIds.has(key)) return this.json(res, 200, { message: this.clientIds.get(key).message });
+    const attachmentIds = Array.isArray(body.attachmentIds)
+      ? body.attachmentIds.filter(id => typeof id === "string" && id.length <= 200).slice(0, 10) : [];
+    const replyTo = body.replyTo && typeof body.replyTo === "object" && !Array.isArray(body.replyTo) ? body.replyTo : null;
     let sent;
     try {
-      sent = await this.api.send(sessionId, text);
+      sent = await this.api.send(sessionId, text, { attachmentIds, replyTo });
     } catch (error) {
       throw new HttpError(409, "send_failed", error?.message || "The PC could not send the message.");
     }
@@ -441,6 +628,18 @@ class RemoteBridge {
           this.streams.delete(`${sessionId}:${payload.agentId}`);
           return this.publish("turn.status", { sessionId, agent: payload.agentId, state: "running" });
         }
+        if (payload.kind === "tool-call" || payload.kind === "tool-result") {
+          const id = String(payload.id || payload.callId || "").slice(0, 120);
+          if (!id) return;
+          const summary = redactSensitiveText(String(payload.command || payload.tool || "")).replace(/\s+/g, " ").slice(0, 120);
+          const state = payload.kind === "tool-call" ? "active" : payload.error || payload.isError || payload.ok === false ? "error" : "done";
+          return this.publish("step.updated", {
+            sessionId, agent: payload.agentId, step: { id, toolName: String(payload.tool || "tool").slice(0, 60), state, ...(summary ? { summary } : {}) },
+          });
+        }
+        if (payload.kind === "status" && payload.label) {
+          return this.publish("turn.status", { sessionId, agent: payload.agentId, state: "running", label: String(payload.label).slice(0, 200) });
+        }
         if (payload.kind !== "delta" || !payload.text) return;
         const key = `${sessionId}:${payload.agentId}`;
         if (!this.streams.has(key)) this.streams.set(key, `stream-${payload.runId || this.seq + 1}`);
@@ -482,7 +681,9 @@ class RemoteBridge {
           next.set(room.id, serialized);
           if (this.rooms.get(room.id) !== serialized) this.publish("room.updated", { room });
         }
-        if ([...this.rooms.keys()].some(id => !next.has(id))) this.publish("resync", {});
+        if ([...this.rooms.keys()].some(id => !next.has(id)) || [...next.keys()].some(id => !this.rooms.has(id))) {
+          this.publish("rooms.changed", {});
+        }
         this.rooms = next;
         return;
       }

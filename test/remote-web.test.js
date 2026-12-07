@@ -4,6 +4,7 @@ const {
   parsePairingQr,
   parseTailnetAddress,
   parseSseBuffer,
+  emoticonAssetPath,
   createRemoteClient,
 } = require("../src/remote-web/protocol-client");
 const { renderMarkdownInto } = require("../src/remote-web/markdown-lite");
@@ -269,4 +270,154 @@ test("모의 서버와 프로토콜 클라이언트 E2E: 페어링·방·멱등 
   await assert.rejects(() => client.listRooms(), (err) => err.status === 401);
   assert.ok(unauthorizedCount >= 2);
   assert.equal(resyncCount >= 0, true);
+});
+
+test("v2 마크다운은 제목·인용·표·코드 복사 헤더를 안전하게 렌더링한다", () => {
+  class Node {
+    constructor(tag) {
+      this.tag = tag;
+      this.children = [];
+      this.dataset = {};
+      this.textContent = "";
+    }
+    append(...items) {
+      this.children.push(...items);
+    }
+    replaceChildren(...items) {
+      this.children = [...items];
+    }
+  }
+  const doc = {
+    createElement: (tag) => new Node(tag),
+    createTextNode: (text) => ({ text }),
+  };
+  const host = new Node("div");
+  renderMarkdownInto(
+    host,
+    [
+      "## 제목",
+      "",
+      "> 인용 문구",
+      "",
+      "| 이름 | 역할 |",
+      "| --- | --- |",
+      "| 젬 | UI |",
+      "",
+      "```ts",
+      "const a = 1;",
+      "```",
+    ].join("\n"),
+    doc
+  );
+  assert.deepEqual(
+    host.children.map((node) => node.tag),
+    ["h2", "blockquote", "div", "pre"]
+  );
+  const table = host.children[2].children[0];
+  assert.equal(table.tag, "table");
+  const pre = host.children[3];
+  const copyBtn = pre.children[0].children[1];
+  assert.equal(copyBtn.dataset.copyCode, "const a = 1;");
+});
+
+test("v2 이모티콘 경로 생성과 도구 단계(step.updated) 상태 스토어 동작 확인", () => {
+  assert.equal(
+    emoticonAssetPath({ folder: "claude", file: "검토완료.png" }),
+    `v1/assets/emoticons/new/claude/${encodeURIComponent("검토완료.webp")}`
+  );
+  assert.equal(
+    emoticonAssetPath({ folder: "claude", file: "검토완료.png", url: "v1/assets/emoticons/classic/claude/test.png" }),
+    "v1/assets/emoticons/classic/claude/test.png"
+  );
+  assert.equal(emoticonAssetPath({ folder: "claude", file: "../secret.png" }), null);
+
+  const store = createRemoteState();
+  store.applyEvent({
+    id: "1",
+    event: "step.updated",
+    data: { sessionId: "r1", agent: "agy", step: { id: "s1", toolName: "read_file", state: "active", summary: "a.js" } },
+  });
+  assert.equal(store.getState().stepsByRoom.r1.agy.length, 1);
+  assert.equal(store.getState().stepsByRoom.r1.agy[0].state, "active");
+
+  store.applyEvent({
+    id: "2",
+    event: "step.updated",
+    data: { sessionId: "r1", agent: "agy", step: { id: "s1", toolName: "read_file", state: "done", summary: "a.js" } },
+  });
+  assert.equal(store.getState().stepsByRoom.r1.agy[0].state, "done");
+
+  store.applyEvent({
+    id: "3",
+    event: "message.done",
+    data: { message: { id: "m10", sessionId: "r1", author: "agy", authorName: "젬", text: "완료", ts: 50, status: "done" } },
+  });
+  assert.equal(store.getState().stepsByRoom.r1.agy, undefined);
+  assert.equal(store.getState().messagesByRoom.r1[0].steps.length, 1);
+});
+
+test("v2 E2E: 프로젝트·방 생성/설정·이미지 업로드·답장·기억·이모티콘 자산", async (t) => {
+  const mock = createMockRemoteServer({ port: 0, streamDelayMs: 10, pingIntervalMs: 60_000, pairingCode: "WXYZ2345" });
+  const info = await mock.start();
+  t.after(() => mock.close());
+
+  const client = createRemoteClient({ baseUrl: info.url });
+  const paired = await client.pair({ code: "WXYZ2345", deviceName: "Pixel Test" });
+  client.setToken(paired.token);
+
+  // 1. 프로젝트 조회 및 새 방 생성
+  const { projects } = await client.listProjects();
+  assert.ok(projects.length >= 1);
+  const created = await client.createRoom({ projectId: projects[0].id, title: "모바일 v2 방" });
+  assert.equal(created.room.title, "모바일 v2 방");
+  assert.equal(created.room.projectId, projects[0].id);
+
+  // 2. 방 설정 변경 (이름, 권한 모드, 에이전트 토글)
+  const patched = await client.updateRoom(created.room.id, {
+    title: "수정된 방",
+    permissionMode: "workspace-write",
+    agentId: "claude",
+    enabled: false,
+  });
+  assert.equal(patched.room.title, "수정된 방");
+  assert.equal(patched.room.permissionMode, "workspace-write");
+  assert.equal(patched.room.agents.find((a) => a.id === "claude").enabled, false);
+
+  // 3. 이미지 첨부 업로드 + 인증 fetchBlobUrl + 이미지 단독 메시지 + 답장
+  const pngBytes = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const uploaded = await client.uploadAttachment(created.room.id, {
+    name: "photo.png",
+    mime: "image/png",
+    dataBase64: pngBytes.toString("base64"),
+  });
+  assert.equal(uploaded.attachment.isImage, true);
+  assert.match(uploaded.attachment.url, /^v1\/rooms\//);
+
+  const blobUrl = await client.fetchBlobUrl(uploaded.attachment.url, { auth: true });
+  assert.ok(typeof blobUrl === "string" && blobUrl.length > 0);
+  client.revokeBlobUrls();
+
+  const imgMsg = await client.sendMessage(created.room.id, {
+    text: "",
+    attachmentIds: [uploaded.attachment.id],
+    replyTo: { messageId: "m-1", author: "agy", authorType: "agent", excerpt: "이전 메시지" },
+  });
+  assert.equal(imgMsg.message.attachments.length, 1);
+  assert.equal(imgMsg.message.replyTo.messageId, "m-1");
+
+  // 4. 기억 조회 + 삭제
+  const userMem = await client.listMemories({ scope: "user" });
+  assert.ok(userMem.memories.length >= 1);
+  const targetMem = userMem.memories[0];
+  const delRes = await client.deleteMemory(targetMem.id, { scope: "user", rev: targetMem.rev });
+  assert.equal(delRes.ok, true);
+  const afterDel = await client.listMemories({ scope: "user" });
+  assert.equal(afterDel.memories.some((m) => m.id === targetMem.id), false);
+
+  // 5. 이모티콘 및 번들 아바타 정적 경로 확인
+  const avatarRes = await fetch(`${info.url}/avatar-gemini.webp`);
+  assert.equal(avatarRes.status, 200);
+  const emotePath = emoticonAssetPath({ folder: "gemini", file: "검토완료.png" });
+  const emoteRes = await fetch(`${info.url}/${emotePath}`);
+  assert.equal(emoteRes.status, 200);
 });

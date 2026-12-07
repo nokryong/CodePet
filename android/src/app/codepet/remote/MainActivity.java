@@ -94,7 +94,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (webView != null) webView.onResume();
+        if (webView != null) {
+            webView.onResume();
+            if (pageReady) webView.evaluateJavascript("window.codepetRemote?.reconnect?.()", null);
+        }
     }
 
     @Override

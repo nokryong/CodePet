@@ -5,7 +5,10 @@ const os = require("node:os");
 const path = require("node:path");
 const http = require("node:http");
 const { EventEmitter } = require("node:events");
+const { pathToFileURL } = require("node:url");
 const { ChatRoom } = require("../src/chat/chat-room");
+const { ChatStore } = require("../src/chat/chat-store");
+const { createChatFeature } = require("../src/chat/chat-ipc");
 const { createRemoteFeature, TAILNET_PORT } = require("../src/remote/remote-feature");
 
 const agents = ["claude", "codex"].map(id => ({ id, name: id === "claude" ? "클" : "짚", available: true, enabled: true }));
@@ -175,4 +178,53 @@ test("pairing needs remote access on, and the setting resumes on launch", async 
   await feature.enable();
   await feature.close();
   assert.equal((await feature.resume()).running, true);
+});
+
+test("a rejected remote room settings update leaves the saved room intact", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-remote-settings-"));
+  const store = new ChatStore({ root }).init();
+  const session = store.createSession({ title: "Original room" });
+  const handlers = new Map();
+  class BrowserWindow {
+    constructor() { this.webContents = { mainFrame: {}, send() {} }; }
+    on() {}
+    once() {}
+    isDestroyed() { return false; }
+    setMenuBarVisibility() {}
+    loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; }
+  }
+  const feature = createChatFeature({
+    store,
+    electron: { BrowserWindow, dialog: {}, shell: {}, ipcMain: {
+      handle: (name, handler) => handlers.set(name, handler), on() {},
+    } },
+  });
+  t.after(async () => {
+    await feature.shutdown();
+    store.close();
+    await fs.promises.rm(root, { recursive: true, force: true });
+  });
+  feature.registerIpcHandlers();
+  const { webContents } = feature.openWindow();
+  const event = { sender: webContents, senderFrame: webContents.mainFrame };
+  const { bridgePort } = await handlers.get("chat:remote:enable")(event);
+  const { pairing } = await handlers.get("chat:remote:startPairing")(event);
+  const base = `http://127.0.0.1:${bridgePort}/v1`;
+  const pair = await fetch(`${base}/pair`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: pairing.code, deviceName: "Test phone" }),
+  });
+  assert.equal(pair.status, 200);
+  const { token } = await pair.json();
+
+  const result = await fetch(`${base}/rooms/${session.id}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Rejected title", permissionMode: "workspace-read" }),
+  });
+  assert.equal(result.status, 409);
+  await result.text();
+  assert.equal(store.readMeta(session.id).title, session.title);
+  assert.equal(store.readMeta(session.id).permissionMode, "chat");
 });

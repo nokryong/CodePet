@@ -4,9 +4,14 @@ const path = require("node:path");
 const { createHash, randomBytes, randomUUID } = require("node:crypto");
 
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_UPLOAD_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_MESSAGE_CHARS = 16000;
 const MAX_EVENT_HISTORY = 500;
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const PERMISSION_MODES = new Set(["chat", "workspace-read", "workspace-write"]);
+const ART_FOLDERS = new Set(["gpt", "claude", "gemini", "grok", "default"]);
 
 const MIME_TYPES = Object.freeze({
   ".html": "text/html; charset=utf-8",
@@ -35,6 +40,14 @@ function generateToken() {
   return randomBytes(32).toString("base64url");
 }
 
+function defaultAgents() {
+  return [
+    { id: "claude", name: "클", mention: "클", providerId: "claude", enabled: true, available: true, avatarUrl: "v1/assets/avatars/claude.png" },
+    { id: "codex", name: "짚", mention: "짚", providerId: "codex", enabled: true, available: true, avatarUrl: "v1/assets/avatars/gpt.png" },
+    { id: "agy", name: "젬", mention: "젬", providerId: "agy", enabled: true, available: true, avatarUrl: "v1/assets/avatars/gemini.png" },
+  ];
+}
+
 function createMockRemoteServer({
   host = "127.0.0.1",
   port = 0,
@@ -55,21 +68,35 @@ function createMockRemoteServer({
   const eventHistory = []; // [{ id, event, data }]
   let eventSeq = 0;
   let messageSeq = 100;
+  let roomSeq = 10;
+  let attachmentSeq = 1;
   let approvalSeq = 1;
   const activeTimers = new Map(); // roomId -> Set<Timeout>
   const pendingApprovals = new Map(); // approvalId -> approval
+  const attachmentsByRoom = new Map(); // roomId -> Map<attId, { id, name, mime, bytes }>
+
+  const emoticonRoot = path.join(sharedDir, "chat-icon", "emoticons");
+  const avatarRoot = path.join(sharedDir, "chat-assets");
 
   const now = Date.now();
+  const projects = [
+    { id: "proj-codepet", name: "CodePet", workspace: "C:/work/CodePet" },
+    { id: "proj-docs", name: "Docs", workspace: "C:/work/Docs" },
+  ];
+
   const rooms = new Map([
     [
       "s-codepet-main",
       {
         id: "s-codepet-main",
         title: "CodePet 원격 개발",
+        projectId: "proj-codepet",
         projectName: "CodePet",
+        permissionMode: "workspace-write",
         updatedAt: now - 30_000,
         busy: false,
         unread: 1,
+        agents: defaultAgents(),
       },
     ],
     [
@@ -77,11 +104,29 @@ function createMockRemoteServer({
       {
         id: "s-personal-chat",
         title: "일반 대화",
+        projectId: null,
         projectName: null,
+        permissionMode: "chat",
         updatedAt: now - 120_000,
         busy: false,
         unread: 0,
+        agents: defaultAgents(),
       },
+    ],
+  ]);
+
+  const memories = new Map([
+    [
+      "user",
+      [
+        { id: "mem-user-1", key: "응답 스타일", type: "preference", text: "짧고 명확하게 핵심만 답변한다.", rev: 1, updatedAt: now - 5000 },
+      ],
+    ],
+    [
+      "proj-codepet",
+      [
+        { id: "mem-proj-1", key: "모바일 원격", type: "decision", text: "별도 서버 없이 내장 tsnet으로 집 PC에 직접 연결한다.", rev: 2, updatedAt: now - 10000 },
+      ],
     ],
   ]);
 
@@ -103,7 +148,28 @@ function createMockRemoteServer({
           sessionId: "s-codepet-main",
           author: "agy",
           authorName: "젬",
-          text: "모의 서버가 연결됐어요! 메시지에 **승인**을 넣어 보내면 권한 승인 카드도 바로 테스트할 수 있어요.\n\n```js\nconsole.log('CodePet Remote v1');\n```",
+          text: "모의 서버가 연결됐어요! 메시지에 **승인**을 넣어 보내면 권한 승인 카드도 바로 테스트할 수 있어요.\n\n```js\nconsole.log('CodePet Remote v2');\n```",
+          parts: [
+            {
+              type: "text",
+              text: "모의 서버가 연결됐어요! 메시지에 **승인**을 넣어 보내면 권한 승인 카드도 바로 테스트할 수 있어요.\n\n```js\nconsole.log('CodePet Remote v2');\n```",
+            },
+            {
+              type: "emoticon",
+              key: "검토완료",
+              folder: "gemini",
+              file: "검토완료.png",
+              url: `v1/assets/emoticons/new/gemini/${encodeURIComponent("검토완료.webp")}`,
+            },
+          ],
+          emoticons: [
+            {
+              key: "검토완료",
+              folder: "gemini",
+              file: "검토완료.png",
+              url: `v1/assets/emoticons/new/gemini/${encodeURIComponent("검토완료.webp")}`,
+            },
+          ],
           ts: now - 30_000,
           status: "done",
         },
@@ -162,18 +228,19 @@ function createMockRemoteServer({
     res.writeHead(statusCode, {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
       "Content-Length": Buffer.byteLength(body),
     });
     res.end(body);
   }
 
-  function readJsonBody(req) {
+  function readJsonBody(req, limit = MAX_BODY_BYTES) {
     return new Promise((resolve, reject) => {
       const chunks = [];
       let total = 0;
       req.on("data", (chunk) => {
         total += chunk.length;
-        if (total > MAX_BODY_BYTES) {
+        if (total > limit) {
           const err = new Error("Payload too large");
           err.statusCode = 413;
           err.code = "payload_too_large";
@@ -240,11 +307,19 @@ function createMockRemoteServer({
     const list = messagesByRoom.get(roomId) || [];
     const agent = /@클/.test(userText) ? "claude" : /@짚/.test(userText) ? "codex" : "agy";
     const authorName = agent === "claude" ? "클" : agent === "codex" ? "짚" : "젬";
+    const folder = agent === "claude" ? "claude" : agent === "codex" ? "gpt" : "gemini";
 
     room.busy = true;
     room.updatedAt = Date.now();
     broadcast("room.updated", { room: { ...room } });
     broadcast("turn.status", { sessionId: roomId, agent, state: "thinking" });
+
+    const stepId = `step-${messageSeq + 1}`;
+    broadcast("step.updated", {
+      sessionId: roomId,
+      agent,
+      step: { id: stepId, toolName: "read_file", state: "active", summary: "src/remote-web/app.js" },
+    });
 
     if (/승인|approve/i.test(userText)) {
       const approvalId = `appr-${approvalSeq++}`;
@@ -252,6 +327,7 @@ function createMockRemoteServer({
         approvalId,
         sessionId: roomId,
         agent,
+        agentName: authorName,
         summary: "테스트 명령 실행 권한 요청",
         detail: "npm test",
       };
@@ -264,11 +340,16 @@ function createMockRemoteServer({
     const msgId = `m-${++messageSeq}`;
     const chunks = [
       `${authorName} 모의 응답: `,
-      `"${userText.slice(0, 60)}" `,
+      `"${(userText || "이미지").slice(0, 60)}" `,
       "확인했어요!",
     ];
 
     scheduleRoomTimer(roomId, () => {
+      broadcast("step.updated", {
+        sessionId: roomId,
+        agent,
+        step: { id: stepId, toolName: "read_file", state: "done", summary: "src/remote-web/app.js" },
+      });
       broadcast("turn.status", { sessionId: roomId, agent, state: "running" });
       const initial = {
         id: msgId,
@@ -289,6 +370,14 @@ function createMockRemoteServer({
           broadcast("message.delta", { sessionId: roomId, messageId: msgId, text: chunk });
           if (index === chunks.length - 1) {
             initial.status = "done";
+            initial.emoticons = [
+              {
+                key: "검토완료",
+                folder,
+                file: "검토완료.png",
+                url: `v1/assets/emoticons/new/${folder}/${encodeURIComponent("검토완료.webp")}`,
+              },
+            ];
             room.busy = false;
             room.updatedAt = Date.now();
             broadcast("message.done", { message: { ...initial } });
@@ -300,12 +389,42 @@ function createMockRemoteServer({
     }, streamDelayMs);
   }
 
+  function serveAsset(res, parts) {
+    let file = null;
+    if (parts[0] === "emoticons" && parts.length === 4 && ["new", "classic"].includes(parts[1]) && ART_FOLDERS.has(parts[2])) {
+      const name = parts[3];
+      if (/^[^\\/:*?"<>|\x00-\x1f]{1,100}\.(png|webp)$/u.test(name) && !name.includes("..")) {
+        file = parts[1] === "new" ? path.join(emoticonRoot, "new", parts[2], name) : path.join(emoticonRoot, parts[2], name);
+      }
+    } else if (parts[0] === "avatars" && parts.length === 2 && /^(gpt|claude|gemini|grok)\.png$/.test(parts[1])) {
+      file = path.join(avatarRoot, parts[1]);
+    }
+    let real = null;
+    try { real = file && fs.realpathSync(file); } catch {}
+    const roots = [emoticonRoot, avatarRoot].filter((d) => fs.existsSync(d)).map((d) => fs.realpathSync(d));
+    if (!real || !roots.some((r) => real.startsWith(r + path.sep)) || !fs.statSync(real).isFile()) {
+      sendJson(res, 404, { error: "not_found", message: "Asset not found" });
+      return;
+    }
+    const body = fs.readFileSync(real);
+    res.writeHead(200, {
+      "Content-Type": real.endsWith(".webp") ? "image/webp" : "image/png",
+      "Content-Length": body.length,
+      "Cache-Control": "public, max-age=604800",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(body);
+  }
+
   function serveStatic(req, res, pathname) {
     let targetFile = null;
     if (pathname === "/" || pathname === "/index.html") {
       targetFile = path.join(staticDir, "index.html");
     } else if (pathname === "/ui-messages.js" || pathname === "/ui-i18n.js") {
       targetFile = path.join(sharedDir, pathname.slice(1));
+    } else if (/^\/avatar-(claude|gpt|gemini)\.webp$/.test(pathname)) {
+      const folder = pathname.match(/^\/avatar-(claude|gpt|gemini)\.webp$/)[1];
+      targetFile = path.join(emoticonRoot, "new", folder, "검토완료.webp");
     } else {
       const candidate = path.resolve(staticDir, `.${pathname}`);
       if (candidate.startsWith(path.resolve(staticDir) + path.sep)) {
@@ -333,6 +452,12 @@ function createMockRemoteServer({
     try {
       if (req.method === "GET" && !pathname.startsWith("/v1/")) {
         serveStatic(req, res, pathname);
+        return;
+      }
+
+      if (req.method === "GET" && pathname.startsWith("/v1/assets/")) {
+        const assetParts = pathname.slice("/v1/assets/".length).split("/").filter(Boolean).map(decodeURIComponent);
+        serveAsset(res, assetParts);
         return;
       }
 
@@ -371,8 +496,169 @@ function createMockRemoteServer({
         return;
       }
 
+      if (req.method === "GET" && pathname === "/v1/projects") {
+        sendJson(res, 200, { projects });
+        return;
+      }
+
       if (req.method === "GET" && pathname === "/v1/rooms") {
         sendJson(res, 200, { rooms: [...rooms.values()] });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/v1/rooms") {
+        const body = await readJsonBody(req);
+        const projectId = typeof body.projectId === "string" && body.projectId ? body.projectId : null;
+        const project = projectId ? projects.find((p) => p.id === projectId) : null;
+        if (projectId && !project) {
+          sendJson(res, 409, { error: "rejected", message: "Project not found" });
+          return;
+        }
+        const room = {
+          id: `s-mock-${++roomSeq}`,
+          title: typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 80) : "새 스레드",
+          projectId,
+          projectName: project?.name || null,
+          permissionMode: project ? "workspace-read" : "chat",
+          updatedAt: Date.now(),
+          busy: false,
+          unread: 0,
+          agents: defaultAgents(),
+        };
+        rooms.set(room.id, room);
+        messagesByRoom.set(room.id, []);
+        broadcast("room.updated", { room: { ...room } });
+        broadcast("rooms.changed", {});
+        sendJson(res, 200, { room });
+        return;
+      }
+
+      const roomSingleMatch = pathname.match(/^\/v1\/rooms\/([^/]+)$/);
+      if (roomSingleMatch && req.method === "GET") {
+        const roomId = decodeURIComponent(roomSingleMatch[1]);
+        const room = rooms.get(roomId);
+        if (!room) {
+          sendJson(res, 404, { error: "room_not_found", message: "Room not found" });
+          return;
+        }
+        sendJson(res, 200, { room });
+        return;
+      }
+
+      if (roomSingleMatch && req.method === "PATCH") {
+        const roomId = decodeURIComponent(roomSingleMatch[1]);
+        const room = rooms.get(roomId);
+        if (!room) {
+          sendJson(res, 404, { error: "room_not_found", message: "Room not found" });
+          return;
+        }
+        const body = await readJsonBody(req);
+        if (typeof body.title === "string" && body.title.trim()) {
+          room.title = body.title.trim().slice(0, 80);
+        }
+        if (body.permissionMode !== undefined) {
+          if (!PERMISSION_MODES.has(body.permissionMode)) {
+            sendJson(res, 400, { error: "bad_permission", message: "Unknown permission mode" });
+            return;
+          }
+          room.permissionMode = body.permissionMode;
+        }
+        if (typeof body.agentId === "string" && typeof body.enabled === "boolean") {
+          const target = room.agents.find((a) => a.id === body.agentId);
+          if (target) target.enabled = body.enabled;
+        }
+        room.updatedAt = Date.now();
+        broadcast("room.updated", { room: { ...room } });
+        sendJson(res, 200, { room });
+        return;
+      }
+
+      const attUploadMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/attachments$/);
+      if (attUploadMatch && req.method === "POST") {
+        const roomId = decodeURIComponent(attUploadMatch[1]);
+        if (!rooms.has(roomId)) {
+          sendJson(res, 404, { error: "room_not_found", message: "Room not found" });
+          return;
+        }
+        const body = await readJsonBody(req, MAX_UPLOAD_BODY_BYTES);
+        const mime = String(body.mime || "").toLowerCase();
+        if (!IMAGE_TYPES.has(mime)) {
+          sendJson(res, 415, { error: "unsupported_type", message: "Unsupported image type" });
+          return;
+        }
+        const bytes = Buffer.from(String(body.dataBase64 || ""), "base64");
+        if (!bytes.length) {
+          sendJson(res, 400, { error: "bad_image", message: "Empty image" });
+          return;
+        }
+        if (bytes.length > MAX_IMAGE_BYTES) {
+          sendJson(res, 413, { error: "too_large", message: "Image exceeds 5 MB" });
+          return;
+        }
+        const id = `att-${attachmentSeq++}`;
+        const name = String(body.name || "image.png").slice(0, 100);
+        if (!attachmentsByRoom.has(roomId)) attachmentsByRoom.set(roomId, new Map());
+        attachmentsByRoom.get(roomId).set(id, { id, name, mime, bytes });
+        sendJson(res, 200, {
+          attachment: {
+            id,
+            name,
+            mime,
+            isImage: true,
+            url: `v1/rooms/${encodeURIComponent(roomId)}/attachments/${encodeURIComponent(id)}`,
+          },
+        });
+        return;
+      }
+
+      const attGetMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/attachments\/([^/]+)$/);
+      if (attGetMatch && req.method === "GET") {
+        const roomId = decodeURIComponent(attGetMatch[1]);
+        const attId = decodeURIComponent(attGetMatch[2]);
+        const record = attachmentsByRoom.get(roomId)?.get(attId);
+        if (!record) {
+          sendJson(res, 404, { error: "not_found", message: "Attachment not found" });
+          return;
+        }
+        res.writeHead(200, {
+          "Content-Type": record.mime,
+          "Content-Length": record.bytes.length,
+          "Cache-Control": "private, max-age=86400",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(record.bytes);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/v1/memories") {
+        const scope = url.searchParams.get("scope") === "project" ? "project" : "user";
+        const projectId = url.searchParams.get("projectId");
+        const query = String(url.searchParams.get("query") || "").trim().toLowerCase();
+        const key = scope === "user" ? "user" : projectId;
+        const list = memories.get(key) || [];
+        const filtered = query
+          ? list.filter((item) => item.text.toLowerCase().includes(query) || String(item.key || "").toLowerCase().includes(query))
+          : list;
+        sendJson(res, 200, { memories: filtered, readOnly: false });
+        return;
+      }
+
+      const memDeleteMatch = pathname.match(/^\/v1\/memories\/([^/]+)$/);
+      if (memDeleteMatch && req.method === "DELETE") {
+        const id = decodeURIComponent(memDeleteMatch[1]);
+        const scope = url.searchParams.get("scope") === "project" ? "project" : "user";
+        const projectId = url.searchParams.get("projectId");
+        const revParam = url.searchParams.has("rev") ? Number.parseInt(url.searchParams.get("rev"), 10) : null;
+        const key = scope === "user" ? "user" : projectId;
+        const list = memories.get(key) || [];
+        const idx = list.findIndex((item) => item.id === id);
+        if (idx === -1 || (Number.isInteger(revParam) && list[idx].rev !== revParam)) {
+          sendJson(res, 409, { error: "rejected", message: "Memory conflict or not found" });
+          return;
+        }
+        list.splice(idx, 1);
+        memories.set(key, list);
+        sendJson(res, 200, { ok: true });
         return;
       }
 
@@ -405,7 +691,8 @@ function createMockRemoteServer({
         }
         const body = await readJsonBody(req);
         const text = String(body.text || "");
-        if (!text.trim()) {
+        const attachmentIds = Array.isArray(body.attachmentIds) ? body.attachmentIds : [];
+        if (!text.trim() && attachmentIds.length === 0) {
           sendJson(res, 400, { error: "empty_message", message: "Message text is required" });
           return;
         }
@@ -419,6 +706,18 @@ function createMockRemoteServer({
           sendJson(res, 200, { message: clientIdIndex.get(idempKey) });
           return;
         }
+        const roomAtts = attachmentsByRoom.get(roomId);
+        const attached = attachmentIds
+          .map((id) => roomAtts?.get(id))
+          .filter(Boolean)
+          .map((item) => ({
+            id: item.id,
+            name: item.name,
+            mime: item.mime,
+            isImage: true,
+            url: `v1/rooms/${encodeURIComponent(roomId)}/attachments/${encodeURIComponent(item.id)}`,
+          }));
+
         const message = {
           id: `m-${++messageSeq}`,
           sessionId: roomId,
@@ -427,6 +726,8 @@ function createMockRemoteServer({
           text,
           ts: Date.now(),
           status: "done",
+          ...(attached.length > 0 ? { attachments: attached } : {}),
+          ...(body.replyTo && typeof body.replyTo === "object" ? { replyTo: body.replyTo } : {}),
         };
         const list = messagesByRoom.get(roomId) || [];
         list.push(message);

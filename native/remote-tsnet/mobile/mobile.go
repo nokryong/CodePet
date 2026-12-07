@@ -114,7 +114,7 @@ func proxyHandler(address, prefix string, proxy http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", appOrigin)
 			w.Header().Add("Vary", "Origin")
 			if r.Method == http.MethodOptions {
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Last-Event-ID")
 				w.WriteHeader(http.StatusNoContent)
 				return

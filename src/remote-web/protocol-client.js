@@ -4,7 +4,12 @@
   else root.codepetRemoteClient = api;
 })(globalThis, () => {
   const MAX_MESSAGE_CHARS = 16000;
+  const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
   const PAIRING_CODE = /^[A-Z2-9]{8}$/;
+  const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+  const ART_FOLDERS = new Set(["gpt", "claude", "gemini", "grok", "default"]);
+  const NEW_EMOTE_KEYS = new Set(["검토완료", "내가볼게", "파일줘봐", "이건웃기네", "수정완료", "몰루", "주인님"]);
+  const MAX_BLOB_CACHE = 160;
 
   function randomId() {
     if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
@@ -58,6 +63,26 @@
     }
   }
 
+  function emoticonAssetPath({ folder, file, pack = "new", url = "" } = {}) {
+    if (typeof url === "string") {
+      const cleaned = url.trim().replace(/^\/+/u, "");
+      if (cleaned.startsWith("v1/assets/") && !cleaned.includes("..")) {
+        return cleaned;
+      }
+    }
+    if (!ART_FOLDERS.has(folder) || typeof file !== "string" || !file || file.includes("..")) {
+      return null;
+    }
+    if (!/^[^\\/:*?"<>|\x00-\x1f]{1,100}\.(png|webp)$/u.test(file)) {
+      return null;
+    }
+    const key = file.replace(/\.(png|webp)$/iu, "");
+    if (pack !== "classic" && folder !== "grok" && folder !== "default" && NEW_EMOTE_KEYS.has(key)) {
+      return `v1/assets/emoticons/new/${folder}/${encodeURIComponent(`${key}.webp`)}`;
+    }
+    return `v1/assets/emoticons/classic/${folder}/${encodeURIComponent(file)}`;
+  }
+
   function parseSseBuffer(buffer, onEvent) {
     const normalized = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     const blocks = normalized.split("\n\n");
@@ -101,6 +126,39 @@
   } = {}) {
     let currentBaseUrl = normalizeBaseUrl(baseUrl);
     let currentToken = String(token || "").trim();
+    const blobUrlCache = new Map(); // cacheKey -> Promise<string>
+    const createdBlobUrls = new Set();
+
+    function resolveUrl(pathname) {
+      const clean = String(pathname || "").replace(/^\/+/u, "");
+      return `${currentBaseUrl}/${clean}`;
+    }
+
+    function revokeBlobUrls() {
+      for (const objectUrl of createdBlobUrls) {
+        try {
+          if (typeof globalThis.URL?.revokeObjectURL === "function") {
+            globalThis.URL.revokeObjectURL(objectUrl);
+          }
+        } catch {}
+      }
+      createdBlobUrls.clear();
+      blobUrlCache.clear();
+    }
+
+    function pruneBlobCache() {
+      while (blobUrlCache.size > MAX_BLOB_CACHE) {
+        const oldestKey = blobUrlCache.keys().next().value;
+        const oldestPromise = blobUrlCache.get(oldestKey);
+        blobUrlCache.delete(oldestKey);
+        Promise.resolve(oldestPromise).then((url) => {
+          if (url && createdBlobUrls.has(url)) {
+            createdBlobUrls.delete(url);
+            try { globalThis.URL?.revokeObjectURL?.(url); } catch {}
+          }
+        }).catch(() => {});
+      }
+    }
 
     async function requestJson(pathname, { method = "GET", body, auth = true, signal } = {}) {
       if (!currentBaseUrl) {
@@ -115,7 +173,7 @@
         headers["Content-Type"] = "application/json";
         payload = JSON.stringify(body);
       }
-      const response = await fetchImpl(`${currentBaseUrl}${pathname}`, {
+      const response = await fetchImpl(resolveUrl(pathname), {
         method,
         headers,
         body: payload,
@@ -138,6 +196,53 @@
         throw error;
       }
       return data;
+    }
+
+    function fetchBlobUrl(relativeUrl, { auth = true, signal } = {}) {
+      if (!currentBaseUrl) return Promise.reject(new Error("missing_base_url"));
+      const raw = String(relativeUrl || "").trim();
+      if (!raw || /^(https?:|data:|javascript:|\/\/)/iu.test(raw) || raw.includes("..")) {
+        return Promise.reject(new Error("invalid_asset_url"));
+      }
+      const cleanRel = raw.replace(/^\/+/u, "");
+      const cacheKey = `${currentBaseUrl}|${auth ? "auth" : "pub"}|${cleanRel}`;
+      if (blobUrlCache.has(cacheKey)) {
+        return blobUrlCache.get(cacheKey);
+      }
+
+      const promise = (async () => {
+        const headers = {};
+        if (auth && currentToken) headers.Authorization = `Bearer ${currentToken}`;
+        const response = await fetchImpl(resolveUrl(cleanRel), {
+          method: "GET",
+          headers,
+          signal,
+        });
+        if (response.status === 401 && auth) {
+          onUnauthorized({ error: "unauthorized" });
+        }
+        if (!response.ok) {
+          const error = new Error(`HTTP ${response.status}`);
+          error.status = response.status;
+          throw error;
+        }
+        const blob = await response.blob();
+        if (typeof globalThis.URL?.createObjectURL === "function") {
+          const objectUrl = globalThis.URL.createObjectURL(blob);
+          createdBlobUrls.add(objectUrl);
+          return objectUrl;
+        }
+        const buffer = Buffer.from(await blob.arrayBuffer());
+        const mime = response.headers.get("content-type") || blob.type || "application/octet-stream";
+        return `data:${mime};base64,${buffer.toString("base64")}`;
+      })().catch((error) => {
+        blobUrlCache.delete(cacheKey);
+        throw error;
+      });
+
+      blobUrlCache.set(cacheKey, promise);
+      pruneBlobCache();
+      return promise;
     }
 
     function connectEvents({
@@ -182,7 +287,7 @@
         const query = lastId !== null ? `?since=${encodeURIComponent(lastId)}` : "";
 
         try {
-          const response = await fetchImpl(`${currentBaseUrl}/v1/events${query}`, {
+          const response = await fetchImpl(resolveUrl(`/v1/events${query}`), {
             method: "GET",
             headers: {
               Accept: "text/event-stream",
@@ -249,9 +354,17 @@
     }
 
     return {
-      setBaseUrl: (next) => { currentBaseUrl = normalizeBaseUrl(next); },
+      setBaseUrl: (next) => {
+        const normalized = normalizeBaseUrl(next);
+        if (normalized !== currentBaseUrl) revokeBlobUrls();
+        currentBaseUrl = normalized;
+      },
       getBaseUrl: () => currentBaseUrl,
-      setToken: (next) => { currentToken = String(next || "").trim(); },
+      setToken: (next) => {
+        const trimmed = String(next || "").trim();
+        if (trimmed !== currentToken) revokeBlobUrls();
+        currentToken = trimmed;
+      },
       getToken: () => currentToken,
       health: (signal) => requestJson("/v1/health", { auth: false, signal }),
       pair: ({ code, deviceName }, signal) =>
@@ -261,7 +374,44 @@
           body: { code: String(code || "").replace(/[\s-]+/g, "").toUpperCase(), deviceName: String(deviceName || "").trim() || "CodePet Mobile" },
           signal,
         }),
+      listProjects: (signal) => requestJson("/v1/projects", { signal }),
       listRooms: (signal) => requestJson("/v1/rooms", { signal }),
+      getRoom: (roomId, signal) => requestJson(`/v1/rooms/${encodeURIComponent(roomId)}`, { signal }),
+      createRoom: ({ projectId = null, title } = {}, signal) => {
+        const body = {};
+        if (projectId !== undefined) body.projectId = projectId || null;
+        if (typeof title === "string" && title.trim()) body.title = title.trim().slice(0, 80);
+        return requestJson("/v1/rooms", { method: "POST", body, signal });
+      },
+      updateRoom: (roomId, patch = {}, signal) =>
+        requestJson(`/v1/rooms/${encodeURIComponent(roomId)}`, {
+          method: "PATCH",
+          body: patch,
+          signal,
+        }),
+      uploadAttachment: (roomId, { name, mime, dataBase64 } = {}, signal) => {
+        const cleanMime = String(mime || "").toLowerCase();
+        if (!ALLOWED_IMAGE_TYPES.has(cleanMime)) {
+          const error = new Error("unsupported_type");
+          error.code = "unsupported_type";
+          return Promise.reject(error);
+        }
+        const rawBase64 = String(dataBase64 || "").replace(/^data:[^;]+;base64,/iu, "").replace(/\s+/g, "");
+        if (!rawBase64) {
+          const error = new Error("bad_image");
+          error.code = "bad_image";
+          return Promise.reject(error);
+        }
+        return requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/attachments`, {
+          method: "POST",
+          body: {
+            name: String(name || "image"),
+            mime: cleanMime,
+            dataBase64: rawBase64,
+          },
+          signal,
+        });
+      },
       listMessages: (roomId, { before, limit = 50 } = {}, signal) => {
         const params = new URLSearchParams();
         if (before) params.set("before", String(before));
@@ -269,9 +419,10 @@
         const qs = params.toString();
         return requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/messages${qs ? `?${qs}` : ""}`, { signal });
       },
-      sendMessage: (roomId, { text, clientId = randomId() } = {}, signal) => {
+      sendMessage: (roomId, { text = "", clientId = randomId(), attachmentIds = [], replyTo = null } = {}, signal) => {
         const clean = String(text || "");
-        if (!clean.trim()) {
+        const ids = Array.isArray(attachmentIds) ? attachmentIds.filter((id) => typeof id === "string" && id.trim()) : [];
+        if (!clean.trim() && ids.length === 0) {
           const error = new Error("empty_message");
           error.code = "empty_message";
           return Promise.reject(error);
@@ -281,9 +432,12 @@
           error.code = "message_too_long";
           return Promise.reject(error);
         }
+        const body = { text: clean, clientId };
+        if (ids.length > 0) body.attachmentIds = ids;
+        if (replyTo && typeof replyTo === "object" && !Array.isArray(replyTo)) body.replyTo = replyTo;
         return requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/messages`, {
           method: "POST",
-          body: { text: clean, clientId },
+          body,
           signal,
         });
       },
@@ -295,15 +449,37 @@
           body: { decision },
           signal,
         }),
+      listMemories: ({ scope = "user", projectId = null, query = "" } = {}, signal) => {
+        const params = new URLSearchParams();
+        params.set("scope", scope === "project" ? "project" : "user");
+        if (scope === "project" && projectId) params.set("projectId", String(projectId));
+        if (query && String(query).trim()) params.set("query", String(query).trim());
+        return requestJson(`/v1/memories?${params.toString()}`, { signal });
+      },
+      deleteMemory: (id, { scope = "user", projectId = null, rev } = {}, signal) => {
+        const params = new URLSearchParams();
+        params.set("scope", scope === "project" ? "project" : "user");
+        if (scope === "project" && projectId) params.set("projectId", String(projectId));
+        if (Number.isInteger(rev)) params.set("rev", String(rev));
+        return requestJson(`/v1/memories/${encodeURIComponent(id)}?${params.toString()}`, {
+          method: "DELETE",
+          signal,
+        });
+      },
+      fetchBlobUrl,
+      revokeBlobUrls,
       connectEvents,
     };
   }
 
   return {
     MAX_MESSAGE_CHARS,
+    MAX_IMAGE_BYTES,
+    ALLOWED_IMAGE_TYPES,
     normalizeBaseUrl,
     parsePairingQr,
     parseTailnetAddress,
+    emoticonAssetPath,
     parseSseBuffer,
     createRemoteClient,
     randomId,

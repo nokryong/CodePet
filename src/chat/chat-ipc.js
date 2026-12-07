@@ -18,7 +18,7 @@ const {
 const { toDiagnostics } = require("../providers/provider-diagnostics");
 const { accountDiagnostic, probeAccountShell, probeAccountGeneralShell } = require("./chat-account-diagnostics");
 const { roomAgentsFromCapabilities } = require("./chat-agents");
-const { identityPatch, aliasKey } = require("./chat-agent-identity");
+const { identityPatch, aliasKey, agentMention } = require("./chat-agent-identity");
 const { selectionError } = require("../providers/provider-model-catalog");
 const { inheritedModelSelection, resolveModelSelection, updateModelDefaults } = require("./chat-model-defaults");
 const { ChatRoom } = require("./chat-room");
@@ -1252,35 +1252,119 @@ function createChatFeature(options) {
   function remoteApi() {
     const agentName = (sessionId, agentId) =>
       rooms.get(sessionId)?.findAgent(agentId)?.name || store?.readMeta(sessionId)?.agents?.[agentId]?.name || null;
+    const roomAgents = (sessionId, meta) => {
+      const live = rooms.get(sessionId)?.publicAgents();
+      const agents = live || (meta ? buildRoomAgents(meta) : []);
+      return agents.map(agent => ({
+        id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id,
+        enabled: agent.enabled !== false, available: Boolean(agent.available),
+      }));
+    };
+    const roomView = (session, projects, { withAgents = true } = {}) => {
+      const meta = withAgents ? store.readMeta(session.id) : null;
+      return {
+        id: session.id,
+        title: session.title,
+        projectId: session.projectId ?? null,
+        projectName: projects.get(session.projectId) || null,
+        permissionMode: session.permissionMode || "chat",
+        updatedAt: session.updatedAt,
+        busy: session.status === "running",
+        unread: Boolean(session.attention),
+        ...(withAgents ? { agents: roomAgents(session.id, meta) } : {}),
+      };
+    };
+    const projectNames = () => new Map(store.listProjects().map(project => [project.id, project.name]));
+    const notifySessions = () => broadcast("chat:sessions-changed", sessionsPayload());
+    const memoryScope = (scope, projectId) => {
+      if (scope === "user") return "user";
+      if (typeof projectId !== "string" || !store.listProjects().some(project => project.id === projectId)) {
+        throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
+      }
+      return projectId;
+    };
     return {
       hasRoom: (sessionId) => Boolean(ensureStore() && typeof sessionId === "string" && store.hasSession(sessionId)),
       listRooms: () => {
         if (!ensureStore()) return [];
-        const projects = new Map(store.listProjects().map(project => [project.id, project.name]));
-        return store.listSessions().map(session => ({
-          id: session.id,
-          title: session.title,
-          projectName: projects.get(session.projectId) || null,
-          updatedAt: session.updatedAt,
-          busy: session.status === "running",
-          unread: Boolean(session.attention),
-        }));
+        const projects = projectNames();
+        return store.listSessions().map(session => roomView(session, projects));
+      },
+      getRoom: (sessionId) => {
+        requireSession(sessionId);
+        const session = store.listSessions().find(entry => entry.id === sessionId);
+        return session ? roomView(session, projectNames()) : null;
+      },
+      listProjects: () => (ensureStore() ? store.listProjects().map(project => ({ id: project.id, name: project.name, workspace: project.path || null })) : []),
+      createRoom: async ({ projectId = null, title } = {}) => {
+        requireWritableStore();
+        if (projectId != null && !store.listProjects().some(project => project.id === projectId)) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
+        const meta = store.createSession({ projectId, title: typeof title === "string" ? title : undefined });
+        if (projectId != null) await setInitialProjectWorkspace(meta.id, projectId);
+        refreshProvidersInBackground();
+        notifySessions();
+        const session = store.listSessions().find(entry => entry.id === meta.id);
+        return roomView(session, projectNames());
+      },
+      updateRoom: (sessionId, patch = {}) => {
+        requireSession(sessionId);
+        requireWritableStore();
+        const meta = store.readMeta(sessionId);
+        if (meta?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
+        const changes = {};
+        if (patch.permissionMode !== undefined) {
+          if (!PERMISSION_MODES.includes(patch.permissionMode)) throw new Error(uiText("알 수 없는 권한 모드입니다."));
+          if (patch.permissionMode !== "chat" && !meta.workspace) throw new Error(uiText("먼저 워크스페이스 폴더를 선택해 주세요."));
+          changes.permissionMode = patch.permissionMode;
+        }
+        if (typeof patch.agentId === "string" && typeof patch.enabled === "boolean") {
+          if (!participantRecord(meta, patch.agentId)) throw new Error(uiText("알 수 없는 에이전트입니다."));
+          const current = meta.agents?.[patch.agentId] || {};
+          changes.agents = { ...meta.agents, [patch.agentId]: { ...current, enabled: patch.enabled } };
+        }
+        if (typeof patch.title === "string") store.renameSession(sessionId, patch.title);
+        if (Object.keys(changes).length) {
+          store.updateMeta(sessionId, changes);
+          refreshRoomAgents(sessionId);
+        }
+        notifySessions();
+        const session = store.listSessions().find(entry => entry.id === sessionId);
+        return roomView(session, projectNames());
       },
       agentName,
       readMessages: (sessionId, { before = null, limit = 50 } = {}) => {
         requireSession(sessionId);
         return store.readMessagesPage(sessionId, { before, limit });
       },
-      send: (sessionId, text) => {
+      addImage: (sessionId, { name, data }) => {
+        requireSession(sessionId);
+        requireWritableStore();
+        const result = importPastedImages(sessionId, [{ name, data }]);
+        if (!result.attachments.length) throw new Error(result.errors[0]?.error || uiText("첨부 데이터를 읽을 수 없습니다."));
+        return result.attachments[0];
+      },
+      readImage: (sessionId, attachmentId) => {
+        requireSession(sessionId);
+        const preview = attachmentImageSource(sessionId, attachmentId).read(true);
+        if (!preview.ok) throw new Error(preview.error || uiText("첨부를 찾을 수 없습니다."));
+        return { bytes: preview.bytes, mime: preview.mime };
+      },
+      send: (sessionId, text, { attachmentIds = [], replyTo = null } = {}) => {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
         requireWritableStore();
         if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
+        const pending = pendingFor(sessionId);
+        const attachments = [];
+        for (const id of Array.isArray(attachmentIds) ? attachmentIds.slice(0, 10) : []) {
+          const record = pending.get(id);
+          if (record) { attachments.push(record); pending.delete(id); }
+        }
         const skills = /\$[\p{L}\p{N}_]/u.test(text)
           ? resolveMessageSkills(text, sessionSkills(sessionId, { fresh: true }), []).map(publicSkill) : [];
-        const entry = getRoom(sessionId).sendUserMessage({ text, attachments: [], skills });
+        const entry = getRoom(sessionId).sendUserMessage({ text, attachments, replyTo, skills });
         if (!entry) throw new Error(uiText("보낼 내용이 없습니다."));
-        return entry;
+        return entry.attachments ? { ...entry, attachments: entry.attachments.map(publicAttachment) } : entry;
       },
       stop: (sessionId) => {
         requireSession(sessionId);
@@ -1288,6 +1372,23 @@ function createChatFeature(options) {
       },
       respondApproval: (sessionId, approvalId, decision) =>
         Boolean(ensureStore() && store.hasSession(sessionId) && rooms.get(sessionId)?.resolveApproval(approvalId, decision)),
+      listMemories: ({ scope, projectId, query } = {}) => {
+        if (!ensureStore()) return { memories: [], readOnly: true };
+        const key = memoryScope(scope, projectId);
+        const text = typeof query === "string" ? query.trim().slice(0, 300) : "";
+        const results = text ? memoryStore.search(key, text, { limit: 100 }).results : memoryStore.list(key);
+        return { memories: results.map(memory => publicProjectMemory(key, memory)), readOnly: Boolean(store.readOnly || !memoryStore.canWrite(key)) };
+      },
+      forgetMemory: ({ scope, projectId, id, rev } = {}) => {
+        requireWritableStore();
+        const key = memoryScope(scope, projectId);
+        const memory = memoryStore.get(key, id);
+        const result = memory?.status === "active" && memoryStore.forget(key, id, { baseRev: Number.isSafeInteger(rev) ? rev : memory.rev });
+        if (!result?.ok) throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+        broadcast("chat:memory:changed", scope === "user" ? {} : { projectId: key });
+        memorySync?.schedule();
+        return { ok: true };
+      },
     };
   }
 
