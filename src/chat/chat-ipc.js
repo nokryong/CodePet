@@ -35,6 +35,7 @@ const { runWithTraceAccess } = require("./chat-trace-access");
 const { DEFAULT_MAX_MESSAGES, buildAgentPrompt, localChatMessages, steeringPrompt } = require("./chat-prompt");
 const { NativeSessionLink } = require("./chat-native-sessions");
 const { readMessageRange, reverseEvents } = require("./chat-history");
+const { recallConversation } = require("./chat-recall");
 const { localModelRecord, runLocalModel } = require("./local-models");
 const {
   importAttachment,
@@ -710,6 +711,7 @@ function createChatFeature(options) {
       const throughId = historyWindow.at(-1)?.id || null;
       const run = runWithTraceAccess({
         traceStore,
+        recall: { read: (request) => recallConversation(store, sessionId, request) },
         sessionId,
         agentId: agent.id,
         runId,
@@ -1332,9 +1334,10 @@ function createChatFeature(options) {
         return roomView(session, projectNames());
       },
       agentName,
+      // 데스크톱과 같은 경로로 첨부 내부 정보를 지우고, 예전 답변의 이미지도 검사해 등록합니다.
       readMessages: (sessionId, { before = null, limit = 50 } = {}) => {
         requireSession(sessionId);
-        return store.readMessagesPage(sessionId, { before, limit });
+        return publicMessagePage(sessionId, store.readMessagesPage(sessionId, { before, limit }));
       },
       addImage: (sessionId, { name, data }) => {
         requireSession(sessionId);

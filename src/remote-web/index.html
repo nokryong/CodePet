@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#12141a" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>CodePet 원격</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -22,8 +22,11 @@
               <span class="avatar-ring avatar-codex"><img src="./avatar-gpt.webp" alt="" /></span>
               <span class="avatar-ring avatar-agy"><img src="./avatar-gemini.webp" alt="" /></span>
             </div>
-            <div>
-              <h1>CodePet 원격</h1>
+            <div class="pair-brand-copy">
+              <div class="brand-title-row">
+                <span class="cp-logo" aria-hidden="true"><i></i><i></i></span>
+                <h1>CodePet 원격</h1>
+              </div>
               <p>집 PC의 CodePet에 연결해 어디서나 대화하고 승인할 수 있어요.</p>
             </div>
           </header>
@@ -86,10 +89,11 @@
         </div>
       </section>
 
-      <!-- 2. 방 목록 화면 -->
+      <!-- 2. 사이드바 / 대화방 목록 화면 (데스크톱 CodePet 사이드바 스타일) -->
       <section class="remote-view view-rooms" id="view-rooms" aria-label="대화방 목록" hidden>
-        <header class="top-bar">
+        <header class="top-bar rooms-top-bar">
           <div class="top-bar-title">
+            <span class="cp-logo" aria-hidden="true"><i></i><i></i></span>
             <span class="conn-dot" id="rooms-conn-dot" aria-hidden="true"></span>
             <div class="top-bar-copy">
               <strong id="rooms-pc-name">CodePet PC</strong>
@@ -97,10 +101,19 @@
             </div>
           </div>
           <div class="top-bar-actions">
-            <button class="btn btn-primary btn-compact" id="btn-new-room" type="button">새 방</button>
-            <button class="btn btn-ghost btn-compact" id="btn-open-memories" type="button">기억</button>
-            <button class="icon-btn" id="btn-rooms-refresh" type="button" aria-label="목록 새로고침" title="새로고침">↻</button>
-            <button class="text-btn" id="btn-disconnect" type="button">연결 해제</button>
+            <button class="sidebar-primary-btn" id="btn-new-room" type="button">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
+              <span>새 방</span>
+            </button>
+            <button class="icon-btn" id="btn-open-memories" type="button" aria-label="기억 보기" title="기억">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.4 3.4L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4z"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-rooms-refresh" type="button" aria-label="목록 새로고침" title="새로고침">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.4-3.5M13 3.2v2.7h-2.7"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-app-settings" type="button" aria-label="설정" title="설정">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.5M8 12.3v1.5M2.2 8h1.5M12.3 8h1.5M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9L11 5M5 11l-1.1 1.1"/></svg>
+            </button>
           </div>
         </header>
 
@@ -125,10 +138,12 @@
         </main>
       </section>
 
-      <!-- 3. 대화 화면 -->
+      <!-- 3. 에이전트 대화 화면 (데스크톱 CodePet 스레드 스타일) -->
       <section class="remote-view view-chat" id="view-chat" aria-label="대화" hidden>
-        <header class="top-bar">
-          <button class="icon-btn" id="btn-chat-back" type="button" aria-label="방 목록으로 돌아가기" title="뒤로">←</button>
+        <header class="top-bar chat-top-bar">
+          <button class="icon-btn" id="btn-chat-back" type="button" aria-label="방 목록으로 돌아가기" title="뒤로">
+            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.2L5.2 8 10 12.8"/></svg>
+          </button>
           <div class="top-bar-title chat-bar-title">
             <span class="conn-dot" id="chat-conn-dot" aria-hidden="true"></span>
             <div class="top-bar-copy">
@@ -138,8 +153,12 @@
           </div>
           <div class="top-bar-actions">
             <button class="btn btn-danger btn-compact" id="btn-chat-cancel" type="button" hidden>응답 중단</button>
-            <button class="icon-btn" id="btn-chat-memories" type="button" aria-label="기억 보기" title="기억">✦</button>
-            <button class="icon-btn" id="btn-chat-settings" type="button" aria-label="방 설정" title="방 설정">⚙</button>
+            <button class="icon-btn" id="btn-chat-memories" type="button" aria-label="기억 보기" title="기억">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.4 3.4L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4z"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-chat-settings" type="button" aria-label="방 설정" title="방 설정">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.5M8 12.3v1.5M2.2 8h1.5M12.3 8h1.5M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9L11 5M5 11l-1.1 1.1"/></svg>
+            </button>
           </div>
         </header>
 
@@ -153,46 +172,96 @@
         </main>
 
         <footer class="composer">
-          <div class="reply-bar" id="reply-bar" hidden>
-            <div class="reply-bar-copy">
-              <strong id="reply-bar-author"></strong>
-              <span id="reply-bar-excerpt"></span>
-            </div>
-            <button class="icon-btn btn-mini" id="btn-reply-cancel" type="button" aria-label="답장 취소">×</button>
-          </div>
-
-          <div class="attachment-strip" id="attachment-strip" hidden></div>
-
-          <div class="mention-chips" id="mention-chips" role="group" aria-label="빠른 멘션">
-            <button class="chip chip-claude" type="button" data-mention="@클">@클</button>
-            <button class="chip chip-codex" type="button" data-mention="@짚">@짚</button>
-            <button class="chip chip-agy" type="button" data-mention="@젬">@젬</button>
-          </div>
-
           <p class="composer-error" id="composer-error" role="alert" hidden></p>
 
-          <form class="composer-form" id="composer-form">
-            <input
-              id="composer-file-input"
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              multiple
-              hidden
-            />
-            <button class="icon-btn composer-attach-btn" id="btn-attach-image" type="button" aria-label="이미지 첨부" title="이미지 첨부">+</button>
-            <button class="btn btn-ghost composer-camera-btn" id="btn-open-camera" type="button" hidden>카메라</button>
-            <textarea
-              id="composer-input"
-              rows="1"
-              maxlength="16000"
-              placeholder="메시지 보내기"
-              aria-label="메시지 입력"
-              autocomplete="off"
-            ></textarea>
-            <button class="btn btn-primary composer-send" id="btn-send" type="submit">전송</button>
+          <form class="composer-box" id="composer-form">
+            <div class="reply-bar" id="reply-bar" hidden>
+              <div class="reply-bar-copy">
+                <strong id="reply-bar-author"></strong>
+                <span id="reply-bar-excerpt"></span>
+              </div>
+              <button class="icon-btn btn-mini" id="btn-reply-cancel" type="button" aria-label="답장 취소">×</button>
+            </div>
+
+            <div class="attachment-strip" id="attachment-strip" hidden></div>
+
+            <div class="composer-input-row">
+              <textarea
+                id="composer-input"
+                rows="1"
+                maxlength="16000"
+                placeholder="메시지 보내기"
+                aria-label="메시지 입력"
+                autocomplete="off"
+              ></textarea>
+            </div>
+
+            <div class="composer-toolbar">
+              <div class="composer-pills">
+                <input
+                  id="composer-file-input"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  multiple
+                  hidden
+                />
+                <button class="composer-tool-btn" id="btn-attach-image" type="button" aria-label="이미지 첨부" title="이미지 첨부">
+                  <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
+                </button>
+                <button class="composer-tool-btn" id="btn-open-camera" type="button" aria-label="카메라" title="카메라" hidden>
+                  <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.2h2.1l1-1.7h4.8l1 1.7h2.1v7.3h-11z"/><circle cx="8" cy="8.8" r="2.2"/></svg>
+                </button>
+                <div class="mention-chips" id="mention-chips" role="group" aria-label="빠른 멘션">
+                  <button class="chip chip-claude" type="button" data-mention="@클">@클</button>
+                  <button class="chip chip-codex" type="button" data-mention="@짚">@짚</button>
+                  <button class="chip chip-agy" type="button" data-mention="@젬">@젬</button>
+                </div>
+              </div>
+              <button class="btn btn-primary composer-send" id="btn-send" type="submit" aria-label="전송">
+                <span>전송</span>
+                <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.8V3.5M4.2 7.2L8 3.4l3.8 3.8"/></svg>
+              </button>
+            </div>
           </form>
         </footer>
       </section>
+
+      <!-- CodePet 설정 바텀시트 (데스크톱 설정 스타일) -->
+      <div class="sheet-backdrop" id="sheet-app-settings" role="dialog" aria-modal="true" aria-label="설정" hidden>
+        <div class="sheet-card sheet-tall">
+          <div class="sheet-head">
+            <div class="sheet-head-title">
+              <span class="cp-logo" aria-hidden="true"><i></i><i></i></span>
+              <strong>설정</strong>
+            </div>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-app-settings" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-body settings-sheet-body">
+            <section class="settings-card">
+              <span class="settings-label">화면 테마</span>
+              <div class="segmented" id="theme-mode-group" role="radiogroup" aria-label="화면 테마">
+                <button class="seg-btn is-active" type="button" data-theme-mode="system">시스템</button>
+                <button class="seg-btn" type="button" data-theme-mode="light">라이트</button>
+                <button class="seg-btn" type="button" data-theme-mode="dark">다크</button>
+              </div>
+            </section>
+
+            <section class="settings-card">
+              <div class="settings-card-head">
+                <span class="settings-label">연결된 PC</span>
+                <button class="btn btn-ghost btn-compact" id="btn-settings-add-pc" type="button">+ PC 추가</button>
+              </div>
+              <ul class="settings-pc-list" id="settings-pc-list"></ul>
+              <button class="btn btn-danger btn-block btn-compact" id="btn-disconnect" type="button">연결 해제</button>
+            </section>
+
+            <section class="settings-card">
+              <span class="settings-label">앱 업데이트</span>
+              <button class="btn btn-ghost btn-block btn-compact" data-app-update type="button" hidden>업데이트 확인</button>
+            </section>
+          </div>
+        </div>
+      </div>
 
       <!-- 새 방 만들기 바텀시트 -->
       <div class="sheet-backdrop" id="sheet-new-room" role="dialog" aria-modal="true" aria-label="새 대화방 만들기" hidden>
@@ -276,7 +345,7 @@
         </div>
       </div>
 
-      <!-- 이미지 라이트박스 모달 -->
+      <!-- 업데이트 확인 바텀시트 -->
       <div class="sheet-backdrop" id="sheet-app-update" role="dialog" aria-modal="true" aria-label="업데이트 확인" hidden>
         <div class="sheet-card">
           <div class="sheet-head">
@@ -290,6 +359,7 @@
         </div>
       </div>
 
+      <!-- 이미지 라이트박스 모달 -->
       <div class="lightbox-modal" id="lightbox-modal" role="dialog" aria-modal="true" aria-label="이미지 크게 보기" hidden>
         <div class="lightbox-bar">
           <span class="lightbox-title" id="lightbox-title"></span>

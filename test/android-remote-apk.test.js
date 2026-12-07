@@ -85,6 +85,9 @@ test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 
   assert.ok(entries.has("assets/avatar-claude.webp"));
   assert.ok(entries.has("assets/avatar-gpt.webp"));
   assert.ok(entries.has("assets/avatar-gemini.webp"));
+  assert.ok(entries.has("assets/emote-claude-reviewed.webp"));
+  assert.ok(entries.has("assets/emote-gpt-fixed.webp"));
+  assert.ok(entries.has("assets/emote-gemini-master.webp"));
   assert.ok(entries.has("lib/arm64-v8a/libgojni.so"));
   assert.ok(entries.has("lib/x86_64/libgojni.so"));
   assert.equal(entries.has("assets/mock-server.js"), false);

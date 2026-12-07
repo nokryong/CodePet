@@ -425,6 +425,18 @@ function createMockRemoteServer({
     } else if (/^\/avatar-(claude|gpt|gemini)\.webp$/.test(pathname)) {
       const folder = pathname.match(/^\/avatar-(claude|gpt|gemini)\.webp$/)[1];
       targetFile = path.join(emoticonRoot, "new", folder, "검토완료.webp");
+    } else if (/^\/emote-(claude|gpt|gemini)-(reviewed|onit|files|funny|fixed|shrug|master)\.webp$/.test(pathname)) {
+      const match = pathname.match(/^\/emote-(claude|gpt|gemini)-(reviewed|onit|files|funny|fixed|shrug|master)\.webp$/);
+      const keyMap = {
+        reviewed: "검토완료",
+        onit: "내가볼게",
+        files: "파일줘봐",
+        funny: "이건웃기네",
+        fixed: "수정완료",
+        shrug: "몰루",
+        master: "주인님",
+      };
+      targetFile = path.join(emoticonRoot, "new", match[1], `${keyMap[match[2]]}.webp`);
     } else {
       const candidate = path.resolve(staticDir, `.${pathname}`);
       if (candidate.startsWith(path.resolve(staticDir) + path.sep)) {

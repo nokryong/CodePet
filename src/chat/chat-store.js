@@ -433,12 +433,12 @@ class ChatStore {
     return results;
   }
 
-  searchSessionsAsync(query) {
+  searchSessionsAsync(query, sessions = this.listSessions()) {
     if (typeof query !== "string" || !query.trim()) return Promise.resolve([]);
     const { Worker } = require("node:worker_threads");
     return new Promise((resolve, reject) => {
       const worker = new Worker(path.join(__dirname, "chat-search-worker.js"), {
-        workerData: { root: this.root, sessions: this.listSessions(), query },
+        workerData: { root: this.root, sessions, query },
       });
       worker.once("message", resolve);
       worker.once("error", reject);

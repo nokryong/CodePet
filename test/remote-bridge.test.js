@@ -318,3 +318,25 @@ test("v2: agent emoticons become parts with asset urls, and tool steps stream", 
   assert.deepEqual(events[0].data.step, { id: "t1", toolName: "shell", state: "active", summary: "npm test" });
   assert.equal(events[1].data.step.state, "error");
 });
+
+test("v2: agent response images arrive as msg.images and load through the images route", async t => {
+  const { api, bridge, call, pairDevice } = await startBridge(t);
+  v2Api(api);
+  const token = await pairDevice();
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  const stored = api.addImage("s1", { name: "chart.png", data: png });
+  const message = bridge.publicMessage("s1", {
+    id: "m1", author: "codex", authorType: "agent", text: "결과 그래프예요",
+    attachments: [{ ...stored, kind: "image" }, { id: "gone", name: "old.png", kind: "image", missing: true }],
+  });
+  assert.deepEqual(message.images, [{ id: stored.id, name: "chart.png", url: `v1/rooms/s1/images/${stored.id}` }]);
+  assert.equal(message.attachments, undefined);
+  const image = await call(`/${message.images[0].url}`, { token });
+  assert.equal(image.status, 200);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+  assert.equal((await call(`/${message.images[0].url}`)).status, 401);
+
+  const fromUser = bridge.publicMessage("s1", { id: "m2", author: "user", authorType: "user", text: "", attachments: [{ ...stored, kind: "image" }] });
+  assert.equal(fromUser.images, undefined);
+  assert.equal(fromUser.attachments[0].url, `v1/rooms/s1/attachments/${stored.id}`);
+});

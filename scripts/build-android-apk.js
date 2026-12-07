@@ -21,6 +21,21 @@ const AVATAR_ASSET_SOURCES = [
   { src: path.join(ROOT, "src", "chat-icon", "emoticons", "new", "gpt", "검토완료.webp"), dest: "avatar-gpt.webp" },
   { src: path.join(ROOT, "src", "chat-icon", "emoticons", "new", "gemini", "검토완료.webp"), dest: "avatar-gemini.webp" },
 ];
+const BUNDLED_EMOTE_SLUGS = [
+  ["검토완료", "reviewed"],
+  ["내가볼게", "onit"],
+  ["파일줘봐", "files"],
+  ["이건웃기네", "funny"],
+  ["수정완료", "fixed"],
+  ["몰루", "shrug"],
+  ["주인님", "master"],
+];
+const EMOTE_ASSET_SOURCES = ["claude", "gpt", "gemini"].flatMap((folder) =>
+  BUNDLED_EMOTE_SLUGS.map(([key, slug]) => ({
+    src: path.join(ROOT, "src", "chat-icon", "emoticons", "new", folder, `${key}.webp`),
+    dest: `emote-${folder}-${slug}.webp`,
+  }))
+);
 
 function isWin() {
   return process.platform === "win32";
@@ -204,7 +219,7 @@ function buildAndroidApk({
     for (const file of SHARED_ASSET_FILES) {
       fs.copyFileSync(path.join(ROOT, "src", file), path.join(assetsDir, file));
     }
-    for (const entry of AVATAR_ASSET_SOURCES) {
+    for (const entry of [...AVATAR_ASSET_SOURCES, ...EMOTE_ASSET_SOURCES]) {
       if (fs.existsSync(entry.src)) {
         fs.copyFileSync(entry.src, path.join(assetsDir, entry.dest));
       }

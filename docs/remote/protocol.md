@@ -170,3 +170,4 @@ All v2 additions are backward-compatible with v1 clients.
 - `turn.status` may include `label` (agent progress text).
 - `step.updated.summary` is redacted and trimmed to 120 characters.
 - Failed desktop checks (for example, a write mode without a workspace) return `409 {"error":"rejected","message":...}` with the same text the desktop shows.
+- Agent response images (workspace images the desktop already verified and copied into the room) are sent as `images[]` with `url` `v1/rooms/:id/images/:imageId`; they are not repeated in `attachments`. User uploads stay in `attachments`.

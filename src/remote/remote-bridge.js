@@ -205,7 +205,7 @@ class RemoteBridge {
     if (parts[1] === "assets" && req.method === "GET") return this.serveAsset(res, parts.slice(2));
     const route = `${req.method} /${parts.slice(1).map((part, index) => {
       if (index === 1 && ["rooms", "approvals", "memories"].includes(parts[1])) return ":id";
-      if (index === 3 && parts[1] === "rooms" && parts[3] === "attachments") return ":attachmentId";
+      if (index === 3 && parts[1] === "rooms" && (parts[3] === "attachments" || parts[3] === "images")) return ":attachmentId";
       return part;
     }).join("/")}`;
 
@@ -222,7 +222,8 @@ class RemoteBridge {
       }
       case "PATCH /rooms/:id": return this.updateRoom(req, res, parts[2]);
       case "POST /rooms/:id/attachments": return this.uploadImage(req, res, parts[2]);
-      case "GET /rooms/:id/attachments/:attachmentId": return this.serveImage(res, parts[2], parts[4]);
+      case "GET /rooms/:id/attachments/:attachmentId":
+      case "GET /rooms/:id/images/:attachmentId": return this.serveImage(res, parts[2], parts[4]);
       case "GET /projects": return this.json(res, 200, { projects: this.call(() => this.api.listProjects()) });
       case "GET /memories": return this.json(res, 200, this.call(() => this.api.listMemories({
         scope: url.searchParams.get("scope"), projectId: url.searchParams.get("projectId"), query: url.searchParams.get("query"),
@@ -472,7 +473,19 @@ class RemoteBridge {
       result.replyTo = { messageId, author: replyAuthor, authorType: replyType, excerpt };
     }
     if (Array.isArray(message.attachments) && message.attachments.length) {
-      result.attachments = message.attachments.map(attachment => this.publicAttachment(sessionId, attachment));
+      const list = message.attachments.filter(attachment => !attachment.missing)
+        .map(attachment => this.publicAttachment(sessionId, attachment));
+      if (authorType === "agent") {
+        // 에이전트가 답변에 넣은 작업 폴더 이미지는 데스크톱이 이미 검사해 첨부로 보관한 것만 내보냅니다.
+        const images = list.filter(item => item.isImage).map(({ id, name }) => ({
+          id, name, url: `v1/rooms/${encodeURIComponent(sessionId)}/images/${encodeURIComponent(id)}`,
+        }));
+        const others = list.filter(item => !item.isImage);
+        if (images.length) result.images = images;
+        if (others.length) result.attachments = others;
+      } else if (list.length) {
+        result.attachments = list;
+      }
     }
     return result;
   }

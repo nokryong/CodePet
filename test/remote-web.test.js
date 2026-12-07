@@ -425,6 +425,8 @@ test("v2 E2E: 프로젝트·방 생성/설정·이미지 업로드·답장·기�
   // 5. 이모티콘 및 번들 아바타 정적 경로 확인
   const avatarRes = await fetch(`${info.url}/avatar-gemini.webp`);
   assert.equal(avatarRes.status, 200);
+  const bundledEmoteRes = await fetch(`${info.url}/emote-gemini-reviewed.webp`);
+  assert.equal(bundledEmoteRes.status, 200);
   const emotePath = emoticonAssetPath({ folder: "gemini", file: "검토완료.png" });
   const emoteRes = await fetch(`${info.url}/${emotePath}`);
   assert.equal(emoteRes.status, 200);

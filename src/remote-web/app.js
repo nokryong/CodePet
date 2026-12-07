@@ -21,12 +21,30 @@
   const androidBridge = globalThis.CodePetAndroid || null;
   const { selectAndroidUpdate } = globalThis.codepetRemoteAppUpdate;
 
+  const THEME_STORAGE_KEY = "codepet.remote.theme.v1";
   const BUNDLED_AVATARS = Object.freeze({
     claude: "./avatar-claude.webp",
     codex: "./avatar-gpt.webp",
     agy: "./avatar-gemini.webp",
     gemini: "./avatar-gemini.webp",
   });
+  const EMOTE_FOLDER_BY_AGENT = Object.freeze({
+    claude: "claude",
+    codex: "gpt",
+    agy: "gemini",
+    gemini: "gemini",
+    grok: "grok",
+  });
+  const BUNDLED_EMOTE_SLUGS = Object.freeze({
+    "검토완료": "reviewed",
+    "내가볼게": "onit",
+    "파일줘봐": "files",
+    "이건웃기네": "funny",
+    "수정완료": "fixed",
+    "몰루": "shrug",
+    "주인님": "master",
+  });
+  const INLINE_EMOTE_TAG = /\[\[CODEPET_EMOTE:([^\]\r\n]{1,40})\]\]/g;
 
   const store = createRemoteState();
   let registry = loadPcRegistry(globalThis.localStorage);
@@ -76,7 +94,12 @@
   const newRoomBtn = document.getElementById("btn-new-room");
   const openMemoriesBtn = document.getElementById("btn-open-memories");
   const roomsRefreshBtn = document.getElementById("btn-rooms-refresh");
+  const appSettingsBtn = document.getElementById("btn-app-settings");
   const disconnectBtn = document.getElementById("btn-disconnect");
+  const sheetAppSettings = document.getElementById("sheet-app-settings");
+  const themeModeGroup = document.getElementById("theme-mode-group");
+  const settingsPcList = document.getElementById("settings-pc-list");
+  const settingsAddPcBtn = document.getElementById("btn-settings-add-pc");
   const pcSwitcherBar = document.getElementById("pc-switcher-bar");
   const projectFilterBar = document.getElementById("project-filter-bar");
   const globalApprovalsEl = document.getElementById("global-approvals");
@@ -269,10 +292,11 @@
     return author || "";
   }
 
-  function createAvatarElement(providerId, displayName, { small = false, avatarUrl = null } = {}) {
+  function createAvatarElement(providerId, displayName, { small = false, extraSmall = false, avatarUrl = null } = {}) {
     const ring = document.createElement("span");
     const known = ["claude", "codex", "agy", "grok"].includes(providerId) ? ` avatar-${providerId}` : "";
-    ring.className = `avatar-ring${known}${small ? " avatar-sm" : ""}`;
+    const sizeCls = extraSmall ? " avatar-xs" : small ? " avatar-sm" : "";
+    ring.className = `avatar-ring${known}${sizeCls}`;
     ring.setAttribute("aria-hidden", "true");
 
     const bundled = BUNDLED_AVATARS[providerId];
@@ -517,6 +541,73 @@
     return details;
   }
 
+  function loadThemeMode() {
+    try {
+      const saved = globalThis.localStorage?.getItem(THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark" || saved === "system") return saved;
+    } catch {}
+    return "system";
+  }
+
+  function applyThemeMode(mode) {
+    const clean = mode === "light" || mode === "dark" ? mode : "system";
+    try {
+      globalThis.localStorage?.setItem(THEME_STORAGE_KEY, clean);
+    } catch {}
+    if (clean === "system") {
+      delete document.documentElement.dataset.colorMode;
+    } else {
+      document.documentElement.dataset.colorMode = clean;
+    }
+    const isDark = clean === "dark" || (clean === "system" && globalThis.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", isDark ? "#181818" : "#ffffff");
+    if (themeModeGroup) {
+      for (const btn of themeModeGroup.querySelectorAll("[data-theme-mode]")) {
+        btn.classList.toggle("is-active", btn.dataset.themeMode === clean);
+      }
+    }
+  }
+
+  function createFolderIcon() {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    svg.classList.add("ui-icon");
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", "M2.2 4.2h4l1.2 1.5h6.4v6.6H2.2z");
+    svg.append(path);
+    return svg;
+  }
+
+  function extractFallbackEmoticons(rawText, providerKey) {
+    const text = String(rawText || "");
+    if (!text.includes("[[CODEPET_EMOTE:")) return { text, emoticons: [] };
+    const folder = EMOTE_FOLDER_BY_AGENT[providerKey] || "default";
+    const found = [];
+    INLINE_EMOTE_TAG.lastIndex = 0;
+    const stripped = text.replace(INLINE_EMOTE_TAG, (_match, rawKey) => {
+      const key = String(rawKey || "").trim();
+      if (key && found.length < 1) {
+        found.push({ key, folder, file: `${key}.png` });
+      }
+      return "";
+    }).replace(/\n{3,}/g, "\n\n").trim();
+    return { text: stripped, emoticons: found };
+  }
+
+  function resolveBundledEmoteSrc(emote, fallbackProvider) {
+    const key = String(emote?.key || "").trim();
+    const slug = BUNDLED_EMOTE_SLUGS[key];
+    if (!slug) return null;
+    const folder = emote?.folder && ["claude", "gpt", "gemini"].includes(emote.folder)
+      ? emote.folder
+      : EMOTE_FOLDER_BY_AGENT[fallbackProvider];
+    if (!folder || !["claude", "gpt", "gemini"].includes(folder)) return null;
+    return `./emote-${folder}-${slug}.webp`;
+  }
+
   function renderMentionChips(activeRoom) {
     const enabledAgents = Array.isArray(activeRoom?.agents)
       ? activeRoom.agents.filter((agent) => agent.enabled !== false)
@@ -525,11 +616,12 @@
       ? enabledAgents.map((agent) => ({
           mention: `@${agent.mention || agent.name || agent.id}`,
           providerId: agent.providerId || agent.id,
+          avatarUrl: agent.avatarUrl || null,
         }))
       : [
-          { mention: "@클", providerId: "claude" },
-          { mention: "@짚", providerId: "codex" },
-          { mention: "@젬", providerId: "agy" },
+          { mention: "@클", providerId: "claude", avatarUrl: null },
+          { mention: "@짚", providerId: "codex", avatarUrl: null },
+          { mention: "@젬", providerId: "agy", avatarUrl: null },
         ];
     const buttons = items.map((item) => {
       const btn = document.createElement("button");
@@ -537,7 +629,10 @@
       const tone = ["claude", "codex", "agy"].includes(item.providerId) ? ` chip-${item.providerId}` : "";
       btn.className = `chip${tone}`;
       btn.dataset.mention = item.mention;
-      btn.textContent = item.mention;
+      btn.append(
+        createAvatarElement(item.providerId, item.mention.slice(1), { extraSmall: true, avatarUrl: item.avatarUrl }),
+        document.createTextNode(item.mention)
+      );
       return btn;
     });
     mentionChipsEl.replaceChildren(...buttons);
@@ -637,6 +732,196 @@
     pcSwitcherBar.replaceChildren(...pills);
   }
 
+  function renderSettingsPcList(state) {
+    if (!settingsPcList) return;
+    const rows = state.pcs.map((pc) => {
+      const li = document.createElement("li");
+      li.className = "settings-pc-row";
+
+      const meta = document.createElement("div");
+      meta.className = "settings-pc-meta";
+      const dot = document.createElement("span");
+      dot.className = `pc-dot is-${resolvePcPillStatus(pc, state)}`;
+      const copy = document.createElement("div");
+      copy.className = "settings-pc-copy";
+      const title = document.createElement("strong");
+      title.textContent = pc.pcName || pc.host || uiText("CodePet PC");
+      const sub = document.createElement("small");
+      sub.textContent = pc.host || pc.baseUrl || "";
+      copy.append(title, sub);
+      meta.append(dot, copy);
+
+      const actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      const isActive = pc.key === state.activePcKey;
+      actionBtn.className = isActive ? "btn btn-ghost btn-compact" : "btn btn-primary btn-compact";
+      actionBtn.textContent = isActive ? uiText("사용 중") : uiText("전환");
+      actionBtn.disabled = isActive && state.connection === "connected";
+      actionBtn.addEventListener("click", () => {
+        if (sheetAppSettings) sheetAppSettings.hidden = true;
+        void switchToPc(pc.key);
+      });
+
+      li.append(meta, actionBtn);
+      return li;
+    });
+    settingsPcList.replaceChildren(...rows);
+  }
+
+  function buildRoomRow(room, { hideProjectTag = false } = {}) {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "room-card";
+    btn.dataset.roomId = room.id;
+    btn.addEventListener("click", () => void openRoom(room.id));
+
+    const main = document.createElement("div");
+    main.className = "room-card-main";
+    const title = document.createElement("span");
+    title.className = "room-card-title";
+    title.textContent = room.title || uiText("새 스레드");
+
+    const meta = document.createElement("div");
+    meta.className = "room-card-meta";
+    if (room.projectName && !hideProjectTag) {
+      const tag = document.createElement("span");
+      tag.className = "room-project-tag";
+      tag.textContent = room.projectName;
+      meta.append(tag);
+    }
+    if (room.permissionMode && room.permissionMode !== "chat") {
+      const perm = document.createElement("span");
+      perm.className = `room-perm-tag${room.permissionMode === "workspace-write" ? " is-write" : ""}`;
+      perm.textContent = permissionText(room.permissionMode);
+      meta.append(perm);
+    }
+    const time = document.createElement("span");
+    time.textContent = formatTime(room.updatedAt);
+    meta.append(time);
+    main.append(title, meta);
+
+    const side = document.createElement("div");
+    side.className = "room-card-side";
+
+    const activeAgents = Array.isArray(room.agents)
+      ? room.agents.filter((a) => a.enabled !== false).slice(0, 3)
+      : [];
+    if (activeAgents.length > 0) {
+      const stack = document.createElement("div");
+      stack.className = "room-agent-stack";
+      for (const ag of activeAgents) {
+        stack.append(createAvatarElement(ag.providerId || ag.id, ag.name, { small: true, avatarUrl: ag.avatarUrl }));
+      }
+      side.append(stack);
+    }
+
+    if (room.busy) {
+      const busy = document.createElement("span");
+      busy.className = "room-busy-pill";
+      busy.textContent = uiText("작업 중");
+      side.append(busy);
+    }
+    if (room.unread === true) {
+      const dot = document.createElement("span");
+      dot.className = "room-unread-dot";
+      dot.setAttribute("aria-label", uiText("읽지 않은 메시지"));
+      side.append(dot);
+    } else if (Number(room.unread) > 0) {
+      const unread = document.createElement("span");
+      unread.className = "room-unread-badge";
+      unread.textContent = String(room.unread);
+      side.append(unread);
+    }
+
+    btn.append(main, side);
+    li.append(btn);
+    return li;
+  }
+
+  function renderRoomsList(state, visibleRooms) {
+    const shouldGroup = state.projectFilter === "all" && state.projects.length > 0;
+    if (!shouldGroup) {
+      roomListEl.replaceChildren(...visibleRooms.map((room) => buildRoomRow(room)));
+      return;
+    }
+
+    const groups = new Map();
+    for (const project of state.projects) {
+      groups.set(project.id, { id: project.id, name: project.name, rooms: [] });
+    }
+    const generalRooms = [];
+    for (const room of visibleRooms) {
+      if (room.projectId && groups.has(room.projectId)) {
+        groups.get(room.projectId).rooms.push(room);
+      } else if (room.projectName) {
+        const key = `name:${room.projectName}`;
+        if (!groups.has(key)) groups.set(key, { id: null, name: room.projectName, rooms: [] });
+        groups.get(key).rooms.push(room);
+      } else {
+        generalRooms.push(room);
+      }
+    }
+
+    const nodes = [];
+    for (const group of groups.values()) {
+      if (!group.rooms.length) continue;
+      const li = document.createElement("li");
+      li.className = "project-group";
+      const details = document.createElement("details");
+      details.open = true;
+
+      const summary = document.createElement("summary");
+      summary.className = "project-group-head";
+      const label = document.createElement("span");
+      label.className = "project-group-label";
+      label.append(createFolderIcon(), document.createTextNode(group.name));
+      summary.append(label);
+
+      if (group.id && state.connection === "connected") {
+        const quickAdd = document.createElement("button");
+        quickAdd.type = "button";
+        quickAdd.className = "project-group-add";
+        quickAdd.textContent = "+";
+        quickAdd.setAttribute("aria-label", uiText("새 방"));
+        quickAdd.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          openNewRoomSheet(group.id);
+        });
+        summary.append(quickAdd);
+      }
+
+      const ul = document.createElement("ul");
+      ul.className = "project-group-items";
+      ul.append(...group.rooms.map((room) => buildRoomRow(room, { hideProjectTag: true })));
+      details.append(summary, ul);
+      li.append(details);
+      nodes.push(li);
+    }
+
+    if (generalRooms.length > 0) {
+      const li = document.createElement("li");
+      li.className = "project-group";
+      const details = document.createElement("details");
+      details.open = true;
+      const summary = document.createElement("summary");
+      summary.className = "project-group-head";
+      const label = document.createElement("span");
+      label.className = "project-group-label";
+      label.textContent = uiText("일반");
+      summary.append(label);
+      const ul = document.createElement("ul");
+      ul.className = "project-group-items";
+      ul.append(...generalRooms.map((room) => buildRoomRow(room, { hideProjectTag: true })));
+      details.append(summary, ul);
+      li.append(details);
+      nodes.push(li);
+    }
+
+    roomListEl.replaceChildren(...nodes);
+  }
+
   function render(state) {
     const connClass = `conn-dot is-${state.connection}`;
     roomsConnDot.className = connClass;
@@ -647,6 +932,7 @@
 
     // Rooms view
     renderPcSwitcher(state);
+    renderSettingsPcList(state);
     renderProjectFilters(state);
     renderApprovals(globalApprovalsEl, state.approvals);
 
@@ -670,78 +956,7 @@
 
     const visibleRooms = filteredRooms(state);
     roomsEmptyEl.hidden = showStatusCard || state.connection === "connecting" || visibleRooms.length > 0;
-
-    const roomItems = visibleRooms.map((room) => {
-      const li = document.createElement("li");
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "room-card";
-      btn.dataset.roomId = room.id;
-      btn.addEventListener("click", () => void openRoom(room.id));
-
-      const main = document.createElement("div");
-      main.className = "room-card-main";
-      const title = document.createElement("span");
-      title.className = "room-card-title";
-      title.textContent = room.title || uiText("새 스레드");
-
-      const meta = document.createElement("div");
-      meta.className = "room-card-meta";
-      if (room.projectName) {
-        const tag = document.createElement("span");
-        tag.className = "room-project-tag";
-        tag.textContent = room.projectName;
-        meta.append(tag);
-      }
-      if (room.permissionMode && room.permissionMode !== "chat") {
-        const perm = document.createElement("span");
-        perm.className = `room-perm-tag${room.permissionMode === "workspace-write" ? " is-write" : ""}`;
-        perm.textContent = permissionText(room.permissionMode);
-        meta.append(perm);
-      }
-      const time = document.createElement("span");
-      time.textContent = formatTime(room.updatedAt);
-      meta.append(time);
-      main.append(title, meta);
-
-      const side = document.createElement("div");
-      side.className = "room-card-side";
-
-      const activeAgents = Array.isArray(room.agents)
-        ? room.agents.filter((a) => a.enabled !== false).slice(0, 3)
-        : [];
-      if (activeAgents.length > 0) {
-        const stack = document.createElement("div");
-        stack.className = "room-agent-stack";
-        for (const ag of activeAgents) {
-          stack.append(createAvatarElement(ag.providerId || ag.id, ag.name, { small: true, avatarUrl: ag.avatarUrl }));
-        }
-        side.append(stack);
-      }
-
-      if (room.busy) {
-        const busy = document.createElement("span");
-        busy.className = "room-busy-pill";
-        busy.textContent = uiText("작업 중");
-        side.append(busy);
-      }
-      if (room.unread === true) {
-        const dot = document.createElement("span");
-        dot.className = "room-unread-dot";
-        dot.setAttribute("aria-label", uiText("읽지 않은 메시지"));
-        side.append(dot);
-      } else if (Number(room.unread) > 0) {
-        const unread = document.createElement("span");
-        unread.className = "room-unread-badge";
-        unread.textContent = String(room.unread);
-        side.append(unread);
-      }
-
-      btn.append(main, side);
-      li.append(btn);
-      return li;
-    });
-    roomListEl.replaceChildren(...roomItems);
+    renderRoomsList(state, visibleRooms);
 
     // Chat view
     if (!state.activeRoomId) return;
@@ -846,15 +1061,25 @@
 
       const parts = Array.isArray(msg.parts) && msg.parts.length > 0 ? msg.parts : null;
       const textParts = parts ? parts.filter((p) => p.type === "text" && String(p.text || "").trim()) : [];
-      const emoticonParts = parts
+      let emoticonParts = parts
         ? parts.filter((p) => p.type === "emoticon")
         : (Array.isArray(msg.emoticons) ? msg.emoticons : []);
+
+      let displayText = parts
+        ? textParts.map((p) => p.text).join("\n\n")
+        : String(msg.text || "");
+
+      if (roleClass === "is-agent" && !emoticonParts.length && displayText.includes("[[CODEPET_EMOTE:")) {
+        const fallback = extractFallbackEmoticons(displayText, providerKey);
+        displayText = fallback.text;
+        emoticonParts = fallback.emoticons;
+      }
 
       const attachments = Array.isArray(msg.attachments) ? msg.attachments.filter((a) => a && a.isImage && a.url) : [];
       const respImages = Array.isArray(msg.images) ? msg.images.filter((i) => i && i.url) : [];
       const allImages = [...attachments, ...respImages];
 
-      const hasBubbleText = parts ? textParts.length > 0 : Boolean(String(msg.text || "").trim());
+      const hasBubbleText = Boolean(displayText.trim());
       if (hasBubbleText || allImages.length > 0 || msg.replyTo || msg.status === "streaming") {
         const bubble = document.createElement("div");
         bubble.className = "msg-bubble";
@@ -874,10 +1099,7 @@
 
         if (hasBubbleText || msg.status === "streaming") {
           const mdHost = document.createElement("div");
-          const combinedText = parts
-            ? textParts.map((p) => p.text).join("\n\n")
-            : String(msg.text || "");
-          renderMarkdownInto(mdHost, combinedText, document, { copyLabel });
+          renderMarkdownInto(mdHost, displayText, document, { copyLabel });
           bubble.append(mdHost);
         }
 
@@ -906,14 +1128,27 @@
 
       if (emoticonParts.length > 0) {
         for (const emote of emoticonParts) {
+          const bundledSrc = resolveBundledEmoteSrc(emote, providerKey);
           const assetPath = emoticonAssetPath(emote);
-          if (!assetPath) continue;
+          if (!bundledSrc && !assetPath) continue;
           const wrap = document.createElement("div");
           wrap.className = "msg-emoticon-wrap";
           const img = document.createElement("img");
           img.className = "msg-emoticon-img";
           img.alt = emote.key || "";
-          hydrateAuthImage(img, assetPath, { auth: false });
+          if (bundledSrc) {
+            img.src = bundledSrc;
+            if (assetPath) {
+              img.addEventListener("error", () => {
+                if (!img.dataset.retriedRemote) {
+                  img.dataset.retriedRemote = "1";
+                  hydrateAuthImage(img, assetPath, { auth: false });
+                }
+              });
+            }
+          } else {
+            hydrateAuthImage(img, assetPath, { auth: false });
+          }
           img.addEventListener("click", () => {
             if (img.src) openLightbox(img.src, emote.key || "");
           });
@@ -1074,7 +1309,7 @@
   }
 
   // --- New Room Sheet ---
-  function openNewRoomSheet() {
+  function openNewRoomSheet(presetProjectId = null) {
     newRoomError.hidden = true;
     newRoomTitle.value = "";
     const projects = store.getState().projects;
@@ -1090,7 +1325,7 @@
         return opt;
       })
     );
-    const activeFilter = store.getState().projectFilter;
+    const activeFilter = presetProjectId || store.getState().projectFilter;
     if (activeFilter && activeFilter !== "all" && activeFilter !== "none") {
       newRoomProject.value = activeFilter;
     }
@@ -1774,10 +2009,23 @@
     void submitPairing(pairInput.value);
   });
 
-  newRoomBtn.addEventListener("click", openNewRoomSheet);
+  newRoomBtn.addEventListener("click", () => openNewRoomSheet());
   openMemoriesBtn.addEventListener("click", openMemoriesSheet);
   chatMemoriesBtn.addEventListener("click", openMemoriesSheet);
   chatSettingsBtn.addEventListener("click", openRoomSettingsSheet);
+  appSettingsBtn?.addEventListener("click", () => {
+    renderSettingsPcList(store.getState());
+    if (sheetAppSettings) sheetAppSettings.hidden = false;
+  });
+  settingsAddPcBtn?.addEventListener("click", () => {
+    if (sheetAppSettings) sheetAppSettings.hidden = true;
+    openAddPcView();
+  });
+  themeModeGroup?.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-theme-mode]");
+    if (!btn) return;
+    applyThemeMode(btn.dataset.themeMode);
+  });
   pairCancelBtn?.addEventListener("click", () => {
     cancelAddPc();
   });
@@ -1809,6 +2057,7 @@
       ? uiText`${label}의 연결을 해제할까요?`
       : uiText("이 기기의 연결을 해제할까요?");
     if (!globalThis.confirm(prompt)) return;
+    if (sheetAppSettings) sheetAppSettings.hidden = true;
     connectEpoch += 1;
     clearOfflineRetry();
     streamHandle?.close();
@@ -2063,6 +2312,10 @@
         sheetMemories.hidden = true;
         return true;
       }
+      if (sheetAppSettings && !sheetAppSettings.hidden) {
+        sheetAppSettings.hidden = true;
+        return true;
+      }
       if (!sheetRoomSettings.hidden) {
         sheetRoomSettings.hidden = true;
         return true;
@@ -2098,6 +2351,7 @@
   };
 
   // Bootstrap
+  applyThemeMode(loadThemeMode());
   pairDeviceName.value = defaultDeviceName();
   if (androidBridge?.connectTailnet) {
     pairBaseUrl.type = "text";

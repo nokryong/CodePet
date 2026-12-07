@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.1 — 2026-12-07
+
+### 한국어
+
+- 안드로이드 앱의 프로젝트별 대화 목록, 대화 화면, 설정을 데스크톱 CodePet과 같은 스타일로 바꿨습니다. 설정에서 테마를 바꾸고 연결된 PC를 관리하거나 업데이트를 확인할 수 있습니다.
+- 안드로이드 앱에 기본 아바타와 캐릭터 이모티콘을 포함했습니다. 에이전트가 답변에 넣은 이미지도 모바일 대화에서 열 수 있습니다.
+- 데스크톱의 작업 패널에서 파일 이름이나 경로를 검색하고 바로 미리 볼 수 있습니다. 에이전트는 같은 프로젝트의 이전 대화에서 필요한 맥락을 찾아볼 수 있습니다.
+
+### English
+
+- The Android room list, chat view, and settings now use the desktop CodePet style. Open settings to change the theme, manage paired PCs, or check for updates.
+- The Android app includes default avatars and character emotes. You can also open images included in agent replies.
+- Search the desktop work panel for file names or paths and open previews from the results. Agents can look up context in earlier conversations from the same project.
+
+### 日本語
+
+- Android のルーム一覧、チャット画面、設定をデスクトップ版 CodePet と同じスタイルにしました。設定からテーマの変更、接続済み PC の管理、更新の確認ができます。
+- Android アプリに標準アバターとキャラクターの絵文字を同梱しました。エージェントの返信に含まれる画像も開けます。
+- デスクトップの作業パネルでファイル名やパスを検索し、結果からプレビューできます。エージェントは同じプロジェクトの過去の会話を参照できます。
+
+### 简体中文
+
+- Android 版的会话列表、聊天界面和设置采用了与桌面版 CodePet 一致的风格。可在设置中切换主题、管理已连接的电脑或检查更新。
+- Android 应用内置默认头像和角色表情，也能打开智能体回复中的图片。
+- 在桌面工作面板中搜索文件名或路径，并从结果中打开预览。智能体可以查找同一项目的历史对话。
+
+### 繁體中文
+
+- Android 版的對話列表、聊天畫面和設定採用了與桌面版 CodePet 一致的風格。可在設定中切換主題、管理已連線的電腦或檢查更新。
+- Android 應用程式內建預設頭像和角色表情，也能開啟代理程式回覆中的圖片。
+- 在桌面工作面板中搜尋檔案名稱或路徑，並從結果中開啟預覽。代理程式可以查找同一專案的過往對話。
+
 ## 1.8.0 — 2026-12-07
 
 ### 한국어
