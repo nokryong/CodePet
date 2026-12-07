@@ -1,0 +1,494 @@
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { timingSafeEqual } = require("node:crypto");
+
+// 폰 CodePet이 집 PC의 CodePet을 조종하는 원격 창구입니다. 규격은 docs/remote/protocol.md.
+// 127.0.0.1에서만 열리고, 바깥 연결은 tsnet 사이드카를 거쳐서만 들어옵니다.
+
+const ANDROID_ASSET_ORIGIN = "https://appassets.androidplatform.net";
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_TEXT_LENGTH = 16_000;
+const EVENT_BUFFER = 500;
+const PING_MS = 25_000;
+const CLIENT_ID_TTL_MS = 10 * 60 * 1000;
+const STATIC_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+  ".json": "application/json; charset=utf-8",
+};
+
+class HttpError extends Error {
+  constructor(status, code, message = code) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function sameSecret(a, b) {
+  const left = Buffer.from(String(a || ""), "utf8");
+  const right = Buffer.from(String(b || ""), "utf8");
+  return left.length > 0 && left.length === right.length && timingSafeEqual(left, right);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new HttpError(413, "too_large", "Request body is too large."));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (!size) return resolve({});
+      try {
+        const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        resolve(value && typeof value === "object" && !Array.isArray(value) ? value : {});
+      } catch {
+        reject(new HttpError(400, "bad_json", "Request body is not valid JSON."));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+class RemoteBridge {
+  constructor({ auth, api, host = "127.0.0.1", port = 0, version = "", pcName = "CodePet", staticDir = null,
+    staticFiles = {}, sidecarSecret = null, expectedLogin = () => null, now = Date.now, log = () => {} } = {}) {
+    if (!auth || !api) throw new Error("RemoteBridge requires auth and api");
+    this.auth = auth;
+    this.api = api;
+    this.host = host;
+    this.port = port;
+    this.version = version;
+    this.pcName = pcName;
+    this.staticDir = staticDir;
+    this.staticFiles = staticFiles;
+    this.sidecarSecret = sidecarSecret;
+    this.expectedLogin = expectedLogin;
+    this.now = now;
+    this.log = log;
+    this.server = null;
+    this.seq = 0;
+    this.events = [];
+    this.clients = new Set();
+    this.approvals = new Map();
+    this.streams = new Map();
+    this.rooms = new Map();
+    this.cursors = new Map();
+    this.clientIds = new Map();
+    this.pingTimer = null;
+  }
+
+  // ---- lifecycle ----
+
+  start() {
+    if (this.server) return Promise.resolve({ port: this.port });
+    const server = http.createServer((req, res) => {
+      this.handle(req, res).catch((error) => this.fail(res, error, req));
+    });
+    server.headersTimeout = 15_000;
+    server.requestTimeout = 0;
+    return new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(this.port, this.host, () => {
+        server.off("error", reject);
+        this.server = server;
+        this.port = server.address().port;
+        this.rememberRooms();
+        this.pingTimer = setInterval(() => this.broadcastRaw("ping", {}), PING_MS);
+        this.pingTimer.unref?.();
+        resolve({ port: this.port });
+      });
+    });
+  }
+
+  stop() {
+    clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    for (const client of this.clients) client.res.end();
+    this.clients.clear();
+    const server = this.server;
+    this.server = null;
+    if (!server) return Promise.resolve();
+    return new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections?.();
+    });
+  }
+
+  // 기기 연결을 끊으면 열려 있는 이벤트 스트림도 바로 닫습니다.
+  disconnectDevice(deviceId) {
+    for (const client of [...this.clients]) {
+      if (!deviceId || client.deviceId === deviceId) {
+        client.res.end();
+        this.clients.delete(client);
+      }
+    }
+  }
+
+  // ---- request handling ----
+
+  allowedOrigins() {
+    return new Set([ANDROID_ASSET_ORIGIN, `http://127.0.0.1:${this.port}`, `http://localhost:${this.port}`]);
+  }
+
+  // 사이드카가 붙인 비밀값이 맞을 때만 tailnet 요청으로 인정합니다.
+  checkSource(req) {
+    const viaSidecar = this.sidecarSecret && sameSecret(req.headers["x-codepet-sidecar"], this.sidecarSecret);
+    if (viaSidecar) {
+      const expected = this.expectedLogin();
+      const login = String(req.headers["x-codepet-tailnet-login"] || "");
+      if (!expected || !login || login !== expected) throw new HttpError(403, "forbidden", "This device is not signed in as the PC owner.");
+      return;
+    }
+    // DNS rebinding 방지: 사이드카를 거치지 않은 요청은 루프백 Host만 받습니다.
+    const host = String(req.headers.host || "");
+    if (host !== `127.0.0.1:${this.port}` && host !== `localhost:${this.port}`) {
+      throw new HttpError(403, "forbidden", "Unexpected host.");
+    }
+  }
+
+  applyCors(req, res) {
+    const origin = req.headers.origin;
+    if (!origin) return;
+    if (!this.allowedOrigins().has(origin)) throw new HttpError(403, "forbidden", "Origin is not allowed.");
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Max-Age", "600");
+  }
+
+  requireDevice(req) {
+    const header = String(req.headers.authorization || "");
+    const match = /^Bearer\s+(\S+)$/i.exec(header);
+    const device = match && this.auth.authenticate(match[1]);
+    if (!device) throw new HttpError(401, "unauthorized", "Pair this device again.");
+    return device;
+  }
+
+  async handle(req, res) {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+    this.checkSource(req);
+    this.applyCors(req, res);
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const url = new URL(req.url, `http://127.0.0.1:${this.port}`);
+    const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    if (parts[0] !== "v1") return this.serveStatic(req, res, url.pathname);
+
+    const route = `${req.method} /${parts.slice(1).map((part, index) =>
+      (parts[1] === "rooms" && index === 1) || (parts[1] === "approvals" && index === 1) ? ":id" : part).join("/")}`;
+
+    if (route === "GET /health") return this.json(res, 200, { ok: true, pcName: this.pcName, pcId: this.auth.pcId, version: this.version });
+    if (route === "POST /pair") return this.pair(req, res);
+
+    const device = this.requireDevice(req);
+    switch (route) {
+      case "GET /rooms": return this.json(res, 200, { rooms: this.listRooms() });
+      case "GET /rooms/:id/messages": return this.json(res, 200, this.messages(parts[2], url.searchParams));
+      case "POST /rooms/:id/messages": return this.send(req, res, parts[2]);
+      case "POST /rooms/:id/cancel": {
+        this.requireRoom(parts[2]);
+        await this.api.stop(parts[2]);
+        return this.json(res, 200, { ok: true });
+      }
+      case "POST /approvals/:id": return this.respondApproval(req, res, parts[2]);
+      case "GET /events": return this.openStream(req, res, url.searchParams, device);
+      default: throw new HttpError(404, "not_found", "Unknown endpoint.");
+    }
+  }
+
+  fail(res, error, req) {
+    const status = error instanceof HttpError ? error.status : 500;
+    const code = error instanceof HttpError ? error.code : "internal";
+    if (status >= 500) this.log("remote bridge error", req?.method, req?.url?.split("?")[0], error?.message);
+    if (res.headersSent) { res.end(); return; }
+    this.json(res, status, { error: code, message: status >= 500 ? "Something went wrong on the PC." : error.message });
+  }
+
+  json(res, status, value) {
+    const body = JSON.stringify(value);
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(body) });
+    res.end(body);
+  }
+
+  serveStatic(req, res, pathname) {
+    if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method_not_allowed");
+    let file = this.staticFiles[pathname] || null;
+    if (!file && this.staticDir) {
+      const name = pathname === "/" ? "index.html" : pathname.slice(1);
+      // 하위 폴더나 상위 경로 없이 정적 폴더 바로 아래 파일만 내줍니다.
+      if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) && !name.includes("..")) file = path.join(this.staticDir, name);
+    }
+    const type = file && STATIC_TYPES[path.extname(file).toLowerCase()];
+    if (!type || !fs.existsSync(file) || !fs.statSync(file).isFile()) throw new HttpError(404, "not_found", "Not found.");
+    if (file.endsWith("mock-server.js")) throw new HttpError(404, "not_found", "Not found.");
+    const body = fs.readFileSync(file);
+    res.writeHead(200, {
+      "Content-Type": type,
+      "Content-Length": body.length,
+      "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    });
+    res.end(req.method === "HEAD" ? undefined : body);
+  }
+
+  // ---- endpoints ----
+
+  async pair(req, res) {
+    const body = await readBody(req);
+    const result = this.auth.pair(body.code, body.deviceName);
+    if (!result.ok) {
+      if (result.code === "rate_limited") throw new HttpError(429, "rate_limited", "Too many attempts. Wait a minute.");
+      if (result.code === "read_only") throw new HttpError(503, "read_only", "CodePet storage is read-only.");
+      throw new HttpError(400, "invalid_code", "The code is wrong or expired.");
+    }
+    this.onPaired?.();
+    return this.json(res, 200, { deviceId: result.deviceId, token: result.token, pcId: this.auth.pcId, pcName: this.pcName });
+  }
+
+  requireRoom(sessionId) {
+    if (typeof sessionId !== "string" || !sessionId || !this.api.hasRoom(sessionId)) {
+      throw new HttpError(404, "room_not_found", "The thread was not found.");
+    }
+  }
+
+  listRooms() {
+    return this.api.listRooms().map(room => ({
+      id: room.id,
+      title: room.title || "",
+      projectName: room.projectName || null,
+      updatedAt: room.updatedAt || 0,
+      busy: Boolean(room.busy),
+      unread: Boolean(room.unread),
+    }));
+  }
+
+  publicMessage(sessionId, message) {
+    const authorType = message.authorType || (message.author === "user" ? "user" : "agent");
+    const author = authorType === "user" ? "user" : authorType === "system" ? "system" : String(message.author || "system");
+    return {
+      id: String(message.id || ""),
+      sessionId,
+      author,
+      authorName: authorType === "user" ? "" : authorType === "system" ? "CodePet" : this.api.agentName(sessionId, author) || author,
+      text: typeof message.text === "string" ? message.text : "",
+      ts: Number.isFinite(message.ts) ? message.ts : 0,
+      status: message.error ? "error" : "done",
+    };
+  }
+
+  // 대화 기록은 바이트 위치로 넘기므로, 폰이 보낸 메시지 id를 그 위치로 바꿉니다.
+  cursorFor(sessionId, messageId) {
+    const known = this.cursors.get(sessionId)?.get(messageId);
+    if (known !== undefined) return known;
+    let before = null;
+    for (let page = 0; page < 40; page += 1) {
+      const result = this.api.readMessages(sessionId, { before, limit: 100 });
+      const index = result.messages.findIndex(message => message.id === messageId);
+      if (index >= 0) {
+        // 찾은 메시지보다 오래된 메시지만 남기려면 페이지를 다시 그 위치부터 읽어야 합니다.
+        const narrowed = this.api.readMessages(sessionId, { before, limit: result.messages.length - index });
+        return narrowed.before;
+      }
+      if (!result.hasMore || result.before === null) return null;
+      before = result.before;
+    }
+    return null;
+  }
+
+  messages(sessionId, params) {
+    this.requireRoom(sessionId);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(params.get("limit") || "50", 10) || 50));
+    const beforeId = params.get("before");
+    let before = null;
+    if (beforeId) {
+      before = this.cursorFor(sessionId, beforeId);
+      if (before === null) return { messages: [], hasMore: false };
+    }
+    const page = this.api.readMessages(sessionId, { before, limit });
+    const messages = page.messages.map(message => this.publicMessage(sessionId, message));
+    if (messages.length && page.before !== null) {
+      if (!this.cursors.has(sessionId)) this.cursors.set(sessionId, new Map());
+      const map = this.cursors.get(sessionId);
+      map.set(messages[0].id, page.before);
+      if (map.size > 200) map.delete(map.keys().next().value);
+    }
+    return { messages, hasMore: Boolean(page.hasMore) };
+  }
+
+  async send(req, res, sessionId) {
+    this.requireRoom(sessionId);
+    const body = await readBody(req);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!text) throw new HttpError(400, "empty_text", "Write a message first.");
+    if (text.length > MAX_TEXT_LENGTH) throw new HttpError(413, "too_large", "The message is too long.");
+    const clientId = typeof body.clientId === "string" && body.clientId.length <= 100 ? body.clientId : null;
+    const key = clientId && `${sessionId}:${clientId}`;
+    this.pruneClientIds();
+    if (key && this.clientIds.has(key)) return this.json(res, 200, { message: this.clientIds.get(key).message });
+    let sent;
+    try {
+      sent = await this.api.send(sessionId, text);
+    } catch (error) {
+      throw new HttpError(409, "send_failed", error?.message || "The PC could not send the message.");
+    }
+    const message = this.publicMessage(sessionId, sent?.message || sent || { id: "", text, author: "user", authorType: "user", ts: this.now() });
+    if (key) this.clientIds.set(key, { message, at: this.now() });
+    return this.json(res, 200, { message });
+  }
+
+  pruneClientIds() {
+    const cutoff = this.now() - CLIENT_ID_TTL_MS;
+    for (const [key, entry] of this.clientIds) if (entry.at < cutoff) this.clientIds.delete(key);
+  }
+
+  async respondApproval(req, res, approvalId) {
+    const body = await readBody(req);
+    if (body.decision !== "approve" && body.decision !== "deny") throw new HttpError(400, "bad_decision", "Choose approve or deny.");
+    const pending = this.approvals.get(approvalId);
+    if (!pending || !this.api.respondApproval(pending.sessionId, approvalId, body.decision)) {
+      throw new HttpError(404, "approval_not_found", "This request was already handled.");
+    }
+    return this.json(res, 200, { ok: true });
+  }
+
+  openStream(req, res, params, device) {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.write(": codepet\n\n");
+    const client = { res, deviceId: device.id };
+    const since = params.get("since");
+    if (since !== null && since !== "") {
+      const after = Number.parseInt(since, 10);
+      const oldest = this.events[0]?.seq ?? this.seq + 1;
+      if (!Number.isSafeInteger(after) || after < oldest - 1 || after > this.seq) this.write(client, { seq: this.seq, type: "resync", data: {} });
+      else for (const event of this.events) if (event.seq > after) this.write(client, event);
+    } else {
+      for (const approval of this.approvals.values()) {
+        this.write(client, { seq: this.seq, type: "approval.requested", data: approval });
+      }
+    }
+    this.clients.add(client);
+    req.on("close", () => this.clients.delete(client));
+  }
+
+  // ---- events ----
+
+  write(client, event) {
+    client.res.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`);
+  }
+
+  broadcastRaw(type, data) {
+    for (const client of this.clients) client.res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  }
+
+  publish(type, data) {
+    this.seq += 1;
+    const event = { seq: this.seq, type, data };
+    this.events.push(event);
+    if (this.events.length > EVENT_BUFFER) this.events.shift();
+    for (const client of this.clients) this.write(client, event);
+  }
+
+  rememberRooms() {
+    try {
+      this.rooms = new Map(this.listRooms().map(room => [room.id, JSON.stringify(room)]));
+    } catch {
+      this.rooms = new Map();
+    }
+  }
+
+  // chat-ipc가 데스크톱 창으로 보내는 이벤트를 원격 규격 이벤트로 바꿉니다.
+  handleChatEvent(channel, payload = {}) {
+    const sessionId = payload.sessionId;
+    switch (channel) {
+      case "chat:message": {
+        const message = payload.message;
+        if (!sessionId || !message) return;
+        const data = { message: this.publicMessage(sessionId, message) };
+        if (message.authorType === "user" || message.author === "user") return this.publish("message.added", data);
+        const key = `${sessionId}:${message.author}`;
+        const streamId = this.streams.get(key);
+        if (streamId) {
+          this.streams.delete(key);
+          data.streamId = streamId;
+        }
+        return this.publish("message.done", data);
+      }
+      case "chat:run-event": {
+        if (!sessionId || !payload.agentId) return;
+        if (payload.kind === "run-start") {
+          this.streams.delete(`${sessionId}:${payload.agentId}`);
+          return this.publish("turn.status", { sessionId, agent: payload.agentId, state: "running" });
+        }
+        if (payload.kind !== "delta" || !payload.text) return;
+        const key = `${sessionId}:${payload.agentId}`;
+        if (!this.streams.has(key)) this.streams.set(key, `stream-${payload.runId || this.seq + 1}`);
+        return this.publish("message.delta", {
+          sessionId,
+          messageId: this.streams.get(key),
+          author: payload.agentId,
+          authorName: this.api.agentName(sessionId, payload.agentId) || payload.agentId,
+          text: String(payload.text),
+        });
+      }
+      case "chat:typing":
+        if (!sessionId || !payload.agentId) return;
+        if (!payload.busy) this.streams.delete(`${sessionId}:${payload.agentId}`);
+        return this.publish("turn.status", { sessionId, agent: payload.agentId, state: payload.busy ? "running" : "done" });
+      case "chat:approval-request": {
+        if (!sessionId || !payload.approvalId) return;
+        const approval = {
+          approvalId: payload.approvalId,
+          sessionId,
+          agent: payload.agentId || null,
+          agentName: payload.agentId ? this.api.agentName(sessionId, payload.agentId) || payload.agentId : "",
+          summary: String(payload.summary || ""),
+          detail: String(payload.detail || ""),
+        };
+        this.approvals.set(payload.approvalId, approval);
+        return this.publish("approval.requested", approval);
+      }
+      case "chat:approval-resolved":
+        if (!payload.approvalId) return;
+        this.approvals.delete(payload.approvalId);
+        return this.publish("approval.resolved", { approvalId: payload.approvalId });
+      case "chat:sessions-changed": {
+        let rooms;
+        try { rooms = this.listRooms(); } catch { return; }
+        const next = new Map();
+        for (const room of rooms) {
+          const serialized = JSON.stringify(room);
+          next.set(room.id, serialized);
+          if (this.rooms.get(room.id) !== serialized) this.publish("room.updated", { room });
+        }
+        if ([...this.rooms.keys()].some(id => !next.has(id))) this.publish("resync", {});
+        this.rooms = next;
+        return;
+      }
+      default:
+    }
+  }
+}
+
+module.exports = { RemoteBridge, HttpError, ANDROID_ASSET_ORIGIN };

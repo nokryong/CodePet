@@ -1,6 +1,7 @@
 const path = require("node:path");
 const { build, Platform } = require("electron-builder");
 const { buildReleaseArtifacts } = require("./build-artifacts");
+const { stageRemoteSidecar } = require("./build-remote-sidecar");
 const { stageGitHubCli } = require("../src/chat/chat-memory-github-cli");
 
 const projectDir = path.resolve(__dirname, "..");
@@ -26,8 +27,12 @@ async function main() {
     targets: target.createTarget(),
     stagePackages: async (stage) => {
       const folder = path.join(stage, "github-cli");
-      await stageGitHubCli(folder, platform, platform === "darwin" ? ["x64", "arm64"] : [process.arch === "arm64" ? "arm64" : "x64"]);
-      return [{ from: folder, to: "github-cli" }];
+      const architectures = platform === "darwin" ? ["x64", "arm64"] : [process.arch === "arm64" ? "arm64" : "x64"];
+      const [, sidecar] = await Promise.all([
+        stageGitHubCli(folder, platform, architectures),
+        stageRemoteSidecar(projectDir, stage, platform, architectures),
+      ]);
+      return [{ from: folder, to: "github-cli" }, sidecar];
     },
     keepLinuxUnpacked: process.env.CODEPET_LINUX_SMOKE_TEST === "1",
     validatePackage: ["win32", "darwin"].includes(process.platform) ? require("./smoke-package").smokePackage : null,

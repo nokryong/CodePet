@@ -2143,6 +2143,76 @@ input[type="text"]::placeholder {
   border-color: var(--danger-ink, var(--danger, #b91c1c));
 }
 
+/* --- 원격 접속 (일반 설정) --- */
+.remote-pairing-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.remote-pairing-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.remote-pairing-copy strong {
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.remote-pairing-copy small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.remote-pairing-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-muted);
+}
+
+.remote-qr-wrap {
+  flex: none;
+  padding: 6px;
+  border-radius: var(--radius-s);
+  background: #ffffff;
+  border: 1px solid var(--line);
+  line-height: 0;
+}
+
+.remote-pairing-info {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.remote-pairing-info strong {
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.remote-pairing-code {
+  justify-self: start;
+  font-size: var(--text-base, 15px);
+}
+
+.remote-pairing-countdown {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.remote-device-row {
+  padding: 10px 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion="off"]) *,
   :root:not([data-reduced-motion="off"]) *::before,

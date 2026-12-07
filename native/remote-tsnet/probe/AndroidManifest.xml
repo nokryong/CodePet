@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.codepet.remoteprobe">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application android:label="CodePet Remote Probe" android:extractNativeLibs="true" />
+  <instrumentation android:name=".Probe" android:targetPackage="app.codepet.remoteprobe" />
+</manifest>

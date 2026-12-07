@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.0-rc.1 — 2026-12-07
+
+### 한국어
+
+- Windows PC와 안드로이드용 원격 접속 프리뷰예요. PC에서 **설정 → 일반 → 원격 접속**을 켜고, PC와 폰에서 같은 GitHub 계정으로 로그인한 뒤 PC에 표시된 QR 코드로 연결합니다.
+- 폰에서 대화방을 열고, 메시지와 승인 응답을 보내고, 실시간 답변을 볼 수 있습니다. 실제 작업은 켜져 있는 PC에서 진행됩니다. 안드로이드 실기기 연결 확인은 남아 있습니다.
+
+### English
+
+- Remote access preview for Windows and Android. On the PC, enable **Settings → General → Remote access**. Sign in with the same GitHub account on both devices and scan the PC’s QR code with the phone.
+- Open rooms, send messages, respond to approvals, and follow replies from the phone. The PC runs the work and must stay on. End-to-end testing on a physical Android device is pending.
+
+### 日本語
+
+- Windows と Android 向けリモートアクセスのプレビューです。PC の **設定 → 一般 → リモートアクセス** を有効にし、両端末で同じ GitHub アカウントにサインインして PC の QR コードを読み取ります。
+- スマートフォンでルーム、メッセージ、承認、リアルタイムの返信を扱えます。作業を実行する PC は起動しておく必要があります。Android 実機での接続は未検証です。
+
+### 简体中文
+
+- Windows 和 Android 的远程访问预览。请在电脑的 **设置 → 常规 → 远程访问** 中启用功能，在两台设备上登录同一个 GitHub 账户，再用手机扫描电脑上的二维码。
+- 可以在手机上打开对话、发送消息、处理审批并查看实时回复。执行任务的电脑需要保持开机。Android 真机连接尚待验证。
+
+### 繁體中文
+
+- Windows 和 Android 的遠端存取預覽。請在電腦的 **設定 → 一般 → 遠端存取** 中啟用功能，在兩台裝置登入同一個 GitHub 帳號，再用手機掃描電腦上的 QR 碼。
+- 可以在手機上開啟對話、傳送訊息、處理核准並查看即時回覆。執行工作的電腦需要保持開機。Android 實機連線尚待驗證。
+
 ## 1.7.1 — 2026-12-07
 
 ### 한국어

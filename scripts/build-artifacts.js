@@ -14,12 +14,13 @@ function removeBuildDirectory(outputDir, directory) {
   if (!fs.existsSync(directory)) return;
   assertInside(outputDir, directory);
   if (fs.lstatSync(directory).isSymbolicLink()) throw new Error("Refusing to remove a linked build directory.");
-  fs.rmSync(directory, { recursive: true, force: true });
+  fs.rmSync(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
 }
 
 async function buildReleaseArtifacts({ projectDir, outputDir, build, targets, keepLinuxUnpacked = false, validatePackage = null, stagePackages }) {
   fs.mkdirSync(outputDir, { recursive: true });
   const stage = fs.mkdtempSync(path.join(outputDir, ".build-"));
+  let buildError;
   try {
     const extraResources = stagePackages ? await stagePackages(stage) : [];
     // electron-builder appends these to the resources declared in package.json.
@@ -46,8 +47,16 @@ async function buildReleaseArtifacts({ projectDir, outputDir, build, targets, ke
     }
     if (keepLinuxUnpacked) fs.renameSync(unpacked, smokeDir);
     return files.map((name) => path.join(outputDir, name));
+  } catch (error) {
+    buildError = error;
+    throw error;
   } finally {
-    removeBuildDirectory(outputDir, stage);
+    try {
+      removeBuildDirectory(outputDir, stage);
+    } catch (cleanupError) {
+      if (buildError) throw new AggregateError([buildError, cleanupError], "Build and staging cleanup both failed.");
+      throw cleanupError;
+    }
   }
 }
 

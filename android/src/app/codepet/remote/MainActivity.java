@@ -1,0 +1,264 @@
+package app.codepet.remote;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import org.json.JSONObject;
+
+public final class MainActivity extends Activity {
+    private static final int REQ_NOTIFICATIONS = 101;
+    private static final int REQ_CAMERA = 102;
+
+    private WebView webView;
+    private LocalAssetLoader assetLoader;
+    private RemoteNodeManager nodeManager;
+    private PermissionRequest pendingCameraRequest;
+    private String pendingOpenRoomId;
+    private boolean pageReady;
+
+    private final RemoteNodeManager.StatusListener tailnetListener = (statusJson) ->
+            runOnUiThread(() -> dispatchTailnetStatus(statusJson));
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        assetLoader = new LocalAssetLoader(getAssets());
+        nodeManager = RemoteNodeManager.getInstance(this);
+        pendingOpenRoomId = extractSessionId(getIntent());
+
+        FrameLayout root = new FrameLayout(this);
+        webView = new WebView(this);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        setContentView(root);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+        webView.addJavascriptInterface(new AndroidBridge(), "CodePetAndroid");
+        webView.setWebViewClient(new RemoteWebViewClient());
+        webView.setWebChromeClient(new RemoteWebChromeClient());
+
+        requestNotificationPermissionIfNeeded();
+        RemoteConnectionService.start(this);
+        nodeManager.addListener(tailnetListener);
+
+        webView.loadUrl(LocalAssetLoader.ENTRY_URL);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String roomId = extractSessionId(intent);
+        if (roomId != null && !roomId.isEmpty()) {
+            if (pageReady) openRoomInWebView(roomId);
+            else pendingOpenRoomId = roomId;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) webView.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (nodeManager != null) {
+            nodeManager.removeListener(tailnetListener);
+        }
+        if (pendingCameraRequest != null) {
+            pendingCameraRequest.deny();
+            pendingCameraRequest = null;
+        }
+        if (webView != null) {
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (webView != null && pageReady) {
+            webView.evaluateJavascript("window.codepetRemote && window.codepetRemote.goBack ? window.codepetRemote.goBack() : false", value -> {
+                if (!"true".equals(value)) {
+                    // Keep the app alive in background so connection and notifications stay active.
+                    moveTaskToBack(true);
+                }
+            });
+            return;
+        }
+        moveTaskToBack(true);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_CAMERA && pendingCameraRequest != null) {
+            PermissionRequest req = pendingCameraRequest;
+            pendingCameraRequest = null;
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted) req.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            else req.deny();
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            }
+        }
+    }
+
+    private void dispatchTailnetStatus(String statusJson) {
+        if (!pageReady || webView == null || statusJson == null) return;
+        String quoted = JSONObject.quote(statusJson);
+        webView.evaluateJavascript("window.codepetRemote && window.codepetRemote.onTailnetStatus(" + quoted + ")", null);
+    }
+
+    private void openRoomInWebView(String roomId) {
+        if (!pageReady || webView == null || roomId == null || roomId.isEmpty()) return;
+        String quoted = JSONObject.quote(roomId);
+        webView.evaluateJavascript("window.codepetRemote && window.codepetRemote.openRoom(" + quoted + ")", null);
+    }
+
+    private static String extractSessionId(Intent intent) {
+        return intent != null ? intent.getStringExtra(RemoteConnectionService.EXTRA_SESSION_ID) : null;
+    }
+
+    private final class RemoteWebViewClient extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            return assetLoader.intercept(request.getUrl());
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (assetLoader.isAppAssetUrl(uri)) return false;
+            if (uri != null && "https".equals(uri.getScheme())) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (Exception ignored) {
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            pageReady = true;
+            dispatchTailnetStatus(nodeManager.getLastStatusJson());
+            if (pendingOpenRoomId != null) {
+                String target = pendingOpenRoomId;
+                pendingOpenRoomId = null;
+                openRoomInWebView(target);
+            }
+        }
+    }
+
+    private final class RemoteWebChromeClient extends WebChromeClient {
+        @Override
+        public void onPermissionRequest(PermissionRequest request) {
+            Uri origin = request.getOrigin();
+            if (!assetLoader.isAppAssetUrl(origin)) {
+                request.deny();
+                return;
+            }
+            boolean wantsVideo = false;
+            for (String res : request.getResources()) {
+                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                    wantsVideo = true;
+                    break;
+                }
+            }
+            if (!wantsVideo) {
+                request.deny();
+                return;
+            }
+            runOnUiThread(() -> {
+                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                } else {
+                    if (pendingCameraRequest != null) pendingCameraRequest.deny();
+                    pendingCameraRequest = request;
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+                }
+            });
+        }
+    }
+
+    private final class AndroidBridge {
+        @JavascriptInterface
+        public String getDeviceName() {
+            return Build.MODEL != null && !Build.MODEL.isEmpty() ? Build.MODEL : "Android";
+        }
+
+        @JavascriptInterface
+        public String getTailnetStatus() {
+            return nodeManager.getLastStatusJson();
+        }
+
+        @JavascriptInterface
+        public void openTailnetLogin() {
+            String url = nodeManager.getValidatedAuthUrl();
+            if (url == null) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getLoopbackBaseUrl() {
+            return nodeManager.getActiveProxyUrl();
+        }
+
+        @JavascriptInterface
+        public String connectTailnet(String host, int port) {
+            return nodeManager.openProxyBlocking(host, port);
+        }
+
+        @JavascriptInterface
+        public void notify(String title, String body, String sessionId) {
+            RemoteConnectionService.postAlert(MainActivity.this, title, body, sessionId);
+        }
+
+        @JavascriptInterface
+        public void onConnectionState(String state) {
+            RemoteConnectionService.updateState(MainActivity.this, state);
+        }
+    }
+}

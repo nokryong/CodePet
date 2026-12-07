@@ -89,6 +89,21 @@ test("missing distributable files fail without leaving intermediate files", asyn
   assert.deepEqual(fs.readdirSync(options.outputDir), []);
 });
 
+test("the package error remains visible when Windows refuses staging cleanup", async (t) => {
+  const options = fixture(t);
+  const packageError = new Error("packaged app did not start");
+  const cleanupError = Object.assign(new Error("staging directory is locked"), { code: "EPERM" });
+  const remove = t.mock.method(fs, "rmSync", () => { throw cleanupError; });
+  try {
+    await assert.rejects(buildReleaseArtifacts({ ...options, build: async () => { throw packageError; } }), (error) => {
+      assert.deepEqual(error.errors, [packageError, cleanupError]);
+      return true;
+    });
+  } finally {
+    remove.mock.restore();
+  }
+});
+
 test("CI can retain the Linux smoke-test package and remove it immediately after testing", async (t) => {
   const options = fixture(t);
   await buildReleaseArtifacts({ ...options, keepLinuxUnpacked: true, build: async ({ config }) => {

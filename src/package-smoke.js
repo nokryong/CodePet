@@ -1,5 +1,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+
+async function smokeRemoteSidecar() {
+  const platform = process.platform;
+  const name = platform === 'win32' ? 'codepet-remote.exe' : 'codepet-remote';
+  const executable = path.join(process.resourcesPath, 'codepet-remote', `${platform}-${process.arch}`, name);
+  const { stderr } = await promisify(execFile)(executable, ['--help'], { timeout: 10000, windowsHide: true });
+  if (!stderr.includes('-bridge-port')) throw new Error('Packaged remote connection program did not start');
+}
 
 async function smokeTerminal() {
   const { startWorkspaceTerminal } = require('./chat/chat-workspace-terminal');
@@ -40,7 +50,8 @@ async function runPackageSmoke({app, BrowserWindow, ipcMain}, output) {
     const version = await win.webContents.executeJavaScript('window.packageSmoke.ping()');
     if (version !== app.getVersion()) throw new Error('Packaged IPC version mismatch');
     await smokeTerminal();
-    fs.writeFileSync(output, JSON.stringify({ready:true, ipc:true, terminal:true, version}));
+    await smokeRemoteSidecar();
+    fs.writeFileSync(output, JSON.stringify({ready:true, ipc:true, terminal:true, remoteSidecar:true, version}));
   } finally { win.destroy(); ipcMain.removeHandler('codepet:package-smoke'); }
   app.quit();
 }

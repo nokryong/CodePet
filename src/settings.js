@@ -1825,6 +1825,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       api: window.settingsApi?.memorySync || window.chatApi?.memorySync || null,
       showError,
     });
+    globalThis.settingsRemoteAccess?.mountRemoteAccessSettings?.($("#remote-access-section"), {
+      api: window.settingsApi?.remote || window.chatApi?.remote || null,
+      showError,
+    });
 
     $("#refresh-instructions").addEventListener("click", () => void loadInstructions());
     void loadFonts();

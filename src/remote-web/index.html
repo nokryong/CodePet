@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#141518" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>CodePet 원격</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="remote-app" id="remote-app">
+      <!-- 1. QR 짝짓기 / 연결 화면 -->
+      <section class="remote-view view-pair" id="view-pair" aria-label="PC 연결">
+        <div class="pair-shell">
+          <header class="pair-brand">
+            <span class="brand-badge" aria-hidden="true">CP</span>
+            <div>
+              <h1>CodePet 원격</h1>
+              <p>집 PC의 CodePet에 연결해 어디서나 대화하고 승인할 수 있어요.</p>
+            </div>
+          </header>
+
+          <div class="tailnet-banner" id="tailnet-banner" hidden>
+            <div class="tailnet-banner-copy">
+              <strong id="tailnet-banner-title">내장 연결 준비 중</strong>
+              <p id="tailnet-banner-text"></p>
+            </div>
+            <button class="btn btn-primary btn-compact" id="btn-tailnet-login" type="button" hidden>GitHub로 로그인</button>
+          </div>
+
+          <div class="pair-card">
+            <button class="btn btn-primary btn-block" id="btn-scan-qr" type="button">QR 코드 스캔</button>
+
+            <form class="pair-form" id="pair-form">
+              <label class="field">
+                <span>연결 코드 또는 QR 데이터</span>
+                <textarea
+                  id="pair-input"
+                  rows="3"
+                  placeholder="8자리 연결 코드 또는 QR JSON 붙여넣기"
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                ></textarea>
+              </label>
+
+              <label class="field">
+                <span>기기 이름</span>
+                <input
+                  id="pair-device-name"
+                  type="text"
+                  maxlength="60"
+                  placeholder="내 안드로이드 폰"
+                  autocomplete="off"
+                />
+              </label>
+
+              <details class="pair-advanced" id="pair-advanced">
+                <summary>고급 연결 설정</summary>
+                <label class="field">
+                  <span id="pair-address-label">브리지 주소</span>
+                  <input
+                    id="pair-base-url"
+                    type="url"
+                    placeholder="http://127.0.0.1:7420"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </label>
+              </details>
+
+              <p class="pair-error" id="pair-error" role="alert" hidden></p>
+
+              <button class="btn btn-primary btn-block" id="btn-pair-submit" type="submit">PC에 연결</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 방 목록 화면 -->
+      <section class="remote-view view-rooms" id="view-rooms" aria-label="대화방 목록" hidden>
+        <header class="top-bar">
+          <div class="top-bar-title">
+            <span class="conn-dot" id="rooms-conn-dot" aria-hidden="true"></span>
+            <div class="top-bar-copy">
+              <strong id="rooms-pc-name">CodePet PC</strong>
+              <small id="rooms-conn-label">연결됨</small>
+            </div>
+          </div>
+          <div class="top-bar-actions">
+            <button class="icon-btn" id="btn-rooms-refresh" type="button" aria-label="목록 새로고침" title="새로고침">↻</button>
+            <button class="text-btn" id="btn-disconnect" type="button">연결 해제</button>
+          </div>
+        </header>
+
+        <div class="global-approvals" id="global-approvals" hidden></div>
+
+        <main class="rooms-scroll" id="rooms-scroll">
+          <p class="empty-state" id="rooms-empty" hidden>표시할 대화방이 없어요.</p>
+          <ul class="room-list" id="room-list" aria-label="대화방 목록"></ul>
+        </main>
+      </section>
+
+      <!-- 3. 대화 화면 -->
+      <section class="remote-view view-chat" id="view-chat" aria-label="대화" hidden>
+        <header class="top-bar">
+          <button class="icon-btn" id="btn-chat-back" type="button" aria-label="방 목록으로 돌아가기" title="뒤로">←</button>
+          <div class="top-bar-title chat-bar-title">
+            <span class="conn-dot" id="chat-conn-dot" aria-hidden="true"></span>
+            <div class="top-bar-copy">
+              <strong id="chat-room-title">대화방</strong>
+              <small id="chat-room-subtitle"></small>
+            </div>
+          </div>
+          <div class="top-bar-actions">
+            <button class="btn btn-danger btn-compact" id="btn-chat-cancel" type="button" hidden>응답 중단</button>
+          </div>
+        </header>
+
+        <div class="room-approvals" id="room-approvals" hidden></div>
+
+        <main class="chat-scroll" id="chat-scroll">
+          <button class="btn btn-ghost btn-load-more" id="btn-load-more" type="button" hidden>이전 메시지 불러오기</button>
+          <ol class="message-list" id="message-list" aria-live="polite"></ol>
+          <div class="turn-status-bar" id="turn-status-bar" role="status" aria-live="polite" hidden></div>
+        </main>
+
+        <footer class="composer">
+          <div class="mention-chips" id="mention-chips" role="group" aria-label="빠른 멘션">
+            <button class="chip" type="button" data-mention="@클">@클</button>
+            <button class="chip" type="button" data-mention="@짚">@짚</button>
+            <button class="chip" type="button" data-mention="@젬">@젬</button>
+          </div>
+          <p class="composer-error" id="composer-error" role="alert" hidden></p>
+          <form class="composer-form" id="composer-form">
+            <textarea
+              id="composer-input"
+              rows="1"
+              maxlength="16000"
+              placeholder="메시지 보내기"
+              aria-label="메시지 입력"
+              autocomplete="off"
+            ></textarea>
+            <button class="btn btn-primary composer-send" id="btn-send" type="submit">전송</button>
+          </form>
+        </footer>
+      </section>
+
+      <!-- 브라우저 QR 카메라 스캐너 오버레이 -->
+      <div class="scanner-modal" id="scanner-modal" role="dialog" aria-modal="true" aria-label="QR 코드 스캔" hidden>
+        <div class="scanner-card">
+          <div class="scanner-head">
+            <strong>QR 코드 스캔</strong>
+            <button class="icon-btn" id="btn-scanner-close" type="button" aria-label="스캐너 닫기">×</button>
+          </div>
+          <video class="scanner-video" id="scanner-video" playsinline muted></video>
+          <p class="scanner-hint" id="scanner-hint">PC 화면의 QR 코드를 사각형 안에 맞춰 주세요.</p>
+        </div>
+      </div>
+    </div>
+
+    <script src="/ui-messages.js"></script>
+    <script src="/ui-i18n.js"></script>
+    <script>
+      if (typeof globalThis.uiText !== "function") {
+        globalThis.uiText = (strings, ...values) => {
+          if (Array.isArray(strings)) {
+            return strings.reduce((acc, part, idx) => acc + part + (idx < values.length ? String(values[idx] ?? "") : ""), "");
+          }
+          return String(strings ?? "");
+        };
+      }
+    </script>
+    <script src="./protocol-client.js"></script>
+    <script src="./markdown-lite.js"></script>
+    <script src="./state.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

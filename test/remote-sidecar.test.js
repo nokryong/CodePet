@@ -1,0 +1,38 @@
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const path = require("node:path");
+const { PassThrough } = require("node:stream");
+const test = require("node:test");
+const { createRemoteSidecarFactory } = require("../src/remote-sidecar");
+
+test("sidecar keeps the bridge secret off its command line and rejects forged login URLs", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.kill = () => {
+    child.stdout.end();
+    child.emit("close", 0, null);
+  };
+  const stateDir = path.resolve("fixture");
+  const secret = "private bridge fixture";
+  const factory = createRemoteSidecarFactory({ stateDir, executable: process.execPath, spawnProcess(file, args, opts) {
+    assert.equal(file, process.execPath);
+    assert.deepEqual(args, ["--state-dir", stateDir, "--hostname", "codepet-test", "--bridge-port", "12345"]);
+    assert.equal(opts.env.CODEPET_REMOTE_BRIDGE_SECRET, secret);
+    assert.equal(opts.windowsHide, true);
+    setImmediate(() => child.emit("spawn"));
+    return child;
+  } });
+  const sidecar = factory({ bridgePort: 12345, secret, hostname: "codepet-test" });
+  const states = [];
+  sidecar.on("status", (state) => states.push(state));
+  await sidecar.start();
+  child.stdout.write('{"state":"NeedsLogin","authUrl":"https://login.tailscale.com.example.com/a/invalid"}\n');
+  child.stdout.write('{"state":"NeedsLogin","authUrl":"https://login.tailscale.com/a/fixture"}\n');
+  child.stdout.write('{"state":"Running","host":"codepet.example.ts.net","login":"user@example.com"}\n');
+  await sidecar.stop();
+  assert.deepEqual(states, [
+    { state: "NeedsLogin" },
+    { state: "NeedsLogin", authUrl: "https://login.tailscale.com/a/fixture" },
+    { state: "Running", host: "codepet.example.ts.net", login: "user@example.com" },
+  ]);
+});

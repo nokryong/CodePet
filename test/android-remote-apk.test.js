@@ -1,0 +1,88 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+
+function read(rel) {
+  return fs.readFileSync(path.join(ROOT, rel), "utf8");
+}
+
+test("Android 매니페스트와 네트워크 보안 설정은 필요한 권한과 127.0.0.1 전용 평문만 허용한다", () => {
+  const manifest = read("android/AndroidManifest.xml");
+  const netsec = read("android/res/xml/network_security_config.xml");
+
+  assert.match(manifest, /package="app\.codepet\.remote"/);
+  assert.match(manifest, /android:minSdkVersion="26"/);
+  assert.match(manifest, /android:allowBackup="false"/);
+  assert.match(manifest, /android:extractNativeLibs="true"/);
+  assert.match(manifest, /FOREGROUND_SERVICE_DATA_SYNC/);
+  assert.match(manifest, /POST_NOTIFICATIONS/);
+  assert.match(manifest, /android:foregroundServiceType="dataSync"/);
+
+  assert.match(netsec, /base-config\s+cleartextTrafficPermitted="false"/);
+  assert.match(netsec, /<domain[^>]*>127\.0\.0\.1<\/domain>/);
+});
+
+test("Android Java 소스는 tsnet AAR·appassets origin·보안 제약과 JS 브리지를 연결한다", () => {
+  const nodeMgr = read("android/src/app/codepet/remote/RemoteNodeManager.java");
+  const loader = read("android/src/app/codepet/remote/LocalAssetLoader.java");
+  const activity = read("android/src/app/codepet/remote/MainActivity.java");
+  const service = read("android/src/app/codepet/remote/RemoteConnectionService.java");
+  const webApp = read("src/remote-web/app.js");
+
+  assert.match(nodeMgr, /Mobile\.newClient\(/);
+  assert.match(nodeMgr, /current\.status\(\)/);
+  assert.match(nodeMgr, /current\.openProxy\(host,\s*port\)/);
+  assert.match(nodeMgr, /"login\.tailscale\.com"\.equals\(uri\.getHost\(\)\)/);
+
+  assert.match(loader, /APP_HOST\s*=\s*"appassets\.androidplatform\.net"/);
+  assert.match(loader, /assetPath\.contains\("\.\."\)/);
+
+  assert.match(activity, /addJavascriptInterface\(new AndroidBridge\(\),\s*"CodePetAndroid"\)/);
+  assert.match(activity, /setAllowFileAccess\(false\)/);
+  assert.match(activity, /setAllowContentAccess\(false\)/);
+  assert.match(activity, /public String connectTailnet\(String host,\s*int port\)/);
+  assert.match(activity, /public void openTailnetLogin\(\)/);
+  assert.match(activity, /public void notify\(String title,\s*String body,\s*String sessionId\)/);
+  assert.match(activity, /public void onConnectionState\(String state\)/);
+
+  assert.match(service, /FOREGROUND_SERVICE_TYPE_DATA_SYNC/);
+  assert.match(service, /CHANNEL_ALERTS/);
+
+  // WebView JS 쪽 호출 메서드 일치 확인
+  assert.match(webApp, /androidBridge\?\.connectTailnet/);
+  assert.match(webApp, /androidBridge\?\.openTailnetLogin/);
+  assert.match(webApp, /androidBridge\?\.notify/);
+  assert.match(webApp, /androidBridge\?\.onConnectionState/);
+});
+
+test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 라이브러리가 포함되고 mock-server는 제외된다", (t) => {
+  const apkPath = path.join(ROOT, "artifacts", "CodePet-Remote-debug.apk");
+  if (!fs.existsSync(apkPath)) {
+    t.skip("CodePet-Remote-debug.apk not built yet");
+    return;
+  }
+  const listing = execFileSync("jar", ["tf", apkPath], { encoding: "utf8" });
+  const entries = new Set(listing.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+  assert.ok(entries.has("AndroidManifest.xml"));
+  assert.ok(entries.has("classes.dex"));
+  assert.ok(entries.has("assets/index.html"));
+  assert.ok(entries.has("assets/app.js"));
+  assert.ok(entries.has("assets/ui-messages.js"));
+  assert.ok(entries.has("assets/ui-i18n.js"));
+  assert.ok(entries.has("lib/arm64-v8a/libgojni.so"));
+  assert.ok(entries.has("lib/x86_64/libgojni.so"));
+  assert.equal(entries.has("assets/mock-server.js"), false);
+});
+
+test("APK 빌드 스크립트는 서명 암호를 명령줄 pass: 대신 env: 방식으로 전달한다", () => {
+  const script = read("scripts/build-android-apk.js");
+  assert.doesNotMatch(script, /`pass:/);
+  assert.doesNotMatch(script, /"pass:/);
+  assert.match(script, /"--ks-pass",\s*"env:CODEPET_ANDROID_SIGN_STORE_PASS"/);
+  assert.match(script, /"--key-pass",\s*"env:CODEPET_ANDROID_SIGN_KEY_PASS"/);
+  assert.match(script, /"-storepass:env",\s*"CODEPET_ANDROID_SIGN_STORE_PASS"/);
+});

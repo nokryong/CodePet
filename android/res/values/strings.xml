@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CodePet</string>
+    <string name="channel_connection_name">CodePet 연결 유지</string>
+    <string name="channel_alerts_name">CodePet 승인 및 답변 알림</string>
+    <string name="service_connecting">원격 연결 준비 중</string>
+    <string name="service_connected">집 PC와 연결됨</string>
+    <string name="service_reconnecting">집 PC에 다시 연결 중</string>
+    <string name="service_disconnected">원격 연결 대기 중</string>
+    <string name="service_needs_login">원격 연결 로그인이 필요해요</string>
+</resources>

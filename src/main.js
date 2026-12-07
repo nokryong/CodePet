@@ -463,6 +463,10 @@ let trayBadgeIcon = null;
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
   startMemorySync: true,
+  // 설치 패키지에 연결 프로그램이 없으면 null이 되고, 원격 창구는 PC 안에서만 열립니다.
+  createRemoteSidecar: require("./remote-sidecar").createRemoteSidecarFactory({
+    stateDir: path.join(require("./chat/chat-store").defaultRoot(), "remote", "tsnet"),
+  }),
   electron: { ipcMain, dialog, BrowserWindow, shell, Menu, clipboard },
   onWindowReady: () => {
     sendAppearanceToWindows();

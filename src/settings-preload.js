@@ -49,6 +49,21 @@ contextBridge.exposeInMainWorld("settingsApi", {
       return () => ipcRenderer.removeListener("chat:memory-sync:status", listener);
     },
   },
+  remote: {
+    getStatus: () => ipcRenderer.invoke("chat:remote:getStatus"),
+    enable: () => ipcRenderer.invoke("chat:remote:enable"),
+    disable: (options) => ipcRenderer.invoke("chat:remote:disable", options),
+    startPairing: () => ipcRenderer.invoke("chat:remote:startPairing"),
+    cancelPairing: () => ipcRenderer.invoke("chat:remote:cancelPairing"),
+    revoke: (deviceId) => ipcRenderer.invoke("chat:remote:revoke", { deviceId }),
+    openLogin: () => ipcRenderer.invoke("chat:remote:openLogin"),
+    onStatus: (handler) => {
+      if (typeof handler !== "function") return () => {};
+      const listener = (_event, value) => handler(value);
+      ipcRenderer.on("chat:remote:status", listener);
+      return () => ipcRenderer.removeListener("chat:remote:status", listener);
+    },
+  },
   saveInstruction: (value) => ipcRenderer.invoke("settings:instructions-save", value),
   checkUpdate: (force = false) => ipcRenderer.invoke(CHANNELS.CHECK_UPDATE, { force: force === true }),
   downloadUpdate: () => ipcRenderer.invoke(CHANNELS.DOWNLOAD_UPDATE),

@@ -151,7 +151,7 @@
         </nav>
 
         <div class="sidebar-foot">
-          <span class="version" id="app-version">VERSION 1.7.1</span>
+          <span class="version" id="app-version">VERSION 1.8.0-rc.1</span>
           <button
             class="update-download"
             id="download-update"
@@ -328,6 +328,25 @@
               <div class="memory-sync-slot" id="memory-sync-dialog" hidden></div>
               <div class="memory-sync-slot" id="memory-sync-details" hidden></div>
               <div class="memory-sync-projects" id="memory-sync-projects" hidden></div>
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-section" id="remote-access-section">
+            <legend>원격 접속</legend>
+            <div class="settings-card">
+              <label class="settings-row switch-row" for="remote-access-toggle">
+                <span>
+                  <strong>폰에서 원격 접속 허용</strong>
+                  <small id="remote-access-summary">꺼짐 · 폰 원격 접속을 받지 않아요.</small>
+                </span>
+                <input id="remote-access-toggle" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+
+              <div class="memory-sync-slot" id="remote-access-dialog" hidden></div>
+              <div class="memory-sync-slot" id="remote-access-status" hidden></div>
+              <div class="memory-sync-slot" id="remote-access-pairing" hidden></div>
+              <div class="memory-sync-projects" id="remote-access-devices" hidden></div>
             </div>
           </fieldset>
         </section>
@@ -902,7 +921,9 @@
     <script src="./chat-model-labels.js"></script>
     <script src="./chat-artwork.js"></script>
     <script src="./appearance-settings.js"></script>
+    <script src="./qr-svg.js"></script>
     <script src="./settings-memory-sync.js"></script>
+    <script src="./settings-remote-access.js"></script>
     <script src="./settings.js"></script>
   </body>
 </html>

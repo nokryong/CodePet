@@ -9,6 +9,7 @@ const { normalizeWebUrl } = require("../chat-web-url");
 const { ChatStore } = require("./chat-store");
 const { ChatMemoryStore } = require("./chat-memory-store");
 const { createChatMemorySync, GITHUB_DEVICE_LOGIN_URL } = require("./chat-memory-sync");
+const { createRemoteFeature } = require("../remote/remote-feature");
 const { applyMemoryUpdates } = require("./chat-memory-protocol");
 const {
   createCapabilityService,
@@ -143,6 +144,7 @@ function createChatFeature(options) {
   const pendingWorkHandoffs = new Set();
   let memoryStore = null;
   let memorySync = null;
+  let remote = null;
   let storeError = null;
   let capabilityService = null;
   let providerRefresh = null;
@@ -280,6 +282,17 @@ function createChatFeature(options) {
         onChanged: () => broadcast("chat:memory:changed", {}),
         transport: options.memorySyncTransport,
       });
+      if (!openedStore.readOnly && options.remote !== false) remote = createRemoteFeature({
+        dir: path.join(openedStore.root, "remote"),
+        api: remoteApi(),
+        getConfig: () => store.getConfig().remote,
+        setConfig: value => store.patchConfig({ remote: value }),
+        readOnly: () => Boolean(store?.readOnly),
+        version: options.appVersion || require("../../package.json").version,
+        createSidecar: options.createRemoteSidecar || null,
+        onStatus: status => broadcast("chat:remote:status", status),
+        log: (...args) => console.warn("[code-pet]", ...args),
+      });
       codexRuntime = runtime;
       traceStore = traces;
       storeError = null;
@@ -378,6 +391,9 @@ function createChatFeature(options) {
   }
 
   function broadcast(channel, payload) {
+    if (remote && !channel.startsWith("chat:remote:")) {
+      try { remote.handleChatEvent(channel, payload); } catch (error) { console.warn("[code-pet] remote event:", error?.message); }
+    }
     if (chatWindow && !chatWindow.isDestroyed()) {
       chatWindow.webContents.send(channel, payload);
     }
@@ -1232,6 +1248,49 @@ function createChatFeature(options) {
     return workspace;
   }
 
+  // 폰 원격 창구가 쓰는 채팅 기능입니다. 데스크톱 IPC와 같은 검사를 거칩니다.
+  function remoteApi() {
+    const agentName = (sessionId, agentId) =>
+      rooms.get(sessionId)?.findAgent(agentId)?.name || store?.readMeta(sessionId)?.agents?.[agentId]?.name || null;
+    return {
+      hasRoom: (sessionId) => Boolean(ensureStore() && typeof sessionId === "string" && store.hasSession(sessionId)),
+      listRooms: () => {
+        if (!ensureStore()) return [];
+        const projects = new Map(store.listProjects().map(project => [project.id, project.name]));
+        return store.listSessions().map(session => ({
+          id: session.id,
+          title: session.title,
+          projectName: projects.get(session.projectId) || null,
+          updatedAt: session.updatedAt,
+          busy: session.status === "running",
+          unread: Boolean(session.attention),
+        }));
+      },
+      agentName,
+      readMessages: (sessionId, { before = null, limit = 50 } = {}) => {
+        requireSession(sessionId);
+        return store.readMessagesPage(sessionId, { before, limit });
+      },
+      send: (sessionId, text) => {
+        requireSession(sessionId);
+        requireStableWorkspace(sessionId);
+        requireWritableStore();
+        if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
+        const skills = /\$[\p{L}\p{N}_]/u.test(text)
+          ? resolveMessageSkills(text, sessionSkills(sessionId, { fresh: true }), []).map(publicSkill) : [];
+        const entry = getRoom(sessionId).sendUserMessage({ text, attachments: [], skills });
+        if (!entry) throw new Error(uiText("보낼 내용이 없습니다."));
+        return entry;
+      },
+      stop: (sessionId) => {
+        requireSession(sessionId);
+        getRoom(sessionId)?.stopAll();
+      },
+      respondApproval: (sessionId, approvalId, decision) =>
+        Boolean(ensureStore() && store.hasSession(sessionId) && rooms.get(sessionId)?.resolveApproval(approvalId, decision)),
+    };
+  }
+
   function requireWritableStore() {
     if (!ensureStore()) throw new Error(storeError || uiText("저장소를 사용할 수 없습니다."));
     if (store.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
@@ -1447,6 +1506,28 @@ function createChatFeature(options) {
     for (const action of ["getStatus", "enable", "disable", "setProjectSync", "syncNow"]) {
       ipcMain.handle(`chat:memory-sync:${action}`, syncHandler(action));
     }
+    function remoteHandler(action) {
+      return wrap(async (input = {}, event) => {
+        requireLocalLinkWindow(event);
+        if (!ensureStore() || !remote) return { enabled: false, running: false, readOnly: true, devices: [] };
+        if (action === "getStatus") return remote.status();
+        if (action === "enable") return remote.enable();
+        if (action === "disable") return remote.disable({ forgetDevices: input.forgetDevices === true });
+        if (action === "startPairing") return remote.startPairing();
+        if (action === "cancelPairing") return remote.cancelPairing();
+        return remote.revoke(input.deviceId);
+      });
+    }
+    for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "revoke"]) {
+      ipcMain.handle(`chat:remote:${action}`, remoteHandler(action));
+    }
+    ipcMain.handle("chat:remote:openLogin", wrap(async (_input, event) => {
+      requireLocalLinkWindow(event);
+      const url = remote?.status().tailnet?.authUrl;
+      if (!url || !/^https:\/\/login\.tailscale\.com\//.test(url)) throw new Error(uiText("열 수 있는 로그인 주소가 없습니다."));
+      await shell.openExternal(url);
+    }));
+    if (options.startMemorySync) setImmediate(() => { if (!shuttingDown && ensureStore()) remote?.resume(); });
     ipcMain.handle("chat:memory-sync:openLogin", wrap(async (_input, event) => {
       requireLocalLinkWindow(event);
       await shell.openExternal(GITHUB_DEVICE_LOGIN_URL);
@@ -2440,9 +2521,9 @@ function createChatFeature(options) {
       } catch {}
     }
     const release = () => { if (!options.store) store?.close(); };
-    const syncClosing = memorySync?.close();
-    if (!pendingProcesses.size && !syncClosing) { release(); return Promise.resolve(); }
-    return Promise.allSettled([...pendingProcesses, syncClosing]).then(release);
+    const closing = [memorySync?.close(), remote?.close()].filter(Boolean);
+    if (!pendingProcesses.size && !closing.length) { release(); return Promise.resolve(); }
+    return Promise.allSettled([...pendingProcesses, ...closing]).then(release);
   }
 
   return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, shutdown };

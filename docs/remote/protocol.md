@@ -1,0 +1,113 @@
+# CodePet Remote Protocol (v1)
+
+Phone CodePet (APK) controls the CodePet running on a home PC. The agents and
+workspaces stay on the PC; the phone only sends messages and shows results.
+
+## Topology
+
+```
+Phone APK                                   Home PC
+┌───────────────────────────┐               ┌──────────────────────────────────┐
+│ WebView (src/remote-web)  │               │ CodePet (Electron main)          │
+│   http://127.0.0.1:<p>  ──┼─ tsnet AAR ───┼─▶ codepet-remote sidecar (tsnet)  │
+│                           │  (tailnet)    │     :7420 on tailnet              │
+└───────────────────────────┘               │       └─▶ 127.0.0.1:<bridge>      │
+                                            │           remote bridge (this doc)│
+                                            └──────────────────────────────────┘
+```
+
+- The bridge listens on **127.0.0.1 only**. It is never bound to a LAN or public address.
+- The PC sidecar joins the user's tailnet (GitHub login), listens on tailnet port `7420`,
+  and forwards to the bridge. It adds `X-CodePet-Tailnet-Login: <login>` from `WhoIs`.
+  The bridge rejects requests whose login differs from the PC's own tailnet login.
+- The phone AAR joins the same tailnet in userspace (no Android VPN permission) and exposes
+  a loopback proxy `http://127.0.0.1:<p>` that forwards to `<pc-hostname>:7420`.
+  The WebView only ever talks to that loopback URL.
+- For development the bridge can be reached directly at `http://127.0.0.1:<bridge>`.
+
+### Embedded connection interface
+
+- Desktop launches `codepet-remote --state-dir <private-dir> --hostname <name>
+  --bridge-port <port>` with a random `CODEPET_REMOTE_BRIDGE_SECRET` in its process
+  environment. The sidecar overwrites the private `X-CodePet-Sidecar` header
+  before forwarding and authenticates the peer before adding the login header.
+  It emits one JSON object per line on stdout when the
+  Tailscale state changes: `{"state":"NeedsLogin|Running|...","authUrl":"...",
+  "host":"pc.example.ts.net","login":"..."}`. `host` and `login` are present
+  when ready. The login URL is transient and must stay out of logs and history.
+- The Android library exposes `Mobile.newClient(stateDir, hostname)`,
+  `Client.status()`, `Client.openProxy(host, port)`, and `Client.close()`.
+  Call them off the Android UI thread. State lives in the app's private storage.
+  `status()` returns the same JSON state as the sidecar. `openProxy()` returns
+  an opaque loopback base URL (including a random path). Resolve relative paths such as
+  `v1/rooms` against that URL to preserve the path component. `close()` stops both
+  the local proxy and the embedded node. The proxy accepts cross-origin requests only
+  from Android's bundled `https://appassets.androidplatform.net` WebView content.
+- The embedded nodes sign in through Tailscale's browser login. Users may choose
+  GitHub as the identity provider there. GitHub memory-sync credentials are never
+  passed to the node or included in the pairing QR.
+
+## Pairing and auth
+
+Defense in depth on top of tailnet identity: every phone must be paired once.
+
+1. PC settings → Remote access shows a QR with JSON:
+   `{"v":1,"host":"<pc tailnet hostname>","port":7420,"code":"<one-time code>","fp":"<pc id>"}`.
+   The code is 8 base32 characters, valid for 5 minutes, single use.
+2. Phone: `POST /v1/pair` `{"code":"...","deviceName":"Galaxy S30"}` →
+   `{"deviceId":"...","token":"<43-char base64url>","pcId":"...","pcName":"..."}`.
+   The PC stores only a SHA-256 hash of the token.
+3. All other requests: `Authorization: Bearer <token>`.
+   Unknown or revoked token → `401 {"error":"unauthorized"}`.
+4. PC settings lists paired devices (name, last seen) and can revoke each.
+
+## HTTP API (JSON, UTF-8)
+
+Errors: `{"error":"<code>","message":"<human text>"}` with 4xx/5xx.
+
+| Method | Path | Body / query | Result |
+|-|-|-|-|
+| GET | `/v1/health` | – | `{"ok":true,"pcName":"...","version":"1.8.0"}` (no auth) |
+| POST | `/v1/pair` | `{code, deviceName}` | see above (no auth, rate limited) |
+| GET | `/v1/rooms` | – | `{"rooms":[{id,title,projectName,updatedAt,busy,unread}]}` |
+| GET | `/v1/rooms/:id/messages` | `?before=<messageId>&limit=50` | `{"messages":[Message],"hasMore":bool}` oldest→newest |
+| POST | `/v1/rooms/:id/messages` | `{"text":"...","clientId":"<uuid>"}` | `{"message":Message}` (idempotent by clientId) |
+| POST | `/v1/rooms/:id/cancel` | – | `{"ok":true}` cancels running turns |
+| POST | `/v1/approvals/:approvalId` | `{"decision":"approve"\|"deny"}` | `{"ok":true}` |
+| GET | `/v1/events` | `?since=<eventSeq>` | `text/event-stream` (below) |
+
+`Message`:
+```json
+{"id":"m...","sessionId":"s...","author":"user|claude|codex|agy|local|system",
+ "authorName":"클","text":"markdown","ts":1796600000000,"status":"done|streaming|error"}
+```
+
+## Event stream (Server-Sent Events)
+
+`GET /v1/events` keeps one stream open. Each event:
+
+```
+id: <eventSeq>
+event: <type>
+data: <json>
+```
+
+| type | data |
+|-|-|
+| `room.updated` | `{room}` (same shape as `/v1/rooms` items) |
+| `message.added` | `{message}` |
+| `message.delta` | `{sessionId, messageId, author, authorName, text}` appended streaming text. `messageId` is a temporary stream id |
+| `message.done` | `{message, streamId?}` final text and status. Replace the streaming bubble `streamId` with `message` |
+| `turn.status` | `{sessionId, agent, state:"thinking\|running\|done\|error"}` |
+| `approval.requested` | `{approvalId, sessionId, agent, agentName, summary, detail}`. Sent again for pending requests when a stream opens without `since` |
+| `approval.resolved` | `{approvalId, decision}` |
+| `ping` | `{}` every 25 s |
+
+Reconnect with `?since=<last id>`; the bridge replays up to the last 500 events,
+otherwise sends `event: resync` and the client reloads `/v1/rooms`.
+
+## Limits
+
+- Request body ≤ 64 KB. Message text ≤ 16,000 chars.
+- Pairing: 5 failed codes per minute → 429.
+- Attachments, file browsing, terminal are out of scope for v1.
