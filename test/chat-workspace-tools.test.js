@@ -37,6 +37,41 @@ test("workspace files use listed opaque IDs and bound text previews", async (t) 
   await assert.rejects(files.list(folder.id), /일반 파일과 폴더/);
 });
 
+test("workspace file search matches nested paths without exposing ignored or linked directories", async (t) => {
+  const root = tempFolder(t);
+  const workspace = path.join(root, "workspace");
+  const outside = path.join(root, "outside");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "Readme.md"), "outside");
+  for (const directory of [".git", "node_modules", "docs/한글", "src"]) {
+    fs.mkdirSync(path.join(workspace, directory), { recursive: true });
+    fs.writeFileSync(path.join(workspace, directory, "Readme.md"), directory);
+  }
+  fs.writeFileSync(path.join(workspace, "readme.md.bak"), "backup");
+  fs.symlinkSync(outside, path.join(workspace, "link"), process.platform === "win32" ? "junction" : "dir");
+  const files = createWorkspaceFiles(workspace);
+  const listed = (await files.list()).entries.find((entry) => entry.name === "readme.md.bak");
+
+  const { entries, truncated } = await files.search("README.MD");
+  assert.deepEqual(entries.map((entry) => entry.path), ["docs/한글/Readme.md", "src/Readme.md", "readme.md.bak"]);
+  assert.equal(truncated, false);
+  assert.equal((await files.preview(entries[0].id)).text, "docs/한글");
+  assert.deepEqual((await files.search("DOCS\\한글".normalize("NFD"))).entries.map((entry) => entry.path), ["docs/한글/Readme.md"]);
+  await assert.rejects(files.preview(entries[0].id), /목록에서/);
+  assert.equal((await files.preview(listed.id)).text, "backup");
+
+  for (let index = 0; index < 85; index++) {
+    fs.writeFileSync(path.join(workspace, "src", `result-${index}.txt`), "");
+  }
+  const limited = await files.search("result-");
+  assert.equal(limited.entries.length, 80);
+  assert.equal(limited.truncated, true);
+  const pending = files.search("result-");
+  assert.deepEqual(await files.search(""), { entries: [], truncated: false });
+  assert.deepEqual(await pending, { entries: [], truncated: false });
+  await assert.rejects(files.preview(limited.entries[0].id), /목록에서/);
+});
+
 test("terminal streams from the workspace and reports exit or stop", { timeout: 15000 }, async (t) => {
   const workspace = tempFolder(t);
   const executable = JSON.stringify(process.execPath).replaceAll("\\\\", "\\");

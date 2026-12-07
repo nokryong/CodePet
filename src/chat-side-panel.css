@@ -15,7 +15,7 @@
 
 .files-tree:last-child,
 #side-tab-files > ul:last-child,
-.files-tree:has(+ .file-preview:empty),
+.files-tree:has(~ .file-preview:empty),
 #side-tab-files > ul:has(+ .file-preview:empty) {
   max-height: none;
   flex: 1 1 auto;
@@ -33,6 +33,7 @@
   gap: 1px;
 }
 
+#side-tab-files > .files-tree[hidden],
 .files-children[hidden],
 .file-tree-children[hidden],
 #side-tab-files ul ul[hidden] {
@@ -105,6 +106,11 @@
   justify-content: center;
   color: var(--muted);
   font-size: var(--text-xs);
+}
+
+.file-tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .file-preview,
@@ -197,6 +203,7 @@
   min-width: 0;
 }
 
+.file-search-input,
 .terminal-input,
 #side-tab-terminal input {
   flex: 1;
@@ -211,6 +218,14 @@
   font-size: var(--text-xs);
 }
 
+.file-search-input {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+
+.file-search-input::placeholder,
 .terminal-input::placeholder,
 #side-tab-terminal input::placeholder {
   color: var(--faint);

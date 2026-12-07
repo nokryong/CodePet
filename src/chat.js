@@ -1922,11 +1922,21 @@ function workspaceControl(tag, className, label) {
 }
 
 function mountWorkspaceFiles(panel, sessionId) {
+  const search = workspaceControl("input", "file-search-input");
+  search.type = "search";
+  search.maxLength = 160;
+  search.placeholder = uiText("파일 이름 또는 경로 검색");
+  search.setAttribute("aria-label", search.placeholder);
   const tree = workspaceControl("ul", "files-tree");
+  const results = workspaceControl("ul", "files-tree file-search-results");
+  results.hidden = true;
+  results.setAttribute("aria-label", uiText("검색"));
   const preview = workspaceControl("div", "file-preview");
-  panel.append(tree, preview);
+  panel.append(search, tree, results, preview);
   let selected;
   let request = 0;
+  let searchRequest = 0;
+  let searchTimer;
 
   async function showFile(entry, button) {
     selected?.removeAttribute("aria-pressed");
@@ -1937,8 +1947,8 @@ function mountWorkspaceFiles(panel, sessionId) {
     open.addEventListener("click", () => call(window.chatApi.openWorkspaceFile(sessionId, entry.id)));
     const head = workspaceControl("div", "file-preview-head");
     const name = document.createElement("span");
-    name.textContent = entry.name;
-    name.title = entry.name;
+    name.textContent = entry.path || entry.name;
+    name.title = name.textContent;
     head.append(name, open);
     const content = workspaceControl("pre", "file-preview-code", uiText("불러오는 중…"));
     content.tabIndex = 0;
@@ -1955,21 +1965,26 @@ function mountWorkspaceFiles(panel, sessionId) {
     list.replaceChildren(workspaceControl("li", "changes-empty", uiText("불러오는 중…")));
     const result = await window.chatApi.workspaceFiles(sessionId, id).catch(() => null);
     if (!list.isConnected) return false;
-    if (!result?.ok || !result.entries.length) {
-      list.replaceChildren(workspaceControl("li", "changes-empty", result?.ok ? uiText("표시할 항목이 없습니다.") : result?.error || uiText("폴더를 열지 못했습니다.")));
-      return Boolean(result?.ok);
+    if (!result?.ok) {
+      list.replaceChildren(workspaceControl("li", "changes-empty", result?.error || uiText("폴더를 열지 못했습니다.")));
+      return false;
     }
+    renderEntries(list, result, uiText("표시할 항목이 없습니다."));
+    return true;
+  }
+
+  function renderEntries(list, result, emptyText) {
     const fragment = document.createDocumentFragment();
+    if (!result.entries.length) fragment.append(workspaceControl("li", "changes-empty", emptyText));
     for (const entry of result.entries) {
       const item = document.createElement("li");
       const row = workspaceControl("div", "file-item");
       const button = workspaceControl("button", "file-tree-btn");
       button.type = "button";
-      button.title = entry.name;
+      button.title = entry.path || entry.name;
       const icon = workspaceControl("span", "file-tree-toggle", entry.directory ? "▸" : "·");
       icon.setAttribute("aria-hidden", "true");
-      const name = document.createElement("span");
-      name.textContent = entry.name;
+      const name = workspaceControl("span", "file-tree-name", button.title);
       button.append(icon, name);
       row.append(button);
       item.append(row);
@@ -1996,8 +2011,36 @@ function mountWorkspaceFiles(panel, sessionId) {
     }
     if (result.truncated) fragment.append(workspaceControl("li", "changes-empty", uiText("일부 항목만 표시됩니다.")));
     list.replaceChildren(fragment);
-    return true;
   }
+
+  search.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const querying = ++searchRequest;
+    const query = search.value.trim();
+    if (!query && results.hidden) return;
+    selected?.removeAttribute("aria-pressed");
+    selected = null;
+    request++;
+    preview.replaceChildren();
+    tree.hidden = Boolean(query);
+    results.hidden = !query;
+    if (!query) {
+      results.replaceChildren();
+      void window.chatApi.searchWorkspaceFiles(sessionId, "").catch(() => {});
+      return;
+    }
+    results.replaceChildren(workspaceControl("li", "changes-empty", uiText("검색 중…")));
+    searchTimer = setTimeout(async () => {
+      if (!results.isConnected) return;
+      const result = await window.chatApi.searchWorkspaceFiles(sessionId, query).catch(() => null);
+      if (querying !== searchRequest || !results.isConnected) return;
+      if (result?.ok) {
+        renderEntries(results, result, uiText("검색 결과 없음"));
+      } else {
+        results.replaceChildren(workspaceControl("li", "changes-empty", result?.error || uiText("검색하지 못했습니다.")));
+      }
+    }, 180);
+  });
   void populate(tree);
 }
 

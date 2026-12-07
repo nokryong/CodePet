@@ -1802,6 +1802,10 @@ function createChatFeature(options) {
     ipcMain.handle("chat:tools:activate", wrap(activateWorkspaceTool));
     ipcMain.handle("chat:tools:files", wrap(({ sessionId, id }, event) =>
       requireWorkspaceTool(sessionId, "files", event).files.list(id)));
+    ipcMain.handle("chat:tools:files-search", wrap(({ sessionId, query }, event) => {
+      const tools = requireWorkspaceTool(sessionId, "files", event);
+      return tools.files.search(query, () => workspaceTools === tools && tools.tab === "files");
+    }));
     ipcMain.handle("chat:tools:preview", wrap(({ sessionId, id }, event) =>
       requireWorkspaceTool(sessionId, "files", event).files.preview(id)));
     ipcMain.handle("chat:tools:open-file", wrap(async ({ sessionId, id }, event) => {

@@ -127,6 +127,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   commentWorkspaceDiff: (sessionId, path, comment) => ipcRenderer.invoke("chat:workspace:comment", { sessionId, path, ...comment }),
   activateWorkspaceTool: (sessionId, tab) => ipcRenderer.invoke("chat:tools:activate", { sessionId, tab }),
   workspaceFiles: (sessionId, id) => ipcRenderer.invoke("chat:tools:files", { sessionId, id }),
+  searchWorkspaceFiles: (sessionId, query) => ipcRenderer.invoke("chat:tools:files-search", { sessionId, query }),
   workspaceFilePreview: (sessionId, id) => ipcRenderer.invoke("chat:tools:preview", { sessionId, id }),
   openWorkspaceFile: (sessionId, id) => ipcRenderer.invoke("chat:tools:open-file", { sessionId, id }),
   runWorkspaceCommand: (sessionId, command) => ipcRenderer.invoke("chat:tools:terminal", { sessionId, command }),

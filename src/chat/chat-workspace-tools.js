@@ -10,6 +10,16 @@ const PREVIEW_BYTES = 256 * 1024;
 const OUTPUT_BYTES = 256 * 1024;
 const LIST_LIMIT = 300;
 const HANDLE_LIMIT = 6000;
+const SEARCH_RESULT_LIMIT = 80;
+const SEARCH_SCAN_LIMIT = 12000;
+
+function isWorkspaceEntry(entry) {
+  return ![".git", "node_modules"].includes(entry.name.toLowerCase()) && (entry.isFile() || entry.isDirectory());
+}
+
+function searchableName(value) {
+  return value.normalize("NFC").toLowerCase();
+}
 
 function isInside(root, file) {
   const relative = path.relative(root, file);
@@ -23,9 +33,11 @@ function createWorkspaceFiles(workspace) {
   const root = fs.realpathSync.native(workspace);
   const handles = new Map();
   const ids = new Map();
+  const searchHandles = new Map();
+  let searchGeneration = 0;
 
   async function resolve(id, directory = false) {
-    const target = id == null && directory ? { file: root, directory: true } : handles.get(id);
+    const target = id == null && directory ? { file: root, directory: true } : handles.get(id) || searchHandles.get(id);
     if (!target || target.directory !== directory) throw new Error(uiText("목록에서 항목을 선택하세요."));
     const real = await fs.promises.realpath(target.file);
     if (!isInside(root, real) || path.relative(target.file, real)) {
@@ -42,7 +54,7 @@ function createWorkspaceFiles(workspace) {
     let truncated = false;
     const folder = await fs.promises.opendir(file);
     for await (const entry of folder) {
-      if ([".git", "node_modules"].includes(entry.name.toLowerCase()) || !(entry.isFile() || entry.isDirectory())) continue;
+      if (!isWorkspaceEntry(entry)) continue;
       const entryPath = path.join(file, entry.name);
       if (entries.length >= LIST_LIMIT || (!ids.has(entryPath) && handles.size >= HANDLE_LIMIT)) {
         truncated = true;
@@ -55,6 +67,58 @@ function createWorkspaceFiles(workspace) {
     }
     entries.sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
     return { entries, truncated };
+  }
+
+  async function search(query, isActive = () => true) {
+    const generation = ++searchGeneration;
+    const isCurrent = () => generation === searchGeneration && isActive();
+    const empty = { entries: [], truncated: false };
+    searchHandles.clear();
+    if (typeof query !== "string" || query.length > 160 || !query.trim()) return empty;
+    const needle = searchableName(query.trim().replace(/\\/g, "/"));
+    const directories = [root];
+    const matches = [];
+    let visited = 0;
+    let truncated = false;
+    while (directories.length) {
+      if (!isCurrent()) return empty;
+      const directory = directories.pop();
+      try {
+        const real = await fs.promises.realpath(directory);
+        if (path.relative(directory, real)) continue;
+        const entries = await fs.promises.opendir(real);
+        for await (const entry of entries) {
+          if (!isCurrent()) return empty;
+          if (++visited > SEARCH_SCAN_LIMIT) {
+            truncated = true;
+            directories.length = 0;
+            break;
+          }
+          if (!isWorkspaceEntry(entry)) continue;
+          const file = path.join(real, entry.name);
+          if (entry.isDirectory()) {
+            directories.push(file);
+            continue;
+          }
+          const relative = path.relative(root, file).split(path.sep).join("/");
+          if (!searchableName(relative).includes(needle)) continue;
+          const basename = searchableName(entry.name);
+          const rank = basename === needle ? 0 : basename.startsWith(needle) ? 1 : basename.includes(needle) ? 2 : 3;
+          matches.push({ file, name: entry.name, path: relative, rank });
+        }
+      } catch (error) {
+        if (directory === root || !["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(error.code)) throw error;
+        if (["EACCES", "EPERM"].includes(error.code)) truncated = true;
+      }
+    }
+    if (!isCurrent()) return empty;
+    matches.sort((a, b) => a.rank - b.rank || a.path.localeCompare(b.path));
+    const entries = matches.slice(0, SEARCH_RESULT_LIMIT).map(({ file, name, path: relative }) => {
+      const id = randomUUID();
+      searchHandles.set(id, { file, directory: false });
+      return { id, name, path: relative, directory: false };
+    });
+    return { entries, truncated: truncated || matches.length > SEARCH_RESULT_LIMIT };
   }
 
   async function preview(id) {
@@ -85,7 +149,7 @@ function createWorkspaceFiles(workspace) {
     }
   }
 
-  return { list, preview, resolve };
+  return { list, search, preview, resolve };
 }
 
 function startWorkspaceCommand(workspace, command, onEvent, { platform = process.platform, env = process.env } = {}) {
