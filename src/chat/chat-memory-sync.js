@@ -9,6 +9,7 @@ const { resolveGitHubCli } = require("./chat-memory-github-cli");
 
 const exec = promisify(execFile);
 const REPO = "codepet-memory";
+const GITHUB_DEVICE_LOGIN_URL = "https://github.com/login/device";
 const DESCRIPTION = "CodePet managed private memory sync (v1)";
 const BRANCH = "refs/heads/main";
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -279,7 +280,7 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
       : work ? "syncing" : error ? "error" : saved.enabled ? "ready" : "disabled";
     return { enabled: saved.enabled === true, connecting: Boolean(connecting), syncing: Boolean(work),
       phase, account: saved.account?.login || null, ghAccount: existingAccount, userCode: loginCode,
-      verificationUri: "https://github.com/login/device", repo: REPO,
+      verificationUri: GITHUB_DEVICE_LOGIN_URL, repo: REPO,
       needsAccountChoice: !saved.enabled && Boolean(existingAccount) && !connecting,
       lastSyncAt: saved.lastSyncAt || null, error,
       projects: listProjects().map(project => ({ id: project.id, projectId: project.id, name: project.name,
@@ -457,4 +458,4 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
   return { getStatus, status, enable, disable, setProjectSync, schedule, syncNow, close };
 }
 
-module.exports = { createChatMemorySync, createGitHubTransport, importFiles, readSnapshot, redactDeletedEvents, scopeFiles, snapshotText };
+module.exports = { GITHUB_DEVICE_LOGIN_URL, createChatMemorySync, createGitHubTransport, importFiles, readSnapshot, redactDeletedEvents, scopeFiles, snapshotText };

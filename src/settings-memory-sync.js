@@ -5,7 +5,6 @@
 })(globalThis, () => {
   const uiText = typeof module === "object" && module.exports ? require("./ui-i18n").t : globalThis.uiText;
   const DEFAULT_REPO = "codepet-memory";
-  const DEFAULT_DEVICE_URL = "https://github.com/login/device";
 
   function normalizeProject(raw) {
     if (!raw || typeof raw !== "object") return null;
@@ -46,13 +45,6 @@
         : typeof data.auth?.userCode === "string" && data.auth.userCode.trim()
           ? data.auth.userCode.trim()
           : null;
-    const verificationUri = typeof data.verificationUri === "string" && data.verificationUri.trim()
-      ? data.verificationUri.trim()
-      : typeof data.authUrl === "string" && data.authUrl.trim()
-        ? data.authUrl.trim()
-        : typeof data.auth?.verificationUri === "string" && data.auth.verificationUri.trim()
-          ? data.auth.verificationUri.trim()
-          : DEFAULT_DEVICE_URL;
     const account = typeof data.account === "string" && data.account.trim()
       ? data.account.trim()
       : typeof data.login === "string" && data.login.trim()
@@ -92,7 +84,6 @@
       ghAccount,
       repo,
       userCode,
-      verificationUri,
       lastSyncedAt,
       error,
       projects,
@@ -119,10 +110,6 @@
     if (!container) return { reload: async () => {}, dispose: () => {} };
     const {
       api = globalThis.settingsApi?.memorySync || globalThis.chatApi?.memorySync || null,
-      openExternal = (url) => {
-        if (typeof globalThis.chatApi?.openExternal === "function") return globalThis.chatApi.openExternal(url);
-        if (typeof globalThis.open === "function") globalThis.open(url, "_blank", "noopener");
-      },
       copyText = async (text) => {
         if (globalThis.navigator?.clipboard?.writeText) await globalThis.navigator.clipboard.writeText(text);
       },
@@ -294,7 +281,16 @@
         });
         const openBtn = el("button", "button button-compact button-primary", uiText("GitHub에서 열기"));
         openBtn.type = "button";
-        openBtn.addEventListener("click", () => void openExternal(status.verificationUri));
+        openBtn.addEventListener("click", async () => {
+          openBtn.disabled = true;
+          try {
+            const result = await api?.openLogin?.();
+            localError = result?.ok ? "" : uiText("페이지를 열 수 없습니다.");
+          } catch {
+            localError = uiText("페이지를 열 수 없습니다.");
+          }
+          if (!disposed) renderDetails();
+        });
         authActions.append(copyBtn, openBtn);
         authBox.append(authActions);
         children.push(authBox);

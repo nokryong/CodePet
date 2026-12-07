@@ -126,7 +126,7 @@ test("기억 동기화 상태 정규화는 다양한 필드 이름을 일관되�
 
 test("기억 동기화는 기본 꺼짐이며 켜기 안내·로그인 코드·계정·프로젝트별 제외·끄기 삭제 확인을 제공한다", async () => {
   const { section, toggle, summary, dialog, details, projects } = createFixture();
-  const calls = { enable: [], disable: [], projectSync: [], copied: [], opened: [] };
+  const calls = { enable: [], disable: [], projectSync: [], copied: [], opened: 0 };
   let statusHandler = null;
   let unsubscribed = false;
 
@@ -155,6 +155,10 @@ test("기억 동기화는 기본 꺼짐이며 켜기 안내·로그인 코드·�
       calls.disable.push(options);
       return { ok: true, enabled: false, projects: [] };
     },
+    async openLogin() {
+      calls.opened += 1;
+      return calls.opened === 1 ? { ok: false } : { ok: true };
+    },
     async setProjectSync(projectId, on) {
       calls.projectSync.push({ projectId, on });
       return { ok: true };
@@ -168,7 +172,6 @@ test("기억 동기화는 기본 꺼짐이며 켜기 안내·로그인 코드·�
   const controller = mountMemorySyncSettings(section, {
     api,
     copyText: async (text) => calls.copied.push(text),
-    openExternal: (url) => calls.opened.push(url),
     formatDateTime: () => "2026-12-07 10:30",
   });
 
@@ -197,7 +200,13 @@ test("기억 동기화는 기본 꺼짐이며 켜기 안내·로그인 코드·�
   await flush();
   assert.deepEqual(calls.copied, ["ABCD-1234"]);
   authButtons[1].dispatchEvent("click");
-  assert.deepEqual(calls.opened, ["https://github.com/login/device"]);
+  await flush();
+  assert.equal(calls.opened, 1);
+  assert.equal(details.querySelector(".memory-sync-error").textContent, "페이지를 열 수 없습니다.");
+  details.querySelectorAll("button")[1].dispatchEvent("click");
+  await flush();
+  assert.equal(calls.opened, 2);
+  assert.equal(details.querySelector(".memory-sync-error"), null);
 
   // onStatus로 로그인 완료 + 연결된 계정 + 마지막 동기화 시각 + 오류 반영
   statusHandler({

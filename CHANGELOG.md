@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.7.1 — 2026-12-07
+
+### 한국어
+
+- 기억 동기화의 **GitHub에서 열기** 버튼이 기본 브라우저에서 기기 로그인 페이지를 열도록 수정했어요. 브라우저를 열지 못하면 설정에서 오류를 표시합니다.
+
+### English
+
+- **Open on GitHub** in Memory sync now opens the device sign-in page in your default browser. Settings shows an error if the browser cannot be opened.
+
+### 日本語
+
+- 記憶の同期で **GitHub で開く** を押すと、既定のブラウザーでデバイスのログインページが開きます。ブラウザーを開けない場合は設定にエラーが表示されます。
+
+### 简体中文
+
+- 记忆同步中的 **在 GitHub 中打开** 现在会使用默认浏览器打开设备登录页面。如果无法打开浏览器，设置中会显示错误。
+
+### 繁體中文
+
+- 記憶同步中的 **在 GitHub 中開啟** 現在會使用預設瀏覽器開啟裝置登入頁面。如果無法開啟瀏覽器，設定會顯示錯誤。
+
 ## 1.7.0 — 2026-12-07
 
 ### 한국어

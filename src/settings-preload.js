@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("settingsApi", {
   instructions: () => ipcRenderer.invoke("settings:instructions"),
   memorySync: {
     getStatus: () => ipcRenderer.invoke("chat:memory-sync:getStatus"),
+    openLogin: () => ipcRenderer.invoke("chat:memory-sync:openLogin"),
     enable: (options) => ipcRenderer.invoke("chat:memory-sync:enable", { ...options, consent: true }),
     disable: (options) => ipcRenderer.invoke("chat:memory-sync:disable", options),
     setProjectSync: (projectId, on) => ipcRenderer.invoke("chat:memory-sync:setProjectSync", { projectId, on }),

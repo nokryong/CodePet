@@ -8,7 +8,7 @@ const { pathToFileURL } = require("node:url");
 const { normalizeWebUrl } = require("../chat-web-url");
 const { ChatStore } = require("./chat-store");
 const { ChatMemoryStore } = require("./chat-memory-store");
-const { createChatMemorySync } = require("./chat-memory-sync");
+const { createChatMemorySync, GITHUB_DEVICE_LOGIN_URL } = require("./chat-memory-sync");
 const { applyMemoryUpdates } = require("./chat-memory-protocol");
 const {
   createCapabilityService,
@@ -1447,6 +1447,10 @@ function createChatFeature(options) {
     for (const action of ["getStatus", "enable", "disable", "setProjectSync", "syncNow"]) {
       ipcMain.handle(`chat:memory-sync:${action}`, syncHandler(action));
     }
+    ipcMain.handle("chat:memory-sync:openLogin", wrap(async (_input, event) => {
+      requireLocalLinkWindow(event);
+      await shell.openExternal(GITHUB_DEVICE_LOGIN_URL);
+    }));
     ipcMain.handle("chat:state", wrap(async (input) => fullState(input)));
 
     ipcMain.handle("chat:work-trace", wrap(async ({ sessionId, id, offset }, event) => {
