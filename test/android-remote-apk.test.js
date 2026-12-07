@@ -16,6 +16,8 @@ test("Android 매니페스트와 네트워크 보안 설정은 필요한 권한�
 
   assert.match(manifest, /package="app\.codepet\.remote"/);
   assert.match(manifest, /android:minSdkVersion="26"/);
+  assert.match(manifest, /android:icon="@drawable\/ic_launcher"/);
+  assert.match(manifest, /android:roundIcon="@drawable\/ic_launcher"/);
   assert.match(manifest, /android:allowBackup="false"/);
   assert.match(manifest, /android:extractNativeLibs="true"/);
   assert.match(manifest, /FOREGROUND_SERVICE_DATA_SYNC/);
@@ -126,6 +128,7 @@ test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 
   assert.ok(entries.has("assets/emote-claude-reviewed.webp"));
   assert.ok(entries.has("assets/emote-gpt-fixed.webp"));
   assert.ok(entries.has("assets/emote-gemini-master.webp"));
+  assert.ok([...entries].some((entry) => /^res\/drawable-nodpi(?:-v\d+)?\/ic_launcher_art\.png$/.test(entry)));
   assert.ok(entries.has("lib/arm64-v8a/libgojni.so"));
   assert.ok(entries.has("lib/x86_64/libgojni.so"));
   assert.equal(entries.has("assets/mock-server.js"), false);
@@ -138,4 +141,20 @@ test("APK 빌드 스크립트는 서명 암호를 명령줄 pass: 대신 env: �
   assert.match(script, /"--ks-pass",\s*"env:CODEPET_ANDROID_SIGN_STORE_PASS"/);
   assert.match(script, /"--key-pass",\s*"env:CODEPET_ANDROID_SIGN_KEY_PASS"/);
   assert.match(script, /"-storepass:env",\s*"CODEPET_ANDROID_SIGN_STORE_PASS"/);
+});
+
+test("Android 런처 아이콘은 데스크톱 build/icon.png 기반 adaptive-icon으로 구성된다", () => {
+  const launcher = read("android/res/drawable/ic_launcher.xml");
+  const foreground = read("android/res/drawable/ic_launcher_foreground.xml");
+  const colors = read("android/res/values/colors.xml");
+  const script = read("scripts/build-android-apk.js");
+
+  assert.match(launcher, /<adaptive-icon\b/);
+  assert.match(launcher, /@color\/ic_launcher_background/);
+  assert.match(launcher, /@drawable\/ic_launcher_foreground/);
+  assert.match(foreground, /<inset\b/);
+  assert.match(foreground, /android:drawable="@drawable\/ic_launcher_art"/);
+  assert.match(colors, /name="ic_launcher_background"/);
+  assert.match(script, /path\.join\(ROOT,\s*"build",\s*"icon\.png"\)/);
+  assert.match(script, /ic_launcher_art\.png/);
 });

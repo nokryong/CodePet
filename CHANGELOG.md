@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.4 — 2026-12-07
+
+### 한국어
+
+- 안드로이드 홈 화면의 앱 아이콘을 데스크톱 CodePet 아이콘과 맞췄습니다.
+
+### English
+
+- The Android launcher icon now matches the CodePet desktop app icon.
+
+### 日本語
+
+- Android のランチャーアイコンをデスクトップ版 CodePet と同じデザインにしました。
+
+### 简体中文
+
+- Android 启动器图标现已与 CodePet 桌面应用的图标一致。
+
+### 繁體中文
+
+- Android 啟動器圖示現已與 CodePet 桌面應用程式的圖示一致。
+
 ## 1.8.3 — 2026-12-07
 
 ### 한국어

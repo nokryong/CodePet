@@ -6,6 +6,7 @@ const { execFileSync } = require("node:child_process");
 const ROOT = path.resolve(__dirname, "..");
 const ANDROID_DIR = path.join(ROOT, "android");
 const REMOTE_WEB_DIR = path.join(ROOT, "src", "remote-web");
+const APP_ICON_PATH = path.join(ROOT, "build", "icon.png");
 const WEB_ASSET_FILES = [
   "index.html",
   "styles.css",
@@ -233,10 +234,19 @@ function buildAndroidApk({
       throw new Error(`classes.jar missing inside ${aarPath}`);
     }
 
-    // 3. Compile and link Android resources
+    // 3. Compile and link Android resources (sync launcher icon from build/icon.png)
+    if (!fs.existsSync(APP_ICON_PATH)) {
+      throw new Error(`CodePet app icon not found: ${APP_ICON_PATH}`);
+    }
+    const resDir = path.join(workDir, "res");
+    fs.cpSync(path.join(ANDROID_DIR, "res"), resDir, { recursive: true });
+    const nodpiDir = path.join(resDir, "drawable-nodpi");
+    fs.mkdirSync(nodpiDir, { recursive: true });
+    fs.copyFileSync(APP_ICON_PATH, path.join(nodpiDir, "ic_launcher_art.png"));
+
     const resZip = path.join(workDir, "res.zip");
     const baseApk = path.join(workDir, "base.apk");
-    run(aapt2, ["compile", "--dir", path.join(ANDROID_DIR, "res"), "-o", resZip]);
+    run(aapt2, ["compile", "--dir", resDir, "-o", resZip]);
     run(aapt2, [
       "link",
       "-o", baseApk,
