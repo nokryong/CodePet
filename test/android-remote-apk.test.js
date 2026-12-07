@@ -80,10 +80,29 @@ test("Android updater stages the official APK in a native install session with u
   assert.match(installer, /canRequestPackageInstalls\(\)/);
   assert.match(installer, /setAppPackageName\(context\.getPackageName\(\)\)/);
   assert.match(installer, /USER_ACTION_REQUIRED/);
-  assert.match(installer, /apk\.downloadTo\(output\)[\s\S]*session\.commit\(callback\.getIntentSender\(\)\)/);
+  assert.match(installer, /RemoteApkCache\.open\(context, apk\)[\s\S]*session\.commit\(callback\.getIntentSender\(\)\)/);
   assert.match(installer, /STATUS_PENDING_USER_ACTION/);
   assert.match(releases, /"sha256:\[0-9a-f\]\{64\}"/);
   assert.match(releases, /received != size \|\| !hash\.contentEquals\(actual\)/);
+});
+
+test("the scheduled Android updater prepares and verifies the APK without starting an installer", () => {
+  const manifest = read("android/AndroidManifest.xml");
+  const activity = read("android/src/app/codepet/remote/MainActivity.java");
+  const job = read("android/src/app/codepet/remote/RemoteUpdateJob.java");
+  const cache = read("android/src/app/codepet/remote/RemoteApkCache.java");
+  assert.match(manifest, /android.permission.RECEIVE_BOOT_COMPLETED/);
+  assert.match(manifest, /\.RemoteUpdateJob"[\s\S]*android.permission.BIND_JOB_SERVICE/);
+  assert.match(activity, /RemoteUpdateJob\.schedule\(this\)/);
+  assert.match(job, /NETWORK_TYPE_UNMETERED/);
+  assert.match(job, /\.setPeriodic\(TimeUnit\.HOURS\.toMillis\(6\)\)/);
+  assert.match(job, /latestApk\(RemoteAppUpdates\.fetchReleases\(network\), version\)/);
+  assert.match(job, /RemoteApkCache\.prepare\(this, apk, network\)/);
+  assert.doesNotMatch(job, /startActivity|PackageInstaller/);
+  assert.match(cache, /apk\.downloadTo\(destination, network\)[\s\S]*verifyPackage\(context, apk\.version, partial\)[\s\S]*Files\.move/);
+  assert.match(cache, /archive\.getLongVersionCode\(\) <= installed\.getLongVersionCode\(\)/);
+  assert.match(cache, /getApkContentsSigners\(\)/);
+  assert.match(cache, /Arrays\.asList\(actual\)\)\.equals\(new HashSet<>\(Arrays\.asList\(expected\)\)\)/);
 });
 
 test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 라이브러리가 포함되고 mock-server는 제외된다", (t) => {

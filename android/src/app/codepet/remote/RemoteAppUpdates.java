@@ -1,5 +1,6 @@
 package app.codepet.remote;
 
+import android.net.Network;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,7 +24,11 @@ final class RemoteAppUpdates {
     private RemoteAppUpdates() {}
 
     static String fetchReleases() throws IOException {
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(RELEASES).openConnection();
+        return fetchReleases(null);
+    }
+
+    static String fetchReleases(Network network) throws IOException {
+        HttpsURLConnection connection = open(new URL(RELEASES), network);
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(8000);
@@ -38,6 +43,7 @@ final class RemoteAppUpdates {
                 byte[] buffer = new byte[4096];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
+                    if (Thread.currentThread().isInterrupted()) throw new IOException("Update check interrupted");
                     if (output.size() + count > MAX_RESPONSE_BYTES) throw new IOException("Release response too large");
                     output.write(buffer, 0, count);
                 }
@@ -48,46 +54,99 @@ final class RemoteAppUpdates {
         }
     }
 
+    private static HttpsURLConnection open(URL url, Network network) throws IOException {
+        return (HttpsURLConnection) (network == null ? url.openConnection() : network.openConnection(url));
+    }
+
+    static Apk latestApk(String releases, String installedVersion) throws Exception {
+        String latest = installedVersion;
+        Apk selected = null;
+        JSONArray list = new JSONArray(releases);
+        for (int index = 0; index < list.length(); index++) {
+            JSONObject release = list.optJSONObject(index);
+            if (release == null) continue;
+            String tag = release.optString("tag_name");
+            if (!tag.startsWith("v")) continue;
+            String version = tag.substring(1);
+            if (!isNewer(version, latest)) continue;
+            Apk candidate = apkFromRelease(release, version);
+            if (candidate != null) {
+                latest = version;
+                selected = candidate;
+            }
+        }
+        return selected;
+    }
+
+    static boolean isNewer(String version, String current) {
+        if (version == null || current == null || !STABLE_VERSION.matcher(version).matches()) return false;
+        int prerelease = current.indexOf('-');
+        String stable = prerelease < 0 ? current : current.substring(0, prerelease);
+        if (!STABLE_VERSION.matcher(stable).matches()) return false;
+        String[] incoming = version.split("\\.");
+        String[] installed = stable.split("\\.");
+        for (int index = 0; index < incoming.length; index++) {
+            int difference = Integer.compare(Integer.parseInt(incoming[index]), Integer.parseInt(installed[index]));
+            if (difference != 0) return difference > 0;
+        }
+        return prerelease > 0;
+    }
+
     static Apk findApk(String releases, String version) throws Exception {
         if (releases == null || version == null || !STABLE_VERSION.matcher(version).matches()) {
             throw new IOException("No stable release");
         }
-        String name = "CodePet-Remote-" + version + ".apk";
-        String url = DOWNLOAD_ROOT + version + "/" + name;
         JSONArray list = new JSONArray(releases);
         for (int i = 0; i < list.length(); i++) {
-            JSONObject release = list.optJSONObject(i);
-            if (release == null || !("v" + version).equals(release.optString("tag_name")) ||
-                    release.optBoolean("draft", true) || release.optBoolean("prerelease", true)) continue;
-            JSONArray assets = release.optJSONArray("assets");
-            if (assets == null) continue;
-            for (int j = 0; j < assets.length(); j++) {
-                JSONObject asset = assets.optJSONObject(j);
-                if (asset == null || !name.equals(asset.optString("name")) ||
-                        !"uploaded".equals(asset.optString("state")) ||
-                        !url.equals(asset.optString("browser_download_url"))) continue;
-                long size = asset.optLong("size", -1);
-                String hash = asset.optString("digest");
-                if (size > 0 && size <= MAX_APK_BYTES && hash.matches("sha256:[0-9a-f]{64}")) {
-                    return new Apk(new URL(url), size, hash.substring(7));
-                }
-            }
+            Apk apk = apkFromRelease(list.optJSONObject(i), version);
+            if (apk != null) return apk;
         }
         throw new IOException("Official APK or its checksum is unavailable");
     }
 
+    private static Apk apkFromRelease(JSONObject release, String version) throws IOException {
+        if (release == null || !("v" + version).equals(release.optString("tag_name")) ||
+                release.optBoolean("draft", true) || release.optBoolean("prerelease", true)) return null;
+        JSONArray assets = release.optJSONArray("assets");
+        if (assets == null) return null;
+        String name = apkName(version);
+        String url = apkUrl(version);
+        for (int index = 0; index < assets.length(); index++) {
+            JSONObject asset = assets.optJSONObject(index);
+            if (asset == null || !name.equals(asset.optString("name")) ||
+                    !"uploaded".equals(asset.optString("state")) ||
+                    !url.equals(asset.optString("browser_download_url"))) continue;
+            long size = asset.optLong("size", -1);
+            String hash = asset.optString("digest");
+            if (size > 0 && size <= MAX_APK_BYTES && hash.matches("sha256:[0-9a-f]{64}")) {
+                return new Apk(new URL(url), version, size, hash.substring(7));
+            }
+        }
+        return null;
+    }
+
+    static String apkName(String version) {
+        return "CodePet-Remote-" + version + ".apk";
+    }
+
+    static String apkUrl(String version) {
+        return DOWNLOAD_ROOT + version + "/" + apkName(version);
+    }
+
     static final class Apk {
         final URL url;
+        final String version;
         final long size;
         final String hash;
 
-        Apk(URL url, long size, String hash) {
+        Apk(URL url, String version, long size, String hash) {
             this.url = url;
+            this.version = version;
             this.size = size;
             this.hash = hash;
         }
 
-        void downloadTo(OutputStream output) throws IOException, NoSuchAlgorithmException {
+        void downloadTo(OutputStream output, Network network) throws IOException, NoSuchAlgorithmException {
             URL target = url;
             for (int redirects = 0; redirects <= 4; redirects++) {
                 if (!"https".equals(target.getProtocol()) || target.getUserInfo() != null ||
@@ -96,7 +155,7 @@ final class RemoteAppUpdates {
                                 "objects.githubusercontent.com".equals(target.getHost()))) {
                     throw new IOException("Unexpected APK download host");
                 }
-                HttpsURLConnection connection = (HttpsURLConnection) target.openConnection();
+                HttpsURLConnection connection = open(target, network);
                 try {
                     connection.setInstanceFollowRedirects(false);
                     connection.setConnectTimeout(10000);
@@ -116,6 +175,7 @@ final class RemoteAppUpdates {
                         byte[] buffer = new byte[65536];
                         int count;
                         while ((count = input.read(buffer)) != -1) {
+                            if (Thread.currentThread().isInterrupted()) throw new IOException("APK download interrupted");
                             received += count;
                             if (received > size) throw new IOException("APK exceeded its advertised size");
                             sha256.update(buffer, 0, count);

@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
 
         requestNotificationPermissionIfNeeded();
         RemoteConnectionService.start(this);
+        RemoteUpdateJob.schedule(this);
         nodeManager.addListener(tailnetListener);
 
         webView.loadUrl(LocalAssetLoader.ENTRY_URL);
@@ -327,7 +328,11 @@ public final class MainActivity extends Activity {
                     currentVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                     releases = RemoteAppUpdates.fetchReleases();
                 } catch (Exception ignored) {
-                    // The UI shows a retryable error without exposing network internals.
+                    try {
+                        releases = RemoteApkCache.cachedRelease(getApplicationContext(), currentVersion);
+                    } catch (Exception invalidCache) {
+                        // The UI shows a retryable error without exposing network or file details.
+                    }
                 }
                 String received = releases;
                 String args = JSONObject.quote(currentVersion) + "," + (received == null ? "null" : JSONObject.quote(received));

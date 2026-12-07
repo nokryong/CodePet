@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import java.io.InputStream;
 import java.io.OutputStream;
 
 public final class RemoteApkInstaller {
@@ -83,22 +84,25 @@ public final class RemoteApkInstaller {
         int id = -1;
         try {
             RemoteAppUpdates.Apk apk = RemoteAppUpdates.findApk(releases, version);
-            PackageInstaller.SessionParams params =
-                    new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-            params.setAppPackageName(context.getPackageName());
-            params.setSize(apk.size);
-            if (Build.VERSION.SDK_INT >= 31) {
-                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
-            }
-            id = installer.createSession(params);
-            try (PackageInstaller.Session session = installer.openSession(id)) {
-                try (OutputStream output = session.openWrite("base.apk", 0, apk.size)) {
-                    apk.downloadTo(output);
+            try (InputStream staged = RemoteApkCache.open(context, apk)) {
+                PackageInstaller.SessionParams params =
+                        new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(context.getPackageName());
+                params.setSize(apk.size);
+                if (Build.VERSION.SDK_INT >= 31) {
+                    params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+                }
+                id = installer.createSession(params);
+                try (PackageInstaller.Session session = installer.openSession(id);
+                     OutputStream output = session.openWrite("base.apk", 0, apk.size)) {
+                    byte[] buffer = new byte[65536];
+                    int count;
+                    while ((count = staged.read(buffer)) != -1) output.write(buffer, 0, count);
                     session.fsync(output);
                 }
-                int ready = id;
-                main.post(() -> commit(context, installer, ready));
             }
+            int ready = id;
+            main.post(() -> commit(context, installer, ready));
         } catch (Exception ignored) {
             if (id != -1) abandon(installer, id);
             main.post(() -> finish("failed"));
