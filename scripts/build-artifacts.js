@@ -22,8 +22,9 @@ async function buildReleaseArtifacts({ projectDir, outputDir, build, targets, ke
   const stage = fs.mkdtempSync(path.join(outputDir, ".build-"));
   try {
     const extraResources = stagePackages ? await stagePackages(stage) : [];
+    // electron-builder appends these to the resources declared in package.json.
     await build({ projectDir, publish: "never", targets, config: { directories: { output: stage },
-      ...(extraResources.length ? { extraResources: [...require(path.join(projectDir, "package.json")).build.extraResources, ...extraResources] } : {}) } });
+      ...(extraResources.length ? { extraResources } : {}) } });
     const files = fs.readdirSync(stage, { withFileTypes: true })
       .filter((entry) => entry.isFile() && RELEASE_FILE.test(entry.name))
       .map((entry) => entry.name);

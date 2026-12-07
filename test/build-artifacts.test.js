@@ -52,6 +52,23 @@ for (const [platform, packages, unpacked] of [
   });
 }
 
+test("packaging adds the staged GitHub CLI without registering the configured icons twice", async (t) => {
+  const { getConfig } = require("app-builder-lib/out/util/config/config");
+  const options = fixture(t);
+  const icon = { from: "build/icon.ico", to: "icon.ico" };
+  write(options.projectDir, "package.json", JSON.stringify({ name: "test-app", build: { extraResources: [icon] } }));
+
+  await buildReleaseArtifacts({ ...options, stagePackages: async (stage) => {
+    const resource = path.join(stage, "gh.exe");
+    write(stage, "gh.exe");
+    return [{ from: resource, to: "github-cli/gh.exe" }];
+  }, build: async ({ projectDir, config }) => {
+    const effectiveConfig = await getConfig(projectDir, null, config);
+    assert.deepEqual(effectiveConfig.extraResources.map(({ to }) => to).sort(), ["github-cli/gh.exe", "icon.ico"]);
+    write(config.directories.output, "CodePet-1.0.11.exe");
+  } });
+});
+
 test("a failed build discards partial output and retains the existing release", async (t) => {
   const options = fixture(t);
   write(options.outputDir, "CodePet-1.0.11.exe", "existing");
