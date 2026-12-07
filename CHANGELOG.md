@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.7.0 — 2026-12-07
+
+### 한국어
+
+- 에이전트가 개인 선호와 프로젝트의 결정·해결법을 대화에서 자동으로 기억하고, 새 스레드에서도 관련 기억을 꺼내 씁니다. 틀린 기억은 대화로 정정할 수 있습니다.
+- 작업 패널의 **기억** 탭에서 **내 기억**과 **이 프로젝트**를 확인할 수 있습니다. 기억의 출처와 정정 이력을 살펴보고, 항목을 검색하거나 삭제할 수 있습니다.
+- **설정 → 일반 → 기억 동기화**에서 동의하고 GitHub 계정을 연결하면 본인의 `codepet-memory` 비공개 저장소에 기억을 동기화합니다. 동기화는 기본 꺼짐이며, 원격 주소가 같은 Git 프로젝트는 기기가 달라도 기억을 공유합니다. 프로젝트별로 **이 PC에만**을 선택할 수 있으며, 동기화에는 Git이 필요합니다.
+
+### English
+
+- Agents automatically remember personal preferences, project decisions, and fixes from conversations and recall relevant memories in new threads. Correct memories by speaking to the agents in chat.
+- Open **Memory** in the work panel to view **My memories** and **This project**. Search or remove entries, and view their sources and correction history.
+- Enable **Settings → General → Memory sync** and connect a GitHub account to sync memories through your private `codepet-memory` repository. Sync is off by default. Git projects with the same remote share memories across devices, and individual projects can stay on this PC. Sync requires Git.
+
+### 日本語
+
+- エージェントは会話から個人の好みやプロジェクトの決定事項、解決策を自動で記憶し、新しいスレッドでも関連する記憶を参照します。誤った記憶は会話で訂正できます。
+- 作業パネルの **記憶** タブで個人とプロジェクトの記憶を確認できます。出典や訂正履歴の閲覧、項目の検索と削除にも対応しています。
+- **設定 → 一般 → 記憶の同期** で GitHub アカウントを接続すると、自分の非公開 `codepet-memory` リポジトリで記憶を同期できます。同期は既定でオフです。同じリモートの Git プロジェクトは端末間で記憶を共有し、プロジェクトごとに端末内だけに保存することもできます。同期には Git が必要です。
+
+### 简体中文
+
+- 代理会自动记住对话中的个人偏好、项目决定和解决办法，在新会话中也能提取相关记忆。可以直接在对话里纠正记忆。
+- 工作面板的 **记忆** 标签页可以查看个人和项目记忆、来源与更正记录，也可以搜索或删除条目。
+- 在 **设置 → 常规 → 记忆同步** 中连接 GitHub 账户后，可以通过自己的私有 `codepet-memory` 仓库同步记忆。同步默认关闭。远程地址相同的 Git 项目可跨设备共享记忆，也可以为单个项目选择仅保存在此电脑。同步需要 Git。
+
+### 繁體中文
+
+- 代理程式會自動記住對話中的個人偏好、專案決策與解決方式，在新對話中也會取用相關記憶。可以直接在對話中更正記憶。
+- 在工作面板的 **記憶** 分頁可檢視個人和專案記憶、來源與更正記錄，也可以搜尋或刪除項目。
+- 在 **設定 → 一般 → 記憶同步** 連結 GitHub 帳號後，可透過自己的私有 `codepet-memory` 儲存庫同步記憶。同步預設關閉。遠端位址相同的 Git 專案可跨裝置共用記憶，也可讓個別專案只保存在這部電腦。同步需要 Git。
+
 ## 1.6.1 — 2026-12-05
 
 ### 한국어
