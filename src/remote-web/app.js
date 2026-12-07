@@ -173,9 +173,11 @@
   const scannerVideo = document.getElementById("scanner-video");
   const updateSheet = document.getElementById("sheet-app-update");
   const updateStatus = document.getElementById("app-update-status");
-  const downloadUpdateBtn = document.getElementById("btn-download-app-update");
+  const installUpdateBtn = document.getElementById("btn-install-app-update");
   let checkingAppUpdate = false;
-  let downloadVersion = null;
+  let lastAppUpdateCheck = 0;
+  let updateVersion = null;
+  let appInstallStatus = "idle";
   const cameraModal = document.getElementById("camera-modal");
   const cameraCloseBtn = document.getElementById("btn-camera-close");
   const cameraVideo = document.getElementById("camera-video");
@@ -2239,41 +2241,67 @@
     if (event.target === lightboxStage) closeLightbox();
   });
 
-  if (typeof androidBridge?.checkAppUpdate === "function" && typeof androidBridge?.openAppUpdate === "function") {
+  const hasAppUpdater = typeof androidBridge?.checkAppUpdate === "function" &&
+    typeof androidBridge?.installAppUpdate === "function";
+
+  function checkAppUpdate(manual = false) {
+    if (!hasAppUpdater) return;
+    if (manual) updateSheet.hidden = false;
+    if (checkingAppUpdate || ["starting", "downloading", "installing"].includes(appInstallStatus)) return;
+    const now = Date.now();
+    if (!manual && now - lastAppUpdateCheck < 6 * 60 * 60 * 1000) return;
+    lastAppUpdateCheck = now;
+    checkingAppUpdate = true;
+    updateVersion = null;
+    installUpdateBtn.hidden = true;
+    updateStatus.textContent = uiText("업데이트 확인 중…");
+    androidBridge.checkAppUpdate();
+  }
+
+  if (hasAppUpdater) {
     for (const button of document.querySelectorAll("[data-app-update]")) {
       button.hidden = false;
-      button.addEventListener("click", () => {
-        updateSheet.hidden = false;
-        if (checkingAppUpdate) return;
-        checkingAppUpdate = true;
-        downloadVersion = null;
-        downloadUpdateBtn.hidden = true;
-        updateStatus.textContent = uiText("업데이트 확인 중…");
-        androidBridge.checkAppUpdate();
-      });
+      button.addEventListener("click", () => checkAppUpdate(true));
     }
-    downloadUpdateBtn.addEventListener("click", () => {
-      if (downloadVersion) androidBridge.openAppUpdate(downloadVersion);
+    installUpdateBtn.addEventListener("click", () => {
+      if (updateVersion) androidBridge.installAppUpdate(updateVersion, true);
     });
   }
 
   // Expose native Android callbacks
   globalThis.codepetRemote = {
+    checkAppUpdate,
     onAppUpdate: (currentVersion, rawReleases) => {
       checkingAppUpdate = false;
       let releases;
       try { releases = JSON.parse(rawReleases); } catch {}
       const result = selectAndroidUpdate(currentVersion, releases);
-      downloadVersion = result.version || null;
-      downloadUpdateBtn.hidden = !downloadVersion;
-      updateStatus.textContent = result.status === "available"
-        ? uiText`새 버전 ${result.version}을 사용할 수 있습니다.`
-        : result.status === "up-to-date"
-          ? uiText("최신 버전입니다.")
-          : uiText("업데이트를 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
+      updateVersion = result.version || null;
+      if (updateVersion) {
+        updateSheet.hidden = false;
+        appInstallStatus = "starting";
+        updateStatus.textContent = uiText`새 버전 ${result.version}을 사용할 수 있습니다.`;
+        androidBridge.installAppUpdate(updateVersion, false);
+        return;
+      }
+      updateStatus.textContent = result.status === "up-to-date"
+        ? uiText("최신 버전입니다.")
+        : uiText("업데이트를 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
     },
-    onAppUpdateDownloadError: () => {
-      updateStatus.textContent = uiText("다운로드 링크를 열지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    onAppInstallStatus: (status) => {
+      if (status === "idle") return;
+      appInstallStatus = status;
+      const labels = {
+        permission: uiText("처음 한 번만 Android 설정에서 CodePet의 앱 설치를 허용해 주세요."),
+        downloading: uiText("업데이트를 다운로드하는 중…"),
+        installing: uiText("Android 설치 화면에서 업데이트를 확인해 주세요."),
+        cancelled: uiText("업데이트 설치를 취소했습니다."),
+        failed: uiText("업데이트를 설치하지 못했습니다. 다시 시도해 주세요."),
+        complete: uiText("최신 버전입니다."),
+      };
+      updateStatus.textContent = labels[status] || "";
+      installUpdateBtn.hidden = !updateVersion || !["permission", "cancelled", "failed"].includes(status);
+      installUpdateBtn.textContent = status === "permission" ? uiText("설치 권한 열기") : uiText("다시 시도");
     },
     onQrScanned: (raw) => {
       pairInput.value = String(raw || "");

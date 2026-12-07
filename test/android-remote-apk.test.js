@@ -64,7 +64,26 @@ test("Android Java 소스는 tsnet AAR·appassets origin·보안 제약과 JS �
   assert.match(webApp, /androidBridge\?\.notify/);
   assert.match(webApp, /androidBridge\?\.onConnectionState/);
   assert.match(activity, /public void checkAppUpdate\(\)/);
-  assert.match(activity, /RemoteAppUpdates\.downloadUrl\(version\)/);
+});
+
+test("Android updater stages the official APK in a native install session with user confirmation", () => {
+  const activity = read("android/src/app/codepet/remote/MainActivity.java");
+  const installer = read("android/src/app/codepet/remote/RemoteApkInstaller.java");
+  const releases = read("android/src/app/codepet/remote/RemoteAppUpdates.java");
+  const webApp = read("src/remote-web/app.js");
+  const manifest = read("android/AndroidManifest.xml");
+  assert.match(manifest, /android.permission.REQUEST_INSTALL_PACKAGES/);
+  assert.match(manifest, /RemoteApkInstaller\$ResultReceiver"\s+android:exported="false"/);
+  assert.doesNotMatch(activity, /openAppUpdate|onAppUpdateDownloadError/);
+  assert.match(activity, /installAppUpdate\(String version, boolean openSettings\)/);
+  assert.match(webApp, /androidBridge\.installAppUpdate\(updateVersion, false\)/);
+  assert.match(installer, /canRequestPackageInstalls\(\)/);
+  assert.match(installer, /setAppPackageName\(context\.getPackageName\(\)\)/);
+  assert.match(installer, /USER_ACTION_REQUIRED/);
+  assert.match(installer, /apk\.downloadTo\(output\)[\s\S]*session\.commit\(callback\.getIntentSender\(\)\)/);
+  assert.match(installer, /STATUS_PENDING_USER_ACTION/);
+  assert.match(releases, /"sha256:\[0-9a-f\]\{64\}"/);
+  assert.match(releases, /received != size \|\| !hash\.contentEquals\(actual\)/);
 });
 
 test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 라이브러리가 포함되고 mock-server는 제외된다", (t) => {

@@ -41,6 +41,8 @@ public final class MainActivity extends Activity {
     private String pendingOpenRoomId;
     private boolean pageReady;
     private final AtomicBoolean checkingUpdate = new AtomicBoolean();
+    private final RemoteApkInstaller apkInstaller = RemoteApkInstaller.get();
+    private String updateReleases;
 
     private final RemoteNodeManager.StatusListener tailnetListener = (statusJson) ->
             runOnUiThread(() -> dispatchTailnetStatus(statusJson));
@@ -96,10 +98,19 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        apkInstaller.resume(this);
         if (webView != null) {
             webView.onResume();
-            if (pageReady) webView.evaluateJavascript("window.codepetRemote?.reconnect?.()", null);
+            if (pageReady) {
+                webView.evaluateJavascript("window.codepetRemote?.reconnect?.(); window.codepetRemote?.checkAppUpdate?.()", null);
+            }
         }
+    }
+
+    @Override
+    protected void onPause() {
+        apkInstaller.pause(this);
+        super.onPause();
     }
 
     @Override
@@ -199,6 +210,11 @@ public final class MainActivity extends Activity {
         webView.evaluateJavascript("window.codepetRemote && window.codepetRemote.onTailnetStatus(" + quoted + ")", null);
     }
 
+    void dispatchAppInstallStatus(String status) {
+        if (!pageReady || webView == null || isDestroyed()) return;
+        webView.evaluateJavascript("window.codepetRemote?.onAppInstallStatus(" + JSONObject.quote(status) + ")", null);
+    }
+
     private void openRoomInWebView(String roomId) {
         if (!pageReady || webView == null || roomId == null || roomId.isEmpty()) return;
         String quoted = JSONObject.quote(roomId);
@@ -231,8 +247,11 @@ public final class MainActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             super.onPageFinished(view, url);
+            if (url == null || !assetLoader.isAppAssetUrl(Uri.parse(url))) return;
             pageReady = true;
             dispatchTailnetStatus(nodeManager.getLastStatusJson());
+            apkInstaller.sync();
+            webView.evaluateJavascript("window.codepetRemote?.checkAppUpdate?.()", null);
             if (pendingOpenRoomId != null) {
                 String target = pendingOpenRoomId;
                 pendingOpenRoomId = null;
@@ -310,8 +329,10 @@ public final class MainActivity extends Activity {
                 } catch (Exception ignored) {
                     // The UI shows a retryable error without exposing network internals.
                 }
-                String args = JSONObject.quote(currentVersion) + "," + (releases == null ? "null" : JSONObject.quote(releases));
+                String received = releases;
+                String args = JSONObject.quote(currentVersion) + "," + (received == null ? "null" : JSONObject.quote(received));
                 runOnUiThread(() -> {
+                    updateReleases = received;
                     checkingUpdate.set(false);
                     if (pageReady && webView != null && !isDestroyed()) {
                         webView.evaluateJavascript("window.codepetRemote?.onAppUpdate(" + args + ")", null);
@@ -321,14 +342,11 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void openAppUpdate(String version) {
-            String url = RemoteAppUpdates.downloadUrl(version);
-            if (url == null) return;
+        public void installAppUpdate(String version, boolean openSettings) {
             runOnUiThread(() -> {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (android.content.ActivityNotFoundException ignored) {
-                    if (webView != null) webView.evaluateJavascript("window.codepetRemote?.onAppUpdateDownloadError()", null);
+                String url = webView == null ? null : webView.getUrl();
+                if (pageReady && url != null && assetLoader.isAppAssetUrl(Uri.parse(url)) && updateReleases != null) {
+                    apkInstaller.start(version, updateReleases, openSettings);
                 }
             });
         }
