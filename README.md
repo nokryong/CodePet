@@ -2,11 +2,11 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.7.1](https://github.com/nokryong/CodePet/releases/tag/v1.7.1) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.4](https://github.com/nokryong/CodePet/releases/tag/v1.8.4) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
-Supports Windows, Linux, and macOS, with UI support for Korean, English, Japanese, Simplified Chinese, and Traditional Chinese.
+The desktop app supports Windows, Linux, and macOS. From Android, you can follow and direct the agents running on your PC. The interface is available in Korean, English, Japanese, Simplified Chinese, and Traditional Chinese.
 
 ## Screenshots
 
@@ -47,13 +47,10 @@ Supports Windows, Linux, and macOS, with UI support for Korean, English, Japanes
 
 ## Recent updates
 
-- **1.6.0:** Pick shared CLI skills with `$`, review repeated failures, and hand work off from chat. Thread status, system notifications, and badges show when a thread needs attention.
-
-- **1.5.1:** Refined translations for reasoning, approval, terminal, and profile messages. The multilingual READMEs now use the same menu and permission labels as the app.
-
-- **Polished 5-language UI & docs:** Corrected English, Japanese, Simplified Chinese, and Traditional Chinese translations across Chat, Settings, Live, and the usage limits window, fixed Windows installed-font detection for all display languages, and added Japanese, Simplified Chinese, and Traditional Chinese READMEs.
-- **Instant Settings & streamlined UI:** Switch display languages under **Settings → General → Display language** without restarting. Settings save automatically as you edit them, **Settings → Agents** hosts **Environment diagnostics** and **Detect CLIs again**, clicking a participant’s name or avatar inserts a `@mention`, and narrow windows collapse the sidebar automatically.
-- **Gemini usage clarity:** Antigravity (Gemini) limits display `5 hours` above `7 days`, while optional Claude and GPT limits stay collapsed under **Show Claude·GPT limits** until expanded.
+- **1.8.4** matches the Android launcher icon to the desktop app icon.
+- **1.8.3** fixes duplicate agent replies in Android remote chat.
+- **1.8.2** adds mobile search, skill selection, work logs, usage, and turn controls. Android can prepare verified APK updates in the background on unmetered networks.
+- **1.8.0–1.8.1** bring multi-PC pairing and a desktop-style mobile chat. On the desktop, the work panel gains file search and agents can look up earlier conversations in the same project.
 
 ## Getting started
 
@@ -87,14 +84,16 @@ Install and sign in to the CLIs you want to use: `codex`, `claude`, or `agy`. If
 
 - **Projects and threads:** Group threads by workspace. Create, rename, fork, and switch conversations, search messages, and export a complete thread as Markdown. Deleted threads remain in trash for 30 days.
 - **Chat shortcuts:** Press Ctrl/Cmd+N to start a new thread or Ctrl/Cmd+K to focus search. Select **Latest message** to return to the bottom after scrolling up.
-- **Work panel:** Review changed files and diffs, preview workspace files, use the terminal, or open a local page in the built-in browser.
-- **Memory:** Agents automatically remember personal preferences across rooms and keep project decisions and fixes within their project. Correct memories in conversation, or inspect their sources and delete them in the work panel's **Memory** tab. Relevant memories are sent to the participants with their chat context.
+- The **work panel** lets you review diffs, search workspace files by name or path and preview them, use the terminal, or open a local page in the built-in browser.
+- With **memory**, agents remember personal preferences across rooms and keep project decisions and fixes within their project. Relevant memories go to participants with the chat context. Correct memories in conversation or inspect their sources and delete them in the work panel’s **Memory** tab. Agents can also look up earlier conversations in the same project.
 - **Optional memory sync:** Enable GitHub memory sync in Settings to use your own private `codepet-memory` repository. Your personal memory and memories for Git projects are synchronized, with a per-project local-only option. Clones with the same Git remote share their project memory. The GitHub connection is optional and Git is required for synchronization.
 - **Codex continuity:** Chat keeps its own persistent Codex sessions, separate from Codex Desktop, and resumes them across turns and restarts. Existing linked histories are copied on first use; originals remain untouched. Chat notifications open the corresponding CodePet conversation.
 - **History:** Open the latest messages first, up to 50 at a time. New messages appear at the bottom; scroll upward to load older messages while keeping your reading position.
 - **Shared traces:** Agents can look up another participant's commands, tool inputs, results, and errors in the same chat, including work in progress. Records are compressed and read in pages, without size-based truncation or automatic expiry. Available detail depends on the CLI.
 - **Mentions:** Send without a mention, or use `@all`, to deliver the same message to all participants at once. Replies appear as each finishes. Click a participant’s name or avatar, or type `@codex`, `@claude`, or `@agy`, to target specific recipients. Agents can hand off work to multiple participants concurrently; only work for the same participant waits its turn. There is no handoff count limit.
 - **Turn control:** View active participants and queued turns, cancel individual turns, interject, or stop responses.
+- To choose a **skill**, type `$` to browse skills installed for Codex, Claude Code, and Antigravity, or enter `$skill-name` directly. The recipient gets the selected skill’s instructions. Any required tools still depend on its CLI and the thread’s permissions.
+- The **sidebar** shows active work, approval requests, unread replies, and threads that need attention. System notifications and badges help you catch updates. When a tool fails repeatedly, open the work log from the alert or hand the task to another agent.
 - **Multiple accounts:** Save Codex or Claude accounts in Settings, then choose **Add agent** next to the participant chips. Available accounts appear as `email(agent)(plan)`. Each participant has its own mention, model, reasoning setting, and task traces. One CLI installation per service is enough. Default participants use the currently active account; disable them if that duplicates a saved participant.
 - **Discussion & starter drafts:** Empty threads offer **Discussion** and **Code review** buttons that fill in a draft without auto-sending. In discussions, agents take turns until they agree or conclude, without a turn limit; use Stop or Interject to end early.
 - **Per-agent settings:** Click the arrow on a participant chip to choose participation, model, reasoning effort, and tool auto-approval, or change the display name and `@mention` for that thread. Original mentions still work. Model and reasoning choices come from the installed CLI; agents cannot run if their model list cannot be retrieved. Unspecified settings follow the CLI configuration.
@@ -121,6 +120,16 @@ Tool auto-approval is optional, configured per agent, and available only in work
 Use **＋**, drag and drop, or paste a screenshot. Limits are **20 MiB per file** and **200 MiB per thread**.
 
 Attachments are copied into the thread. Images can be delivered to Codex, and to Claude and AGY in workspace read or write mode. Undelivered attachments are marked on the response. Executable files are rejected.
+
+## Android remote access
+
+Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.4/CodePet-Remote-1.8.4.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
+
+1. On the PC, open **Settings → General → Remote access** and enable **Allow remote access from phone**.
+2. Complete Tailscale sign-in with the same GitHub account on the PC and in the Android app.
+3. Generate a pairing QR code on the PC and scan it in the Android app. Repeat for each PC you want to add. Select a PC at the top of the app to switch. If it goes offline, the app shows its status and retries the connection.
+
+From the phone, you can create and search conversations, send messages and photos, respond to approval requests, and follow replies and work logs as they arrive. You can also choose skills, change models and reasoning effort, and manage queued turns. Check for updates in the Android app’s settings and confirm the installation when Android prompts you.
 
 ## Live voice conversation
 
