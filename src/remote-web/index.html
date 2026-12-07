@@ -13,6 +13,9 @@
       <!-- 1. QR 짝짓기 / 연결 화면 -->
       <section class="remote-view view-pair" id="view-pair" aria-label="PC 연결">
         <div class="pair-shell">
+          <div class="pair-nav" id="pair-nav" hidden>
+            <button class="btn btn-ghost btn-compact" id="btn-pair-cancel" type="button">← 돌아가기</button>
+          </div>
           <header class="pair-brand">
             <div class="pair-avatars" aria-hidden="true">
               <span class="avatar-ring avatar-claude"><img src="./avatar-claude.webp" alt="" /></span>
@@ -100,11 +103,21 @@
           </div>
         </header>
 
+        <div class="pc-switcher-bar" id="pc-switcher-bar" role="tablist" aria-label="연결된 PC 목록"></div>
+
         <div class="project-filter-bar" id="project-filter-bar" role="tablist" aria-label="프로젝트 필터" hidden></div>
 
         <div class="global-approvals" id="global-approvals" hidden></div>
 
         <main class="rooms-scroll" id="rooms-scroll">
+          <div class="pc-offline-card" id="pc-offline-card" hidden>
+            <strong id="pc-offline-title">이 PC에 연결할 수 없어요</strong>
+            <p id="pc-offline-text">PC가 꺼져 있거나 CodePet이 실행 중이 아니에요. PC를 켜면 자동으로 연결돼요.</p>
+            <div class="pc-offline-actions">
+              <button class="btn btn-primary btn-compact" id="btn-pc-retry" type="button">다시 시도</button>
+              <button class="btn btn-ghost btn-compact" id="btn-pc-repair" type="button" hidden>다시 연결</button>
+            </div>
+          </div>
           <p class="empty-state" id="rooms-empty" hidden>표시할 대화방이 없어요.</p>
           <ul class="room-list" id="room-list" aria-label="대화방 목록"></ul>
         </main>

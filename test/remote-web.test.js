@@ -8,7 +8,15 @@ const {
   createRemoteClient,
 } = require("../src/remote-web/protocol-client");
 const { renderMarkdownInto } = require("../src/remote-web/markdown-lite");
-const { createRemoteState } = require("../src/remote-web/state");
+const {
+  createRemoteState,
+  STORAGE_KEY_V1,
+  STORAGE_KEY_V2,
+  loadPcRegistry,
+  savePcRegistry,
+  upsertPcRecord,
+  removePcRecord,
+} = require("../src/remote-web/state");
 const { createMockRemoteServer } = require("../src/remote-web/mock-server");
 
 function waitFor(predicate, timeoutMs = 3000) {
@@ -420,4 +428,69 @@ test("v2 E2E: 프로젝트·방 생성/설정·이미지 업로드·답장·기�
   const emotePath = emoticonAssetPath({ folder: "gemini", file: "검토완료.png" });
   const emoteRes = await fetch(`${info.url}/${emotePath}`);
   assert.equal(emoteRes.status, 200);
+});
+
+test("멀티 PC 레지스트리는 기존 단일 세션을 마이그레이션하고 여러 PC 추가·전환·삭제를 유지한다", () => {
+  const map = new Map();
+  const storage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+
+  // 1. v1 단일 세션 자동 마이그레이션
+  storage.setItem(STORAGE_KEY_V1, JSON.stringify({
+    pcId: "pc-home",
+    pcName: "soon-desktop",
+    host: "soon-desktop.tail123.ts.net",
+    port: 7420,
+    token: "tok-home-1",
+    deviceId: "dev-1",
+  }));
+  let reg = loadPcRegistry(storage);
+  assert.equal(reg.pcs.length, 1);
+  assert.equal(reg.activeKey, "pc-home");
+  assert.ok(storage.getItem(STORAGE_KEY_V2));
+
+  // 2. 두 번째 PC 추가
+  reg = upsertPcRecord(reg, {
+    pcId: "pc-vm",
+    pcName: "SOON_VM_WIN",
+    host: "soon-vm-win.tail123.ts.net",
+    port: 7420,
+    token: "tok-vm-1",
+    deviceId: "dev-2",
+  });
+  savePcRegistry(storage, reg);
+  assert.equal(reg.pcs.length, 2);
+  assert.equal(reg.activeKey, "pc-vm");
+
+  // 3. 같은 PC 재연결 시 중복 없이 토큰만 갱신
+  reg = upsertPcRecord(reg, {
+    pcId: "pc-home",
+    pcName: "soon-desktop",
+    host: "soon-desktop.tail123.ts.net",
+    port: 7420,
+    token: "tok-home-2",
+    deviceId: "dev-1b",
+  });
+  assert.equal(reg.pcs.length, 2);
+  assert.equal(reg.pcs.find((p) => p.pcId === "pc-home").token, "tok-home-2");
+  assert.equal(reg.activeKey, "pc-home");
+
+  // 4. 한 대 삭제하면 남은 PC로 자동 전환
+  reg = removePcRecord(reg, "pc-home");
+  savePcRegistry(storage, reg);
+  assert.equal(reg.pcs.length, 1);
+  assert.equal(reg.activeKey, "pc-vm");
+
+  // 5. 상태 스토어 피어 온라인/오프라인 상태 반영
+  const store = createRemoteState();
+  store.setPcs(reg.pcs, reg.activeKey);
+  store.setTailnetPeers([
+    { host: "soon-desktop.tail123.ts.net", online: false },
+    { host: "soon-vm-win.tail123.ts.net", online: true },
+  ]);
+  assert.equal(store.getState().tailnetPeers["soon-desktop.tail123.ts.net"], false);
+  assert.equal(store.getState().tailnetPeers["soon-vm-win.tail123.ts.net"], true);
 });

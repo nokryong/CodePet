@@ -28,6 +28,7 @@ test("Android 매니페스트와 네트워크 보안 설정은 필요한 권한�
 
 test("Android Java 소스는 tsnet AAR·appassets origin·보안 제약과 JS 브리지를 연결한다", () => {
   const nodeMgr = read("android/src/app/codepet/remote/RemoteNodeManager.java");
+  assert.match(nodeMgr, /safe\.put\("peers", parsed\.optJSONArray\("peers"\)\)/);
   const loader = read("android/src/app/codepet/remote/LocalAssetLoader.java");
   const activity = read("android/src/app/codepet/remote/MainActivity.java");
   const service = read("android/src/app/codepet/remote/RemoteConnectionService.java");

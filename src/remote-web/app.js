@@ -1,5 +1,4 @@
 (() => {
-  const STORAGE_KEY = "codepet.remote.session.v1";
   const {
     createRemoteClient,
     parsePairingQr,
@@ -11,7 +10,13 @@
     ALLOWED_IMAGE_TYPES,
   } = globalThis.codepetRemoteClient;
   const { renderMarkdownInto } = globalThis.codepetRemoteMarkdown;
-  const { createRemoteState } = globalThis.codepetRemoteState;
+  const {
+    createRemoteState,
+    loadPcRegistry,
+    savePcRegistry,
+    upsertPcRecord,
+    removePcRecord,
+  } = globalThis.codepetRemoteState;
   const uiText = globalThis.uiText;
   const androidBridge = globalThis.CodePetAndroid || null;
 
@@ -23,9 +28,14 @@
   });
 
   const store = createRemoteState();
-  const client = createRemoteClient({
-    onUnauthorized: () => handleUnauthorized(),
-  });
+  let registry = loadPcRegistry(globalThis.localStorage);
+  let connectEpoch = 0;
+  let offlineRetryTimer = null;
+  let sseReconnectFailures = 0;
+  let addingNewPc = false;
+  let activeConnectKey = null;
+
+  let client = createRemoteClient();
 
   let streamHandle = null;
   let scannerStream = null;
@@ -42,6 +52,9 @@
   const viewPair = document.getElementById("view-pair");
   const viewRooms = document.getElementById("view-rooms");
   const viewChat = document.getElementById("view-chat");
+
+  const pairNav = document.getElementById("pair-nav");
+  const pairCancelBtn = document.getElementById("btn-pair-cancel");
 
   const tailnetBanner = document.getElementById("tailnet-banner");
   const tailnetBannerTitle = document.getElementById("tailnet-banner-title");
@@ -63,8 +76,14 @@
   const openMemoriesBtn = document.getElementById("btn-open-memories");
   const roomsRefreshBtn = document.getElementById("btn-rooms-refresh");
   const disconnectBtn = document.getElementById("btn-disconnect");
+  const pcSwitcherBar = document.getElementById("pc-switcher-bar");
   const projectFilterBar = document.getElementById("project-filter-bar");
   const globalApprovalsEl = document.getElementById("global-approvals");
+  const pcOfflineCard = document.getElementById("pc-offline-card");
+  const pcOfflineTitle = document.getElementById("pc-offline-title");
+  const pcOfflineText = document.getElementById("pc-offline-text");
+  const pcRetryBtn = document.getElementById("btn-pc-retry");
+  const pcRepairBtn = document.getElementById("btn-pc-repair");
   const roomsEmptyEl = document.getElementById("rooms-empty");
   const roomListEl = document.getElementById("room-list");
 
@@ -133,27 +152,45 @@
   const cameraVideo = document.getElementById("camera-video");
   const cameraCaptureBtn = document.getElementById("btn-camera-capture");
 
-  function loadSavedSession() {
-    try {
-      const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : null;
-    } catch {
-      return null;
+  function syncRegistryStore() {
+    savePcRegistry(globalThis.localStorage, registry);
+    store.setPcs(registry.pcs, registry.activeKey);
+  }
+
+  function getActivePc() {
+    if (!registry.pcs.length) return null;
+    return registry.pcs.find((pc) => pc.key === registry.activeKey) || registry.pcs[0];
+  }
+
+  function clearOfflineRetry() {
+    if (offlineRetryTimer !== null) {
+      clearTimeout(offlineRetryTimer);
+      offlineRetryTimer = null;
     }
   }
 
-  function saveSession(data) {
-    try {
-      globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {}
-  }
-
-  function clearSavedSession() {
-    try {
-      globalThis.localStorage?.removeItem(STORAGE_KEY);
-    } catch {}
+  function createMonitorIcon() {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("aria-hidden", "true");
+    svg.classList.add("pc-pill-icon");
+    const screen = document.createElementNS(svgNS, "rect");
+    screen.setAttribute("x", "2.5");
+    screen.setAttribute("y", "3.5");
+    screen.setAttribute("width", "15");
+    screen.setAttribute("height", "10.5");
+    screen.setAttribute("rx", "2");
+    screen.setAttribute("stroke", "currentColor");
+    screen.setAttribute("stroke-width", "1.6");
+    const stand = document.createElementNS(svgNS, "path");
+    stand.setAttribute("d", "M7 17h6M10 14v3");
+    stand.setAttribute("stroke", "currentColor");
+    stand.setAttribute("stroke-width", "1.6");
+    stand.setAttribute("stroke-linecap", "round");
+    svg.append(screen, stand);
+    return svg;
   }
 
   function defaultDeviceName() {
@@ -200,6 +237,8 @@
     if (connection === "connected") return uiText("연결됨");
     if (connection === "connecting") return uiText("연결 중…");
     if (connection === "reconnecting") return uiText("다시 연결 중…");
+    if (connection === "offline") return uiText("연결할 수 없음");
+    if (connection === "unauthorized") return uiText("재연결 필요");
     return uiText("연결 끊김");
   }
 
@@ -542,6 +581,56 @@
     settingsAgentList.replaceChildren(...rows);
   }
 
+  function resolvePcPillStatus(pc, state) {
+    if (pc.key === state.activePcKey) {
+      if (state.connection === "connected") return "online";
+      if (state.connection === "connecting" || state.connection === "reconnecting") return "connecting";
+      if (state.connection === "unauthorized") return "unauthorized";
+      return "offline";
+    }
+    const hostKey = typeof pc.host === "string" ? pc.host.trim().toLowerCase() : "";
+    if (hostKey && Object.prototype.hasOwnProperty.call(state.tailnetPeers, hostKey)) {
+      return state.tailnetPeers[hostKey] ? "online" : "offline";
+    }
+    return state.pcStatusByKey[pc.key] || "offline";
+  }
+
+  function renderPcSwitcher(state) {
+    if (!pcSwitcherBar) return;
+    const pills = state.pcs.map((pc) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isActive = pc.key === state.activePcKey;
+      btn.className = `pc-pill${isActive ? " is-active" : ""}`;
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", isActive ? "true" : "false");
+
+      const dot = document.createElement("span");
+      dot.className = `pc-dot is-${resolvePcPillStatus(pc, state)}`;
+      dot.setAttribute("aria-hidden", "true");
+
+      const name = document.createElement("span");
+      name.className = "pc-pill-name";
+      name.textContent = pc.pcName || pc.host || uiText("CodePet PC");
+
+      btn.append(dot, createMonitorIcon(), name);
+      btn.addEventListener("click", () => {
+        if (pc.key === state.activePcKey && state.connection === "connected") return;
+        void switchToPc(pc.key);
+      });
+      return btn;
+    });
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "pc-pill pc-pill-add";
+    addBtn.textContent = uiText("+ PC 추가");
+    addBtn.addEventListener("click", () => openAddPcView());
+    pills.push(addBtn);
+
+    pcSwitcherBar.replaceChildren(...pills);
+  }
+
   function render(state) {
     const connClass = `conn-dot is-${state.connection}`;
     roomsConnDot.className = connClass;
@@ -551,10 +640,30 @@
     androidBridge?.onConnectionState?.(state.connection);
 
     // Rooms view
+    renderPcSwitcher(state);
     renderProjectFilters(state);
     renderApprovals(globalApprovalsEl, state.approvals);
+
+    const isOffline = state.connection === "offline";
+    const isUnauthorized = state.connection === "unauthorized";
+    newRoomBtn.disabled = state.connection !== "connected";
+    openMemoriesBtn.disabled = state.connection !== "connected";
+    const showStatusCard = isOffline || isUnauthorized;
+    pcOfflineCard.hidden = !showStatusCard;
+    if (isUnauthorized) {
+      pcOfflineTitle.textContent = uiText("이 PC의 연결이 만료되었어요");
+      pcOfflineText.textContent = uiText("PC에서 연결이 해제되었거나 만료되었어요. QR 코드로 다시 연결해 주세요.");
+      pcRetryBtn.hidden = true;
+      pcRepairBtn.hidden = false;
+    } else if (isOffline) {
+      pcOfflineTitle.textContent = uiText("이 PC에 연결할 수 없어요");
+      pcOfflineText.textContent = uiText("PC가 꺼져 있거나 CodePet이 실행 중이 아니에요. PC를 켜면 자동으로 연결돼요.");
+      pcRetryBtn.hidden = false;
+      pcRepairBtn.hidden = true;
+    }
+
     const visibleRooms = filteredRooms(state);
-    roomsEmptyEl.hidden = visibleRooms.length > 0;
+    roomsEmptyEl.hidden = showStatusCard || state.connection === "connecting" || visibleRooms.length > 0;
 
     const roomItems = visibleRooms.map((room) => {
       const li = document.createElement("li");
@@ -885,33 +994,39 @@
   store.subscribe(render);
 
   async function refreshProjects() {
+    const epoch = connectEpoch;
     try {
       const res = await client.listProjects();
-      store.setProjects(res.projects || []);
+      if (epoch === connectEpoch) store.setProjects(res.projects || []);
     } catch {
       // v1 서버에서는 /v1/projects가 없을 수 있어요.
     }
   }
 
   async function refreshRooms() {
+    const epoch = connectEpoch;
     const res = await client.listRooms();
-    store.setRooms(res.rooms || []);
+    if (epoch === connectEpoch) store.setRooms(res.rooms || []);
   }
 
   async function openRoom(roomId) {
+    const epoch = connectEpoch;
     store.setActiveRoom(roomId);
     setScreen("chat");
     showComposerError("");
     try {
       const res = await client.listMessages(roomId, { limit: 50 });
+      if (epoch !== connectEpoch) return;
       store.setRoomMessages(roomId, res.messages || [], { hasMore: Boolean(res.hasMore) });
       scrollToBottom();
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       showComposerError(error?.message || uiText("대화를 불러오지 못했어요."));
     }
   }
 
   async function loadOlderMessages() {
+    const epoch = connectEpoch;
     const state = store.getState();
     const roomId = state.activeRoomId;
     if (!roomId || loadingMore) return;
@@ -923,9 +1038,11 @@
     const prevHeight = chatScrollEl.scrollHeight;
     try {
       const res = await client.listMessages(roomId, { before: oldest, limit: 50 });
+      if (epoch !== connectEpoch) return;
       store.setRoomMessages(roomId, res.messages || [], { prepend: true, hasMore: Boolean(res.hasMore) });
       chatScrollEl.scrollTop = chatScrollEl.scrollHeight - prevHeight;
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       showComposerError(error?.message || uiText("이전 메시지를 불러오지 못했어요."));
     } finally {
       loadingMore = false;
@@ -934,13 +1051,15 @@
   }
 
   async function handleApprovalDecision(approvalId, decision) {
+    const epoch = connectEpoch;
     if (busyApprovals.has(approvalId)) return;
     busyApprovals.add(approvalId);
     render(store.getState());
     try {
       await client.respondApproval(approvalId, decision);
-      store.removeApproval(approvalId);
+      if (epoch === connectEpoch) store.removeApproval(approvalId);
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       showComposerError(error?.message || uiText("승인 응답을 보내지 못했어요."));
     } finally {
       busyApprovals.delete(approvalId);
@@ -974,18 +1093,21 @@
 
   async function handleCreateRoom(event) {
     event.preventDefault();
+    const epoch = connectEpoch;
     newRoomError.hidden = true;
     newRoomSubmitBtn.disabled = true;
     try {
       const projectId = newRoomProject.value || null;
       const title = newRoomTitle.value.trim();
       const res = await client.createRoom({ projectId, title: title || undefined });
+      if (epoch !== connectEpoch) return;
       if (res?.room) {
         store.upsertRoom(res.room);
         sheetNewRoom.hidden = true;
         await openRoom(res.room.id);
       }
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       newRoomError.textContent = error?.message || uiText("대화방을 만들지 못했어요.");
       newRoomError.hidden = false;
     } finally {
@@ -1004,13 +1126,15 @@
   }
 
   async function updateRoomPatch(patch) {
+    const epoch = connectEpoch;
     const roomId = store.getState().activeRoomId;
     if (!roomId) return;
     roomSettingsError.hidden = true;
     try {
       const res = await client.updateRoom(roomId, patch);
-      if (res?.room) store.upsertRoom(res.room);
+      if (epoch === connectEpoch && res?.room) store.upsertRoom(res.room);
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       roomSettingsError.textContent = error?.message || uiText("설정을 변경하지 못했어요.");
       roomSettingsError.hidden = false;
     }
@@ -1048,6 +1172,8 @@
   }
 
   async function loadMemories() {
+    const epoch = connectEpoch;
+    const scope = memoryScope;
     memoriesError.hidden = true;
     const projectId = memoryScope === "project" ? memoryProjectSelect.value : null;
     if (memoryScope === "project" && !projectId) {
@@ -1057,10 +1183,11 @@
     }
     try {
       const res = await client.listMemories({
-        scope: memoryScope,
+        scope,
         projectId,
         query: memorySearchInput.value.trim(),
       });
+      if (epoch !== connectEpoch) return;
       const items = Array.isArray(res?.memories) ? res.memories : [];
       const readOnly = Boolean(res?.readOnly);
       memoriesEmpty.hidden = items.length > 0;
@@ -1091,10 +1218,12 @@
           delBtn.className = "text-btn";
           delBtn.textContent = uiText("삭제");
           delBtn.addEventListener("click", async () => {
+            if (epoch !== connectEpoch) return;
             try {
-              await client.deleteMemory(mem.id, { scope: memoryScope, projectId, rev: mem.rev });
-              await loadMemories();
+              await client.deleteMemory(mem.id, { scope, projectId, rev: mem.rev });
+              if (epoch === connectEpoch) await loadMemories();
             } catch (error) {
+              if (epoch !== connectEpoch) return;
               memoriesError.textContent = error?.message || uiText("기억을 삭제하지 못했어요.");
               memoriesError.hidden = false;
             }
@@ -1111,6 +1240,7 @@
       });
       memoryList.replaceChildren(...nodes);
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       memoriesError.textContent = error?.message || uiText("기억을 불러오지 못했어요.");
       memoriesError.hidden = false;
     }
@@ -1134,6 +1264,7 @@
   }
 
   async function handleImageFiles(files) {
+    const epoch = connectEpoch;
     const roomId = store.getState().activeRoomId;
     if (!roomId || !files?.length || uploading) return;
     uploading = true;
@@ -1152,11 +1283,13 @@
           continue;
         }
         const { dataUrl, dataBase64 } = await readFileAsBase64(file);
+        if (epoch !== connectEpoch) return;
         const uploaded = await client.uploadAttachment(roomId, {
           name: file.name || "phone-image",
           mime,
           dataBase64,
         });
+        if (epoch !== connectEpoch) return;
         if (uploaded?.attachment) {
           store.addPendingAttachment(roomId, {
             ...uploaded.attachment,
@@ -1165,6 +1298,7 @@
         }
       }
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       showComposerError(error?.message || uiText("이미지를 업로드하지 못했어요."));
     } finally {
       uploading = false;
@@ -1236,12 +1370,35 @@
     }
   }
 
-  function startEventStream() {
+  function startEventStream(epoch, pcKey) {
     streamHandle?.close();
+    sseReconnectFailures = 0;
     streamHandle = client.connectEvents({
       since: store.getState().lastEventSeq,
-      onStateChange: (next) => store.setConnection(next),
+      onStateChange: (next) => {
+        if (epoch !== connectEpoch) return;
+        if (next === "connected") {
+          const wasOffline = store.getState().connection === "offline";
+          sseReconnectFailures = 0;
+          store.setConnection("connected");
+          store.setPcStatus(pcKey, "online");
+          if (wasOffline) {
+            void Promise.all([refreshRooms(), refreshProjects()]).catch(() => {});
+          }
+          return;
+        }
+        if (next === "reconnecting") {
+          sseReconnectFailures += 1;
+          if (sseReconnectFailures >= 2) {
+            store.setConnection("offline");
+            store.setPcStatus(pcKey, "offline");
+            return;
+          }
+        }
+        store.setConnection(next);
+      },
       onEvent: (evt) => {
+        if (epoch !== connectEpoch) return;
         if (evt.event === "rooms.changed") {
           void refreshRooms().catch(() => {});
           void refreshProjects();
@@ -1252,24 +1409,26 @@
           androidBridge?.notify?.(
             uiText("CodePet 권한 승인 요청"),
             `${agentDisplayName(evt.data.agent)}: ${evt.data.summary}`,
-            evt.data.sessionId || ""
+            JSON.stringify({ pcKey, roomId: evt.data.sessionId || "" })
           );
         } else if (evt.event === "message.done" && document.hidden && evt.data?.message?.author !== "user") {
           const msg = evt.data.message;
           androidBridge?.notify?.(
             msg.authorName || agentDisplayName(msg.author),
             String(msg.text || "").slice(0, 140),
-            msg.sessionId || ""
+            JSON.stringify({ pcKey, roomId: msg.sessionId || "" })
           );
         }
       },
       onResync: async () => {
+        if (epoch !== connectEpoch) return;
         try {
           await refreshProjects();
           await refreshRooms();
           const roomId = store.getState().activeRoomId;
           if (roomId) {
             const res = await client.listMessages(roomId, { limit: 50 });
+            if (epoch !== connectEpoch) return;
             store.setRoomMessages(roomId, res.messages || [], { hasMore: Boolean(res.hasMore) });
           }
         } catch {}
@@ -1277,13 +1436,22 @@
     });
   }
 
-  function handleUnauthorized() {
+  function handleUnauthorized(pcKey = activeConnectKey) {
+    connectEpoch += 1;
     streamHandle?.close();
     streamHandle = null;
+    clearOfflineRetry();
     client.revokeBlobUrls();
-    clearSavedSession();
+    if (pcKey) {
+      store.clearRoomState();
+      store.setConnection("unauthorized");
+      store.setPcStatus(pcKey, "unauthorized");
+      setScreen("rooms");
+      return;
+    }
     store.reset();
-    setScreen("pair");
+    store.setPcs(registry.pcs, registry.activeKey);
+    openAddPcView(false);
     showPairError(uiText("기기 연결이 만료되었거나 해제되었어요. 다시 짝지어 주세요."));
   }
 
@@ -1294,6 +1462,20 @@
       try { info = JSON.parse(raw); } catch { info = null; }
     }
     if (!info || typeof info !== "object") return;
+    if (Array.isArray(info.peers)) {
+      const prevPeers = store.getState().tailnetPeers;
+      store.setTailnetPeers(info.peers);
+      const activePc = getActivePc();
+      const activeHost = activePc?.host ? activePc.host.toLowerCase() : "";
+      if (activeHost && viewPair.hidden && store.getState().connection === "offline") {
+        const nowOnline = store.getState().tailnetPeers[activeHost] === true;
+        if (nowOnline && prevPeers[activeHost] !== true) {
+          void connectToPc(activePc);
+        }
+      }
+    } else if (info.state !== "Running" && Object.keys(store.getState().tailnetPeers).length > 0) {
+      store.setTailnetPeers([]);
+    }
     const state = String(info.state || "Starting");
     tailnetBanner.hidden = false;
     tailnetBanner.classList.toggle("is-ready", state === "Running");
@@ -1339,34 +1521,131 @@
     return normalizeBaseUrl(fallbackUrl);
   }
 
-  async function connectWithSaved(saved) {
+  function scheduleOfflineRetry(record, epoch, attempt = 0) {
+    clearOfflineRetry();
+    const delay = Math.min(15000, 5000 + attempt * 2500);
+    offlineRetryTimer = setTimeout(async () => {
+      offlineRetryTimer = null;
+      if (epoch !== connectEpoch || !viewPair.hidden) return;
+      await connectToPc(record, { silent: true, attempt: attempt + 1 });
+    }, delay);
+  }
+
+  async function healthWithTimeout(targetClient, timeoutMs = 6000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await targetClient.health(controller.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function openAddPcView(canCancel = registry.pcs.length > 0) {
+    connectEpoch += 1;
+    clearOfflineRetry();
+    streamHandle?.close();
+    streamHandle = null;
+    addingNewPc = Boolean(canCancel);
+    if (pairNav) pairNav.hidden = !addingNewPc;
+    showPairError("");
+    pairInput.value = "";
+    setScreen("pair");
+  }
+
+  function cancelAddPc() {
+    const activePc = getActivePc();
+    if (activePc) void connectToPc(activePc);
+  }
+
+  async function switchToPc(pcKey) {
+    const target = registry.pcs.find((entry) => entry.key === pcKey);
+    if (!target) return;
+    registry = { ...registry, activeKey: target.key };
+    syncRegistryStore();
+    await connectToPc(target);
+  }
+
+  async function connectToPc(saved, { silent = false, attempt = 0 } = {}) {
+    if (!saved?.token) {
+      openAddPcView(false);
+      return;
+    }
+    const epoch = ++connectEpoch;
+    const differentPc = activeConnectKey !== saved.key;
+    activeConnectKey = saved.key;
+    addingNewPc = false;
+    clearOfflineRetry();
+    streamHandle?.close();
+    streamHandle = null;
+    client.revokeBlobUrls();
+    client = createRemoteClient({
+      onUnauthorized: () => {
+        if (epoch === connectEpoch) handleUnauthorized(saved.key);
+      },
+    });
+
+    if (!silent) {
+      sheetNewRoom.hidden = true;
+      sheetRoomSettings.hidden = true;
+      sheetMemories.hidden = true;
+      clearTimeout(memorySearchTimer);
+      closeLightbox();
+      if (differentPc) {
+        composerInput.value = "";
+        composerInput.style.height = "auto";
+      }
+      store.clearRoomState();
+      store.setIdentity({ pcName: saved.pcName, pcId: saved.pcId, deviceId: saved.deviceId });
+      store.setPcs(registry.pcs, saved.key);
+      store.setConnection("connecting");
+      store.setPcStatus(saved.key, "connecting");
+      setScreen("rooms");
+    }
+
     let baseUrl = normalizeBaseUrl(saved.baseUrl || defaultBaseUrl());
     try {
       baseUrl = await resolveTailnetBaseUrl(saved.host, saved.port || 7420, baseUrl);
-    } catch (error) {
-      store.setConnection("reconnecting");
-      showPairError(error?.message || uiText("원격 연결 프록시를 열지 못했어요."));
+    } catch {
+      if (epoch !== connectEpoch) return;
+      store.setConnection("offline");
+      store.setPcStatus(saved.key, "offline");
+      scheduleOfflineRetry(saved, epoch, attempt);
+      return;
     }
+    if (epoch !== connectEpoch) return;
+
     client.setBaseUrl(baseUrl);
-    client.setToken(saved.token);
-    store.setIdentity({ pcName: saved.pcName, pcId: saved.pcId, deviceId: saved.deviceId });
-    setScreen("rooms");
+
     try {
-      const health = await client.health();
-      if (health?.pcName) store.setIdentity({ pcName: health.pcName });
-    } catch {}
-    try {
-      await Promise.all([refreshRooms(), refreshProjects()]);
-      startEventStream();
-    } catch (error) {
-      if (error?.status !== 401) {
-        store.setConnection("reconnecting");
-        startEventStream();
+      const health = await healthWithTimeout(client);
+      if (epoch !== connectEpoch) return;
+      if (saved.pcId && health?.pcId !== saved.pcId) {
+        handleUnauthorized(saved.key);
+        return;
       }
+      client.setToken(saved.token);
+      if (health?.pcName && health.pcName !== saved.pcName) {
+        registry = upsertPcRecord(registry, { ...saved, baseUrl, pcName: health.pcName });
+        syncRegistryStore();
+        store.setIdentity({ pcName: health.pcName });
+      }
+      await Promise.all([refreshRooms(), refreshProjects()]);
+      if (epoch !== connectEpoch) return;
+      store.setConnection("connected");
+      store.setPcStatus(saved.key, "online");
+      startEventStream(epoch, saved.key);
+    } catch (error) {
+      if (epoch !== connectEpoch) return;
+      if (error?.status === 401) return;
+      store.setConnection("offline");
+      store.setPcStatus(saved.key, "offline");
+      scheduleOfflineRetry(saved, epoch, attempt);
     }
   }
 
   async function submitPairing(rawInput) {
+    if (pairSubmitBtn.disabled || viewPair.hidden) return;
     showPairError("");
     const parsed = parsePairingQr(rawInput);
     if (!parsed.ok) {
@@ -1385,14 +1664,20 @@
       }
     }
 
+    const epoch = connectEpoch;
     pairSubmitBtn.disabled = true;
     try {
       const baseUrl = await resolveTailnetBaseUrl(target.host, target.port, pairBaseUrl.value || defaultBaseUrl());
-      client.setBaseUrl(baseUrl);
-      const paired = await client.pair({
+      if (epoch !== connectEpoch) return;
+      const pairingClient = createRemoteClient({ baseUrl });
+      const health = await healthWithTimeout(pairingClient);
+      if (epoch !== connectEpoch) return;
+      if (parsed.fp && health?.pcId !== parsed.fp) throw new Error(uiText("PC가 일치하지 않아요. 해당 PC의 QR 코드를 다시 스캔해 주세요."));
+      const paired = await pairingClient.pair({
         code: parsed.code,
         deviceName: pairDeviceName.value.trim() || defaultDeviceName(),
       });
+      if (epoch !== connectEpoch) return;
       const session = {
         baseUrl,
         token: paired.token,
@@ -1402,10 +1687,13 @@
         host: target.host,
         port: target.port,
       };
-      saveSession(session);
+      registry = upsertPcRecord(registry, session);
+      syncRegistryStore();
       pairInput.value = "";
-      await connectWithSaved(session);
+      const activePc = getActivePc();
+      await connectToPc(activePc);
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       if (error?.status === 429) {
         showPairError(uiText("연결 시도가 너무 많아요. 1분 뒤 다시 시도해 주세요."));
       } else {
@@ -1484,19 +1772,54 @@
   openMemoriesBtn.addEventListener("click", openMemoriesSheet);
   chatMemoriesBtn.addEventListener("click", openMemoriesSheet);
   chatSettingsBtn.addEventListener("click", openRoomSettingsSheet);
+  pairCancelBtn?.addEventListener("click", () => {
+    cancelAddPc();
+  });
+
+  pcRetryBtn?.addEventListener("click", () => {
+    const activePc = getActivePc();
+    if (activePc) void connectToPc(activePc);
+  });
+
+  pcRepairBtn?.addEventListener("click", () => {
+    openAddPcView(registry.pcs.length > 0);
+  });
+
   roomsRefreshBtn.addEventListener("click", () => {
+    const state = store.getState();
+    if (state.connection === "offline") {
+      const activePc = getActivePc();
+      if (activePc) void connectToPc(activePc);
+      return;
+    }
     void refreshRooms().catch(() => {});
     void refreshProjects();
   });
 
   disconnectBtn.addEventListener("click", () => {
-    if (!globalThis.confirm(uiText("이 기기의 연결을 해제할까요?"))) return;
+    const activePc = getActivePc();
+    const label = activePc?.pcName || uiText("CodePet PC");
+    const prompt = registry.pcs.length > 1
+      ? uiText`${label}의 연결을 해제할까요?`
+      : uiText("이 기기의 연결을 해제할까요?");
+    if (!globalThis.confirm(prompt)) return;
+    connectEpoch += 1;
+    clearOfflineRetry();
     streamHandle?.close();
     streamHandle = null;
     client.revokeBlobUrls();
-    clearSavedSession();
-    store.reset();
-    setScreen("pair");
+    if (activePc) {
+      registry = removePcRecord(registry, activePc.key);
+      syncRegistryStore();
+    }
+    const nextPc = getActivePc();
+    if (nextPc) {
+      void connectToPc(nextPc);
+    } else {
+      activeConnectKey = null;
+      store.reset();
+      openAddPcView(false);
+    }
   });
 
   chatBackBtn.addEventListener("click", () => {
@@ -1505,12 +1828,14 @@
   });
 
   chatCancelBtn.addEventListener("click", async () => {
+    const epoch = connectEpoch;
     const roomId = store.getState().activeRoomId;
     if (!roomId) return;
     chatCancelBtn.disabled = true;
     try {
       await client.cancelRoom(roomId);
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       showComposerError(error?.message || uiText("응답을 중단하지 못했어요."));
     } finally {
       chatCancelBtn.disabled = false;
@@ -1533,7 +1858,14 @@
   cameraCaptureBtn.addEventListener("click", () => void capturePhoto());
   window.addEventListener("pagehide", stopPhotoCamera);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && cameraSession?.stream) stopPhotoCamera();
+    if (document.hidden) {
+      if (cameraSession?.stream) stopPhotoCamera();
+      return;
+    }
+    if (store.getState().connection === "offline" && viewPair.hidden) {
+      const activePc = getActivePc();
+      if (activePc) void connectToPc(activePc, { silent: true });
+    }
   });
 
   composerFileInput.addEventListener("change", () => {
@@ -1565,6 +1897,7 @@
 
   composerForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const epoch = connectEpoch;
     const state = store.getState();
     const roomId = state.activeRoomId;
     const text = composerInput.value.trim();
@@ -1589,6 +1922,7 @@
           }
         : null;
       const res = await client.sendMessage(roomId, { text, attachmentIds, replyTo: replyPayload });
+      if (epoch !== connectEpoch) return;
       if (res?.message) store.addOrUpdateMessage(res.message);
       composerInput.value = "";
       composerInput.style.height = "auto";
@@ -1596,6 +1930,7 @@
       store.clearPendingAttachments(roomId);
       scrollToBottom();
     } catch (error) {
+      if (epoch !== connectEpoch) return;
       showComposerError(error?.message || uiText("메시지를 보내지 못했어요."));
     } finally {
       sending = false;
@@ -1658,8 +1993,18 @@
     onTailnetStatus: (statusJson) => {
       renderTailnetStatus(statusJson);
     },
-    openRoom: (roomId) => {
-      if (roomId && client.getToken()) void openRoom(roomId);
+    openRoom: async (target) => {
+      let roomId = target;
+      if (typeof target === "string" && target.startsWith("{")) {
+        let notification;
+        try { notification = JSON.parse(target); } catch { return; }
+        const { pcKey } = notification || {};
+        roomId = notification?.roomId;
+        if (!roomId || !registry.pcs.some(pc => pc.key === pcKey)) return;
+        if (activeConnectKey !== pcKey || store.getState().connection !== "connected") await switchToPc(pcKey);
+        if (activeConnectKey !== pcKey) return;
+      }
+      if (roomId && store.getState().connection === "connected" && store.getState().rooms.some(room => room.id === roomId)) void openRoom(roomId);
     },
     goBack: () => {
       if (!cameraModal.hidden) {
@@ -1686,6 +2031,10 @@
         stopScanner();
         return true;
       }
+      if (!viewPair.hidden && addingNewPc && registry.pcs.length > 0) {
+        cancelAddPc();
+        return true;
+      }
       if (!viewChat.hidden) {
         store.setActiveRoom(null);
         setScreen("rooms");
@@ -1693,7 +2042,15 @@
       }
       return false;
     },
-    reconnect: () => streamHandle?.reconnectNow(),
+    reconnect: () => {
+      if (!viewPair.hidden) return;
+      if (store.getState().connection === "offline") {
+        const activePc = getActivePc();
+        if (activePc) void connectToPc(activePc);
+      } else {
+        streamHandle?.reconnectNow();
+      }
+    },
   };
 
   // Bootstrap
@@ -1708,10 +2065,11 @@
   if (typeof androidBridge?.getTailnetStatus === "function") {
     try { renderTailnetStatus(androidBridge.getTailnetStatus()); } catch {}
   }
-  const saved = loadSavedSession();
-  if (saved?.token) {
-    void connectWithSaved(saved);
+  store.setPcs(registry.pcs, registry.activeKey);
+  const initialPc = getActivePc();
+  if (initialPc?.token) {
+    void connectToPc(initialPc);
   } else {
-    setScreen("pair");
+    openAddPcView(false);
   }
 })();

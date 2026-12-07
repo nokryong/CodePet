@@ -38,7 +38,10 @@ Phone APK                                   Home PC
 - The Android library exposes `Mobile.newClient(stateDir, hostname)`,
   `Client.status()`, `Client.openProxy(host, port)`, and `Client.close()`.
   Call them off the Android UI thread. State lives in the app's private storage.
-  `status()` returns the same JSON state as the sidecar. `openProxy()` returns
+  `status()` adds `peers: [{ host, online }]` for nodes owned by the same
+  tailnet account. Android uses it to show network status for registered PCs.
+  The selected PC's HTTP and event-stream responses determine whether CodePet is
+  reachable. `openProxy()` returns
   an opaque loopback base URL (including a random path). Resolve relative paths such as
   `v1/rooms` against that URL to preserve the path component. `close()` stops both
   the local proxy and the embedded node. The proxy accepts cross-origin requests only
@@ -49,7 +52,9 @@ Phone APK                                   Home PC
 
 ## Pairing and auth
 
-Defense in depth on top of tailnet identity: every phone must be paired once.
+Defense in depth on top of tailnet identity: the phone pairs once with each PC.
+When reconnecting to a registered PC, the Android UI checks the ID returned by
+`/v1/health` before sending the saved pairing token.
 
 1. PC settings → Remote access shows a QR with JSON:
    `{"v":1,"host":"<pc tailnet hostname>","port":7420,"code":"<one-time code>","fp":"<pc id>"}`.

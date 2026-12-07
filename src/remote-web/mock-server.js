@@ -462,7 +462,7 @@ function createMockRemoteServer({
       }
 
       if (req.method === "GET" && pathname === "/v1/health") {
-        sendJson(res, 200, { ok: true, pcName, version });
+        sendJson(res, 200, { ok: true, pcId, pcName, version });
         return;
       }
 
@@ -830,7 +830,7 @@ function createMockRemoteServer({
         server.once("error", reject);
         server.listen(port, host, () => {
           const addr = server.address();
-          resolve({ host: addr.address, port: addr.port, url: `http://${addr.address}:${addr.port}`, code: initialCode });
+          resolve({ host: addr.address, port: addr.port, url: `http://${addr.address}:${addr.port}`, code: initialCode, pcId });
         });
       }),
     close: () =>
@@ -848,7 +848,7 @@ if (require.main === module) {
   const port = Number(process.env.PORT) || 7420;
   const mock = createMockRemoteServer({ port });
   mock.start().then((info) => {
-    const qrPayload = JSON.stringify({ v: 1, host: info.host, port: info.port, code: info.code, fp: "mock-pc" });
+    const qrPayload = JSON.stringify({ v: 1, host: info.host, port: info.port, code: info.code, fp: info.pcId });
     console.log(`CodePet Remote Mock Server listening at ${info.url}`);
     console.log(`One-time pairing code: ${info.code}`);
     console.log(`QR payload: ${qrPayload}`);

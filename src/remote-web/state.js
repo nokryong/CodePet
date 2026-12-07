@@ -3,16 +3,120 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.codepetRemoteState = api;
 })(globalThis, () => {
+  const STORAGE_KEY_V1 = "codepet.remote.session.v1";
+  const STORAGE_KEY_V2 = "codepet.remote.sessions.v2";
+
+  function pcKeyFor(entry) {
+    if (!entry || typeof entry !== "object") return "";
+    if (typeof entry.key === "string" && entry.key.trim()) return entry.key.trim();
+    if (typeof entry.pcId === "string" && entry.pcId.trim()) return entry.pcId.trim();
+    if (typeof entry.host === "string" && entry.host.trim()) return entry.host.trim().toLowerCase();
+    if (typeof entry.baseUrl === "string" && entry.baseUrl.trim()) return entry.baseUrl.trim().replace(/\/+$/u, "");
+    return "";
+  }
+
+  function normalizePcRecord(entry) {
+    if (!entry || typeof entry !== "object" || !entry.token) return null;
+    const key = pcKeyFor(entry);
+    if (!key) return null;
+    return {
+      key,
+      pcId: typeof entry.pcId === "string" ? entry.pcId : "",
+      pcName: typeof entry.pcName === "string" && entry.pcName.trim() ? entry.pcName.trim() : (entry.host || "CodePet PC"),
+      host: typeof entry.host === "string" && entry.host.trim() ? entry.host.trim() : null,
+      port: Number.isInteger(entry.port) && entry.port > 0 ? entry.port : 7420,
+      baseUrl: typeof entry.baseUrl === "string" ? entry.baseUrl : "",
+      token: String(entry.token || "").trim(),
+      deviceId: typeof entry.deviceId === "string" ? entry.deviceId : "",
+      addedAt: Number.isFinite(entry.addedAt) ? entry.addedAt : Date.now(),
+    };
+  }
+
+  function savePcRegistry(storage, registry) {
+    if (!storage) return;
+    try {
+      const pcs = Array.isArray(registry?.pcs) ? registry.pcs.map(normalizePcRecord).filter(Boolean) : [];
+      if (!pcs.length) {
+        storage.removeItem(STORAGE_KEY_V2);
+        storage.removeItem(STORAGE_KEY_V1);
+        return;
+      }
+      const activeKey = pcs.some((p) => p.key === registry?.activeKey) ? registry.activeKey : pcs[0].key;
+      storage.setItem(STORAGE_KEY_V2, JSON.stringify({ activeKey, pcs }));
+      const active = pcs.find((p) => p.key === activeKey) || pcs[0];
+      storage.setItem(STORAGE_KEY_V1, JSON.stringify(active));
+    } catch {}
+  }
+
+  function loadPcRegistry(storage) {
+    const empty = { activeKey: null, pcs: [] };
+    if (!storage) return empty;
+    try {
+      const rawV2 = storage.getItem(STORAGE_KEY_V2);
+      if (rawV2) {
+        const parsed = JSON.parse(rawV2);
+        const pcs = Array.isArray(parsed?.pcs) ? parsed.pcs.map(normalizePcRecord).filter(Boolean) : [];
+        if (pcs.length > 0) {
+          const activeKey = pcs.some((p) => p.key === parsed.activeKey) ? parsed.activeKey : pcs[0].key;
+          return { activeKey, pcs };
+        }
+      }
+      const rawV1 = storage.getItem(STORAGE_KEY_V1);
+      if (rawV1) {
+        const migrated = normalizePcRecord(JSON.parse(rawV1));
+        if (migrated) {
+          const next = { activeKey: migrated.key, pcs: [migrated] };
+          savePcRegistry(storage, next);
+          return next;
+        }
+      }
+    } catch {}
+    return empty;
+  }
+
+  function upsertPcRecord(registry, session) {
+    const normalized = normalizePcRecord(session);
+    if (!normalized) return registry || { activeKey: null, pcs: [] };
+    const existing = Array.isArray(registry?.pcs) ? registry.pcs.map(normalizePcRecord).filter(Boolean) : [];
+    const idx = existing.findIndex(
+      (entry) =>
+        entry.key === normalized.key ||
+        (normalized.pcId && entry.pcId && entry.pcId === normalized.pcId) ||
+        (normalized.host && entry.host && entry.host.toLowerCase() === normalized.host.toLowerCase())
+    );
+    let nextPcs;
+    if (idx !== -1) {
+      nextPcs = existing.slice();
+      nextPcs[idx] = { ...existing[idx], ...normalized, key: existing[idx].key, addedAt: existing[idx].addedAt };
+      return { activeKey: nextPcs[idx].key, pcs: nextPcs };
+    }
+    nextPcs = [...existing, normalized];
+    return { activeKey: normalized.key, pcs: nextPcs };
+  }
+
+  function removePcRecord(registry, key) {
+    const existing = Array.isArray(registry?.pcs) ? registry.pcs.map(normalizePcRecord).filter(Boolean) : [];
+    const nextPcs = existing.filter((entry) => entry.key !== key);
+    const activeKey = nextPcs.some((entry) => entry.key === registry?.activeKey)
+      ? registry.activeKey
+      : (nextPcs[0]?.key || null);
+    return { activeKey, pcs: nextPcs };
+  }
+
   function sortRooms(rooms) {
     return [...rooms].sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
   }
 
   function initialState() {
     return {
-      connection: "disconnected", // disconnected | connecting | connected | reconnecting
+      connection: "disconnected", // disconnected | connecting | connected | reconnecting | offline | unauthorized
       pcName: "",
       pcId: "",
       deviceId: "",
+      pcs: [],
+      activePcKey: null,
+      pcStatusByKey: {}, // { [key]: "online" | "offline" | "connecting" | "unauthorized" }
+      tailnetPeers: {}, // { [hostLower]: boolean }
       projects: [],
       projectFilter: "all", // "all" | "none" | <projectId>
       rooms: [],
@@ -274,6 +378,53 @@
         };
         emit();
       },
+      setPcs: (pcs, activePcKey = state.activePcKey) => {
+        state = {
+          ...state,
+          pcs: Array.isArray(pcs) ? [...pcs] : [],
+          activePcKey: activePcKey ?? state.activePcKey,
+        };
+        emit();
+      },
+      setPcStatus: (key, status) => {
+        if (!key) return;
+        state = {
+          ...state,
+          pcStatusByKey: { ...state.pcStatusByKey, [key]: status },
+        };
+        emit();
+      },
+      setTailnetPeers: (peers) => {
+        const next = {};
+        if (Array.isArray(peers)) {
+          for (const peer of peers) {
+            if (peer && typeof peer.host === "string" && peer.host.trim()) {
+              next[peer.host.trim().toLowerCase()] = Boolean(peer.online);
+            }
+          }
+        }
+        state = { ...state, tailnetPeers: next };
+        emit();
+      },
+      clearRoomState: () => {
+        state = {
+          ...state,
+          projects: [],
+          projectFilter: "all",
+          rooms: [],
+          activeRoomId: null,
+          messagesByRoom: {},
+          hasMoreByRoom: {},
+          turnsByRoom: {},
+          turnLabelsByRoom: {},
+          stepsByRoom: {},
+          replyToByRoom: {},
+          pendingAttachmentsByRoom: {},
+          approvals: [],
+          lastEventSeq: null,
+        };
+        emit();
+      },
       applyEvent,
       reset: () => {
         state = initialState();
@@ -282,5 +433,14 @@
     };
   }
 
-  return { createRemoteState };
+  return {
+    createRemoteState,
+    STORAGE_KEY_V1,
+    STORAGE_KEY_V2,
+    pcKeyFor,
+    loadPcRegistry,
+    savePcRegistry,
+    upsertPcRecord,
+    removePcRecord,
+  };
 });

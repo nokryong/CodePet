@@ -482,8 +482,137 @@ body {
   background: var(--warn);
 }
 
-.conn-dot.is-disconnected {
+.conn-dot.is-disconnected,
+.conn-dot.is-unauthorized {
   background: var(--danger);
+}
+
+.conn-dot.is-offline {
+  background: var(--muted);
+}
+
+/* --- Multi-PC Switcher Bar --- */
+.pair-nav {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.pc-switcher-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  scrollbar-width: none;
+}
+
+.pc-switcher-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.pc-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  max-width: 210px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.pc-pill.is-active {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.pc-pill-add {
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pc-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-pill-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  opacity: 0.82;
+}
+
+.pc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--muted);
+}
+
+.pc-dot.is-online {
+  background: var(--ok);
+}
+
+.pc-dot.is-connecting {
+  background: var(--warn);
+}
+
+.pc-dot.is-unauthorized {
+  background: var(--danger);
+}
+
+.pc-dot.is-offline {
+  background: var(--muted);
+  opacity: 0.65;
+}
+
+/* --- Offline Card --- */
+.pc-offline-card {
+  margin: 18px auto 8px;
+  padding: 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.pc-offline-card strong {
+  font-size: 15.5px;
+}
+
+.pc-offline-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 300px;
+}
+
+.pc-offline-actions {
+  margin-top: 6px;
+  display: flex;
+  gap: 8px;
 }
 
 /* --- Project Filter Chips --- */

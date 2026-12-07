@@ -44,11 +44,11 @@ func NewClient(stateDir, hostname string) (*Client, error) {
 	return &Client{node: node, local: local}, nil
 }
 
-// Status returns JSON with the node state and, when required, its login URL.
+// Status returns JSON with the node state, login URL, and same-account peers.
 func (c *Client) Status() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	status, err := tailnode.ReadStatus(ctx, c.local)
+	status, err := tailnode.ReadMobileStatus(ctx, c.local)
 	if err != nil {
 		return "", err
 	}

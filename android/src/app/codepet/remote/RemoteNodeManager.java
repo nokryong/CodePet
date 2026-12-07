@@ -125,6 +125,7 @@ public final class RemoteNodeManager {
                 safe.put("needsLogin", "NeedsLogin".equals(state) && !authUrl.isEmpty());
                 if (parsed.has("login")) safe.put("login", parsed.optString("login", ""));
                 if (parsed.has("host")) safe.put("host", parsed.optString("host", ""));
+                if (parsed.optJSONArray("peers") != null) safe.put("peers", parsed.optJSONArray("peers"));
                 updateStatus(safe.toString());
                 if ("Running".equals(state)) {
                     nextDelayMs = 5000;
