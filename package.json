@@ -78,7 +78,7 @@
     "mac": {
       "icon": "build/icon-mac.png",
       "files": ["!node_modules/node-pty/prebuilds/win32-*/**"],
-      "x64ArchFiles": "**/node_modules/node-pty/prebuilds/darwin-*/**",
+      "x64ArchFiles": "{**/node_modules/node-pty/prebuilds/darwin-*/**,Contents/Resources/codepet-remote/darwin-{x64,arm64}/codepet-remote}",
       "category": "public.app-category.utilities",
       "target": [
         {
