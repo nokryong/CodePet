@@ -248,7 +248,10 @@ function createGitHubTransport({ fetchRequest = globalThis.fetch, ghPath = "gh",
         throw new Error("The GitHub memory repository could not be reached with Git.");
       }
       throw error;
-    } finally { fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 2 }); }
+    } finally {
+      // Electron's synchronous remover can leave read-only Git objects on Windows.
+      await fs.promises.rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
   }
 
   async function deleteRepository(token, account, pinnedId) {

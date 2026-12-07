@@ -102,6 +102,34 @@ test("an account change and a lookalike or public repository fail before opening
   assert.throws(() => readSnapshot(JSON.stringify({ format: "CodePet Memory Sync", version: 1, files: [["../device-id", "bad"]] })), /invalid/);
 });
 
+test("snapshot cleanup removes Git files without masking a Git error on Windows", async t => {
+  const makeTemp = fs.mkdtempSync;
+  const removeSync = fs.rmSync;
+  let snapshotDir;
+  t.after(async () => {
+    if (snapshotDir) await fs.promises.rm(snapshotDir, { recursive: true, force: true });
+  });
+  t.mock.method(fs, "mkdtempSync", (prefix, options) => {
+    const dir = makeTemp(prefix, options);
+    if (prefix === path.join(os.tmpdir(), "codepet-memory-git-")) {
+      snapshotDir = dir;
+      // Abort Git before it can reach the network.
+      fs.writeFileSync(path.join(dir, ".git"), "gitdir: missing\n", { mode: 0o444 });
+    }
+    return dir;
+  });
+  t.mock.method(fs, "rmSync", (target, options) => {
+    if (target === snapshotDir) throw Object.assign(new Error("Permission denied"), { code: "EPERM" });
+    return removeSync(target, options);
+  });
+
+  const transport = createGitHubTransport();
+  await assert.rejects(transport.withSnapshot("test-only", account, () => assert.fail("Unexpected snapshot")),
+    /The GitHub memory repository could not be reached with Git/);
+  assert.ok(snapshotDir);
+  assert.equal(fs.existsSync(snapshotDir), false);
+});
+
 test("SSH and HTTPS identify the same GitHub repository, while a fork keeps its own memory", () => {
   assert.equal(canonicalGitOrigin("https://github.com/Owner/Repo.git"), canonicalGitOrigin("git@github.com:owner/repo"));
   assert.notEqual(canonicalGitOrigin("git@github.com:fork/repo"), canonicalGitOrigin("git@github.com:owner/repo"));
