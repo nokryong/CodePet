@@ -206,6 +206,8 @@ class RemoteBridge {
     const route = `${req.method} /${parts.slice(1).map((part, index) => {
       if (index === 1 && ["rooms", "approvals", "memories"].includes(parts[1])) return ":id";
       if (index === 3 && parts[1] === "rooms" && (parts[3] === "attachments" || parts[3] === "images")) return ":attachmentId";
+      if (index === 3 && parts[1] === "rooms" && parts[3] === "turns") return ":turnId";
+      if (index === 3 && parts[1] === "rooms" && parts[3] === "traces") return ":traceId";
       return part;
     }).join("/")}`;
 
@@ -221,6 +223,36 @@ class RemoteBridge {
         return this.json(res, 200, { room: this.roomView(this.api.getRoom(parts[2])) });
       }
       case "PATCH /rooms/:id": return this.updateRoom(req, res, parts[2]);
+      case "GET /usage": return this.json(res, 200, { providers: this.call(() => this.api.usage()) || [] });
+      case "GET /search": return this.search(res, url.searchParams.get("q"));
+      case "GET /rooms/:id/skills": {
+        this.requireRoom(parts[2]);
+        return this.json(res, 200, { skills: this.call(() => this.api.skills(parts[2])) });
+      }
+      case "GET /rooms/:id/turns": {
+        this.requireRoom(parts[2]);
+        return this.json(res, 200, { turns: this.call(() => this.api.turns(parts[2])) });
+      }
+      case "POST /rooms/:id/turns/:turnId/cancel": {
+        this.requireRoom(parts[2]);
+        return this.json(res, 200, this.call(() => this.api.cancelTurn(parts[2], parts[4])));
+      }
+      case "POST /rooms/:id/interject": {
+        this.requireRoom(parts[2]);
+        return this.json(res, 200, { result: this.call(() => this.api.interject(parts[2])) ?? null });
+      }
+      case "POST /rooms/:id/discussion": return this.startDiscussion(req, res, parts[2]);
+      case "GET /rooms/:id/traces": {
+        this.requireRoom(parts[2]);
+        const offset = Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0);
+        return this.json(res, 200, await this.callAsync(() => this.api.listTraces(parts[2], offset)));
+      }
+      case "GET /rooms/:id/traces/:traceId": {
+        this.requireRoom(parts[2]);
+        if (!/^[0-9a-f-]{36}$/.test(parts[4])) throw new HttpError(404, "not_found", "Not found.");
+        const offset = Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0);
+        return this.json(res, 200, await this.callAsync(() => this.api.readTrace(parts[2], { id: parts[4], offset })));
+      }
       case "POST /rooms/:id/attachments": return this.uploadImage(req, res, parts[2]);
       case "GET /rooms/:id/attachments/:attachmentId":
       case "GET /rooms/:id/images/:attachmentId": return this.serveImage(res, parts[2], parts[4]);
@@ -317,6 +349,7 @@ class RemoteBridge {
       ...(Array.isArray(room.agents) ? { agents: room.agents.map(agent => ({
         ...agent, avatarUrl: this.avatarUrl(agent.providerId || agent.id),
       })) } : {}),
+      ...(Array.isArray(room.providers) ? { providers: room.providers } : {}),
     };
   }
 
@@ -356,13 +389,30 @@ class RemoteBridge {
       if (!PERMISSION_MODES.has(body.permissionMode)) throw new HttpError(400, "bad_permission", "Unknown permission mode.");
       patch.permissionMode = body.permissionMode;
     }
-    if (typeof body.agentId === "string" && typeof body.enabled === "boolean") {
-      patch.agentId = body.agentId.slice(0, 80);
-      patch.enabled = body.enabled;
+    if (typeof body.agentId === "string") {
+      const agentPatch = {};
+      if (typeof body.enabled === "boolean") agentPatch.enabled = body.enabled;
+      if (typeof body.model === "string" && body.model.length <= 64) agentPatch.model = body.model;
+      if (typeof body.effort === "string" && body.effort.length <= 16) agentPatch.effort = body.effort;
+      if (Object.keys(agentPatch).length) Object.assign(patch, { agentId: body.agentId.slice(0, 80) }, agentPatch);
     }
     if (!Object.keys(patch).length) throw new HttpError(400, "empty_patch", "Nothing to change.");
     const room = this.call(() => this.api.updateRoom(sessionId, patch));
     return this.json(res, 200, { room: this.roomView(room) });
+  }
+
+  async startDiscussion(req, res, sessionId) {
+    this.requireRoom(sessionId);
+    const body = await readBody(req);
+    const agentIds = Array.isArray(body.agentIds) ? body.agentIds.filter(id => typeof id === "string" && id.length <= 80).slice(0, 10) : undefined;
+    return this.json(res, 200, await this.callAsync(() => this.api.startDiscussion(sessionId, agentIds)));
+  }
+
+  async search(res, query) {
+    const text = typeof query === "string" ? query.replace(/\s+/g, " ").trim() : "";
+    if (!text || text.length > 200) throw new HttpError(400, "bad_query", "Enter a search term.");
+    const results = await this.callAsync(() => this.api.search(text));
+    return this.json(res, 200, { results: (results || []).slice(0, 50) });
   }
 
   async uploadImage(req, res, sessionId) {
@@ -542,9 +592,10 @@ class RemoteBridge {
     const attachmentIds = Array.isArray(body.attachmentIds)
       ? body.attachmentIds.filter(id => typeof id === "string" && id.length <= 200).slice(0, 10) : [];
     const replyTo = body.replyTo && typeof body.replyTo === "object" && !Array.isArray(body.replyTo) ? body.replyTo : null;
+    const skillIds = Array.isArray(body.skillIds) ? body.skillIds.filter(id => typeof id === "string" && id.length <= 120).slice(0, 10) : [];
     let sent;
     try {
-      sent = await this.api.send(sessionId, text, { attachmentIds, replyTo });
+      sent = await this.api.send(sessionId, text, { attachmentIds, replyTo, skillIds });
     } catch (error) {
       throw new HttpError(409, "send_failed", error?.message || "The PC could not send the message.");
     }
@@ -664,6 +715,13 @@ class RemoteBridge {
           text: String(payload.text),
         });
       }
+      case "chat:turn-state": {
+        if (!sessionId) return;
+        const { sessionId: _ignored, ...turns } = payload;
+        return this.publish("turns.updated", { sessionId, turns });
+      }
+      case "chat:usage-mini":
+        return this.publish("usage.updated", { providers: Array.isArray(payload) ? payload : [] });
       case "chat:typing":
         if (!sessionId || !payload.agentId) return;
         if (!payload.busy) this.streams.delete(`${sessionId}:${payload.agentId}`);

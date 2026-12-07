@@ -125,9 +125,14 @@
       hasMoreByRoom: {},
       turnsByRoom: {}, // { [sessionId]: { [agent]: state } }
       turnLabelsByRoom: {}, // { [sessionId]: { [agent]: string } }
+      turnStateByRoom: {}, // { [sessionId]: TurnState }
       stepsByRoom: {}, // { [sessionId]: { [agent]: Step[] } }
       replyToByRoom: {}, // { [sessionId]: { messageId, author, authorType, authorName, excerpt } | null }
       pendingAttachmentsByRoom: {}, // { [sessionId]: [{ id, name, mime, isImage, url, previewUrl }] }
+      roomProvidersByRoom: {}, // { [sessionId]: Provider[] }
+      skillsByRoom: {}, // { [sessionId]: Skill[] }
+      selectedSkillIdsByRoom: {}, // { [sessionId]: string[] }
+      usageProviders: [], // [{ id, label, remaining, stale }]
       approvals: [], // [{ approvalId, sessionId, agent, agentName, summary, detail }]
       lastEventSeq: null,
     };
@@ -264,6 +269,16 @@
         state = {
           ...state,
           approvals: state.approvals.filter((entry) => entry.approvalId !== data.approvalId),
+        };
+      } else if (event === "turns.updated" && data?.sessionId && data?.turns) {
+        state = {
+          ...state,
+          turnStateByRoom: { ...state.turnStateByRoom, [data.sessionId]: data.turns },
+        };
+      } else if (event === "usage.updated" && Array.isArray(data?.providers)) {
+        state = {
+          ...state,
+          usageProviders: data.providers,
         };
       }
       emit();
@@ -406,6 +421,50 @@
         state = { ...state, tailnetPeers: next };
         emit();
       },
+      setUsageProviders: (providers) => {
+        state = { ...state, usageProviders: Array.isArray(providers) ? [...providers] : [] };
+        emit();
+      },
+      setRoomTurnState: (roomId, turnState) => {
+        if (!roomId) return;
+        state = { ...state, turnStateByRoom: { ...state.turnStateByRoom, [roomId]: turnState || null } };
+        emit();
+      },
+      setRoomProviders: (roomId, providers) => {
+        if (!roomId) return;
+        state = {
+          ...state,
+          roomProvidersByRoom: { ...state.roomProvidersByRoom, [roomId]: Array.isArray(providers) ? providers : [] },
+        };
+        emit();
+      },
+      setRoomSkills: (roomId, skills) => {
+        if (!roomId) return;
+        state = {
+          ...state,
+          skillsByRoom: { ...state.skillsByRoom, [roomId]: Array.isArray(skills) ? skills : [] },
+        };
+        emit();
+      },
+      toggleSelectedSkill: (roomId, skillId) => {
+        if (!roomId || !skillId) return;
+        const current = state.selectedSkillIdsByRoom[roomId] || [];
+        const next = current.includes(skillId)
+          ? current.filter((id) => id !== skillId)
+          : [...current, skillId];
+        state = {
+          ...state,
+          selectedSkillIdsByRoom: { ...state.selectedSkillIdsByRoom, [roomId]: next },
+        };
+        emit();
+      },
+      clearSelectedSkills: (roomId) => {
+        if (!roomId) return;
+        const next = { ...state.selectedSkillIdsByRoom };
+        delete next[roomId];
+        state = { ...state, selectedSkillIdsByRoom: next };
+        emit();
+      },
       clearRoomState: () => {
         state = {
           ...state,
@@ -417,9 +476,14 @@
           hasMoreByRoom: {},
           turnsByRoom: {},
           turnLabelsByRoom: {},
+          turnStateByRoom: {},
           stepsByRoom: {},
           replyToByRoom: {},
           pendingAttachmentsByRoom: {},
+          roomProvidersByRoom: {},
+          skillsByRoom: {},
+          selectedSkillIdsByRoom: {},
+          usageProviders: [],
           approvals: [],
           lastEventSeq: null,
         };

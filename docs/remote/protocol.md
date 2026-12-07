@@ -171,3 +171,28 @@ All v2 additions are backward-compatible with v1 clients.
 - `step.updated.summary` is redacted and trimmed to 120 characters.
 - Failed desktop checks (for example, a write mode without a workspace) return `409 {"error":"rejected","message":...}` with the same text the desktop shows.
 - Agent response images (workspace images the desktop already verified and copied into the room) are sent as `images[]` with `url` `v1/rooms/:id/images/:imageId`; they are not repeated in `attachments`. User uploads stay in `attachments`.
+
+## v3 Extensions (desktop parity)
+
+All additions are backward compatible.
+
+| Method | Path | Body / query | Result |
+|-|-|-|-|
+| GET | `/v1/usage` | – | `{"providers":[{id,label,remaining,stale}]}` (same rows as the desktop usage mini bar) |
+| GET | `/v1/search` | `?q=<text>` (1–200 chars) | `{"results":[{sessionId,title,projectName,messageId,snippet,ts}]}` across all threads |
+| GET | `/v1/rooms/:id/skills` | – | `{"skills":[{id,name,description,...}]}` |
+| POST | `/v1/rooms/:id/messages` | adds `"skillIds"?:[...]` | selected skills apply like the desktop skill picker |
+| GET | `/v1/rooms/:id/turns` | – | `{"turns":TurnState}` (current agents, queued messages, runs) |
+| POST | `/v1/rooms/:id/turns/:turnId/cancel` | – | `{"ok":true}` cancels a queued turn |
+| POST | `/v1/rooms/:id/interject` | – | `{"result":...}` sends the queued message now |
+| POST | `/v1/rooms/:id/discussion` | `{"agentIds"?:[...]}` | `{"ok":true}` starts a discussion |
+| GET | `/v1/rooms/:id/traces` | `?offset=` | `{"traces":[{id,agentId,status,ts,count}]}` work records |
+| GET | `/v1/rooms/:id/traces/:traceId` | `?offset=` | trace page (same shape agents receive) |
+| PATCH | `/v1/rooms/:id` | adds `"model"`, `"effort"` with `"agentId"` | desktop model/effort validation |
+
+`GET /v1/rooms/:id` adds `providers: [{id, modelOptions, efforts, allowCustomModel}]`, and each agent adds `model` and `effort`.
+
+| SSE type | data |
+|-|-|
+| `turns.updated` | `{sessionId, turns:TurnState}` |
+| `usage.updated` | `{providers:[...]}` |

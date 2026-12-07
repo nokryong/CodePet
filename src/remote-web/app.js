@@ -65,6 +65,10 @@
   let loadingMore = false;
   let memoryScope = "user";
   let memorySearchTimer = null;
+  let globalSearchTimer = null;
+  let activeTraceId = null;
+  let activeTraceOffset = 0;
+  let activeTraceEvents = [];
   const busyApprovals = new Set();
 
   // DOM refs
@@ -92,6 +96,7 @@
   const roomsPcName = document.getElementById("rooms-pc-name");
   const roomsConnLabel = document.getElementById("rooms-conn-label");
   const newRoomBtn = document.getElementById("btn-new-room");
+  const openSearchBtn = document.getElementById("btn-open-search");
   const openMemoriesBtn = document.getElementById("btn-open-memories");
   const roomsRefreshBtn = document.getElementById("btn-rooms-refresh");
   const appSettingsBtn = document.getElementById("btn-app-settings");
@@ -101,6 +106,7 @@
   const settingsPcList = document.getElementById("settings-pc-list");
   const settingsAddPcBtn = document.getElementById("btn-settings-add-pc");
   const pcSwitcherBar = document.getElementById("pc-switcher-bar");
+  const usageMiniBar = document.getElementById("usage-mini-bar");
   const projectFilterBar = document.getElementById("project-filter-bar");
   const globalApprovalsEl = document.getElementById("global-approvals");
   const pcOfflineCard = document.getElementById("pc-offline-card");
@@ -116,6 +122,8 @@
   const chatRoomTitle = document.getElementById("chat-room-title");
   const chatRoomSubtitle = document.getElementById("chat-room-subtitle");
   const chatCancelBtn = document.getElementById("btn-chat-cancel");
+  const chatDiscussBtn = document.getElementById("btn-chat-discuss");
+  const chatTracesBtn = document.getElementById("btn-chat-traces");
   const chatMemoriesBtn = document.getElementById("btn-chat-memories");
   const chatSettingsBtn = document.getElementById("btn-chat-settings");
   const roomApprovalsEl = document.getElementById("room-approvals");
@@ -124,22 +132,44 @@
   const messageListEl = document.getElementById("message-list");
   const liveStepsHost = document.getElementById("live-steps-host");
   const turnStatusBar = document.getElementById("turn-status-bar");
+  const turnQueueBar = document.getElementById("turn-queue-bar");
 
   const replyBar = document.getElementById("reply-bar");
   const replyBarAuthor = document.getElementById("reply-bar-author");
   const replyBarExcerpt = document.getElementById("reply-bar-excerpt");
   const replyCancelBtn = document.getElementById("btn-reply-cancel");
   const attachmentStrip = document.getElementById("attachment-strip");
+  const selectedSkillsStrip = document.getElementById("selected-skills-strip");
   const mentionChipsEl = document.getElementById("mention-chips");
   const composerError = document.getElementById("composer-error");
   const composerForm = document.getElementById("composer-form");
   const composerFileInput = document.getElementById("composer-file-input");
   const attachImageBtn = document.getElementById("btn-attach-image");
   const openCameraBtn = document.getElementById("btn-open-camera");
+  const openSkillsBtn = document.getElementById("btn-open-skills");
   const composerInput = document.getElementById("composer-input");
   const sendBtn = document.getElementById("btn-send");
 
   // Sheets & modals
+  const sheetSearch = document.getElementById("sheet-search");
+  const globalSearchInput = document.getElementById("global-search-input");
+  const searchError = document.getElementById("search-error");
+  const searchEmpty = document.getElementById("search-empty");
+  const searchResultList = document.getElementById("search-result-list");
+
+  const sheetTraces = document.getElementById("sheet-traces");
+  const traceBackBtn = document.getElementById("btn-trace-back");
+  const tracesSheetTitle = document.getElementById("traces-sheet-title");
+  const tracesError = document.getElementById("traces-error");
+  const tracesEmpty = document.getElementById("traces-empty");
+  const traceList = document.getElementById("trace-list");
+  const traceDetail = document.getElementById("trace-detail");
+  const traceEventsList = document.getElementById("trace-events-list");
+  const traceMoreBtn = document.getElementById("btn-trace-more");
+
+  const sheetSkills = document.getElementById("sheet-skills");
+  const skillsEmpty = document.getElementById("skills-empty");
+  const skillsList = document.getElementById("skills-list");
   const sheetNewRoom = document.getElementById("sheet-new-room");
   const newRoomForm = document.getElementById("new-room-form");
   const newRoomProject = document.getElementById("new-room-project");
@@ -650,6 +680,7 @@
       btn.classList.toggle("is-active", btn.dataset.perm === mode);
     }
     const agents = Array.isArray(activeRoom.agents) ? activeRoom.agents : [];
+    const providers = store.getState().roomProvidersByRoom[activeRoom.id] || [];
     if (!agents.length) {
       const emptyLi = document.createElement("li");
       emptyLi.className = "empty-state";
@@ -659,8 +690,10 @@
     }
     const rows = agents.map((agent) => {
       const li = document.createElement("li");
-      li.className = "agent-toggle-row";
+      li.className = "agent-toggle-card";
 
+      const head = document.createElement("div");
+      head.className = "agent-toggle-head";
       const info = document.createElement("div");
       info.className = "agent-toggle-info";
       info.append(createAvatarElement(agent.providerId || agent.id, agent.name, { small: true, avatarUrl: agent.avatarUrl }));
@@ -677,8 +710,75 @@
       toggle.className = `switch-btn${agent.enabled !== false ? " is-on" : ""}`;
       toggle.textContent = agent.enabled !== false ? uiText("켜짐") : uiText("꺼짐");
       toggle.addEventListener("click", () => void updateRoomPatch({ agentId: agent.id, enabled: agent.enabled === false }));
+      head.append(info, toggle);
+      li.append(head);
 
-      li.append(info, toggle);
+      const providerInfo = providers.find((p) => p.id === (agent.providerId || agent.id));
+      const modelOptions = Array.isArray(providerInfo?.modelOptions) ? providerInfo.modelOptions : [];
+      const efforts = Array.isArray(providerInfo?.efforts) ? providerInfo.efforts : [];
+      if (modelOptions.length > 0 || efforts.length > 0) {
+        const configRow = document.createElement("div");
+        configRow.className = "agent-config-row";
+
+        if (modelOptions.length > 0) {
+          const field = document.createElement("label");
+          field.className = "agent-config-field";
+          const label = document.createElement("span");
+          label.textContent = uiText("모델");
+          const select = document.createElement("select");
+          const currentModel = agent.model || "default";
+          const hasCurrent = modelOptions.some((opt) => (typeof opt === "string" ? opt : opt.id || opt.value) === currentModel);
+          const entries = [
+            { value: "default", label: uiText("기본") },
+            ...modelOptions.map((opt) =>
+              typeof opt === "string"
+                ? { value: opt, label: opt }
+                : { value: opt.id || opt.value || "", label: opt.label || opt.name || opt.id || opt.value || "" }
+            ).filter((opt) => opt.value && opt.value !== "default"),
+            ...(!hasCurrent && currentModel !== "default" ? [{ value: currentModel, label: currentModel }] : []),
+          ];
+          for (const opt of entries) {
+            const el = document.createElement("option");
+            el.value = opt.value;
+            el.textContent = opt.label;
+            select.append(el);
+          }
+          select.value = currentModel;
+          select.addEventListener("change", () => void updateRoomPatch({ agentId: agent.id, model: select.value }));
+          field.append(label, select);
+          configRow.append(field);
+        }
+
+        if (efforts.length > 0) {
+          const field = document.createElement("label");
+          field.className = "agent-config-field";
+          const label = document.createElement("span");
+          label.textContent = uiText("추론 강도");
+          const select = document.createElement("select");
+          const currentEffort = agent.effort || "default";
+          const entries = [
+            { value: "default", label: uiText("기본") },
+            ...efforts.map((eff) =>
+              typeof eff === "string"
+                ? { value: eff, label: eff }
+                : { value: eff.id || eff.value || "", label: eff.label || eff.id || eff.value || "" }
+            ).filter((eff) => eff.value && eff.value !== "default"),
+          ];
+          for (const opt of entries) {
+            const el = document.createElement("option");
+            el.value = opt.value;
+            el.textContent = opt.label;
+            select.append(el);
+          }
+          select.value = currentEffort;
+          select.addEventListener("change", () => void updateRoomPatch({ agentId: agent.id, effort: select.value }));
+          field.append(label, select);
+          configRow.append(field);
+        }
+
+        li.append(configRow);
+      }
+
       return li;
     });
     settingsAgentList.replaceChildren(...rows);
@@ -924,6 +1024,163 @@
     roomListEl.replaceChildren(...nodes);
   }
 
+  function renderUsageMiniBar(state) {
+    if (!usageMiniBar) return;
+    const items = Array.isArray(state.usageProviders)
+      ? state.usageProviders.filter((item) => item && (item.label || item.id))
+      : [];
+    if (!items.length || state.connection !== "connected") {
+      usageMiniBar.hidden = true;
+      usageMiniBar.replaceChildren();
+      return;
+    }
+    usageMiniBar.hidden = false;
+    const pills = items.map((item) => {
+      const pill = document.createElement("span");
+      const remaining = Number.isFinite(item.remaining) ? Math.max(0, Math.min(100, Math.round(item.remaining))) : null;
+      pill.className = `usage-pill${item.stale ? " is-stale" : ""}${remaining !== null && remaining <= 20 ? " is-low" : ""}`;
+      const label = document.createElement("span");
+      label.textContent = item.label || agentDisplayName(item.id);
+      const val = document.createElement("strong");
+      val.textContent = remaining !== null ? `${remaining}%` : "–";
+      pill.append(label, val);
+      return pill;
+    });
+    usageMiniBar.replaceChildren(...pills);
+  }
+
+  function renderTurnQueueBar(state) {
+    if (!turnQueueBar || !state.activeRoomId) return;
+    const turnState = state.turnStateByRoom[state.activeRoomId];
+    const queue = [
+      ...(Array.isArray(turnState?.queue) ? turnState.queue : []),
+      ...(Array.isArray(turnState?.deferred) ? turnState.deferred : []),
+    ];
+    const queuedUsers = Array.isArray(turnState?.queuedUserMessages)
+      ? turnState.queuedUserMessages
+      : (Array.isArray(turnState?.queued) ? turnState.queued : []);
+
+    if (!queue.length && !queuedUsers.length) {
+      turnQueueBar.hidden = true;
+      turnQueueBar.replaceChildren();
+      return;
+    }
+    turnQueueBar.hidden = false;
+    const chipsWrap = document.createElement("div");
+    chipsWrap.className = "turn-queue-chips";
+    const prefix = document.createElement("span");
+    prefix.textContent = uiText("대기 중");
+    chipsWrap.append(prefix);
+
+    for (const item of queue) {
+      const chip = document.createElement("span");
+      chip.className = "turn-queue-chip";
+      const label = document.createElement("span");
+      label.textContent = agentDisplayName(item.agentId);
+      chip.append(label);
+      if (item.turnId) {
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.textContent = "×";
+        cancelBtn.setAttribute("aria-label", uiText("대기 취소"));
+        cancelBtn.addEventListener("click", async () => {
+          try {
+            await client.cancelTurn(state.activeRoomId, item.turnId);
+            const refreshed = await client.getTurns(state.activeRoomId);
+            if (refreshed?.turns) store.setRoomTurnState(state.activeRoomId, refreshed.turns);
+          } catch (error) {
+            showComposerError(error?.message || uiText("대기 취소하지 못했어요."));
+          }
+        });
+        chip.append(cancelBtn);
+      }
+      chipsWrap.append(chip);
+    }
+
+    const children = [chipsWrap];
+    if (queuedUsers.length > 0) {
+      const sendNowBtn = document.createElement("button");
+      sendNowBtn.type = "button";
+      sendNowBtn.className = "btn btn-primary btn-compact";
+      sendNowBtn.textContent = uiText("바로 보내기");
+      sendNowBtn.addEventListener("click", async () => {
+        sendNowBtn.disabled = true;
+        try {
+          await client.interjectRoom(state.activeRoomId);
+          const refreshed = await client.getTurns(state.activeRoomId);
+          if (refreshed?.turns) store.setRoomTurnState(state.activeRoomId, refreshed.turns);
+        } catch (error) {
+          showComposerError(error?.message || uiText("바로 보내지 못했어요."));
+        } finally {
+          sendNowBtn.disabled = false;
+        }
+      });
+      children.push(sendNowBtn);
+    }
+    turnQueueBar.replaceChildren(...children);
+  }
+
+  function renderSelectedSkills(state) {
+    if (!selectedSkillsStrip || !openSkillsBtn || !state.activeRoomId) return;
+    const roomSkills = state.skillsByRoom[state.activeRoomId] || [];
+    openSkillsBtn.hidden = roomSkills.length === 0;
+    const selectedIds = state.selectedSkillIdsByRoom[state.activeRoomId] || [];
+    const selected = selectedIds
+      .map((id) => roomSkills.find((s) => s.id === id))
+      .filter(Boolean);
+    if (!selected.length) {
+      selectedSkillsStrip.hidden = true;
+      selectedSkillsStrip.replaceChildren();
+      return;
+    }
+    selectedSkillsStrip.hidden = false;
+    const chips = selected.map((skill) => {
+      const chip = document.createElement("span");
+      chip.className = "skill-chip";
+      chip.append(document.createTextNode(`$${skill.name || skill.id}`));
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.textContent = "×";
+      rm.setAttribute("aria-label", uiText("스킬 제거"));
+      rm.addEventListener("click", () => store.toggleSelectedSkill(state.activeRoomId, skill.id));
+      chip.append(rm);
+      return chip;
+    });
+    selectedSkillsStrip.replaceChildren(...chips);
+  }
+
+  function renderSkillsSheet(state) {
+    if (!sheetSkills || sheetSkills.hidden || !state.activeRoomId) return;
+    const roomSkills = state.skillsByRoom[state.activeRoomId] || [];
+    const selectedIds = new Set(state.selectedSkillIdsByRoom[state.activeRoomId] || []);
+    skillsEmpty.hidden = roomSkills.length > 0;
+    const rows = roomSkills.map((skill) => {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isSelected = selectedIds.has(skill.id);
+      btn.className = `skill-row-btn${isSelected ? " is-selected" : ""}`;
+      const head = document.createElement("div");
+      head.className = "skill-row-head";
+      const title = document.createElement("strong");
+      title.textContent = `$${skill.name || skill.id}`;
+      const status = document.createElement("span");
+      status.textContent = isSelected ? uiText("선택됨") : "";
+      head.append(title, status);
+      btn.append(head);
+      if (skill.description) {
+        const desc = document.createElement("p");
+        desc.className = "skill-row-desc";
+        desc.textContent = skill.description;
+        btn.append(desc);
+      }
+      btn.addEventListener("click", () => store.toggleSelectedSkill(state.activeRoomId, skill.id));
+      li.append(btn);
+      return li;
+    });
+    skillsList.replaceChildren(...rows);
+  }
+
   function render(state) {
     const connClass = `conn-dot is-${state.connection}`;
     roomsConnDot.className = connClass;
@@ -934,6 +1191,7 @@
 
     // Rooms view
     renderPcSwitcher(state);
+    renderUsageMiniBar(state);
     renderSettingsPcList(state);
     renderProjectFilters(state);
     renderApprovals(globalApprovalsEl, state.approvals);
@@ -941,6 +1199,7 @@
     const isOffline = state.connection === "offline";
     const isUnauthorized = state.connection === "unauthorized";
     newRoomBtn.disabled = state.connection !== "connected";
+    if (openSearchBtn) openSearchBtn.disabled = state.connection !== "connected";
     openMemoriesBtn.disabled = state.connection !== "connected";
     const showStatusCard = isOffline || isUnauthorized;
     pcOfflineCard.hidden = !showStatusCard;
@@ -972,6 +1231,9 @@
 
     renderMentionChips(activeRoom);
     renderRoomSettingsSheet(activeRoom);
+    renderTurnQueueBar(state);
+    renderSelectedSkills(state);
+    renderSkillsSheet(state);
 
     // Reply bar
     const replyTarget = state.replyToByRoom[state.activeRoomId] || null;
@@ -1246,6 +1508,16 @@
     }
   }
 
+  async function refreshUsage() {
+    const epoch = connectEpoch;
+    try {
+      const res = await client.getUsage();
+      if (epoch === connectEpoch) store.setUsageProviders(res.providers || []);
+    } catch {
+      // v1/v2 서버에서는 /v1/usage가 없을 수 있어요.
+    }
+  }
+
   async function refreshRooms() {
     const epoch = connectEpoch;
     const res = await client.listRooms();
@@ -1266,6 +1538,12 @@
       if (epoch !== connectEpoch) return;
       showComposerError(error?.message || uiText("대화를 불러오지 못했어요."));
     }
+    void client.getTurns(roomId).then((res) => {
+      if (epoch === connectEpoch && res?.turns) store.setRoomTurnState(roomId, res.turns);
+    }).catch(() => {});
+    void client.listSkills(roomId).then((res) => {
+      if (epoch === connectEpoch && Array.isArray(res?.skills)) store.setRoomSkills(roomId, res.skills);
+    }).catch(() => {});
   }
 
   async function loadOlderMessages() {
@@ -1360,12 +1638,200 @@
 
   // --- Room Settings Sheet ---
   function openRoomSettingsSheet() {
+    const epoch = connectEpoch;
     const state = store.getState();
     const room = state.rooms.find((r) => r.id === state.activeRoomId);
     if (!room) return;
     roomSettingsError.hidden = true;
     sheetRoomSettings.hidden = false;
     renderRoomSettingsSheet(room);
+    void client.getRoom(room.id).then((res) => {
+      if (epoch !== connectEpoch || !res?.room) return;
+      if (Array.isArray(res.room.providers)) {
+        store.setRoomProviders(room.id, res.room.providers);
+      }
+      store.upsertRoom(res.room);
+    }).catch(() => {});
+  }
+
+  // --- Global Search Sheet ---
+  function openSearchSheet() {
+    if (!sheetSearch) return;
+    searchError.hidden = true;
+    searchEmpty.hidden = true;
+    globalSearchInput.value = "";
+    searchResultList.replaceChildren();
+    sheetSearch.hidden = false;
+    globalSearchInput.focus();
+  }
+
+  async function runGlobalSearch() {
+    const epoch = connectEpoch;
+    const q = globalSearchInput.value.trim();
+    searchError.hidden = true;
+    if (!q) {
+      searchEmpty.hidden = true;
+      searchResultList.replaceChildren();
+      return;
+    }
+    try {
+      const res = await client.searchMessages(q);
+      if (epoch !== connectEpoch) return;
+      const hits = Array.isArray(res?.results) ? res.results : [];
+      searchEmpty.hidden = hits.length > 0;
+      const rows = hits.map((hit) => {
+        const li = document.createElement("li");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "search-hit-btn";
+        const head = document.createElement("div");
+        head.className = "search-hit-head";
+        const title = document.createElement("strong");
+        title.textContent = hit.title || uiText("대화방");
+        const meta = document.createElement("small");
+        meta.textContent = [hit.projectName, formatTime(hit.ts)].filter(Boolean).join(" · ");
+        head.append(title, meta);
+        const snippet = document.createElement("p");
+        snippet.className = "search-hit-snippet";
+        snippet.textContent = hit.snippet || "";
+        btn.append(head, snippet);
+        btn.addEventListener("click", () => {
+          sheetSearch.hidden = true;
+          if (hit.sessionId) void openRoom(hit.sessionId);
+        });
+        li.append(btn);
+        return li;
+      });
+      searchResultList.replaceChildren(...rows);
+    } catch (error) {
+      if (epoch !== connectEpoch) return;
+      searchError.textContent = error?.message || uiText("검색하지 못했어요.");
+      searchError.hidden = false;
+    }
+  }
+
+  // --- Work Traces Sheet ---
+  function traceStatusLabel(status) {
+    if (status === "running") return uiText("작업 중");
+    if (status === "completed") return uiText("완료");
+    if (status === "failed" || status === "error") return uiText("오류");
+    if (status === "interrupted") return uiText("중단됨");
+    return String(status || "");
+  }
+
+  function showTracesListMode() {
+    activeTraceId = null;
+    activeTraceOffset = 0;
+    activeTraceEvents = [];
+    traceBackBtn.hidden = true;
+    tracesSheetTitle.textContent = uiText("작업 기록");
+    traceList.hidden = false;
+    traceDetail.hidden = true;
+  }
+
+  async function openTracesSheet() {
+    const epoch = connectEpoch;
+    const roomId = store.getState().activeRoomId;
+    if (!roomId || !sheetTraces) return;
+    showTracesListMode();
+    tracesError.hidden = true;
+    tracesEmpty.hidden = true;
+    traceList.replaceChildren();
+    sheetTraces.hidden = false;
+    try {
+      const res = await client.listTraces(roomId);
+      if (epoch !== connectEpoch) return;
+      const items = Array.isArray(res?.traces) ? res.traces : [];
+      tracesEmpty.hidden = items.length > 0;
+      const rows = items.map((item) => {
+        const li = document.createElement("li");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "trace-row-btn";
+        const head = document.createElement("div");
+        head.className = "trace-row-head";
+        const left = document.createElement("strong");
+        left.textContent = `${agentDisplayName(item.agentId)} · ${traceStatusLabel(item.status)}`;
+        const right = document.createElement("small");
+        right.textContent = formatTime(item.ts);
+        head.append(left, right);
+        btn.append(head);
+        if (Number.isFinite(item.count)) {
+          const sub = document.createElement("p");
+          sub.className = "skill-row-desc";
+          sub.textContent = uiText`이벤트 ${item.count}건`;
+          btn.append(sub);
+        }
+        btn.addEventListener("click", () => void openTraceDetail(item.id, item.agentId));
+        li.append(btn);
+        return li;
+      });
+      traceList.replaceChildren(...rows);
+    } catch (error) {
+      if (epoch !== connectEpoch) return;
+      tracesError.textContent = error?.message || uiText("작업 기록을 불러오지 못했어요.");
+      tracesError.hidden = false;
+    }
+  }
+
+  function renderTraceEvents() {
+    const cards = activeTraceEvents.map((ev) => {
+      const li = document.createElement("li");
+      li.className = "trace-event-card";
+      const head = document.createElement("strong");
+      head.textContent = [ev.kind, ev.tool, ev.state].filter(Boolean).join(" · ") || "event";
+      li.append(head);
+      const bodyText = ev.command || ev.output || ev.text || ev.data || ev.error || "";
+      if (bodyText) {
+        const pre = document.createElement("pre");
+        pre.textContent = typeof bodyText === "string" ? bodyText : JSON.stringify(bodyText, null, 2);
+        li.append(pre);
+      }
+      return li;
+    });
+    traceEventsList.replaceChildren(...cards);
+  }
+
+  async function openTraceDetail(traceId, agentId, { append = false } = {}) {
+    const epoch = connectEpoch;
+    const roomId = store.getState().activeRoomId;
+    if (!roomId || !traceId) return;
+    tracesError.hidden = true;
+    if (!append) {
+      activeTraceId = traceId;
+      activeTraceOffset = 0;
+      activeTraceEvents = [];
+      traceBackBtn.hidden = false;
+      tracesSheetTitle.textContent = agentId ? `${agentDisplayName(agentId)} · ${uiText("작업 기록")}` : uiText("작업 기록");
+      traceList.hidden = true;
+      traceDetail.hidden = false;
+      traceEventsList.replaceChildren();
+    }
+    try {
+      const page = await client.readTrace(roomId, traceId, { offset: activeTraceOffset });
+      if (epoch !== connectEpoch) return;
+      const incoming = Array.isArray(page?.events) ? page.events : [];
+      activeTraceEvents = append ? [...activeTraceEvents, ...incoming] : incoming;
+      const nextOffset = Number.isInteger(page?.nextOffset) ? page.nextOffset : null;
+      if (nextOffset !== null && nextOffset > activeTraceOffset) {
+        activeTraceOffset = nextOffset;
+        traceMoreBtn.hidden = false;
+      } else {
+        traceMoreBtn.hidden = true;
+      }
+      renderTraceEvents();
+    } catch (error) {
+      if (epoch !== connectEpoch) return;
+      tracesError.textContent = error?.message || uiText("작업 기록을 불러오지 못했어요.");
+      tracesError.hidden = false;
+    }
+  }
+
+  // --- Skills Sheet ---
+  function openSkillsSheet() {
+    if (!sheetSkills) return;
+    sheetSkills.hidden = false;
+    renderSkillsSheet(store.getState());
   }
 
   async function updateRoomPatch(patch) {
@@ -1832,7 +2298,11 @@
       sheetNewRoom.hidden = true;
       sheetRoomSettings.hidden = true;
       sheetMemories.hidden = true;
+      if (sheetSearch) sheetSearch.hidden = true;
+      if (sheetTraces) sheetTraces.hidden = true;
+      if (sheetSkills) sheetSkills.hidden = true;
       clearTimeout(memorySearchTimer);
+      clearTimeout(globalSearchTimer);
       closeLightbox();
       if (differentPc) {
         composerInput.value = "";
@@ -1873,7 +2343,7 @@
         syncRegistryStore();
         store.setIdentity({ pcName: health.pcName });
       }
-      await Promise.all([refreshRooms(), refreshProjects()]);
+      await Promise.all([refreshRooms(), refreshProjects(), refreshUsage()]);
       if (epoch !== connectEpoch) return;
       store.setConnection("connected");
       store.setPcStatus(saved.key, "online");
@@ -2012,7 +2482,35 @@
   });
 
   newRoomBtn.addEventListener("click", () => openNewRoomSheet());
+  openSearchBtn?.addEventListener("click", openSearchSheet);
   openMemoriesBtn.addEventListener("click", openMemoriesSheet);
+  chatDiscussBtn?.addEventListener("click", async () => {
+    const roomId = store.getState().activeRoomId;
+    if (!roomId) return;
+    chatDiscussBtn.disabled = true;
+    showComposerError("");
+    try {
+      const activeRoom = store.getState().rooms.find((r) => r.id === roomId);
+      const enabledIds = Array.isArray(activeRoom?.agents)
+        ? activeRoom.agents.filter((a) => a.enabled !== false && a.available !== false).map((a) => a.id)
+        : [];
+      await client.startDiscussion(roomId, enabledIds.length ? enabledIds : null);
+    } catch (error) {
+      showComposerError(error?.message || uiText("토론을 시작하지 못했어요."));
+    } finally {
+      chatDiscussBtn.disabled = false;
+    }
+  });
+  chatTracesBtn?.addEventListener("click", () => void openTracesSheet());
+  traceBackBtn?.addEventListener("click", showTracesListMode);
+  traceMoreBtn?.addEventListener("click", () => {
+    if (activeTraceId) void openTraceDetail(activeTraceId, null, { append: true });
+  });
+  openSkillsBtn?.addEventListener("click", openSkillsSheet);
+  globalSearchInput?.addEventListener("input", () => {
+    clearTimeout(globalSearchTimer);
+    globalSearchTimer = setTimeout(() => void runGlobalSearch(), 220);
+  });
   chatMemoriesBtn.addEventListener("click", openMemoriesSheet);
   chatSettingsBtn.addEventListener("click", openRoomSettingsSheet);
   appSettingsBtn?.addEventListener("click", () => {
@@ -2160,6 +2658,7 @@
     const text = composerInput.value.trim();
     const pendingAtts = state.pendingAttachmentsByRoom[roomId] || [];
     const attachmentIds = pendingAtts.map((att) => att.id);
+    const skillIds = state.selectedSkillIdsByRoom[roomId] || [];
     const replyTarget = state.replyToByRoom[roomId] || null;
     if (!roomId || (!text && attachmentIds.length === 0) || sending || uploading) return;
     if (text.length > MAX_MESSAGE_CHARS) {
@@ -2178,13 +2677,14 @@
             excerpt: replyTarget.excerpt,
           }
         : null;
-      const res = await client.sendMessage(roomId, { text, attachmentIds, replyTo: replyPayload });
+      const res = await client.sendMessage(roomId, { text, attachmentIds, replyTo: replyPayload, skillIds });
       if (epoch !== connectEpoch) return;
       if (res?.message) store.addOrUpdateMessage(res.message);
       composerInput.value = "";
       composerInput.style.height = "auto";
       store.setReplyTo(roomId, null);
       store.clearPendingAttachments(roomId);
+      store.clearSelectedSkills(roomId);
       scrollToBottom();
     } catch (error) {
       if (epoch !== connectEpoch) return;
@@ -2334,6 +2834,22 @@
       }
       if (!lightboxModal.hidden) {
         closeLightbox();
+        return true;
+      }
+      if (sheetSkills && !sheetSkills.hidden) {
+        sheetSkills.hidden = true;
+        return true;
+      }
+      if (sheetTraces && !sheetTraces.hidden) {
+        if (activeTraceId) {
+          showTracesListMode();
+        } else {
+          sheetTraces.hidden = true;
+        }
+        return true;
+      }
+      if (sheetSearch && !sheetSearch.hidden) {
+        sheetSearch.hidden = true;
         return true;
       }
       if (!sheetMemories.hidden) {

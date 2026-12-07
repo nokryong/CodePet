@@ -328,6 +328,54 @@ test("v2 마크다운은 제목·인용·표·코드 복사 헤더를 안전하�
   assert.equal(copyBtn.dataset.copyCode, "const a = 1;");
 });
 
+test("모바일 마크다운은 짧은 구분선(|-|-|), 정렬, 인라인 코드 파이프, 멘션을 표로 정확히 렌더링한다", () => {
+  class Node {
+    constructor(tag) {
+      this.tag = tag;
+      this.children = [];
+      this.dataset = {};
+      this.textContent = "";
+    }
+    append(...items) {
+      this.children.push(...items);
+    }
+    replaceChildren(...items) {
+      this.children = [...items];
+    }
+  }
+  const doc = {
+    createElement: (tag) => new Node(tag),
+    createTextNode: (text) => ({ text }),
+  };
+  const host = new Node("div");
+  renderMarkdownInto(
+    host,
+    [
+      "**장면 구성**",
+      "| 시간 | 내용 |",
+      "|-|:-:|",
+      "| 0~3초 | `approve|deny` 처리 및 @클 호출 |",
+      "| 3~9초 | 파이프\\|이스케이프 |",
+    ].join("\n"),
+    doc
+  );
+  assert.deepEqual(
+    host.children.map((node) => node.tag),
+    ["p", "div"]
+  );
+  const table = host.children[1].children[0];
+  assert.equal(table.tag, "table");
+  const headCells = table.children[0].children[0].children;
+  assert.equal(headCells.length, 2);
+  assert.equal(headCells[1].className, "rm-align-center");
+  const bodyRows = table.children[1].children;
+  assert.equal(bodyRows.length, 2);
+  assert.equal(bodyRows[0].children.length, 2);
+  assert.equal(bodyRows[0].children[1].children.some((n) => n.tag === "code" && n.textContent === "approve|deny"), true);
+  assert.equal(bodyRows[0].children[1].children.some((n) => n.className === "rm-mention" && n.textContent === "@클"), true);
+  assert.equal(bodyRows[1].children[1].children[0].text, "파이프|이스케이프");
+});
+
 test("v2 이모티콘 경로 생성과 도구 단계(step.updated) 상태 스토어 동작 확인", () => {
   assert.equal(
     emoticonAssetPath({ folder: "claude", file: "검토완료.png" }),
@@ -495,4 +543,51 @@ test("멀티 PC 레지스트리는 기존 단일 세션을 마이그레이션하
   ]);
   assert.equal(store.getState().tailnetPeers["soon-desktop.tail123.ts.net"], false);
   assert.equal(store.getState().tailnetPeers["soon-vm-win.tail123.ts.net"], true);
+});
+
+test("v3 E2E: 사용량·검색·스킬·대기열·토론·작업기록·모델/추론 강도 설정", async (t) => {
+  const mock = createMockRemoteServer({ port: 0, streamDelayMs: 10, pingIntervalMs: 60_000, pairingCode: "ABCD6789" });
+  const info = await mock.start();
+  t.after(() => mock.close());
+
+  const client = createRemoteClient({ baseUrl: info.url });
+  const paired = await client.pair({ code: "ABCD6789", deviceName: "Phone v3" });
+  client.setToken(paired.token);
+
+  const usage = await client.getUsage();
+  assert.ok(usage.providers.some((p) => p.id === "codex" && p.remaining === 62));
+
+  const search = await client.searchMessages("모바일");
+  assert.ok(search.results.length >= 1);
+
+  const { rooms } = await client.listRooms();
+  const roomId = rooms[0].id;
+  const detailed = await client.getRoom(roomId);
+  assert.ok(Array.isArray(detailed.room.providers) && detailed.room.providers.length >= 1);
+
+  const patched = await client.updateRoom(roomId, { agentId: "codex", model: "gpt-5.4", effort: "high" });
+  assert.equal(patched.room.agents.find((a) => a.id === "codex").model, "gpt-5.4");
+  assert.equal(patched.room.agents.find((a) => a.id === "codex").effort, "high");
+
+  const skills = await client.listSkills(roomId);
+  assert.equal(skills.skills[0].name, "release");
+  const sent = await client.sendMessage(roomId, { text: "배포 진행해줘", skillIds: [skills.skills[0].id] });
+  assert.ok(sent.message.id);
+
+  const turns = await client.getTurns(roomId);
+  assert.equal(turns.turns.queue[0].turnId, "t-1");
+  assert.equal((await client.cancelTurn(roomId, "t-1")).ok, true);
+  assert.equal((await client.interjectRoom(roomId)).result, true);
+  assert.equal((await client.startDiscussion(roomId, ["claude", "codex"])).ok, true);
+
+  const traces = await client.listTraces(roomId);
+  assert.equal(traces.traces.length, 1);
+  const page = await client.readTrace(roomId, traces.traces[0].id);
+  assert.equal(page.events[0].tool, "shell");
+
+  const store = createRemoteState();
+  store.applyEvent({ id: "10", event: "turns.updated", data: { sessionId: roomId, turns: turns.turns } });
+  store.applyEvent({ id: "11", event: "usage.updated", data: { providers: usage.providers } });
+  assert.equal(store.getState().turnStateByRoom[roomId].queue.length, 1);
+  assert.equal(store.getState().usageProviders.length, 2);
 });

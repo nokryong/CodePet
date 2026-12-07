@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.2 — 2026-12-07
+
+### 한국어
+
+- 모바일 원격에서 모델·추론 강도를 바꾸고, 대화 대기열과 토론을 관리할 수 있습니다. 전체 대화 검색, 작업 기록, 사용량, 스킬 선택도 추가했습니다.
+- 모바일의 마크다운 표에서 짧은 구분선과 셀 정렬이 올바르게 표시됩니다.
+- 안드로이드 앱이 새 APK를 직접 다운로드하고 서명을 검증합니다. 백그라운드에서도 비과금 네트워크에서 업데이트를 준비하며, 설치는 Android 확인 화면에서 진행됩니다.
+
+### English
+
+- Change models and reasoning effort, manage pending turns, and start discussions from Mobile Remote. Search all chats, inspect work logs and usage, and pick skills.
+- Markdown tables on mobile now display compact separators and cell alignment correctly.
+- The Android app downloads APK updates and verifies their signatures. It can prepare updates in the background on unmetered networks and opens the Android installer for confirmation.
+
+### 日本語
+
+- モバイルリモートからモデルと推論レベルの変更、待機中のターンの管理、ディスカッションの開始ができます。チャット全体の検索、作業ログ、使用量、スキル選択も追加しました。
+- モバイルの Markdown 表で短い区切り線とセルの配置が正しく表示されます。
+- Android アプリが APK をダウンロードして署名を検証します。従量制ではない接続でバックグラウンドの更新準備ができ、インストールは Android の確認画面で行います。
+
+### 简体中文
+
+- 移动远程版支持调整模型和推理强度、管理待处理轮次及启动讨论，也新增了全局聊天搜索、工作记录、用量和技能选择。
+- 修复移动端 Markdown 表格的短分隔线和单元格对齐显示。
+- Android 应用会下载 APK 并验证签名，可在非按流量计费的网络上于后台准备更新。安装需在 Android 界面确认。
+
+### 繁體中文
+
+- 行動遠端版支援調整模型和推理強度、管理待處理輪次及啟動討論，也新增了全域聊天搜尋、工作記錄、用量和技能選擇。
+- 修正行動端 Markdown 表格的短分隔線和儲存格對齊顯示。
+- Android 應用程式會下載 APK 並驗證簽章，可在非計量網路上於背景準備更新。安裝需在 Android 畫面確認。
+
 ## 1.8.1 — 2026-12-07
 
 ### 한국어

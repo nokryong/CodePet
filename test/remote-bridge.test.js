@@ -340,3 +340,63 @@ test("v2: agent response images arrive as msg.images and load through the images
   assert.equal(fromUser.images, undefined);
   assert.equal(fromUser.attachments[0].url, `v1/rooms/s1/attachments/${stored.id}`);
 });
+
+test("v3: usage, search, skills, turn queue, discussion, traces, and model changes", async t => {
+  const { api, bridge, call, pairDevice } = await startBridge(t);
+  v2Api(api);
+  const calls = [];
+  Object.assign(api, {
+    usage: () => [{ id: "codex", label: "Codex", remaining: 62, stale: false }],
+    search: async query => [{ sessionId: "s1", title: "방", messageId: "m3", snippet: `…${query}…`, ts: 3, projectName: "CodePet" }],
+    skills: () => [{ id: "skill-a", name: "release", description: "배포 절차" }],
+    turns: () => ({ current: "codex", queued: [{ messageId: "m9", agentIds: ["claude"] }] }),
+    cancelTurn: (sessionId, turnId) => { calls.push(["cancel", sessionId, turnId]); return { ok: true }; },
+    interject: sessionId => { calls.push(["interject", sessionId]); return true; },
+    startDiscussion: async (sessionId, agentIds) => { calls.push(["discussion", sessionId, agentIds]); return { ok: true }; },
+    listTraces: async () => ({ traces: [{ id: "11111111-2222-4333-8444-555555555555", agentId: "codex", status: "completed" }] }),
+    readTrace: async (_sessionId, request) => ({ entry: request.id, offset: request.offset, events: [] }),
+  });
+  const originalUpdate = api.updateRoom;
+  api.updateRoom = (id, patch) => { calls.push(["update", id, patch]); return originalUpdate(id, {}); };
+  const originalGetRoom = api.getRoom;
+  api.getRoom = (id) => ({ ...originalGetRoom(id), providers: [{ id: "codex", modelOptions: ["gpt-5.5"], efforts: ["high"], allowCustomModel: false }] });
+  const originalSend = api.send;
+  api.send = async (sessionId, text, options) => { calls.push(["send", options.skillIds]); return originalSend(sessionId, text, options); };
+  const token = await pairDevice();
+  const get = async pathname => (await call(pathname, { token })).json();
+  const post = async (pathname, body = {}) => (await call(pathname, { method: "POST", token, body })).json();
+
+  assert.equal((await get("/v1/rooms/s1")).room.providers[0].id, "codex");
+  assert.equal((await get("/v1/usage")).providers[0].remaining, 62);
+  assert.equal((await get("/v1/search?q=%EB%B0%B0%ED%8F%AC")).results[0].snippet, "…배포…");
+  assert.equal((await call("/v1/search?q=", { token })).status, 400);
+  assert.equal((await get("/v1/rooms/s1/skills")).skills[0].name, "release");
+  assert.equal((await get("/v1/rooms/s1/turns")).turns.current, "codex");
+  await post("/v1/rooms/s1/turns/t-1/cancel");
+  await post("/v1/rooms/s1/interject");
+  await post("/v1/rooms/s1/discussion", { agentIds: ["claude", "codex"] });
+  const traces = await get("/v1/rooms/s1/traces");
+  assert.equal(traces.traces.length, 1);
+  assert.deepEqual(await get(`/v1/rooms/s1/traces/${traces.traces[0].id}?offset=2`), { entry: traces.traces[0].id, offset: 2, events: [] });
+  assert.equal((await call("/v1/rooms/s1/traces/..%2Fetc", { token })).status, 404);
+  await call("/v1/rooms/s1", { method: "PATCH", token, body: { agentId: "codex", model: "gpt-5.5", effort: "high" } });
+  await post("/v1/rooms/s1/messages", { text: "배포해줘", clientId: "k1", skillIds: ["skill-a"] });
+
+  assert.deepEqual(calls, [
+    ["cancel", "s1", "t-1"],
+    ["interject", "s1"],
+    ["discussion", "s1", ["claude", "codex"]],
+    ["update", "s1", { agentId: "codex", model: "gpt-5.5", effort: "high" }],
+    ["send", ["skill-a"]],
+  ]);
+
+  const stream = await call("/v1/events", { token });
+  const pending = readEvents(stream, 2);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  bridge.handleChatEvent("chat:turn-state", { sessionId: "s1", current: "claude", queued: [] });
+  bridge.handleChatEvent("chat:usage-mini", [{ id: "claude", remaining: 40 }]);
+  const events = await pending;
+  assert.deepEqual(events.map(event => event.event), ["turns.updated", "usage.updated"]);
+  assert.deepEqual(events[0].data, { sessionId: "s1", turns: { current: "claude", queued: [] } });
+  assert.equal(events[1].data.providers[0].remaining, 40);
+});

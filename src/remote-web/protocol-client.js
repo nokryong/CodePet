@@ -419,9 +419,10 @@
         const qs = params.toString();
         return requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/messages${qs ? `?${qs}` : ""}`, { signal });
       },
-      sendMessage: (roomId, { text = "", clientId = randomId(), attachmentIds = [], replyTo = null } = {}, signal) => {
+      sendMessage: (roomId, { text = "", clientId = randomId(), attachmentIds = [], replyTo = null, skillIds = [] } = {}, signal) => {
         const clean = String(text || "");
         const ids = Array.isArray(attachmentIds) ? attachmentIds.filter((id) => typeof id === "string" && id.trim()) : [];
+        const skills = Array.isArray(skillIds) ? skillIds.filter((id) => typeof id === "string" && id.trim()) : [];
         if (!clean.trim() && ids.length === 0) {
           const error = new Error("empty_message");
           error.code = "empty_message";
@@ -434,12 +435,47 @@
         }
         const body = { text: clean, clientId };
         if (ids.length > 0) body.attachmentIds = ids;
+        if (skills.length > 0) body.skillIds = skills;
         if (replyTo && typeof replyTo === "object" && !Array.isArray(replyTo)) body.replyTo = replyTo;
         return requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/messages`, {
           method: "POST",
           body,
           signal,
         });
+      },
+      getUsage: (signal) => requestJson("/v1/usage", { signal }),
+      searchMessages: (query, signal) => {
+        const q = String(query || "").trim();
+        if (!q) return Promise.resolve({ results: [] });
+        return requestJson(`/v1/search?q=${encodeURIComponent(q)}`, { signal });
+      },
+      listSkills: (roomId, signal) =>
+        requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/skills`, { signal }),
+      getTurns: (roomId, signal) =>
+        requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/turns`, { signal }),
+      cancelTurn: (roomId, turnId, signal) =>
+        requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/turns/${encodeURIComponent(turnId)}/cancel`, {
+          method: "POST",
+          signal,
+        }),
+      interjectRoom: (roomId, signal) =>
+        requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/interject`, {
+          method: "POST",
+          signal,
+        }),
+      startDiscussion: (roomId, agentIds = null, signal) =>
+        requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/discussion`, {
+          method: "POST",
+          body: Array.isArray(agentIds) && agentIds.length ? { agentIds } : {},
+          signal,
+        }),
+      listTraces: (roomId, { offset = 0 } = {}, signal) => {
+        const qs = offset > 0 ? `?offset=${encodeURIComponent(String(offset))}` : "";
+        return requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/traces${qs}`, { signal });
+      },
+      readTrace: (roomId, traceId, { offset = 0 } = {}, signal) => {
+        const qs = offset > 0 ? `?offset=${encodeURIComponent(String(offset))}` : "";
+        return requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/traces/${encodeURIComponent(traceId)}${qs}`, { signal });
       },
       cancelRoom: (roomId, signal) =>
         requestJson(`/v1/rooms/${encodeURIComponent(roomId)}/cancel`, { method: "POST", signal }),

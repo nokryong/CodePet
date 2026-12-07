@@ -105,6 +105,9 @@
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
               <span>새 방</span>
             </button>
+            <button class="icon-btn" id="btn-open-search" type="button" aria-label="전체 검색" title="검색">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.3"/><path d="M10.5 10.5l3 3"/></svg>
+            </button>
             <button class="icon-btn" id="btn-open-memories" type="button" aria-label="기억 보기" title="기억">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.4 3.4L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4z"/></svg>
             </button>
@@ -118,6 +121,8 @@
         </header>
 
         <div class="pc-switcher-bar" id="pc-switcher-bar" role="tablist" aria-label="연결된 PC 목록"></div>
+
+        <div class="usage-mini-bar" id="usage-mini-bar" aria-label="사용량" hidden></div>
 
         <div class="project-filter-bar" id="project-filter-bar" role="tablist" aria-label="프로젝트 필터" hidden></div>
 
@@ -153,6 +158,12 @@
           </div>
           <div class="top-bar-actions">
             <button class="btn btn-danger btn-compact" id="btn-chat-cancel" type="button" hidden>응답 중단</button>
+            <button class="icon-btn" id="btn-chat-discuss" type="button" aria-label="토론 시작" title="토론">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h7.5v5.2H6L3.6 11V8.7H2.5zM8.5 7.5h5v4.5h-1.2v2L10 12H8.5z"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-chat-traces" type="button" aria-label="작업 기록" title="작업 기록">
+              <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>
+            </button>
             <button class="icon-btn" id="btn-chat-memories" type="button" aria-label="기억 보기" title="기억">
               <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.4 3.4L13 7l-3.6 1.4L8 12l-1.4-3.6L3 7l3.6-1.4z"/></svg>
             </button>
@@ -172,6 +183,7 @@
         </main>
 
         <footer class="composer">
+          <div class="turn-queue-bar" id="turn-queue-bar" hidden></div>
           <p class="composer-error" id="composer-error" role="alert" hidden></p>
 
           <form class="composer-box" id="composer-form">
@@ -184,6 +196,7 @@
             </div>
 
             <div class="attachment-strip" id="attachment-strip" hidden></div>
+            <div class="selected-skills-strip" id="selected-skills-strip" hidden></div>
 
             <div class="composer-input-row">
               <textarea
@@ -211,6 +224,7 @@
                 <button class="composer-tool-btn" id="btn-open-camera" type="button" aria-label="카메라" title="카메라" hidden>
                   <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.2h2.1l1-1.7h4.8l1 1.7h2.1v7.3h-11z"/><circle cx="8" cy="8.8" r="2.2"/></svg>
                 </button>
+                <button class="composer-tool-btn composer-skill-btn" id="btn-open-skills" type="button" aria-label="스킬 선택" title="스킬" hidden>$</button>
                 <div class="mention-chips" id="mention-chips" role="group" aria-label="빠른 멘션">
                   <button class="chip chip-claude" type="button" data-mention="@클">@클</button>
                   <button class="chip chip-codex" type="button" data-mention="@짚">@짚</button>
@@ -341,6 +355,60 @@
             <p class="sheet-error" id="memories-error" role="alert" hidden></p>
             <p class="empty-state" id="memories-empty" hidden>저장된 기억이 없어요.</p>
             <ul class="memory-list" id="memory-list"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- 전체 검색 바텀시트 -->
+      <div class="sheet-backdrop" id="sheet-search" role="dialog" aria-modal="true" aria-label="전체 검색" hidden>
+        <div class="sheet-card sheet-tall">
+          <div class="sheet-head">
+            <strong>전체 검색</strong>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-search" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-body">
+            <div class="memory-controls">
+              <input id="global-search-input" type="search" placeholder="대화 내용 검색" autocomplete="off" />
+            </div>
+            <p class="sheet-error" id="search-error" role="alert" hidden></p>
+            <p class="empty-state" id="search-empty" hidden>검색 결과가 없어요.</p>
+            <ul class="search-result-list" id="search-result-list"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- 작업 기록 바텀시트 -->
+      <div class="sheet-backdrop" id="sheet-traces" role="dialog" aria-modal="true" aria-label="작업 기록" hidden>
+        <div class="sheet-card sheet-tall">
+          <div class="sheet-head">
+            <div class="sheet-head-title">
+              <button class="icon-btn btn-mini" id="btn-trace-back" type="button" aria-label="기록 목록으로" hidden>←</button>
+              <strong id="traces-sheet-title">작업 기록</strong>
+            </div>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-traces" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-body">
+            <p class="sheet-error" id="traces-error" role="alert" hidden></p>
+            <p class="empty-state" id="traces-empty" hidden>표시할 작업 기록이 없어요.</p>
+            <ul class="trace-list" id="trace-list"></ul>
+            <div class="trace-detail" id="trace-detail" hidden>
+              <ul class="trace-events-list" id="trace-events-list"></ul>
+              <button class="btn btn-ghost btn-block btn-compact" id="btn-trace-more" type="button" hidden>더 불러오기</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 스킬 선택 바텀시트 -->
+      <div class="sheet-backdrop" id="sheet-skills" role="dialog" aria-modal="true" aria-label="스킬 선택" hidden>
+        <div class="sheet-card sheet-tall">
+          <div class="sheet-head">
+            <strong>스킬 선택</strong>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-skills" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-body">
+            <p class="empty-state" id="skills-empty" hidden>사용 가능한 스킬이 없어요.</p>
+            <ul class="skills-list" id="skills-list"></ul>
           </div>
         </div>
       </div>

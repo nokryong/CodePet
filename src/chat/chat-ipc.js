@@ -1250,6 +1250,41 @@ function createChatFeature(options) {
     return workspace;
   }
 
+  // 데스크톱과 폰이 함께 쓰는 에이전트 설정 변경입니다.
+  function configureAgent(sessionId, agentId, patch) {
+    requireSession(sessionId);
+    const meta = store.readMeta(sessionId);
+    if (store.readOnly || meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
+    const record = participantRecord(meta, agentId);
+    if (!record) throw new Error(uiText("알 수 없는 에이전트입니다."));
+    const current = meta.agents?.[agentId] || {};
+    const next = { ...current };
+    Object.assign(next, identityPatch(patch, agentId, buildRoomAgents(meta)));
+    if (typeof patch?.enabled === "boolean") next.enabled = patch.enabled;
+    if (typeof patch?.model === "string" || typeof patch?.effort === "string") {
+      for (const [key, limit] of [["model", 64], ["effort", 16]]) {
+        if (typeof patch[key] !== "string") continue;
+        if (patch[key]) next[key] = patch[key].slice(0, limit);
+        else delete next[key];
+      }
+      const defaults = options.getModelDefaults?.()?.[record.providerId || record.id];
+      const inherited = inheritedModelSelection(record, defaults);
+      const selection = resolveModelSelection(record, next, inherited);
+      const effort = typeof patch.effort === "string" && patch.effort ? next.effort : selection.effort;
+      const invalidSelection = selectionError(record, selection.model, effort);
+      if (invalidSelection) throw new Error(invalidSelection);
+    }
+    if (typeof patch?.autoApprove === "boolean") {
+      if (patch.autoApprove && record.providerId === "local") throw new Error(uiText("로컬 모델에는 실행 도구가 없습니다."));
+      if (patch.autoApprove && meta.permissionMode !== "workspace-write") {
+        throw new Error(uiText("자동 승인은 워크스페이스 쓰기 권한에서만 켤 수 있습니다."));
+      }
+      next.autoApprove = patch.autoApprove;
+    }
+    store.updateMeta(sessionId, { agents: { ...meta.agents, [agentId]: next } });
+    refreshRoomAgents(sessionId);
+  }
+
   // 폰 원격 창구가 쓰는 채팅 기능입니다. 데스크톱 IPC와 같은 검사를 거칩니다.
   function remoteApi() {
     const agentName = (sessionId, agentId) =>
@@ -1260,6 +1295,7 @@ function createChatFeature(options) {
       return agents.map(agent => ({
         id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id,
         enabled: agent.enabled !== false, available: Boolean(agent.available),
+        model: agent.model || "default", effort: agent.effort || "default",
       }));
     };
     const roomView = (session, projects, { withAgents = true } = {}) => {
@@ -1295,7 +1331,12 @@ function createChatFeature(options) {
       getRoom: (sessionId) => {
         requireSession(sessionId);
         const session = store.listSessions().find(entry => entry.id === sessionId);
-        return session ? roomView(session, projectNames()) : null;
+        if (!session) return null;
+        const providers = toPublicProviders(participantProviders(store.readMeta(sessionId))).map(provider => ({
+          id: provider.id, modelOptions: provider.modelOptions || [], efforts: provider.efforts || [],
+          allowCustomModel: Boolean(provider.allowCustomModel),
+        }));
+        return { ...roomView(session, projectNames()), providers };
       },
       listProjects: () => (ensureStore() ? store.listProjects().map(project => ({ id: project.id, name: project.name, workspace: project.path || null })) : []),
       createRoom: async ({ projectId = null, title } = {}) => {
@@ -1329,6 +1370,13 @@ function createChatFeature(options) {
           store.updateMeta(sessionId, changes);
           refreshRoomAgents(sessionId);
         }
+        // 모델과 추론 강도는 데스크톱 설정과 같은 검사를 거칩니다.
+        if (typeof patch.agentId === "string" && (typeof patch.model === "string" || typeof patch.effort === "string")) {
+          configureAgent(sessionId, patch.agentId, {
+            ...(typeof patch.model === "string" ? { model: patch.model } : {}),
+            ...(typeof patch.effort === "string" ? { effort: patch.effort } : {}),
+          });
+        }
         notifySessions();
         const session = store.listSessions().find(entry => entry.id === sessionId);
         return roomView(session, projectNames());
@@ -1352,7 +1400,7 @@ function createChatFeature(options) {
         if (!preview.ok) throw new Error(preview.error || uiText("첨부를 찾을 수 없습니다."));
         return { bytes: preview.bytes, mime: preview.mime };
       },
-      send: (sessionId, text, { attachmentIds = [], replyTo = null } = {}) => {
+      send: (sessionId, text, { attachmentIds = [], replyTo = null, skillIds = [] } = {}) => {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
         requireWritableStore();
@@ -1363,8 +1411,8 @@ function createChatFeature(options) {
           const record = pending.get(id);
           if (record) { attachments.push(record); pending.delete(id); }
         }
-        const skills = /\$[\p{L}\p{N}_]/u.test(text)
-          ? resolveMessageSkills(text, sessionSkills(sessionId, { fresh: true }), []).map(publicSkill) : [];
+        const skills = /\$[\p{L}\p{N}_]/u.test(text) || skillIds.length
+          ? resolveMessageSkills(text, sessionSkills(sessionId, { fresh: true }), skillIds).map(publicSkill) : [];
         const entry = getRoom(sessionId).sendUserMessage({ text, attachments, replyTo, skills });
         if (!entry) throw new Error(uiText("보낼 내용이 없습니다."));
         return entry.attachments ? { ...entry, attachments: entry.attachments.map(publicAttachment) } : entry;
@@ -1375,6 +1423,49 @@ function createChatFeature(options) {
       },
       respondApproval: (sessionId, approvalId, decision) =>
         Boolean(ensureStore() && store.hasSession(sessionId) && rooms.get(sessionId)?.resolveApproval(approvalId, decision)),
+      usage: () => usageMini,
+      turns: (sessionId) => {
+        requireSession(sessionId);
+        return getRoom(sessionId).turnState();
+      },
+      cancelTurn: (sessionId, turnId) => {
+        requireSession(sessionId);
+        if (!getRoom(sessionId).cancelTurn(String(turnId || ""))) throw new Error(uiText("이미 시작되었거나 존재하지 않는 턴입니다."));
+        return { ok: true };
+      },
+      interject: (sessionId) => {
+        requireSession(sessionId);
+        return getRoom(sessionId).interject();
+      },
+      startDiscussion: async (sessionId, agentIds) => {
+        requireSession(sessionId);
+        requireStableWorkspace(sessionId);
+        const started = getRoom(sessionId).startDiscussion({ agentIds });
+        const result = await Promise.race([started, new Promise(resolve => setImmediate(() => resolve({ ok: true, pending: true })))]);
+        started.catch(() => {});
+        if (result && result.ok === false) throw new Error(result.error);
+        return { ok: true };
+      },
+      listTraces: async (sessionId, offset = 0) => {
+        requireSession(sessionId);
+        return { traces: await traceStore?.list(sessionId, offset) || [] };
+      },
+      readTrace: async (sessionId, request) => {
+        requireSession(sessionId);
+        return await traceStore?.read(sessionId, request) || { error: "unavailable" };
+      },
+      search: async (query) => {
+        if (!ensureStore()) return [];
+        const projects = projectNames();
+        const sessions = new Map(store.listSessions().map(session => [session.id, session]));
+        return (await store.searchSessionsAsync(query)).map(hit => ({
+          ...hit, projectName: projects.get(sessions.get(hit.sessionId)?.projectId) || null,
+        }));
+      },
+      skills: (sessionId) => {
+        requireSession(sessionId);
+        return sessionSkills(sessionId, { fresh: true }).map(publicSkill);
+      },
       listMemories: ({ scope, projectId, query } = {}) => {
         if (!ensureStore()) return { memories: [], readOnly: true };
         const key = memoryScope(scope, projectId);
@@ -2337,37 +2428,7 @@ function createChatFeature(options) {
     ipcMain.handle(
       "chat:agent:configure",
       wrap(async ({ sessionId, agentId, patch }) => {
-        requireSession(sessionId);
-        const meta = store.readMeta(sessionId);
-        if (store.readOnly || meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
-        const record = participantRecord(meta, agentId);
-        if (!record) throw new Error(uiText("알 수 없는 에이전트입니다."));
-        const current = meta.agents?.[agentId] || {};
-        const next = { ...current };
-        Object.assign(next, identityPatch(patch, agentId, buildRoomAgents(meta)));
-        if (typeof patch?.enabled === "boolean") next.enabled = patch.enabled;
-        if (typeof patch?.model === "string" || typeof patch?.effort === "string") {
-          for (const [key, limit] of [["model", 64], ["effort", 16]]) {
-            if (typeof patch[key] !== "string") continue;
-            if (patch[key]) next[key] = patch[key].slice(0, limit);
-            else delete next[key];
-          }
-          const defaults = options.getModelDefaults?.()?.[record.providerId || record.id];
-          const inherited = inheritedModelSelection(record, defaults);
-          const selection = resolveModelSelection(record, next, inherited);
-          const effort = typeof patch.effort === "string" && patch.effort ? next.effort : selection.effort;
-          const invalidSelection = selectionError(record, selection.model, effort);
-          if (invalidSelection) throw new Error(invalidSelection);
-        }
-        if (typeof patch?.autoApprove === "boolean") {
-          if (patch.autoApprove && record.providerId === "local") throw new Error(uiText("로컬 모델에는 실행 도구가 없습니다."));
-          if (patch.autoApprove && meta.permissionMode !== "workspace-write") {
-            throw new Error(uiText("자동 승인은 워크스페이스 쓰기 권한에서만 켤 수 있습니다."));
-          }
-          next.autoApprove = patch.autoApprove;
-        }
-        store.updateMeta(sessionId, { agents: { ...meta.agents, [agentId]: next } });
-        refreshRoomAgents(sessionId);
+        configureAgent(sessionId, agentId, patch);
         return { meta: publicMeta(store.readMeta(sessionId)) };
       })
     );

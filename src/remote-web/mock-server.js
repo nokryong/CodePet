@@ -513,6 +513,42 @@ function createMockRemoteServer({
         return;
       }
 
+      if (req.method === "GET" && pathname === "/v1/usage") {
+        sendJson(res, 200, {
+          providers: [
+            { id: "claude", label: "Claude", remaining: 74, stale: false },
+            { id: "codex", label: "Codex", remaining: 62, stale: false },
+          ],
+        });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/v1/search") {
+        const q = String(url.searchParams.get("q") || "").trim().toLowerCase();
+        if (!q) {
+          sendJson(res, 400, { error: "empty_query", message: "Search query required" });
+          return;
+        }
+        const results = [];
+        for (const [roomId, list] of messagesByRoom.entries()) {
+          const room = rooms.get(roomId);
+          for (const msg of list) {
+            if (String(msg.text || "").toLowerCase().includes(q)) {
+              results.push({
+                sessionId: roomId,
+                title: room?.title || "",
+                projectName: room?.projectName || null,
+                messageId: msg.id,
+                snippet: String(msg.text || "").slice(0, 120),
+                ts: msg.ts,
+              });
+            }
+          }
+        }
+        sendJson(res, 200, { results });
+        return;
+      }
+
       if (req.method === "GET" && pathname === "/v1/rooms") {
         sendJson(res, 200, { rooms: [...rooms.values()] });
         return;
@@ -553,7 +589,16 @@ function createMockRemoteServer({
           sendJson(res, 404, { error: "room_not_found", message: "Room not found" });
           return;
         }
-        sendJson(res, 200, { room });
+        sendJson(res, 200, {
+          room: {
+            ...room,
+            providers: [
+              { id: "claude", modelOptions: ["claude-sonnet-4-6", "claude-opus-4-6"], efforts: ["low", "medium", "high"], allowCustomModel: false },
+              { id: "codex", modelOptions: ["gpt-5.4", "gpt-5.4-mini"], efforts: ["low", "medium", "high"], allowCustomModel: false },
+              { id: "agy", modelOptions: ["gemini-2.5-pro"], efforts: ["low", "medium", "high"], allowCustomModel: false },
+            ],
+          },
+        });
         return;
       }
 
@@ -575,13 +620,73 @@ function createMockRemoteServer({
           }
           room.permissionMode = body.permissionMode;
         }
-        if (typeof body.agentId === "string" && typeof body.enabled === "boolean") {
+        if (typeof body.agentId === "string") {
           const target = room.agents.find((a) => a.id === body.agentId);
-          if (target) target.enabled = body.enabled;
+          if (target) {
+            if (typeof body.enabled === "boolean") target.enabled = body.enabled;
+            if (typeof body.model === "string") target.model = body.model;
+            if (typeof body.effort === "string") target.effort = body.effort;
+          }
         }
         room.updatedAt = Date.now();
         broadcast("room.updated", { room: { ...room } });
         sendJson(res, 200, { room });
+        return;
+      }
+
+      const skillsMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/skills$/);
+      if (skillsMatch && req.method === "GET") {
+        sendJson(res, 200, { skills: [{ id: "skill-release", name: "release", description: "배포 절차 실행" }] });
+        return;
+      }
+
+      const turnsMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/turns$/);
+      if (turnsMatch && req.method === "GET") {
+        sendJson(res, 200, {
+          turns: {
+            current: "claude",
+            currentAgents: ["claude"],
+            queue: [{ turnId: "t-1", agentId: "codex" }],
+            deferred: [],
+            queuedUserMessages: [{ messageId: "m-1", agentIds: ["codex"] }],
+          },
+        });
+        return;
+      }
+
+      const cancelTurnMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/turns\/([^/]+)\/cancel$/);
+      if (cancelTurnMatch && req.method === "POST") {
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      const interjectMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/interject$/);
+      if (interjectMatch && req.method === "POST") {
+        sendJson(res, 200, { result: true });
+        return;
+      }
+
+      const discussMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/discussion$/);
+      if (discussMatch && req.method === "POST") {
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      const tracesListMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/traces$/);
+      if (tracesListMatch && req.method === "GET") {
+        sendJson(res, 200, {
+          traces: [{ id: "11111111-2222-4333-8444-555555555555", agentId: "agy", status: "completed", ts: Date.now(), count: 2 }],
+        });
+        return;
+      }
+
+      const traceReadMatch = pathname.match(/^\/v1\/rooms\/([^/]+)\/traces\/([^/]+)$/);
+      if (traceReadMatch && req.method === "GET") {
+        sendJson(res, 200, {
+          id: decodeURIComponent(traceReadMatch[2]),
+          offset: 0,
+          events: [{ kind: "tool-call", tool: "shell", command: "npm test", state: "completed" }],
+        });
         return;
       }
 
