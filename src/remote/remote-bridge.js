@@ -679,11 +679,11 @@ class RemoteBridge {
         const data = { message: this.publicMessage(sessionId, message) };
         if (message.authorType === "user" || message.author === "user") return this.publish("message.added", data);
         const key = `${sessionId}:${message.author}`;
-        const streamId = this.streams.get(key);
-        if (streamId) {
-          this.streams.delete(key);
-          data.streamId = streamId;
-        }
+        const activeStreamId = this.streams.get(key);
+        // ChatRoom can clear typing before it appends the reply.
+        const streamId = message.runId ? `stream-${message.runId}` : activeStreamId;
+        if (streamId) data.streamId = streamId;
+        if (activeStreamId && activeStreamId === streamId) this.streams.delete(key);
         return this.publish("message.done", data);
       }
       case "chat:run-event": {
@@ -706,10 +706,11 @@ class RemoteBridge {
         }
         if (payload.kind !== "delta" || !payload.text) return;
         const key = `${sessionId}:${payload.agentId}`;
-        if (!this.streams.has(key)) this.streams.set(key, `stream-${payload.runId || this.seq + 1}`);
+        const streamId = payload.runId ? `stream-${payload.runId}` : this.streams.get(key) || `stream-${this.seq + 1}`;
+        this.streams.set(key, streamId);
         return this.publish("message.delta", {
           sessionId,
-          messageId: this.streams.get(key),
+          messageId: streamId,
           author: payload.agentId,
           authorName: this.api.agentName(sessionId, payload.agentId) || payload.agentId,
           text: String(payload.text),

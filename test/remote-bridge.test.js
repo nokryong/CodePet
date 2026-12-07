@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { RemoteAuth } = require("../src/remote/remote-auth");
 const { RemoteBridge, ANDROID_ASSET_ORIGIN } = require("../src/remote/remote-bridge");
+const { createRemoteState } = require("../src/remote-web/state");
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-remote-"));
@@ -177,20 +178,24 @@ test("chat events stream as protocol events with replay and resync", async t => 
   await new Promise(resolve => setTimeout(resolve, 30));
   bridge.handleChatEvent("chat:run-event", { sessionId: "s1", runId: "r1", agentId: "claude", kind: "run-start" });
   bridge.handleChatEvent("chat:run-event", { sessionId: "s1", runId: "r1", agentId: "claude", kind: "delta", text: "안녕" });
-  bridge.handleChatEvent("chat:message", { sessionId: "s1", message: { id: "m9", author: "claude", authorType: "agent", text: "안녕하세요", ts: 5 } });
+  bridge.handleChatEvent("chat:typing", { sessionId: "s1", agentId: "claude", busy: false });
+  bridge.handleChatEvent("chat:message", { sessionId: "s1", message: { id: "m9", runId: "r1", author: "claude", authorType: "agent", text: "안녕하세요", ts: 5 } });
   api.rooms = [{ ...api.rooms[0], busy: true }];
   bridge.handleChatEvent("chat:sessions-changed", {});
-  bridge.handleChatEvent("chat:typing", { sessionId: "s1", agentId: "claude", busy: false });
   const events = await pending;
   assert.deepEqual(events.map(event => event.event),
-    ["approval.requested", "turn.status", "message.delta", "message.done", "room.updated", "turn.status"]);
+    ["approval.requested", "turn.status", "message.delta", "turn.status", "message.done", "room.updated"]);
   assert.equal(events[2].data.messageId, "stream-r1");
-  assert.equal(events[3].data.streamId, "stream-r1");
-  assert.equal(events[3].data.message.authorName, "클");
-  assert.equal(events[4].data.room.busy, true);
+  assert.equal(events[4].data.message.authorName, "클");
+  assert.equal(events[5].data.room.busy, true);
 
   const replay = await readEvents(await call(`/v1/events?since=${events[2].id}`, { token }), 3);
-  assert.deepEqual(replay.map(event => event.event), ["message.done", "room.updated", "turn.status"]);
+  assert.deepEqual(replay.map(event => event.event), ["turn.status", "message.done", "room.updated"]);
+  const mobile = createRemoteState();
+  for (const event of [...events.slice(0, 3), ...replay]) mobile.applyEvent(event);
+  assert.deepEqual(mobile.getState().messagesByRoom.s1.map(message => message.id), ["m9"]);
+  assert.equal(events[4].data.streamId, "stream-r1");
+
   const resync = await readEvents(await call("/v1/events?since=999999", { token }), 1);
   assert.equal(resync[0].event, "resync");
 });
