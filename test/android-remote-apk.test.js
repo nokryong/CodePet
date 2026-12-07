@@ -48,6 +48,11 @@ test("Android Java 소스는 tsnet AAR·appassets origin·보안 제약과 JS �
   assert.match(activity, /public void openTailnetLogin\(\)/);
   assert.match(activity, /public void notify\(String title,\s*String body,\s*String sessionId\)/);
   assert.match(activity, /public void onConnectionState\(String state\)/);
+  assert.match(activity, /onShowFileChooser\(WebView view,\s*ValueCallback<Uri\[\]> callback,/);
+  assert.match(activity, /Intent\.ACTION_OPEN_DOCUMENT/);
+  assert.match(activity, /"content"\.equals\(uri\.getScheme\(\)\)/);
+  assert.match(activity, /checkUriPermission\(uri, Process\.myPid\(\), Process\.myUid\(\), Intent\.FLAG_GRANT_READ_URI_PERMISSION\)/);
+  assert.match(activity, /pending\.onReceiveValue\(images\)/);
 
   assert.match(service, /FOREGROUND_SERVICE_TYPE_DATA_SYNC/);
   assert.match(service, /CHANNEL_ALERTS/);

@@ -3,14 +3,17 @@ package app.codepet.remote;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -18,16 +21,22 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     private static final int REQ_NOTIFICATIONS = 101;
     private static final int REQ_CAMERA = 102;
+    private static final int REQ_IMAGES = 103;
+    private static final String[] IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"};
 
     private WebView webView;
     private LocalAssetLoader assetLoader;
     private RemoteNodeManager nodeManager;
     private PermissionRequest pendingCameraRequest;
+    private ValueCallback<Uri[]> pendingImageSelection;
     private String pendingOpenRoomId;
     private boolean pageReady;
 
@@ -97,6 +106,7 @@ public final class MainActivity extends Activity {
             pendingCameraRequest.deny();
             pendingCameraRequest = null;
         }
+        finishImageSelection(null);
         if (webView != null) {
             webView.destroy();
             webView = null;
@@ -129,6 +139,45 @@ public final class MainActivity extends Activity {
             if (granted) req.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
             else req.deny();
         }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_IMAGES || pendingImageSelection == null) return;
+        if (resultCode != RESULT_OK || data == null) {
+            finishImageSelection(null);
+            return;
+        }
+        Set<Uri> selected = new LinkedHashSet<>();
+        if (data.getData() != null) selected.add(data.getData());
+        ClipData clips = data.getClipData();
+        if (clips != null) {
+            for (int index = 0; index < clips.getItemCount(); index++) {
+                selected.add(clips.getItemAt(index).getUri());
+            }
+        }
+        try {
+            for (Uri uri : selected) {
+                if (uri == null || !"content".equals(uri.getScheme()) ||
+                        checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                != PackageManager.PERMISSION_GRANTED ||
+                        !Arrays.asList(IMAGE_TYPES).contains(getContentResolver().getType(uri))) {
+                    finishImageSelection(null);
+                    return;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            finishImageSelection(null);
+            return;
+        }
+        finishImageSelection(selected.isEmpty() ? null : selected.toArray(new Uri[0]));
+    }
+
+    private void finishImageSelection(Uri[] images) {
+        ValueCallback<Uri[]> pending = pendingImageSelection;
+        pendingImageSelection = null;
+        if (pending != null) pending.onReceiveValue(images);
     }
 
     private void requestNotificationPermissionIfNeeded() {
@@ -188,6 +237,31 @@ public final class MainActivity extends Activity {
     }
 
     private final class RemoteWebChromeClient extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            String url = view.getUrl();
+            int mode = params.getMode();
+            if (view != webView || url == null || !assetLoader.isAppAssetUrl(Uri.parse(url)) ||
+                    (mode != FileChooserParams.MODE_OPEN && mode != FileChooserParams.MODE_OPEN_MULTIPLE) ||
+                    pendingImageSelection != null) {
+                callback.onReceiveValue(null);
+                return true;
+            }
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("image/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, IMAGE_TYPES)
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            pendingImageSelection = callback;
+            try {
+                startActivityForResult(intent, REQ_IMAGES);
+            } catch (RuntimeException ignored) {
+                finishImageSelection(null);
+            }
+            return true;
+        }
+
         @Override
         public void onPermissionRequest(PermissionRequest request) {
             Uri origin = request.getOrigin();
