@@ -462,6 +462,7 @@ let trayBaseIcon = null;
 let trayBadgeIcon = null;
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
+  startMemorySync: true,
   electron: { ipcMain, dialog, BrowserWindow, shell, Menu, clipboard },
   onWindowReady: () => {
     sendAppearanceToWindows();

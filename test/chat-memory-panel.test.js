@@ -148,17 +148,79 @@ test("기억 항목 정규화와 로컬 필터링은 다양한 필드 형태를 
   assert.equal(filterMemories([item], "없는키워드").length, 0);
 });
 
-test("프로젝트에 연결되지 않은 스레드에서는 안내 문구만 표시한다", () => {
+test("프로젝트 없는 스레드에서도 기억 탭이 열리고 내 기억만 표시한다", async () => {
   const doc = createFakeDocument();
   const panel = doc.createElement("section");
-  let called = false;
+  const calls = [];
   const view = mountMemoryPanel(panel, {
     sessionId: "s-standalone",
     projectId: null,
-    api: { memoriesList: async () => { called = true; return { ok: true, memories: [] }; } },
+    api: {
+      memoriesList: async (input) => {
+        calls.push(input);
+        return {
+          ok: true,
+          scope: "user",
+          memories: [{ id: "u1", type: "preference", text: "한국어 존댓말 선호", rev: 1 }],
+        };
+      },
+    },
   });
-  assert.equal(called, false);
-  assert.match(panel.textContent, /프로젝트에 연결된 스레드/);
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].scope, "user");
+  assert.equal(calls[0].projectId, null);
+  const scopeButtons = panel.findAll((el) => el.classList.contains("memory-scope-btn"));
+  assert.equal(scopeButtons.length, 1);
+  assert.equal(scopeButtons[0].dataset.scope, "user");
+  assert.equal(panel.findAll((el) => el.classList.contains("memory-card")).length, 1);
+  view.dispose();
+});
+
+test("프로젝트 스레드에서는 내 기억과 이 프로젝트를 전환하며 scope를 전달한다", async () => {
+  const doc = createFakeDocument();
+  const panel = doc.createElement("section");
+  const listCalls = [];
+  const deleteCalls = [];
+  const view = mountMemoryPanel(panel, {
+    sessionId: "s-proj",
+    projectId: "proj-1",
+    confirmDelete: () => true,
+    api: {
+      memoriesList: async (input) => {
+        listCalls.push(input);
+        return {
+          ok: true,
+          scope: input.scope,
+          projectId: input.scope === "project" ? "proj-1" : null,
+          memories: input.scope === "user"
+            ? [{ id: "u1", type: "preference", text: "개인 기억 항목", rev: 4 }]
+            : [{ id: "p1", type: "decision", text: "프로젝트 기억 항목", rev: 2 }],
+        };
+      },
+      memoriesDelete: async (input) => {
+        deleteCalls.push(input);
+        return { ok: true, id: input.id };
+      },
+    },
+  });
+  await flush();
+  const scopeButtons = panel.findAll((el) => el.classList.contains("memory-scope-btn"));
+  assert.deepEqual(scopeButtons.map((btn) => btn.dataset.scope), ["user", "project"]);
+  assert.equal(listCalls[0].scope, "project");
+  assert.equal(listCalls[0].projectId, "proj-1");
+
+  // 내 기억으로 전환
+  scopeButtons[0].dispatchEvent("click");
+  await flush();
+  assert.equal(listCalls[1].scope, "user");
+  assert.equal(listCalls[1].projectId, null);
+  assert.match(panel.find((el) => el.classList.contains("memory-card-text")).textContent, /개인 기억 항목/);
+
+  // 내 기억 삭제 시 scope: "user" 전달
+  panel.find((el) => el.classList.contains("memory-delete-btn")).dispatchEvent("click");
+  await flush();
+  assert.deepEqual(deleteCalls, [{ sessionId: "s-proj", projectId: null, scope: "user", id: "u1", rev: 4 }]);
   view.dispose();
 });
 
@@ -251,11 +313,11 @@ test("기억 목록·정정 이력·검색·원문 이동·삭제·실시간 갱
   await flush();
   assert.equal(deletedCalls.length, 0);
 
-  // 삭제 확인 시 rev 포함해 호출하고 목록에서 제거
+  // 삭제 확인 시 scope와 rev 포함해 호출하고 목록에서 제거
   confirmAnswer = true;
   deleteBtn.dispatchEvent("click");
   await flush();
-  assert.deepEqual(deletedCalls, [{ sessionId: "s-cur", projectId: "proj-1", id: "mem-1", rev: 2 }]);
+  assert.deepEqual(deletedCalls, [{ sessionId: "s-cur", projectId: "proj-1", scope: "project", id: "mem-1", rev: 2 }]);
   assert.equal(panel.findAll((el) => el.classList.contains("memory-card")).length, 0);
 
   // 다른 프로젝트 변경 이벤트는 무시, 같은 프로젝트 변경 이벤트는 새로고침

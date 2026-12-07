@@ -1985,6 +1985,164 @@ input[type="text"]::placeholder {
   }
 }
 
+/* --- 기억 동기화 (일반 설정) --- */
+.memory-sync-slot,
+.memory-sync-projects {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.memory-sync-slot[hidden],
+.memory-sync-projects[hidden] {
+  display: none;
+}
+
+.memory-sync-notice {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-muted);
+}
+
+.memory-sync-notice-title {
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.memory-sync-notice-copy,
+.memory-sync-gh-note,
+.memory-sync-projects-empty {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.memory-sync-gh-note {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.memory-sync-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.memory-sync-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.memory-sync-auth {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-muted);
+}
+
+.memory-sync-auth-label {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.memory-sync-code {
+  padding: 3px 9px;
+  border-radius: var(--radius-s);
+  background: var(--page);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.memory-sync-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.memory-sync-account {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.memory-sync-error {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--danger-soft, rgba(220, 38, 38, 0.1));
+  color: var(--danger-ink, var(--danger, #b91c1c));
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.memory-sync-projects-head {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.memory-sync-projects-head strong {
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.memory-sync-projects-head small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.memory-sync-project-list {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  overflow: hidden;
+}
+
+.memory-sync-project-row {
+  padding: 10px 12px;
+}
+
+.memory-sync-project-row > span:first-child {
+  flex: 1 1 auto;
+}
+
+.memory-sync-project-tag {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.memory-sync-project-row:has(input:disabled) {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.button-danger {
+  background: var(--danger-soft, rgba(220, 38, 38, 0.12));
+  color: var(--danger-ink, var(--danger, #b91c1c));
+  border-color: var(--danger-ink, var(--danger, #b91c1c));
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion="off"]) *,
   :root:not([data-reduced-motion="off"]) *::before,

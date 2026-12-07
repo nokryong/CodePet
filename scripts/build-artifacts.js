@@ -17,11 +17,13 @@ function removeBuildDirectory(outputDir, directory) {
   fs.rmSync(directory, { recursive: true, force: true });
 }
 
-async function buildReleaseArtifacts({ projectDir, outputDir, build, targets, keepLinuxUnpacked = false, validatePackage = null }) {
+async function buildReleaseArtifacts({ projectDir, outputDir, build, targets, keepLinuxUnpacked = false, validatePackage = null, stagePackages }) {
   fs.mkdirSync(outputDir, { recursive: true });
   const stage = fs.mkdtempSync(path.join(outputDir, ".build-"));
   try {
-    await build({ projectDir, publish: "never", targets, config: { directories: { output: stage } } });
+    const extraResources = stagePackages ? await stagePackages(stage) : [];
+    await build({ projectDir, publish: "never", targets, config: { directories: { output: stage },
+      ...(extraResources.length ? { extraResources: [...require(path.join(projectDir, "package.json")).build.extraResources, ...extraResources] } : {}) } });
     const files = fs.readdirSync(stage, { withFileTypes: true })
       .filter((entry) => entry.isFile() && RELEASE_FILE.test(entry.name))
       .map((entry) => entry.name);

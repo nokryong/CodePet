@@ -312,6 +312,24 @@
               </div>
             </div>
           </fieldset>
+
+          <fieldset class="setting-section" id="memory-sync-section">
+            <legend>기억 동기화</legend>
+            <div class="settings-card">
+              <label class="settings-row switch-row" for="memory-sync-toggle">
+                <span>
+                  <strong>GitHub 비공개 저장소와 기억 동기화</strong>
+                  <small id="memory-sync-summary">꺼짐 · 기억은 이 PC에만 저장됩니다.</small>
+                </span>
+                <input id="memory-sync-toggle" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+
+              <div class="memory-sync-slot" id="memory-sync-dialog" hidden></div>
+              <div class="memory-sync-slot" id="memory-sync-details" hidden></div>
+              <div class="memory-sync-projects" id="memory-sync-projects" hidden></div>
+            </div>
+          </fieldset>
         </section>
 
         <!-- 2. 테마 -->
@@ -884,6 +902,7 @@
     <script src="./chat-model-labels.js"></script>
     <script src="./chat-artwork.js"></script>
     <script src="./appearance-settings.js"></script>
+    <script src="./settings-memory-sync.js"></script>
     <script src="./settings.js"></script>
   </body>
 </html>

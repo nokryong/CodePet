@@ -1,5 +1,7 @@
 # Third-party notices
 
+CodePet packages [GitHub CLI](https://github.com/cli/cli) for GitHub memory sign-in. The official CLI archives include their license information. GitHub CLI is distributed under the [MIT License](https://github.com/cli/cli/blob/v2.101.0/LICENSE), with copyright (c) 2019 GitHub Inc.
+
 The interactive terminal bundles these components, all licensed under the MIT License reproduced below:
 
 - [xterm.js and @xterm/addon-fit](https://github.com/xtermjs/xterm.js): Copyright (c) 2017-2019, The xterm.js authors; Copyright (c) 2014-2016, SourceLair Private Company; Copyright (c) 2012-2013, Christopher Jeffrey

@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { ChatStore } = require("../src/chat/chat-store");
-const { ChatMemoryStore, MEMORY_SCHEMA_VERSION, MAX_TEXT_LENGTH, queryTerms } = require("../src/chat/chat-memory-store");
+const { ChatMemoryStore, MEMORY_SCHEMA_VERSION, MAX_TEXT_LENGTH, USER_SCOPE, queryTerms } = require("../src/chat/chat-memory-store");
 
 const PROJECT = "11111111-2222-4333-8444-555555555555";
 const OTHER = "66666666-7777-4888-9999-000000000000";
@@ -16,6 +16,13 @@ function temporaryRoot(t) {
     fs.rmSync(root, { recursive: true, force: true });
   });
   return root;
+}
+
+function readScopeLogs(root) {
+  const memory = path.join(root, "memory");
+  return fs.readdirSync(memory, { withFileTypes: true }).filter(entry => entry.isDirectory())
+    .flatMap(entry => fs.readdirSync(path.join(memory, entry.name)).map(name => fs.readFileSync(path.join(memory, entry.name, name), "utf8")))
+    .join("\n");
 }
 
 function clock(start = 1_000) {
@@ -146,8 +153,7 @@ test("forget removes the whole chain and its text from disk", t => {
   assert.deepEqual(store.history(PROJECT, first.id), []);
   assert.equal(store.forget(PROJECT, second.id).code, "not_found");
   assert.equal(store.correct(PROJECT, second.id, { text: "되살리기" }).code, "not_found");
-  const disk = fs.readFileSync(path.join(root, "memory", `${PROJECT}.json`), "utf8");
-  assert.doesNotMatch(disk, /alpha|beta|room-a/);
+  assert.doesNotMatch(readScopeLogs(root), /alpha|beta|room-a/);
 });
 
 test("forget with a stale base revision reports the current value instead", t => {
@@ -183,19 +189,26 @@ test("snapshot is identical for every reader of the same revision and respects b
   assert.equal(store.snapshot("bad/id").ids.length, 0);
 });
 
-test("corrupt files are set aside and newer schemas stay read-only", t => {
+test("legacy v1 files migrate into the device log and newer logs stay read-only", t => {
   const root = temporaryRoot(t);
   const dir = path.join(root, "memory");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `${PROJECT}.json`), "{broken", "utf8");
-  const store = new ChatMemoryStore({ root, now: clock(5) });
-  assert.equal(store.remember(PROJECT, { type: "fact", text: "새 기억" }).ok, true);
-  assert.ok(fs.existsSync(path.join(dir, `${PROJECT}.json.corrupt-5`)));
+  const legacy = {
+    schemaVersion: 1, projectId: PROJECT, revision: 2, memories: [
+      { id: "a", type: "fact", text: "예전 기억", status: "active", trust: "conversation", rev: 1, createdAt: 1, updatedAt: 1, source: source(1), supersedes: null, supersededBy: null, reason: null },
+      { id: "b", status: "deleted", text: "", rev: 2, createdAt: 1, updatedAt: 2, source: null },
+    ],
+  };
+  fs.writeFileSync(path.join(dir, `${PROJECT}.json`), JSON.stringify(legacy), "utf8");
+  const store = new ChatMemoryStore({ root, now: clock(5), deviceId: "home" });
+  assert.deepEqual(store.list(PROJECT).map(memory => memory.text), ["예전 기억"]);
+  assert.ok(fs.existsSync(path.join(dir, `${PROJECT}.json.migrated-5`)));
+  assert.ok(fs.existsSync(path.join(dir, `local-${PROJECT}`, "home.jsonl")));
 
-  const newer = { schemaVersion: MEMORY_SCHEMA_VERSION + 1, projectId: OTHER, revision: 7, memories: [] };
-  fs.writeFileSync(path.join(dir, `${OTHER}.json`), JSON.stringify(newer), "utf8");
+  fs.mkdirSync(path.join(dir, `local-${OTHER}`), { recursive: true });
+  fs.writeFileSync(path.join(dir, `local-${OTHER}`, "future.jsonl"), `${JSON.stringify({ v: MEMORY_SCHEMA_VERSION + 1, record: {} })}\n`, "utf8");
   assert.equal(store.remember(OTHER, { type: "fact", text: "쓰면 안 됨" }).code, "read_only");
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, `${OTHER}.json`), "utf8")), newer);
+  assert.equal(fs.existsSync(path.join(dir, `local-${OTHER}`, "home.jsonl")), false);
 });
 
 test("follows the chat store's read-only state and root", t => {
@@ -206,5 +219,81 @@ test("follows the chat store's read-only state and root", t => {
   chatStore.close();
   assert.equal(memory.remember(PROJECT, { type: "fact", text: "닫힌 뒤" }).code, "read_only");
   assert.equal(memory.dropProject(PROJECT), false);
-  assert.ok(fs.existsSync(path.join(root, "memory", `${PROJECT}.json`)));
+  assert.match(readScopeLogs(root), /쓰기 가능/);
+});
+
+test("devices sharing a synced folder converge on the same memory", t => {
+  const root = temporaryRoot(t);
+  const now = clock();
+  const home = new ChatMemoryStore({ root, now, deviceId: "home" });
+  const laptop = new ChatMemoryStore({ root, now, deviceId: "laptop" });
+  const base = home.remember(PROJECT, { type: "decision", key: "port", text: "포트는 3000", source: source(1_000) }).memory;
+  laptop.reload();
+  assert.equal(laptop.get(PROJECT, base.id).text, "포트는 3000");
+
+  // 동기화 전 두 기기가 같은 기억을 따로 고쳤습니다. 나중에 한 말이 현재 값입니다.
+  now.advance(5);
+  home.correct(PROJECT, base.id, { text: "포트는 4000", source: source(1_010) });
+  laptop.correct(PROJECT, base.id, { text: "포트는 5000", source: source(1_020) });
+  home.reload();
+  laptop.reload();
+  assert.deepEqual(home.list(PROJECT).map(memory => memory.text), ["포트는 5000"]);
+  assert.deepEqual(laptop.list(PROJECT).map(memory => memory.text), ["포트는 5000"]);
+  assert.deepEqual(home.snapshot(PROJECT), laptop.snapshot(PROJECT));
+  assert.ok(home.list(PROJECT, { includeHistory: true }).some(memory => memory.text === "포트는 4000"));
+
+  // 각 기기는 자기 로그 파일에만 씁니다.
+  const files = fs.readdirSync(path.join(root, "memory", `local-${PROJECT}`)).sort();
+  assert.deepEqual(files, ["home.jsonl", "laptop.jsonl"]);
+});
+
+test("forgetting on one device wins over edits elsewhere and each device scrubs its own log", t => {
+  const root = temporaryRoot(t);
+  const now = clock();
+  const home = new ChatMemoryStore({ root, now, deviceId: "home" });
+  const laptop = new ChatMemoryStore({ root, now, deviceId: "laptop" });
+  const base = home.remember(PROJECT, { type: "preference", text: "비밀 alpha", source: source(1_000) }).memory;
+  laptop.reload();
+  now.advance();
+  laptop.correct(PROJECT, base.id, { text: "비밀 beta", source: source(1_005) });
+  home.forget(PROJECT, base.id);
+  home.reload();
+  laptop.reload();
+  assert.deepEqual(home.list(PROJECT, { includeHistory: true }), []);
+  assert.deepEqual(laptop.list(PROJECT, { includeHistory: true }), []);
+  assert.doesNotMatch(readScopeLogs(root), /alpha|beta/);
+});
+
+test("the same git repository shares memory across project ids, and local memory upgrades on first commit", t => {
+  const root = temporaryRoot(t);
+  const sha = "a".repeat(40);
+  let committed = false;
+  const workspaces = { [PROJECT]: "C:/work/codepet", [OTHER]: "D:/clone/codepet" };
+  const store = new ChatMemoryStore({
+    root, now: clock(), deviceId: "home",
+    resolveWorkspace: id => workspaces[id] || null,
+    rootCommit: workspace => (committed && workspace ? sha : null),
+  });
+  store.remember(PROJECT, { type: "fact", text: "커밋 전 기억" });
+  assert.ok(fs.existsSync(path.join(root, "memory", `local-${PROJECT}`)));
+
+  committed = true;
+  store.reload();
+  assert.deepEqual(store.list(PROJECT).map(memory => memory.text), ["커밋 전 기억"]);
+  assert.deepEqual(store.list(OTHER).map(memory => memory.text), ["커밋 전 기억"]);
+  assert.equal(store.snapshot(OTHER).scopeKey, `git-${sha}`);
+  assert.deepEqual(store.syncableScopes(), [`git-${sha}`]);
+  assert.equal(store.dropProject(PROJECT), false);
+  assert.ok(fs.existsSync(path.join(root, "memory", `git-${sha}`)));
+});
+
+test("personal memory lives in the user scope, separate from projects", t => {
+  const root = temporaryRoot(t);
+  const store = new ChatMemoryStore({ root, now: clock(), deviceId: "home" });
+  store.remember(USER_SCOPE, { type: "preference", text: "답변은 짧게" });
+  store.remember(PROJECT, { type: "decision", text: "이 프로젝트 리뷰는 자세히" });
+  assert.deepEqual(store.list(USER_SCOPE).map(memory => memory.text), ["답변은 짧게"]);
+  assert.deepEqual(store.list(PROJECT).map(memory => memory.text), ["이 프로젝트 리뷰는 자세히"]);
+  assert.equal(store.snapshot(USER_SCOPE).scopeKey, "user");
+  assert.deepEqual(store.syncableScopes(), ["user"]);
 });

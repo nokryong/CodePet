@@ -1,6 +1,7 @@
 const path = require("node:path");
 const { build, Platform } = require("electron-builder");
 const { buildReleaseArtifacts } = require("./build-artifacts");
+const { stageGitHubCli } = require("../src/chat/chat-memory-github-cli");
 
 const projectDir = path.resolve(__dirname, "..");
 const outputDir = path.join(projectDir, "artifacts");
@@ -16,11 +17,18 @@ function resolveTargetPlatform() {
 }
 
 async function main() {
+  const target = resolveTargetPlatform();
+  const platform = target === Platform.MAC ? "darwin" : target === Platform.LINUX ? "linux" : "win32";
   await buildReleaseArtifacts({
     projectDir,
     outputDir,
     build,
-    targets: resolveTargetPlatform().createTarget(),
+    targets: target.createTarget(),
+    stagePackages: async (stage) => {
+      const folder = path.join(stage, "github-cli");
+      await stageGitHubCli(folder, platform, platform === "darwin" ? ["x64", "arm64"] : [process.arch === "arm64" ? "arm64" : "x64"]);
+      return [{ from: folder, to: "github-cli" }];
+    },
     keepLinuxUnpacked: process.env.CODEPET_LINUX_SMOKE_TEST === "1",
     validatePackage: ["win32", "darwin"].includes(process.platform) ? require("./smoke-package").smokePackage : null,
   });

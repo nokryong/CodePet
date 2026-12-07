@@ -171,6 +171,7 @@
     const {
       sessionId,
       projectId = null,
+      initialScope = null,
       api = globalThis.chatApi,
       navigateToMessage = () => {},
       formatRelativeTime = defaultFormatTime,
@@ -181,7 +182,9 @@
 
     const doc = panel.ownerDocument || globalThis.document;
     let disposed = false;
-    let currentProjectId = projectId;
+    let currentProjectId = projectId || null;
+    const hasProject = Boolean(currentProjectId);
+    let scope = hasProject ? (initialScope === "user" ? "user" : "project") : "user";
     let query = "";
     let serverQuery = null;
     let items = [];
@@ -211,13 +214,53 @@
       return { reload: async () => {}, dispose: () => { disposed = true; } };
     }
 
-    if (!currentProjectId) {
-      panel.replaceChildren(notice(uiText("프로젝트에 연결된 스레드에서 기억을 볼 수 있어요.")));
-      return { reload: async () => {}, dispose: () => { disposed = true; } };
-    }
-
     const container = doc.createElement("div");
     container.className = "memory-panel";
+
+    const scopeBar = doc.createElement("div");
+    scopeBar.className = "memory-scope-bar";
+    scopeBar.setAttribute("role", "tablist");
+    scopeBar.setAttribute("aria-label", uiText("기억 범위"));
+
+    const scopeButtons = [];
+    const scopeOptions = hasProject
+      ? [
+        { value: "user", label: uiText("내 기억") },
+        { value: "project", label: uiText("이 프로젝트") },
+      ]
+      : [{ value: "user", label: uiText("내 기억") }];
+
+    function updateScopeButtons() {
+      for (const btn of scopeButtons) {
+        const selected = btn.dataset.scope === scope;
+        btn.classList.toggle("is-active", selected);
+        btn.setAttribute("aria-selected", String(selected));
+        btn.tabIndex = selected ? 0 : -1;
+      }
+    }
+
+    for (const option of scopeOptions) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "memory-scope-btn";
+      btn.dataset.scope = option.value;
+      btn.setAttribute("role", "tab");
+      btn.textContent = option.label;
+      btn.addEventListener("click", () => {
+        if (scope === option.value) return;
+        scope = option.value;
+        items = [];
+        serverQuery = null;
+        errorMessage = "";
+        setStatus("");
+        clearTimer();
+        updateScopeButtons();
+        void load();
+      });
+      scopeButtons.push(btn);
+      scopeBar.append(btn);
+    }
+    updateScopeButtons();
 
     const toolbar = doc.createElement("div");
     toolbar.className = "memory-toolbar";
@@ -253,7 +296,7 @@
     const body = doc.createElement("div");
     body.className = "memory-body";
 
-    container.append(toolbar, metaBar, body);
+    container.append(scopeBar, toolbar, metaBar, body);
     panel.replaceChildren(container);
 
     function setStatus(message, isError = false) {
@@ -289,7 +332,9 @@
           notice(
             trimmedQuery
               ? uiText("일치하는 기억이 없어요.")
-              : uiText("아직 저장된 기억이 없어요. 대화하면 에이전트들이 중요한 내용을 알아서 기억해요.")
+              : scope === "user"
+                ? uiText("아직 저장된 개인 기억이 없어요. 평소처럼 대화하면 에이전트들이 취향과 규칙을 알아서 기억해요.")
+                : uiText("아직 저장된 기억이 없어요. 대화하면 에이전트들이 중요한 내용을 알아서 기억해요.")
           )
         );
         return;
@@ -297,7 +342,7 @@
 
       const list = doc.createElement("ul");
       list.className = "memory-list";
-      list.setAttribute("aria-label", uiText("프로젝트 기억 목록"));
+      list.setAttribute("aria-label", scope === "user" ? uiText("개인 기억 목록") : uiText("프로젝트 기억 목록"));
 
       for (const item of visible) {
         const card = doc.createElement("li");
@@ -402,13 +447,15 @@
       setStatus("");
       render();
       try {
+        const activeScope = scope;
         const result = await api.memoriesDelete({
           sessionId,
-          projectId: currentProjectId,
+          projectId: activeScope === "project" ? currentProjectId : null,
+          scope: activeScope,
           id: item.id,
           ...(item.rev !== undefined ? { rev: item.rev } : {}),
         });
-        if (disposed) return;
+        if (disposed || activeScope !== scope) return;
         if (!result?.ok) {
           setStatus(result?.error || uiText("기억을 삭제하지 못했어요."), true);
           return;
@@ -435,15 +482,17 @@
       }
       loading = true;
       errorMessage = "";
+      const activeScope = scope;
       const requestedQuery = query.trim();
       render();
       try {
         const result = await api.memoriesList({
           sessionId,
-          projectId: currentProjectId,
+          projectId: activeScope === "project" ? currentProjectId : null,
+          scope: activeScope,
           query: requestedQuery,
         });
-        if (disposed || seq !== requestSeq) return;
+        if (disposed || seq !== requestSeq || activeScope !== scope) return;
         loading = false;
         if (!result?.ok) {
           errorMessage = result?.error || uiText("기억을 불러오지 못했어요.");
@@ -451,7 +500,7 @@
           render();
           return;
         }
-        if (typeof result.projectId === "string" && result.projectId) {
+        if (activeScope === "project" && typeof result.projectId === "string" && result.projectId) {
           currentProjectId = result.projectId;
         }
         readOnly = Boolean(result.readOnly);
@@ -460,7 +509,7 @@
         setStatus("");
         render();
       } catch (error) {
-        if (disposed || seq !== requestSeq) return;
+        if (disposed || seq !== requestSeq || activeScope !== scope) return;
         loading = false;
         errorMessage = error?.message || uiText("기억을 불러오지 못했어요.");
         if (items.length > 0) setStatus(errorMessage, true);
@@ -500,8 +549,15 @@
     const unsubscribe = typeof api?.onMemoriesUpdated === "function"
       ? api.onMemoriesUpdated((payload) => {
         if (disposed) return;
-        if (payload?.projectId && currentProjectId && payload.projectId !== currentProjectId) return;
-        if (!payload?.projectId && payload?.sessionId && payload.sessionId !== sessionId) return;
+        const payloadScope = payload?.scope || (payload?.projectId === "user" ? "user" : null);
+        if (scope === "user") {
+          if (payloadScope && payloadScope !== "user") return;
+          if (!payloadScope && payload?.projectId && payload.projectId !== "user") return;
+        } else {
+          if (payloadScope && payloadScope !== "project") return;
+          if (payload?.projectId && currentProjectId && payload.projectId !== currentProjectId) return;
+          if (!payload?.projectId && payload?.sessionId && payload.sessionId !== sessionId) return;
+        }
         void load();
       })
       : () => {};

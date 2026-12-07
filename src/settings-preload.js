@@ -35,6 +35,19 @@ contextBridge.exposeInMainWorld("settingsApi", {
   account: (value) => ipcRenderer.invoke(CHANNELS.ACCOUNT, value),
   usage: () => ipcRenderer.invoke(CHANNELS.USAGE),
   instructions: () => ipcRenderer.invoke("settings:instructions"),
+  memorySync: {
+    getStatus: () => ipcRenderer.invoke("chat:memory-sync:getStatus"),
+    enable: (options) => ipcRenderer.invoke("chat:memory-sync:enable", { ...options, consent: true }),
+    disable: (options) => ipcRenderer.invoke("chat:memory-sync:disable", options),
+    setProjectSync: (projectId, on) => ipcRenderer.invoke("chat:memory-sync:setProjectSync", { projectId, on }),
+    syncNow: () => ipcRenderer.invoke("chat:memory-sync:syncNow"),
+    onStatus: (handler) => {
+      if (typeof handler !== "function") return () => {};
+      const listener = (_event, value) => handler(value);
+      ipcRenderer.on("chat:memory-sync:status", listener);
+      return () => ipcRenderer.removeListener("chat:memory-sync:status", listener);
+    },
+  },
   saveInstruction: (value) => ipcRenderer.invoke("settings:instructions-save", value),
   checkUpdate: (force = false) => ipcRenderer.invoke(CHANNELS.CHECK_UPDATE, { force: force === true }),
   downloadUpdate: () => ipcRenderer.invoke(CHANNELS.DOWNLOAD_UPDATE),

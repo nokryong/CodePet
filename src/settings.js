@@ -1821,6 +1821,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     registerLocalModelControls();
     registerAppearanceUpdates();
     registerUpdateControls();
+    globalThis.settingsMemorySync?.mountMemorySyncSettings?.($("#memory-sync-section"), {
+      api: window.settingsApi?.memorySync || window.chatApi?.memorySync || null,
+      showError,
+    });
 
     $("#refresh-instructions").addEventListener("click", () => void loadInstructions());
     void loadFonts();

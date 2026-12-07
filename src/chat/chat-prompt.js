@@ -161,7 +161,8 @@ function localChatMessages(context, attachmentLines) {
     else result.push({ role, content });
   }
   if (result.at(-1).role !== "user") result.push({ role: "user", content: `@${agentMention(agent)}, 이 대화를 이어주세요.` });
-  result.at(-1).content = [result.at(-1).content, context.delegationNote, memoryContext(context.memorySnapshot), ...attachmentLines].filter(Boolean).join("\n\n");
+  const memory = context.memorySnapshot?.entries.length ? memoryContext(context.memorySnapshot) : "";
+  result.at(-1).content = [result.at(-1).content, context.delegationNote, memory, ...attachmentLines].filter(Boolean).join("\n\n");
   return result;
 }
 
