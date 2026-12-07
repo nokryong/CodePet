@@ -4,7 +4,7 @@
   else root.codepetRemoteClient = api;
 })(globalThis, () => {
   const MAX_MESSAGE_CHARS = 16000;
-  const BASE32_CODE = /^[A-Z2-7]{8}$/;
+  const PAIRING_CODE = /^[A-Z2-9]{8}$/;
 
   function randomId() {
     if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
@@ -23,7 +23,7 @@
     if (!text) return { ok: false, error: "empty" };
 
     const plainCode = text.replace(/[\s-]+/g, "").toUpperCase();
-    if (BASE32_CODE.test(plainCode)) {
+    if (PAIRING_CODE.test(plainCode)) {
       return { ok: true, v: 1, host: null, port: 7420, code: plainCode, fp: null };
     }
 
@@ -39,7 +39,7 @@
     }
     if (parsed.v !== 1) return { ok: false, error: "unsupported_version" };
     const code = String(parsed.code || "").replace(/[\s-]+/g, "").toUpperCase();
-    if (!BASE32_CODE.test(code)) return { ok: false, error: "invalid_code" };
+    if (!PAIRING_CODE.test(code)) return { ok: false, error: "invalid_code" };
     const host = typeof parsed.host === "string" && parsed.host.trim() ? parsed.host.trim() : null;
     const port = Number.isInteger(parsed.port) && parsed.port > 0 && parsed.port <= 65535 ? parsed.port : 7420;
     const fp = typeof parsed.fp === "string" && parsed.fp.trim() ? parsed.fp.trim() : null;

@@ -34,28 +34,28 @@ function waitFor(predicate, timeoutMs = 3000) {
   });
 }
 
-test("QR 파서는 프로토콜 JSON과 8자리 base32 코드를 검증한다", () => {
+test("QR 파서는 PC가 발급하는 숫자 8과 9를 포함한 연결 코드를 받는다", () => {
   const qr = parsePairingQr(JSON.stringify({
     v: 1,
     host: "home-pc.tail1234.ts.net",
     port: 7420,
-    code: "abcd-2345",
+    code: "abcd-2389",
     fp: "pc-abc",
   }));
   assert.equal(qr.ok, true);
   assert.equal(qr.host, "home-pc.tail1234.ts.net");
   assert.equal(qr.port, 7420);
-  assert.equal(qr.code, "ABCD2345");
+  assert.equal(qr.code, "ABCD2389");
   assert.equal(qr.fp, "pc-abc");
 
-  const codeOnly = parsePairingQr("mnbv 6723");
+  const codeOnly = parsePairingQr("mnbv 6789");
   assert.equal(codeOnly.ok, true);
-  assert.equal(codeOnly.code, "MNBV6723");
+  assert.equal(codeOnly.code, "MNBV6789");
   assert.equal(codeOnly.host, null);
 
   assert.equal(parsePairingQr('{"v":2,"code":"ABCD2345"}').ok, false);
   assert.equal(parsePairingQr("12345").ok, false);
-  assert.equal(parsePairingQr("INVALID1").ok, false); // '1' is not base32
+  assert.equal(parsePairingQr("INVALID1").ok, false);
 });
 
 test("안드로이드에서 코드를 직접 입력할 때 PC의 내장 연결 주소를 쓴다", () => {
