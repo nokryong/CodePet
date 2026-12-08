@@ -5,6 +5,7 @@
 })(globalThis, () => {
   const uiText = typeof module === "object" && module.exports ? require("./ui-i18n").t : globalThis.uiText;
   const SEARCH_DEBOUNCE_MS = 180;
+  const MAX_MEMORY_TEXT_LENGTH = 300;
 
   function kindLabel(kind) {
     const normalized = String(kind || "").trim().toLowerCase();
@@ -193,7 +194,10 @@
     let errorMessage = "";
     let requestSeq = 0;
     let searchTimer = null;
+    let editingId = null;
+    let editDraft = "";
     const deletingIds = new Set();
+    const savingIds = new Set();
 
     function clearTimer() {
       if (searchTimer !== null) {
@@ -251,6 +255,8 @@
         scope = option.value;
         items = [];
         serverQuery = null;
+        editingId = null;
+        editDraft = "";
         errorMessage = "";
         setStatus("");
         clearTimer();
@@ -343,10 +349,13 @@
       const list = doc.createElement("ul");
       list.className = "memory-list";
       list.setAttribute("aria-label", scope === "user" ? uiText("개인 기억 목록") : uiText("프로젝트 기억 목록"));
+      let focusEditor = null;
 
       for (const item of visible) {
+        const isEditing = !readOnly && editingId === item.id;
+        const isBusy = deletingIds.has(item.id) || savingIds.has(item.id);
         const card = doc.createElement("li");
-        card.className = "memory-card";
+        card.className = isEditing ? "memory-card is-editing" : "memory-card";
         card.dataset.memoryId = item.id;
 
         const head = doc.createElement("div");
@@ -368,11 +377,52 @@
           head.append(meta);
         }
 
-        const textEl = doc.createElement("p");
-        textEl.className = "memory-card-text";
-        appendHighlightedText(textEl, item.text, trimmedQuery);
+        if (isEditing) {
+          const editBox = doc.createElement("div");
+          editBox.className = "memory-edit-box";
+          const textarea = doc.createElement("textarea");
+          textarea.className = "memory-edit-input";
+          textarea.rows = 3;
+          textarea.setAttribute("maxlength", String(MAX_MEMORY_TEXT_LENGTH));
+          textarea.setAttribute("aria-label", uiText("기억 내용 수정"));
+          textarea.value = editDraft;
+          textarea.disabled = isBusy;
 
-        card.append(head, textEl);
+          const editFoot = doc.createElement("div");
+          editFoot.className = "memory-edit-foot";
+          const counter = doc.createElement("span");
+          counter.className = "memory-edit-count";
+          const syncCounter = () => {
+            const len = String(editDraft || "").trim().length;
+            counter.textContent = `${len}/${MAX_MEMORY_TEXT_LENGTH}`;
+            counter.classList.toggle("is-over", len > MAX_MEMORY_TEXT_LENGTH);
+          };
+          syncCounter();
+          editFoot.append(counter);
+
+          textarea.addEventListener("input", () => {
+            editDraft = textarea.value;
+            syncCounter();
+          });
+          textarea.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              cancelEdit();
+            } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+              event.preventDefault();
+              void handleSaveEdit(item);
+            }
+          });
+
+          editBox.append(textarea, editFoot);
+          card.append(head, editBox);
+          focusEditor = textarea;
+        } else {
+          const textEl = doc.createElement("p");
+          textEl.className = "memory-card-text";
+          appendHighlightedText(textEl, item.text, trimmedQuery);
+          card.append(head, textEl);
+        }
 
         if (item.history.length > 0) {
           const details = doc.createElement("details");
@@ -404,40 +454,152 @@
         const actions = doc.createElement("div");
         actions.className = "memory-card-actions";
 
-        const hasSource = Boolean(item.source?.sessionId && item.source?.messageId);
-        const sourceBtn = doc.createElement("button");
-        sourceBtn.type = "button";
-        sourceBtn.className = "memory-action-btn memory-source-btn";
-        sourceBtn.textContent = uiText("원문 보기");
-        sourceBtn.disabled = !hasSource;
-        sourceBtn.title = hasSource
-          ? (item.source.title ? uiText`원문 스레드로 이동 · ${item.source.title}` : uiText("원문 메시지로 이동"))
-          : uiText("연결된 원문 메시지가 없어요.");
-        if (hasSource) {
-          sourceBtn.addEventListener("click", () => {
-            void navigateToMessage(item.source.sessionId, item.source.messageId);
+        if (isEditing) {
+          const cancelBtn = doc.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "memory-action-btn memory-cancel-btn";
+          cancelBtn.textContent = uiText("취소");
+          cancelBtn.disabled = isBusy;
+          cancelBtn.addEventListener("click", () => {
+            cancelEdit();
           });
+
+          const saveBtn = doc.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "memory-action-btn memory-save-btn";
+          saveBtn.textContent = uiText("저장");
+          saveBtn.disabled = readOnly || isBusy;
+          saveBtn.addEventListener("click", () => {
+            void handleSaveEdit(item);
+          });
+
+          actions.append(cancelBtn, saveBtn);
+        } else {
+          const hasSource = Boolean(item.source?.sessionId && item.source?.messageId);
+          const sourceBtn = doc.createElement("button");
+          sourceBtn.type = "button";
+          sourceBtn.className = "memory-action-btn memory-source-btn";
+          sourceBtn.textContent = uiText("원문 보기");
+          sourceBtn.disabled = !hasSource;
+          sourceBtn.title = hasSource
+            ? (item.source.title ? uiText`원문 스레드로 이동 · ${item.source.title}` : uiText("원문 메시지로 이동"))
+            : uiText("연결된 원문 메시지가 없어요.");
+          if (hasSource) {
+            sourceBtn.addEventListener("click", () => {
+              void navigateToMessage(item.source.sessionId, item.source.messageId);
+            });
+          }
+
+          const editBtn = doc.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "memory-action-btn memory-edit-btn";
+          editBtn.textContent = uiText("수정");
+          editBtn.disabled = readOnly
+            || isBusy
+            || typeof api?.memoriesCorrect !== "function"
+            || !Number.isSafeInteger(item.rev);
+          editBtn.addEventListener("click", () => {
+            startEdit(item);
+          });
+
+          const deleteBtn = doc.createElement("button");
+          deleteBtn.type = "button";
+          deleteBtn.className = "memory-action-btn memory-delete-btn";
+          deleteBtn.textContent = uiText("삭제");
+          deleteBtn.disabled = readOnly || isBusy || typeof api?.memoriesDelete !== "function";
+          deleteBtn.addEventListener("click", () => {
+            void handleDelete(item);
+          });
+
+          actions.append(sourceBtn, editBtn, deleteBtn);
         }
 
-        const deleteBtn = doc.createElement("button");
-        deleteBtn.type = "button";
-        deleteBtn.className = "memory-action-btn memory-delete-btn";
-        deleteBtn.textContent = uiText("삭제");
-        deleteBtn.disabled = readOnly || deletingIds.has(item.id) || typeof api?.memoriesDelete !== "function";
-        deleteBtn.addEventListener("click", () => {
-          void handleDelete(item);
-        });
-
-        actions.append(sourceBtn, deleteBtn);
         card.append(actions);
         list.append(card);
       }
 
       body.replaceChildren(list);
+      if (focusEditor && typeof focusEditor.focus === "function") focusEditor.focus();
+    }
+
+    function startEdit(item) {
+      if (disposed || readOnly || deletingIds.has(item.id) || savingIds.has(item.id)) return;
+      editingId = item.id;
+      editDraft = item.text;
+      setStatus("");
+      render();
+    }
+
+    function cancelEdit() {
+      if (disposed || (editingId && savingIds.has(editingId))) return;
+      editingId = null;
+      editDraft = "";
+      setStatus("");
+      render();
+    }
+
+    async function handleSaveEdit(item) {
+      if (disposed || savingIds.has(item.id) || deletingIds.has(item.id)) return;
+      if (typeof api?.memoriesCorrect !== "function" || !Number.isSafeInteger(item.rev)) {
+        setStatus(uiText("기억을 수정할 수 없어요."), true);
+        return;
+      }
+      const content = String(editDraft || "").trim();
+      if (!content || content.length > MAX_MEMORY_TEXT_LENGTH) {
+        setStatus(uiText("기억은 비밀값 없이 1~300자로 입력해 주세요."), true);
+        return;
+      }
+      if (content === item.text) {
+        editingId = null;
+        editDraft = "";
+        setStatus("");
+        render();
+        return;
+      }
+      savingIds.add(item.id);
+      setStatus("");
+      render();
+      try {
+        const activeScope = scope;
+        const result = await api.memoriesCorrect({
+          sessionId,
+          projectId: activeScope === "project" ? currentProjectId : null,
+          scope: activeScope,
+          id: item.id,
+          rev: item.rev,
+          text: content,
+        });
+        if (disposed || activeScope !== scope) return;
+        if (!result?.ok) {
+          setStatus(result?.error || uiText("기억을 수정하지 못했어요."), true);
+          return;
+        }
+        const normalized = normalizeMemoryItem(result.memory);
+        if (normalized) {
+          const nextHistory = normalized.history.length > 0
+            ? normalized.history
+            : normalized.id !== item.id
+              ? [...item.history, { text: item.text, updatedAt: item.updatedAt || item.createdAt, source: item.source }]
+              : item.history;
+          const updated = { ...normalized, history: nextHistory };
+          items = items.map((entry) => (entry.id === item.id ? updated : entry));
+        } else {
+          items = items.map((entry) => (entry.id === item.id ? { ...entry, text: content } : entry));
+        }
+        editingId = null;
+        editDraft = "";
+        setStatus(uiText("기억을 수정했어요."));
+      } catch (error) {
+        if (disposed) return;
+        setStatus(error?.message || uiText("기억을 수정하지 못했어요."), true);
+      } finally {
+        savingIds.delete(item.id);
+        if (!disposed) render();
+      }
     }
 
     async function handleDelete(item) {
-      if (disposed || deletingIds.has(item.id)) return;
+      if (disposed || deletingIds.has(item.id) || savingIds.has(item.id)) return;
       if (typeof api?.memoriesDelete !== "function") {
         setStatus(uiText("기억을 삭제할 수 없어요."), true);
         return;
@@ -461,6 +623,10 @@
           return;
         }
         items = items.filter((entry) => entry.id !== item.id);
+        if (editingId === item.id) {
+          editingId = null;
+          editDraft = "";
+        }
         setStatus(uiText("기억을 삭제했어요."));
       } catch (error) {
         if (disposed) return;
@@ -471,7 +637,7 @@
       }
     }
 
-    async function load() {
+    async function load({ preserveStatus = false } = {}) {
       if (disposed) return;
       const seq = ++requestSeq;
       if (typeof api?.memoriesList !== "function") {
@@ -506,7 +672,11 @@
         readOnly = Boolean(result.readOnly);
         serverQuery = requestedQuery;
         items = extractItems(result);
-        setStatus("");
+        if (readOnly || (editingId && !items.some((entry) => entry.id === editingId))) {
+          editingId = null;
+          editDraft = "";
+        }
+        if (!preserveStatus) setStatus("");
         render();
       } catch (error) {
         if (disposed || seq !== requestSeq || activeScope !== scope) return;
@@ -558,7 +728,7 @@
           if (payload?.projectId && currentProjectId && payload.projectId !== currentProjectId) return;
           if (!payload?.projectId && payload?.sessionId && payload.sessionId !== sessionId) return;
         }
-        void load();
+        void load({ preserveStatus: true });
       })
       : () => {};
 

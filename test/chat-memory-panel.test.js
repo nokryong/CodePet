@@ -349,10 +349,12 @@ test("읽기 전용 응답에서는 삭제 버튼이 비활성화되고, 삭제 
         readOnly: true,
         memories: [{ id: "m1", type: "fact", text: "읽기 전용 테스트", rev: 1 }],
       }),
+      memoriesCorrect: async () => ({ ok: true }),
       memoriesDelete: async () => ({ ok: true }),
     },
   });
   await flush();
+  assert.equal(panel.find((el) => el.classList.contains("memory-edit-btn")).disabled, true);
   assert.equal(panel.find((el) => el.classList.contains("memory-delete-btn")).disabled, true);
   viewReadOnly.dispose();
 
@@ -379,9 +381,129 @@ test("읽기 전용 응답에서는 삭제 버튼이 비활성화되고, 삭제 
   viewFail.dispose();
 });
 
-test("작업 패널 HTML·CSS·렌더러에 기억 탭과 모듈이 연결되어 있다", () => {
+test("개인·프로젝트 기억을 패널에서 직접 수정하고 오류·취소·검증을 처리한다", async () => {
+  const doc = createFakeDocument();
+  const panel = doc.createElement("section");
+  const correctCalls = [];
+  let shouldFail = false;
+
+  const store = {
+    project: [{ id: "p1", type: "decision", text: "기존 프로젝트 규칙", rev: 2, updatedAt: 1700000001000, history: [] }],
+    user: [{ id: "u1", type: "preference", text: "기존 개인 선호", rev: 5, updatedAt: 1700000002000, history: [] }],
+  };
+
+  const view = mountMemoryPanel(panel, {
+    sessionId: "s-edit",
+    projectId: "proj-1",
+    api: {
+      memoriesList: async ({ scope }) => ({
+        ok: true,
+        scope,
+        projectId: scope === "project" ? "proj-1" : null,
+        memories: store[scope],
+        readOnly: false,
+      }),
+      memoriesCorrect: async (payload) => {
+        correctCalls.push(payload);
+        if (shouldFail) return { ok: false, error: "기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요." };
+        const list = store[payload.scope];
+        const prev = list.find((entry) => entry.id === payload.id);
+        const next = {
+          ...prev,
+          id: `${payload.id}-next`,
+          text: payload.text,
+          rev: payload.rev + 1,
+          updatedAt: 1700000009000,
+          source: { sessionId: payload.sessionId, author: "user" },
+        };
+        store[payload.scope] = list.map((entry) => (entry.id === payload.id ? next : entry));
+        return { ok: true, memory: next };
+      },
+      memoriesDelete: async () => ({ ok: true }),
+    },
+  });
+
+  await flush();
+
+  // 프로젝트 기억 수정 시작 → 빈 값은 클라이언트 검증에서 막고 편집 모드 유지
+  panel.find((el) => el.classList.contains("memory-edit-btn")).dispatchEvent("click");
+  let editor = panel.find((el) => el.classList.contains("memory-edit-input"));
+  assert.equal(editor.value, "기존 프로젝트 규칙");
+  editor.value = "   ";
+  editor.dispatchEvent("input");
+  panel.find((el) => el.classList.contains("memory-save-btn")).dispatchEvent("click");
+  await flush();
+  assert.equal(correctCalls.length, 0);
+  assert.ok(panel.find((el) => el.classList.contains("memory-edit-input")));
+  assert.match(panel.find((el) => el.classList.contains("memory-status")).textContent, /1~300자/);
+
+  // Escape로 편집 취소
+  editor.dispatchEvent("keydown", { key: "Escape" });
+  assert.equal(panel.find((el) => el.classList.contains("memory-edit-input")), null);
+
+  // 변경 없이 저장하면 IPC 호출 없이 편집 종료
+  panel.find((el) => el.classList.contains("memory-edit-btn")).dispatchEvent("click");
+  panel.find((el) => el.classList.contains("memory-save-btn")).dispatchEvent("click");
+  await flush();
+  assert.equal(correctCalls.length, 0);
+  assert.equal(panel.find((el) => el.classList.contains("memory-edit-input")), null);
+
+  // 충돌 오류 시 입력 중인 초안을 유지하고 오류 표시
+  panel.find((el) => el.classList.contains("memory-edit-btn")).dispatchEvent("click");
+  editor = panel.find((el) => el.classList.contains("memory-edit-input"));
+  editor.value = "새 프로젝트 규칙";
+  editor.dispatchEvent("input");
+  shouldFail = true;
+  panel.find((el) => el.classList.contains("memory-save-btn")).dispatchEvent("click");
+  await flush();
+  assert.equal(correctCalls.length, 1);
+  assert.equal(panel.find((el) => el.classList.contains("memory-edit-input")).value, "새 프로젝트 규칙");
+  assert.match(panel.find((el) => el.classList.contains("memory-status")).textContent, /새로고침/);
+
+  // 프로젝트 기억 Ctrl+Enter 저장 성공 → 새 내용·이력 반영
+  shouldFail = false;
+  panel.find((el) => el.classList.contains("memory-edit-input")).dispatchEvent("keydown", { key: "Enter", ctrlKey: true });
+  await flush();
+  assert.deepEqual(correctCalls.at(-1), {
+    sessionId: "s-edit",
+    projectId: "proj-1",
+    scope: "project",
+    id: "p1",
+    rev: 2,
+    text: "새 프로젝트 규칙",
+  });
+  assert.equal(panel.find((el) => el.classList.contains("memory-edit-input")), null);
+  assert.match(panel.find((el) => el.classList.contains("memory-card-text")).textContent, /새 프로젝트 규칙/);
+  assert.match(panel.find((el) => el.classList.contains("memory-history")).textContent, /이전 내용 1건/);
+
+  // 내 기억 탭 전환 후 개인 기억 수정 (scope: "user", projectId: null)
+  const scopeButtons = panel.findAll((el) => el.classList.contains("memory-scope-btn"));
+  scopeButtons[0].dispatchEvent("click");
+  await flush();
+  panel.find((el) => el.classList.contains("memory-edit-btn")).dispatchEvent("click");
+  editor = panel.find((el) => el.classList.contains("memory-edit-input"));
+  editor.value = "수정된 개인 선호";
+  editor.dispatchEvent("input");
+  panel.find((el) => el.classList.contains("memory-save-btn")).dispatchEvent("click");
+  await flush();
+  assert.deepEqual(correctCalls.at(-1), {
+    sessionId: "s-edit",
+    projectId: null,
+    scope: "user",
+    id: "u1",
+    rev: 5,
+    text: "수정된 개인 선호",
+  });
+  assert.match(panel.find((el) => el.classList.contains("memory-card-text")).textContent, /수정된 개인 선호/);
+  assert.match(panel.find((el) => el.classList.contains("memory-status")).textContent, /기억을 수정했어요/);
+
+  view.dispose();
+});
+
+test("작업 패널 HTML·CSS·프리로드·렌더러에 기억 탭과 수정 API가 연결되어 있다", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "src", "chat.html"), "utf8");
   const css = require("./helpers/chat-css").readChatCss();
+  const preload = fs.readFileSync(path.join(__dirname, "..", "src", "chat-preload.js"), "utf8");
   const renderer = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
 
   assert.match(html, /data-tab="memory"/);
@@ -389,6 +511,8 @@ test("작업 패널 HTML·CSS·렌더러에 기억 탭과 모듈이 연결되어
   assert.match(html, /src="\.\/chat-memory-panel\.js"/);
   assert.match(css, /#side-tab-memory\[hidden\]\s*\{\s*display:\s*none/);
   assert.match(css, /\.memory-card\s*\{/);
+  assert.match(css, /\.memory-edit-input\s*\{/);
+  assert.match(preload, /memoriesCorrect:\s*\(\{\s*sessionId,\s*projectId,\s*id,\s*rev,\s*scope,\s*text\s*\}\)\s*=>[\s\S]*?"chat:memory:correct"/);
   assert.match(renderer, /window\.chatMemoryPanel\?\.mountMemoryPanel/);
   assert.match(renderer, /memoryView\?\.dispose\?\.\(\)/);
 });
