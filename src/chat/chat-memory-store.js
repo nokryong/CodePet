@@ -21,7 +21,7 @@ const { repairAppendBoundary } = require("./chat-history");
 const MEMORY_SCHEMA_VERSION = 2;
 const LEGACY_SCHEMA_VERSION = 1;
 const MEMORY_TYPES = Object.freeze(["fact", "decision", "error", "procedure", "preference"]);
-const TRUST_LEVELS = Object.freeze(["conversation", "external"]);
+const TRUST_LEVELS = Object.freeze(["conversation", "external", "inferred"]);
 const USER_SCOPE = "user";
 const MAX_TEXT_LENGTH = 300;
 const MAX_REASON_LENGTH = 200;
@@ -36,7 +36,10 @@ const DEVICE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const STATUS_RANK = Object.freeze({ active: 0, superseded: 1, deleted: 2 });
 // 검색어 끝에 붙은 한국어 조사를 떼어 "테스트는"으로도 "테스트"를 찾습니다.
 const KOREAN_PARTICLE = /(으로|에서|에게|까지|부터|은|는|이|가|을|를|에|의|도|로|와|과|랑)$/;
-const QUERY_FILLERS = new Set(["어떻게", "뭐", "뭐야", "뭐였지", "뭐였더라", "해", "해요", "하죠"]);
+const QUERY_FILLERS = new Set(["어떻게", "뭐", "뭐야", "뭐였지", "뭐였더라", "해", "해요", "하죠",
+  "그거", "그건", "그걸", "그때", "아까", "방금", "이어서", "계속", "하자", "해줘", "쓰는", "거"]);
+const FOLLOW_UP = /(?:^|\s)(?:그거|그건|그걸|그때|아까|방금|이어서|계속)/u;
+const QUERY_ALIASES = new Map([["컴", "pc"], ["컴퓨터", "pc"], ["폰", "모바일"], ["휴대폰", "모바일"]]);
 
 function cleanText(value, max) {
   if (typeof value !== "string") return "";
@@ -44,7 +47,7 @@ function cleanText(value, max) {
 }
 
 function foldText(value) {
-  return cleanText(value, Number.MAX_SAFE_INTEGER).toLowerCase();
+  return cleanText(value, Number.MAX_SAFE_INTEGER).normalize("NFKC").toLowerCase();
 }
 
 function cleanSource(source, now) {
@@ -65,7 +68,8 @@ function queryTerms(query) {
     const term = raw.replace(/^[._-]+|[._-]+$/g, "");
     if (!term || QUERY_FILLERS.has(term)) continue;
     const stem = term.length > 2 ? term.replace(KOREAN_PARTICLE, "") : term;
-    if (stem.length >= 2 || /\p{Script=Hangul}|\p{N}/u.test(stem)) terms.add(stem);
+    if (QUERY_FILLERS.has(stem)) continue;
+    if (stem.length >= 2 || /\p{Script=Hangul}|\p{N}/u.test(stem)) terms.add(QUERY_ALIASES.get(stem) || stem);
   }
   return [...terms];
 }
@@ -77,7 +81,8 @@ function publicMemory(record) {
     type: record.type,
     text: record.text,
     status: record.status,
-    trust: record.trust,
+    trust: TRUST_LEVELS.includes(record.trust) ? record.trust : "conversation",
+    pinned: record.pinned === true,
     rev: record.rev,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -88,8 +93,42 @@ function publicMemory(record) {
   };
 }
 
-function redacted(record) {
-  return { ...record, status: "deleted", key: null, text: "", source: null, reason: null };
+function memoryFingerprint(kind, value) {
+  return createHash("sha256").update(`${kind}:${foldText(value)}`).digest("hex");
+}
+
+function memoryFingerprints({ key, text }) {
+  return [["key", key], ["text", text]].filter(([, value]) => value).map(([kind, value]) => memoryFingerprint(kind, value));
+}
+
+function redacted(record, deletion) {
+  return { ...record, status: "deleted", key: null, text: "", source: null, reason: null, pinned: false,
+    forgottenAt: deletion.forgottenAt ?? deletion.updatedAt,
+    fingerprints: deletion.fingerprints ?? memoryFingerprints(record) };
+}
+
+function deletionIndex(records) {
+  const byFingerprint = new Map();
+  for (const record of records) {
+    if (record.status !== "deleted" || !Array.isArray(record.fingerprints)) continue;
+    for (const fingerprint of record.fingerprints) {
+      const previous = byFingerprint.get(fingerprint);
+      if (!previous || previous.forgottenAt < record.forgottenAt) byFingerprint.set(fingerprint, record);
+    }
+  }
+  return byFingerprint;
+}
+
+function replayedDeletion(index, record) {
+  if (!index.size) return undefined;
+  const key = record.key ? index.get(memoryFingerprint("key", record.key)) : null;
+  const text = record.text ? index.get(memoryFingerprint("text", record.text)) : null;
+  if (text && (record.source?.author !== "user" || sourceTs(record) <= text.forgottenAt)) return text;
+  return key && sourceTs(record) <= key.forgottenAt ? key : undefined;
+}
+
+function parentIds(record) {
+  return Array.isArray(record.mergedFrom) ? record.mergedFrom : record.supersedes ? [record.supersedes] : [];
 }
 
 function sourceTs(record) {
@@ -112,6 +151,23 @@ function validRecord(record) {
     (record.status === "deleted" || (MEMORY_TYPES.includes(record.type) && typeof record.text === "string"));
 }
 
+function supersedeConcurrent(records, groupFor) {
+  const groups = new Map();
+  for (const record of records.values()) {
+    if (record.status !== "active") continue;
+    const group = groupFor(record);
+    if (!group) continue;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(record);
+  }
+  for (const members of groups.values()) {
+    if (members.length < 2) continue;
+    members.sort((a, b) => sourceTs(b) - sourceTs(a) || b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
+    const [winner, ...losers] = members;
+    for (const loser of losers) records.set(loser.id, { ...loser, status: "superseded", supersededBy: winner.id });
+  }
+}
+
 // 모든 기기의 기록 버전을 합쳐 결정적인 현재 상태를 만듭니다.
 // 어느 기기에서 계산해도 같은 입력이면 같은 결과가 나옵니다.
 function materialize(events) {
@@ -123,38 +179,40 @@ function materialize(events) {
   }
   const records = new Map([...byId].map(([id, record]) => [id, { ...record }]));
 
-  // 지운 기억을 이어서 고친 기록은 함께 지웁니다. 다른 기기가 지운 사실을 모른 채 고쳤더라도
-  // 지운 결정이 이깁니다.
+  // 삭제 전에 나온 같은 기억과 그 기억을 바탕으로 한 정정·병합은 함께 지웁니다.
+  const deletions = deletionIndex(records.values());
   let changed = true;
   while (changed) {
     changed = false;
     for (const record of records.values()) {
       if (record.status === "deleted") continue;
-      const parent = record.supersedes && records.get(record.supersedes);
-      if (parent?.status === "deleted") {
-        records.set(record.id, redacted(record));
+      const deletion = parentIds(record).map(id => records.get(id)).find(parent => parent?.status === "deleted") ||
+        replayedDeletion(deletions, record);
+      if (deletion) {
+        records.set(record.id, redacted(record, { forgottenAt: deletion.forgottenAt ?? deletion.updatedAt }));
         changed = true;
+      }
+    }
+  }
+
+  // 병합은 새 기록 한 줄로 저장하고 원본의 상태는 그 기록에서 계산합니다.
+  for (const merged of records.values()) {
+    if (merged.status === "deleted" || !Array.isArray(merged.mergedFrom)) continue;
+    for (const id of merged.mergedFrom) {
+      const parent = records.get(id);
+      if (parent?.status === "active" && parent.id !== merged.id) {
+        records.set(id, { ...parent, status: "superseded", supersededBy: merged.id });
       }
     }
   }
 
   // 두 기기가 같은 기억을 동시에 고쳤거나 같은 key로 따로 기억했으면 활성 기억이 여럿이 됩니다.
   // 더 나중에 한 말이 현재 값이 되고, 나머지는 그 값의 이력이 됩니다.
-  const groups = new Map();
-  for (const record of records.values()) {
-    if (record.status !== "active") continue;
+  supersedeConcurrent(records, record => Array.isArray(record.mergedFrom) ? JSON.stringify([...record.mergedFrom].sort()) : null);
+  supersedeConcurrent(records, record => {
     const parent = record.supersedes && records.get(record.supersedes);
-    const group = record.key ? `key:${record.key}` : parent ? `parent:${parent.id}` : null;
-    if (!group) continue;
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push(record);
-  }
-  for (const members of groups.values()) {
-    if (members.length < 2) continue;
-    members.sort((a, b) => sourceTs(b) - sourceTs(a) || b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
-    const [winner, ...losers] = members;
-    for (const loser of losers) records.set(loser.id, { ...loser, status: "superseded", supersededBy: winner.id });
-  }
+    return record.key ? `key:${foldText(record.key)}` : parent ? `parent:${parent.id}` : null;
+  });
 
   // 같은 문장을 두 기기가 따로 기억했으면 먼저 기억한 쪽 하나만 남깁니다.
   const byText = new Map();
@@ -171,7 +229,7 @@ function materialize(events) {
     if (record.status !== "superseded") continue;
     const next = record.supersededBy && records.get(record.supersededBy);
     if (next && next.status !== "deleted") continue;
-    const follower = [...records.values()].find(candidate => candidate.supersedes === record.id && candidate.status !== "deleted");
+    const follower = [...records.values()].find(candidate => candidate.status !== "deleted" && parentIds(candidate).includes(record.id));
     if (follower) records.set(record.id, { ...record, supersededBy: follower.id });
   }
 
@@ -306,7 +364,7 @@ class ChatMemoryStore {
     }
     const localKey = `local-${projectId}`;
     const localEvents = key !== localKey ? this.readEvents(localKey) : { events: [] };
-    imported.push(...localEvents.events.map(event => event.record).filter(record => record.status !== "deleted"));
+    imported.push(...localEvents.events.map(event => event.record));
     if (imported.length) this.append(key, state, imported);
     if (legacy) fs.renameSync(legacyFile, `${legacyFile}.migrated-${this.now()}`);
     if (localEvents.events.length) fs.renameSync(this.scopeDir(localKey), `${this.scopeDir(localKey)}.migrated-${this.now()}`);
@@ -366,13 +424,13 @@ class ChatMemoryStore {
   // 그 기기가 같은 판정을 내릴 때 스스로 지웁니다.
   redactOwnLog(state) {
     if (!this.writable(state)) return;
-    const deleted = new Set(state.data.memories.filter(record => record.status === "deleted").map(record => record.id));
+    const deleted = new Map(state.data.memories.filter(record => record.status === "deleted").map(record => [record.id, record]));
     if (!deleted.size) return;
     const device = this.deviceId();
     const own = state.events.filter(event => event.device === device);
     if (!own.some(event => deleted.has(event.record.id) && event.record.text)) return;
-    const rewritten = own.map(event => deleted.has(event.record.id) && event.record.text
-      ? { v: event.v, at: event.at, record: redacted(event.record) } : { v: event.v, at: event.at, record: event.record });
+    const rewritten = own.map(({ v, at, record }) => ({ v, at, record: deleted.has(record.id)
+      ? redacted(record, deleted.get(record.id)) : record }));
     const file = this.logPath(state.key, device);
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, rewritten.map(event => `${JSON.stringify(event)}\n`).join(""), "utf8");
@@ -410,13 +468,15 @@ class ChatMemoryStore {
     if (!type) return { ok: false, code: "invalid_type" };
     if (!text) return { ok: false, code: "empty_text" };
     if (!this.writable(state)) return { ok: false, code: "read_only" };
+    const now = this.now();
+    const key = cleanText(input.key, 100);
+    const source = cleanSource(input.source, now);
+    if (replayedDeletion(deletionIndex(state.data.memories), { key, text, source })) return { ok: false, code: "forgotten" };
     const folded = foldText(text);
     const duplicate = state.data.memories.find((record) => record.status === "active" && foldText(record.text) === folded);
     if (duplicate) return { ok: true, deduped: true, memory: publicMemory(duplicate) };
-    const key = cleanText(input.key, 100);
-    const current = key && state.data.memories.find(record => record.status === "active" && record.key === key);
+    const current = key && state.data.memories.find(record => record.status === "active" && foldText(record.key) === foldText(key));
     if (current) return { ok: false, code: "conflict", current: publicMemory(current) };
-    const now = this.now();
     const record = {
       id: randomUUID(),
       ...(key ? { key } : {}),
@@ -424,10 +484,11 @@ class ChatMemoryStore {
       text,
       status: "active",
       trust: TRUST_LEVELS.includes(input.trust) ? input.trust : "conversation",
+      pinned: input.pinned === true,
       rev: 1,
       createdAt: now,
       updatedAt: now,
-      source: cleanSource(input.source, now),
+      source,
       supersedes: null,
       supersededBy: null,
       reason: null,
@@ -458,8 +519,12 @@ class ChatMemoryStore {
     const source = cleanSource(input.source, now);
     if (source.ts < sourceTs(target)) return { ok: false, code: "stale", current: publicMemory(target) };
     const type = input.type || target.type;
-    if (foldText(text) === foldText(target.text) && type === target.type) {
+    const trust = TRUST_LEVELS.includes(input.trust) ? input.trust : "conversation";
+    if (foldText(text) === foldText(target.text) && type === target.type && trust === target.trust) {
       return { ok: true, unchanged: true, memory: publicMemory(target) };
+    }
+    if (replayedDeletion(deletionIndex(state.data.memories), { key: target.key, text, source })) {
+      return { ok: false, code: "forgotten" };
     }
     const record = {
       id: randomUUID(),
@@ -467,7 +532,8 @@ class ChatMemoryStore {
       type,
       text,
       status: "active",
-      trust: TRUST_LEVELS.includes(input.trust) ? input.trust : "conversation",
+      trust,
+      pinned: target.pinned === true,
       rev: 1,
       createdAt: now,
       updatedAt: now,
@@ -479,6 +545,76 @@ class ChatMemoryStore {
     const previous = { ...target, status: "superseded", supersededBy: record.id, rev: target.rev + 1, updatedAt: now };
     this.persist(state, [...state.data.memories.map(entry => entry.id === target.id ? previous : entry), record]);
     return { ok: true, memory: publicMemory(this.find(state.data, record.id)), previous: publicMemory(this.find(state.data, target.id)) };
+  }
+
+  setPinned(projectId, id, pinned, { baseRev } = {}) {
+    const state = this.load(projectId);
+    if (!state) return { ok: false, code: "invalid_project" };
+    if (typeof pinned !== "boolean") return { ok: false, code: "invalid_pinned" };
+    const target = typeof id === "string" ? this.find(state.data, id) : null;
+    if (!target || target.status === "deleted") return { ok: false, code: "not_found" };
+    const current = this.head(state.data, target);
+    if (target.status !== "active" || (baseRev != null && baseRev !== target.rev)) {
+      return { ok: false, code: "conflict", current: current.status === "active" ? publicMemory(current) : null };
+    }
+    if (!this.writable(state)) return { ok: false, code: "read_only" };
+    if (pinned === (target.pinned === true)) return { ok: true, unchanged: true, memory: publicMemory(target) };
+    const record = { ...target, pinned, rev: target.rev + 1, updatedAt: this.now() };
+    this.append(state.key, state, [record]);
+    return { ok: true, memory: publicMemory(record) };
+  }
+
+  merge(projectId, ids, input = {}) {
+    const state = this.load(projectId);
+    if (!state) return { ok: false, code: "invalid_project" };
+    if (!Array.isArray(ids) || ids.length < 2 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== "string")) {
+      return { ok: false, code: "invalid_ids" };
+    }
+    if (!this.writable(state)) return { ok: false, code: "read_only" };
+    const targets = ids.map(id => this.find(state.data, id));
+    for (const target of targets) {
+      if (!target || target.status === "deleted") return { ok: false, code: "not_found" };
+      const expected = input.baseRevs?.[target.id];
+      if (target.status !== "active" || (expected != null && expected !== target.rev)) {
+        const current = this.head(state.data, target);
+        return { ok: false, code: "conflict", current: current.status === "active" ? publicMemory(current) : null };
+      }
+    }
+    const first = targets[0];
+    const type = input.type ?? first.type;
+    const text = cleanText(input.text, MAX_TEXT_LENGTH);
+    if (!MEMORY_TYPES.includes(type)) return { ok: false, code: "invalid_type" };
+    if (!text) return { ok: false, code: "empty_text" };
+    const key = cleanText(input.key ?? first.key, 100);
+    const idSet = new Set(ids);
+    const folded = foldText(text);
+    const conflict = state.data.memories.find(record => record.status === "active" && !idSet.has(record.id) &&
+      ((key && foldText(record.key) === foldText(key)) || foldText(record.text) === folded));
+    if (conflict) return { ok: false, code: "conflict", current: publicMemory(conflict) };
+    const latest = targets.reduce((a, b) => sourceTs(a) >= sourceTs(b) ? a : b);
+    const now = this.now();
+    const source = cleanSource(input.source ?? latest.source, sourceTs(latest));
+    if (source.ts < sourceTs(latest)) return { ok: false, code: "stale", current: publicMemory(latest) };
+    if (replayedDeletion(deletionIndex(state.data.memories), { key, text, source })) return { ok: false, code: "forgotten" };
+    const record = {
+      id: randomUUID(),
+      ...(key ? { key } : {}),
+      type,
+      text,
+      status: "active",
+      trust: TRUST_LEVELS.includes(input.trust) ? input.trust : first.trust,
+      pinned: typeof input.pinned === "boolean" ? input.pinned : targets.some(target => target.pinned === true),
+      rev: 1,
+      createdAt: now,
+      updatedAt: now,
+      source,
+      supersedes: null,
+      supersededBy: null,
+      mergedFrom: [...ids],
+      reason: cleanText(input.reason, MAX_REASON_LENGTH) || null,
+    };
+    this.append(state.key, state, [record]);
+    return { ok: true, memory: publicMemory(this.find(state.data, record.id)), mergedIds: [...ids] };
   }
 
   // 기억과 그 이력 전체를 지웁니다. 본문과 출처는 남기지 않습니다.
@@ -493,25 +629,37 @@ class ChatMemoryStore {
     }
     if (!this.writable(state)) return { ok: false, code: "read_only" };
     const now = this.now();
-    const deleted = new Set(this.chain(state.data, current).map(record => record.id));
-    // 같은 기억의 다른 기기 갈래(동시 정정으로 이력이 된 값)도 함께 지웁니다.
+    const pending = this.chain(state.data, current);
+    const deleted = new Set();
+    const supersededBy = new Map();
     for (const record of state.data.memories) {
-      if (record.supersededBy && deleted.has(record.supersededBy)) deleted.add(record.id);
+      if (!record.supersededBy) continue;
+      if (!supersededBy.has(record.supersededBy)) supersededBy.set(record.supersededBy, []);
+      supersededBy.get(record.supersededBy).push(record);
     }
-    const memories = state.data.memories.map(record => deleted.has(record.id)
-      ? { ...redacted(record), rev: record.rev + 1, updatedAt: now } : record);
-    this.persist(state, memories);
-    return { ok: true, deleted: [...deleted] };
+    for (const record of pending) {
+      if (!record || deleted.has(record.id) || record.status === "deleted") continue;
+      deleted.add(record.id);
+      pending.push(...parentIds(record).map(parent => this.find(state.data, parent)), ...(supersededBy.get(record.id) || []));
+    }
+    const ids = [...deleted];
+    const changed = ids.map(id => this.find(state.data, id)).map(record =>
+      ({ ...redacted(record, { forgottenAt: now }), rev: record.rev + 1, updatedAt: now }));
+    this.append(state.key, state, changed);
+    this.redactOwnLog(state);
+    return { ok: true, deleted: ids };
   }
 
   chain(data, headRecord) {
     const records = [];
     const seen = new Set();
-    let current = headRecord;
-    while (current && !seen.has(current.id)) {
-      seen.add(current.id);
-      records.push(current);
-      current = current.supersedes ? this.find(data, current.supersedes) : null;
+    const pending = [headRecord];
+    while (pending.length) {
+      const record = pending.pop();
+      if (!record || seen.has(record.id)) continue;
+      seen.add(record.id);
+      records.push(record);
+      pending.push(...parentIds(record).map(id => this.find(data, id)));
     }
     return records.reverse();
   }
@@ -544,21 +692,27 @@ class ChatMemoryStore {
 
   // 활성 기억만 키워드로 찾습니다. 찾은 근거가 없으면 no_evidence,
   // 일부 검색어만 맞으면 partial과 빠진 검색어를 돌려줍니다.
-  search(projectId, query, { limit = DEFAULT_SEARCH_LIMIT, type } = {}) {
-    const terms = queryTerms(query);
+  search(projectId, query, { limit = DEFAULT_SEARCH_LIMIT, type, context = [], excludeKeys = [] } = {}) {
+    const direct = queryTerms(query);
+    const recent = queryTerms(context.join(" "));
+    const terms = direct.length ? direct : recent;
     const empty = { status: "no_evidence", results: [], uncoveredTerms: terms };
-    const state = terms.length ? this.load(projectId) : null;
+    const state = terms.length && limit > 0 ? this.load(projectId) : null;
     if (!state) return empty;
+    const excluded = new Set(excludeKeys.map(foldText));
     const scored = [];
     for (const record of state.data.memories) {
-      if (record.status !== "active" || (type && record.type !== type)) continue;
+      if (record.status !== "active" || (type && record.type !== type) || excluded.has(foldText(record.key))) continue;
       const text = foldText(`${record.key || ""} ${record.text}`);
-      const matched = terms.filter((term) => text.includes(term));
-      if (matched.length) scored.push({ record, matched });
+      const words = new Set(queryTerms(text));
+      const matches = term => words.has(term) || (term.length >= 3 && text.includes(term));
+      const matched = terms.filter(matches);
+      const contextScore = recent.filter(matches).length;
+      if (matched.length || (contextScore && FOLLOW_UP.test(query))) scored.push({ record, matched, contextScore });
     }
     if (!scored.length) return empty;
-    scored.sort((a, b) => b.matched.length - a.matched.length || b.record.updatedAt - a.record.updatedAt);
-    const top = scored.slice(0, Math.max(1, limit));
+    scored.sort((a, b) => b.matched.length - a.matched.length || b.contextScore - a.contextScore || b.record.updatedAt - a.record.updatedAt);
+    const top = scored.slice(0, limit);
     const covered = new Set(top.flatMap((item) => item.matched));
     const uncoveredTerms = terms.filter((term) => !covered.has(term));
     return {
@@ -569,27 +723,28 @@ class ChatMemoryStore {
   }
 
   // 한 턴에 세 에이전트가 똑같이 받을 기억 묶음입니다.
-  // 질문과 맞는 기억을 먼저, 남는 자리는 최근 기억으로 채웁니다.
-  snapshot(projectId, { query = "", limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS } = {}) {
+  // 고정한 기억과 질문 또는 최근 대화에 연결된 기억만 주입합니다.
+  snapshot(projectId, { query = "", context = [], excludeKeys = [], limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS } = {}) {
     const state = this.load(projectId);
     if (!state) return { projectId, revision: 0, ids: [], memories: [] };
     const data = state.data;
     const picked = [];
-    const seen = new Set();
+    const seen = new Set(excludeKeys.map(key => `key:${foldText(key)}`));
     let chars = 0;
     const add = (record) => {
-      if (seen.has(record.id) || picked.length >= limit) return;
+      const identity = record.key ? `key:${foldText(record.key)}` : `id:${record.id}`;
+      if (seen.has(identity) || picked.length >= limit) return;
       if (chars + record.text.length > maxChars) return;
-      seen.add(record.id);
+      seen.add(identity);
       chars += record.text.length;
       picked.push(record);
     };
-    const matches = query ? this.search(projectId, query, { limit }).results : [];
-    for (const match of matches) add(this.find(data, match.id));
-    const recent = data.memories
-      .filter((record) => record.status === "active")
+    const pinned = data.memories
+      .filter(record => record.status === "active" && record.pinned === true)
       .sort((a, b) => b.updatedAt - a.updatedAt);
-    for (const record of recent) add(record);
+    for (const record of pinned) add(record);
+    const matches = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length }).results;
+    for (const match of matches) add(match);
     return {
       projectId,
       scopeKey: state.key,
@@ -628,4 +783,5 @@ module.exports = {
   canonicalGitOrigin,
   materialize,
   queryTerms,
+  redacted,
 };

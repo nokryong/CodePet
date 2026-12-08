@@ -180,13 +180,94 @@ test("snapshot is identical for every reader of the same revision and respects b
   assert.deepEqual(forClaude, forCodex);
   assert.equal(forClaude.revision, 3);
   assert.equal(forClaude.memories[0].text, "DB는 PostgreSQL 15");
-  assert.equal(forClaude.ids.length, 3);
+  assert.equal(forClaude.ids.length, 1);
 
   const small = store.snapshot(PROJECT, { limit: 1 });
-  assert.deepEqual(small.memories.map(memory => memory.text), ["커밋 메시지는 영어로"]);
-  const budget = store.snapshot(PROJECT, { maxChars: 15 });
+  assert.deepEqual(small.memories, []);
+  const budget = store.snapshot(PROJECT, { query: "PostgreSQL 배포 커밋", maxChars: 15 });
   assert.ok(budget.memories.reduce((sum, memory) => sum + memory.text.length, 0) <= 15);
   assert.equal(store.snapshot("bad/id").ids.length, 0);
+});
+
+test("pins and recent user context add relevant memories without a latest-memory fallback", t => {
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now: clock() });
+  const remote = store.remember(PROJECT, { key: "모바일 원격", type: "decision", text: "집 PC가 켜져 있어야 원격 연결된다" }).memory;
+  const pinned = store.remember(PROJECT, { key: "계정", type: "preference", text: "프로젝트 계정을 따로 쓴다", pinned: true }).memory;
+  store.remember(PROJECT, { key: "테스트", type: "procedure", text: "배포 전 스모크 테스트를 실행한다" });
+
+  assert.deepEqual(store.snapshot(PROJECT, { query: "Kubernetes" }).ids, [pinned.id]);
+  assert.deepEqual(store.snapshot(PROJECT, { query: "그거 이어서 하자", context: ["밖에서 집 컴 쓰는 거"] }).ids, [pinned.id, remote.id]);
+  assert.deepEqual(store.snapshot(PROJECT, { query: "집 컴 원격", excludeKeys: [" 모바일   원격 ", "계정"] }).ids, []);
+  assert.deepEqual(store.snapshot(PROJECT, { query: "Kubernetes", context: ["집 PC 원격"] }).ids, [pinned.id]);
+});
+
+test("merges active memories with provenance, rejects stale revisions, and preserves pins on correction", t => {
+  const root = temporaryRoot(t);
+  const now = clock();
+  const store = new ChatMemoryStore({ root, now });
+  const first = store.remember(PROJECT, { key: "원격", type: "decision", text: "집 PC로 연결", trust: "inferred", source: source(now()) }).memory;
+  now.advance();
+  const second = store.remember(PROJECT, { key: "절전", type: "fact", text: "PC는 켜져 있어야 연결", source: source(now()) }).memory;
+  assert.equal(first.trust, "inferred");
+  assert.equal(first.pinned, false);
+  const pinned = store.setPinned(PROJECT, second.id, true, { baseRev: second.rev }).memory;
+  const input = { text: "켜져 있는 집 PC로 원격 연결", baseRevs: { [first.id]: first.rev, [second.id]: second.rev } };
+  assert.equal(store.merge(PROJECT, [first.id, second.id], input).code, "conflict");
+  assert.equal(store.list(PROJECT).length, 2);
+  input.baseRevs[second.id] = pinned.rev;
+  const merged = store.merge(PROJECT, [first.id, second.id], input);
+  assert.equal(merged.ok, true);
+  assert.deepEqual(merged.mergedIds, [first.id, second.id]);
+  assert.equal(merged.memory.trust, "inferred");
+  assert.equal(merged.memory.pinned, true);
+  assert.deepEqual(merged.memory.source, pinned.source);
+  const reopened = new ChatMemoryStore({ root, now });
+  assert.deepEqual(reopened.list(PROJECT), [merged.memory]);
+  assert.deepEqual(reopened.history(PROJECT, merged.memory.id).map(memory => memory.id), [first.id, second.id, merged.memory.id]);
+  assert.equal(reopened.get(PROJECT, first.id).supersededBy, merged.memory.id);
+
+  now.advance();
+  const correction = reopened.correct(PROJECT, merged.memory.id, { text: merged.memory.text, source: source(now(), { author: "user" }) });
+  assert.equal(correction.memory.trust, "conversation");
+  assert.equal(correction.memory.pinned, true);
+  assert.equal(reopened.setPinned(PROJECT, merged.memory.id, false, { baseRev: merged.memory.rev }).code, "conflict");
+  const forgotten = reopened.forget(PROJECT, correction.memory.id);
+  assert.deepEqual(new Set(forgotten.deleted), new Set([first.id, second.id, merged.memory.id, correction.memory.id]));
+  assert.doesNotMatch(readScopeLogs(root), /켜져 있는 집 PC|집 PC로 연결|PC는 켜져 있어야/);
+});
+
+test("old evidence and inferred rewrites cannot bring back a forgotten memory after restarting", t => {
+  const root = temporaryRoot(t);
+  const now = clock();
+  const store = new ChatMemoryStore({ root, now });
+  const input = { key: "원격", text: "휴대폰에서 로그인", type: "procedure", source: source(now(), { author: "user" }) };
+  const original = store.remember(PROJECT, input).memory;
+  now.advance();
+  store.forget(PROJECT, original.id);
+  const reopened = new ChatMemoryStore({ root, now });
+  assert.equal(reopened.remember(PROJECT, { ...input, key: "재로그인" }).code, "forgotten");
+  assert.equal(reopened.remember(PROJECT, { ...input, text: "폰에서 다시 로그인" }).code, "forgotten");
+  now.advance();
+  assert.equal(reopened.remember(PROJECT, { ...input, trust: "inferred", source: source(now()) }).code, "forgotten");
+  assert.equal(reopened.remember(PROJECT, { ...input, source: source(now(), { author: "user" }) }).ok, true);
+});
+
+test("two devices merging the same sources independently converge on one result", t => {
+  const root = temporaryRoot(t);
+  const now = clock();
+  const home = new ChatMemoryStore({ root, now, deviceId: "home" });
+  const laptop = new ChatMemoryStore({ root, now, deviceId: "laptop" });
+  const first = home.remember(PROJECT, { key: "첫째", type: "fact", text: "첫 번째 기록" }).memory;
+  const second = home.remember(PROJECT, { key: "둘째", type: "fact", text: "두 번째 기록" }).memory;
+  laptop.list(PROJECT);
+  const mergedAtHome = home.merge(PROJECT, [first.id, second.id], { key: "집", text: "집에서 합친 기록" }).memory;
+  now.advance();
+  const mergedAtLaptop = laptop.merge(PROJECT, [second.id, first.id], { key: "노트북", text: "노트북에서 합친 기록" }).memory;
+  home.reload();
+  laptop.reload();
+  assert.deepEqual(home.list(PROJECT), [mergedAtLaptop]);
+  assert.deepEqual(home.list(PROJECT), laptop.list(PROJECT));
+  assert.equal(home.get(PROJECT, mergedAtHome.id).supersededBy, mergedAtLaptop.id);
 });
 
 test("legacy v1 files migrate into the device log and newer logs stay read-only", t => {

@@ -5,6 +5,8 @@
 })(globalThis, () => {
   const uiText = typeof module === "object" && module.exports ? require("./ui-i18n").t : globalThis.uiText;
   const SEARCH_DEBOUNCE_MS = 180;
+  const MEMORY_TYPE_OPTIONS = Object.freeze(["decision", "fact", "procedure", "preference", "error"]);
+  const MAX_MEMORY_TEXT_LENGTH = 300;
 
   function kindLabel(kind) {
     const normalized = String(kind || "").trim().toLowerCase();
@@ -45,8 +47,15 @@
     const author = typeof sourceObj?.author === "string" && sourceObj.author.trim()
       ? sourceObj.author.trim()
       : null;
-    if (!sessionId && !messageId && !title && !author) return null;
-    return { sessionId, messageId, title, author };
+    const rawTs = Number(sourceObj?.ts ?? raw.sourceTs);
+    const ts = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : null;
+    const excerpt = typeof sourceObj?.excerpt === "string" && sourceObj.excerpt.trim()
+      ? sourceObj.excerpt.trim()
+      : typeof raw.sourceExcerpt === "string" && raw.sourceExcerpt.trim()
+        ? raw.sourceExcerpt.trim()
+        : null;
+    if (!sessionId && !messageId && !title && !author && !ts && !excerpt) return null;
+    return { sessionId, messageId, title, author, ts, excerpt };
   }
 
   function normalizeHistoryEntry(entry) {
@@ -80,6 +89,12 @@
     const createdAt = Number(raw.createdAt ?? raw.ts);
     const updatedAt = Number(raw.updatedAt ?? raw.createdAt ?? raw.ts);
     const rev = Number.isSafeInteger(raw.rev) ? raw.rev : undefined;
+    const key = typeof raw.key === "string" && raw.key.trim() ? raw.key.trim() : null;
+    const trust = typeof raw.trust === "string" && raw.trust.trim()
+      ? raw.trust.trim().toLowerCase()
+      : "conversation";
+    const pinned = raw.pinned === true;
+    const reason = typeof raw.reason === "string" && raw.reason.trim() ? raw.reason.trim() : null;
     const rawHistory = Array.isArray(raw.history)
       ? raw.history
       : Array.isArray(raw.revisions)
@@ -90,8 +105,12 @@
     const history = rawHistory.map(normalizeHistoryEntry).filter(Boolean);
     return {
       id,
+      key,
       text,
       kind,
+      trust,
+      pinned,
+      reason,
       author,
       source,
       rev,
@@ -99,6 +118,16 @@
       updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : null,
       history,
     };
+  }
+
+  function sortMemories(items) {
+    const pinned = [];
+    const regular = [];
+    for (const item of items) {
+      if (item.pinned) pinned.push(item);
+      else regular.push(item);
+    }
+    return [...pinned, ...regular];
   }
 
   function extractItems(result) {
@@ -118,11 +147,17 @@
     const tokens = trimmed.split(/\s+/u).filter(Boolean);
     return items.filter((item) => {
       const haystack = [
+        item.key || "",
         item.text,
         item.kind,
         kindLabel(item.kind),
+        item.pinned ? uiText("고정") : "",
+        item.trust === "inferred" ? uiText("추정") : "",
+        item.reason || "",
         item.author || "",
         item.source?.title || "",
+        item.source?.author || "",
+        item.source?.excerpt || "",
         ...item.history.map((entry) => entry.text),
       ].join("\n").toLowerCase();
       return tokens.every((token) => haystack.includes(token));
@@ -194,6 +229,15 @@
     let requestSeq = 0;
     let searchTimer = null;
     const deletingIds = new Set();
+    const pinningIds = new Set();
+    const savingIds = new Set();
+    let editingId = null;
+    let editDraftText = "";
+    let editDraftType = "fact";
+
+    function isBusy(id) {
+      return deletingIds.has(id) || pinningIds.has(id) || savingIds.has(id);
+    }
 
     function clearTimer() {
       if (searchTimer !== null) {
@@ -251,6 +295,7 @@
         scope = option.value;
         items = [];
         serverQuery = null;
+        editingId = null;
         errorMessage = "";
         setStatus("");
         clearTimer();
@@ -307,7 +352,8 @@
     function render() {
       if (disposed) return;
       const trimmedQuery = query.trim();
-      const visible = serverQuery === trimmedQuery ? items : filterMemories(items, query);
+      const filtered = serverQuery === trimmedQuery ? items : filterMemories(items, query);
+      const visible = sortMemories(filtered);
       body.setAttribute("aria-busy", String(loading));
       refreshBtn.disabled = loading;
 
@@ -345,17 +391,41 @@
       list.setAttribute("aria-label", scope === "user" ? uiText("개인 기억 목록") : uiText("프로젝트 기억 목록"));
 
       for (const item of visible) {
+        const isEditing = editingId === item.id;
         const card = doc.createElement("li");
         card.className = "memory-card";
+        card.classList.toggle("is-pinned", item.pinned);
+        card.classList.toggle("is-inferred", item.trust === "inferred");
+        card.classList.toggle("is-editing", isEditing);
         card.dataset.memoryId = item.id;
 
         const head = doc.createElement("div");
         head.className = "memory-card-head";
 
+        const badges = doc.createElement("div");
+        badges.className = "memory-card-badges";
+
         const badge = doc.createElement("span");
         badge.className = `memory-kind is-${item.kind}`;
         badge.textContent = kindLabel(item.kind);
-        head.append(badge);
+        badges.append(badge);
+
+        if (item.pinned) {
+          const pinBadge = doc.createElement("span");
+          pinBadge.className = "memory-badge memory-pinned-badge";
+          pinBadge.textContent = uiText("고정");
+          badges.append(pinBadge);
+        }
+
+        if (item.trust === "inferred") {
+          const inferredBadge = doc.createElement("span");
+          inferredBadge.className = "memory-badge memory-inferred-badge";
+          inferredBadge.textContent = uiText("추정");
+          inferredBadge.title = uiText("대화 흐름에서 추정한 기억이에요. 수정하면 확정돼요.");
+          badges.append(inferredBadge);
+        }
+
+        head.append(badges);
 
         const metaParts = [];
         if (item.author) metaParts.push(item.author);
@@ -368,11 +438,123 @@
           head.append(meta);
         }
 
-        const textEl = doc.createElement("p");
-        textEl.className = "memory-card-text";
-        appendHighlightedText(textEl, item.text, trimmedQuery);
+        card.append(head);
 
-        card.append(head, textEl);
+        if (isEditing) {
+          const form = doc.createElement("div");
+          form.className = "memory-edit-form";
+
+          const typeSelect = doc.createElement("select");
+          typeSelect.className = "memory-edit-type";
+          typeSelect.setAttribute("aria-label", uiText("기억 유형"));
+          const typeOptions = MEMORY_TYPE_OPTIONS.includes(editDraftType)
+            ? MEMORY_TYPE_OPTIONS
+            : [...MEMORY_TYPE_OPTIONS, editDraftType];
+          for (const typeValue of typeOptions) {
+            const opt = doc.createElement("option");
+            opt.value = typeValue;
+            opt.textContent = kindLabel(typeValue);
+            opt.selected = typeValue === editDraftType;
+            typeSelect.append(opt);
+          }
+          typeSelect.value = editDraftType;
+          typeSelect.disabled = savingIds.has(item.id);
+          typeSelect.addEventListener("change", () => {
+            editDraftType = typeSelect.value;
+          });
+
+          const textInput = doc.createElement("textarea");
+          textInput.className = "memory-edit-input";
+          textInput.value = editDraftText;
+          textInput.setAttribute("rows", "3");
+          textInput.setAttribute("maxlength", String(MAX_MEMORY_TEXT_LENGTH));
+          textInput.setAttribute("aria-label", uiText("기억 내용"));
+          textInput.disabled = savingIds.has(item.id);
+          textInput.addEventListener("input", () => {
+            editDraftText = textInput.value;
+          });
+          textInput.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              editingId = null;
+              setStatus("");
+              render();
+            } else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+              event.preventDefault();
+              void handleCorrect(item);
+            }
+          });
+
+          const editActions = doc.createElement("div");
+          editActions.className = "memory-edit-actions";
+
+          const cancelBtn = doc.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "memory-action-btn memory-cancel-btn";
+          cancelBtn.textContent = uiText("취소");
+          cancelBtn.disabled = savingIds.has(item.id);
+          cancelBtn.addEventListener("click", () => {
+            editingId = null;
+            setStatus("");
+            render();
+          });
+
+          const saveBtn = doc.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "memory-action-btn memory-save-btn";
+          saveBtn.textContent = uiText("저장");
+          saveBtn.disabled = savingIds.has(item.id);
+          saveBtn.addEventListener("click", () => {
+            void handleCorrect(item);
+          });
+
+          editActions.append(cancelBtn, saveBtn);
+          form.append(typeSelect, textInput, editActions);
+          card.append(form);
+        } else {
+          const textEl = doc.createElement("p");
+          textEl.className = "memory-card-text";
+          appendHighlightedText(textEl, item.text, trimmedQuery);
+          card.append(textEl);
+        }
+
+        const sourceRows = [];
+        if (item.key) sourceRows.push([uiText("주제"), item.key]);
+        if (item.source?.title || item.source?.sessionId) {
+          sourceRows.push([uiText("대화"), item.source.title || item.source.sessionId]);
+        }
+        if (item.source?.author || item.author) {
+          sourceRows.push([uiText("기록자"), item.source?.author || item.author]);
+        }
+        const sourceTime = formatRelativeTime(item.source?.ts || item.createdAt);
+        if (sourceTime) sourceRows.push([uiText("기록 시각"), sourceTime]);
+        if (item.trust === "inferred") {
+          sourceRows.push([uiText("신뢰도"), uiText("추정 (수정·저장 시 확정)")]);
+        }
+        if (item.reason) sourceRows.push([uiText("사유"), item.reason]);
+        if (item.source?.excerpt) sourceRows.push([uiText("근거"), item.source.excerpt]);
+
+        if (sourceRows.length > 0) {
+          const sourceDetails = doc.createElement("details");
+          sourceDetails.className = "memory-source-details";
+          const sourceSummary = doc.createElement("summary");
+          sourceSummary.className = "memory-source-summary";
+          sourceSummary.textContent = uiText("출처 보기");
+          const sourceList = doc.createElement("dl");
+          sourceList.className = "memory-source-list";
+          for (const [label, value] of sourceRows) {
+            const row = doc.createElement("div");
+            row.className = "memory-source-row";
+            const dt = doc.createElement("dt");
+            dt.textContent = label;
+            const dd = doc.createElement("dd");
+            dd.textContent = value;
+            row.append(dt, dd);
+            sourceList.append(row);
+          }
+          sourceDetails.append(sourceSummary, sourceList);
+          card.append(sourceDetails);
+        }
 
         if (item.history.length > 0) {
           const details = doc.createElement("details");
@@ -404,6 +586,29 @@
         const actions = doc.createElement("div");
         actions.className = "memory-card-actions";
 
+        const pinBtn = doc.createElement("button");
+        pinBtn.type = "button";
+        pinBtn.className = item.pinned ? "memory-action-btn memory-pin-btn is-active" : "memory-action-btn memory-pin-btn";
+        pinBtn.textContent = item.pinned ? uiText("고정 해제") : uiText("고정");
+        pinBtn.setAttribute("aria-pressed", String(item.pinned));
+        pinBtn.disabled = readOnly || isBusy(item.id) || typeof api?.memoriesPin !== "function";
+        pinBtn.addEventListener("click", () => {
+          void handlePin(item);
+        });
+
+        const editBtn = doc.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "memory-action-btn memory-edit-btn";
+        editBtn.textContent = uiText("수정");
+        editBtn.disabled = readOnly || isEditing || isBusy(item.id) || typeof api?.memoriesCorrect !== "function";
+        editBtn.addEventListener("click", () => {
+          editingId = item.id;
+          editDraftText = item.text;
+          editDraftType = item.kind;
+          setStatus("");
+          render();
+        });
+
         const hasSource = Boolean(item.source?.sessionId && item.source?.messageId);
         const sourceBtn = doc.createElement("button");
         sourceBtn.type = "button";
@@ -423,12 +628,12 @@
         deleteBtn.type = "button";
         deleteBtn.className = "memory-action-btn memory-delete-btn";
         deleteBtn.textContent = uiText("삭제");
-        deleteBtn.disabled = readOnly || deletingIds.has(item.id) || typeof api?.memoriesDelete !== "function";
+        deleteBtn.disabled = readOnly || isBusy(item.id) || typeof api?.memoriesDelete !== "function";
         deleteBtn.addEventListener("click", () => {
           void handleDelete(item);
         });
 
-        actions.append(sourceBtn, deleteBtn);
+        actions.append(pinBtn, editBtn, sourceBtn, deleteBtn);
         card.append(actions);
         list.append(card);
       }
@@ -436,8 +641,97 @@
       body.replaceChildren(list);
     }
 
+    async function handleCorrect(item) {
+      if (disposed || isBusy(item.id)) return;
+      if (typeof api?.memoriesCorrect !== "function") {
+        setStatus(uiText("기억을 수정할 수 없어요."), true);
+        return;
+      }
+      const nextText = editDraftText.trim();
+      if (!nextText) {
+        setStatus(uiText("기억 내용을 입력해 주세요."), true);
+        return;
+      }
+      savingIds.add(item.id);
+      setStatus("");
+      render();
+      try {
+        const activeScope = scope;
+        const result = await api.memoriesCorrect({
+          sessionId,
+          projectId: activeScope === "project" ? currentProjectId : null,
+          scope: activeScope,
+          id: item.id,
+          ...(item.rev !== undefined ? { rev: item.rev } : {}),
+          text: nextText,
+          type: editDraftType,
+        });
+        if (disposed || activeScope !== scope) return;
+        if (!result?.ok) {
+          setStatus(result?.error || uiText("기억을 수정하지 못했어요."), true);
+          return;
+        }
+        const updated = result.memory ? normalizeMemoryItem(result.memory) : {
+          ...item,
+          text: nextText,
+          kind: editDraftType,
+          trust: "conversation",
+        };
+        items = items.map((entry) => (entry.id === item.id ? (updated || entry) : entry));
+        editingId = null;
+        setStatus(
+          item.trust === "inferred" && nextText === item.text && editDraftType === item.kind
+            ? uiText("기억을 확정했어요.")
+            : uiText("기억을 수정했어요.")
+        );
+      } catch (error) {
+        if (disposed) return;
+        setStatus(error?.message || uiText("기억을 수정하지 못했어요."), true);
+      } finally {
+        savingIds.delete(item.id);
+        if (!disposed) render();
+      }
+    }
+
+    async function handlePin(item) {
+      if (disposed || isBusy(item.id)) return;
+      if (typeof api?.memoriesPin !== "function") {
+        setStatus(uiText("기억 고정 상태를 바꿀 수 없어요."), true);
+        return;
+      }
+      const nextPinned = !item.pinned;
+      pinningIds.add(item.id);
+      setStatus("");
+      render();
+      try {
+        const activeScope = scope;
+        const result = await api.memoriesPin({
+          sessionId,
+          projectId: activeScope === "project" ? currentProjectId : null,
+          scope: activeScope,
+          id: item.id,
+          ...(item.rev !== undefined ? { rev: item.rev } : {}),
+          pinned: nextPinned,
+        });
+        if (disposed || activeScope !== scope) return;
+        if (!result?.ok) {
+          setStatus(result?.error || uiText("기억 고정 상태를 바꾸지 못했어요."), true);
+          return;
+        }
+        const updated = result.memory ? normalizeMemoryItem(result.memory) : { ...item, pinned: nextPinned };
+        items = items.map((entry) => (entry.id === item.id ? (updated || entry) : entry));
+        setStatus(nextPinned ? uiText("기억을 고정했어요.") : uiText("기억 고정을 해제했어요."));
+      } catch (error) {
+        if (disposed) return;
+        setStatus(error?.message || uiText("기억 고정 상태를 바꾸지 못했어요."), true);
+      } finally {
+        pinningIds.delete(item.id);
+        if (!disposed) render();
+      }
+    }
+
     async function handleDelete(item) {
-      if (disposed || deletingIds.has(item.id)) return;
+      if (disposed || isBusy(item.id)) return;
       if (typeof api?.memoriesDelete !== "function") {
         setStatus(uiText("기억을 삭제할 수 없어요."), true);
         return;
@@ -460,6 +754,7 @@
           setStatus(result?.error || uiText("기억을 삭제하지 못했어요."), true);
           return;
         }
+        if (editingId === item.id) editingId = null;
         items = items.filter((entry) => entry.id !== item.id);
         setStatus(uiText("기억을 삭제했어요."));
       } catch (error) {
@@ -506,6 +801,7 @@
         readOnly = Boolean(result.readOnly);
         serverQuery = requestedQuery;
         items = extractItems(result);
+        if (editingId && !items.some((entry) => entry.id === editingId)) editingId = null;
         setStatus("");
         render();
       } catch (error) {

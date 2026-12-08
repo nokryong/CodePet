@@ -1007,7 +1007,9 @@ class ChatRoom extends EventEmitter {
     if (parsedMemory.updates.length) {
       const userMessages = [context.userMessage, ...this.messages.filter(message => promptContext.steeredMessageIds.has(message.id))]
         .filter(Boolean);
-      this.writeMemory?.({ memory, updates: parsedMemory.updates, userMessages, responseMessage });
+      // 앞선 턴에서 놓친 사용자 말도 근거로 쓸 수 있게 같은 방의 최근 사용자 메시지를 함께 넘깁니다.
+      const recentUserMessages = this.messages.filter(message => message.author === "user").slice(-8);
+      this.writeMemory?.({ memory, updates: parsedMemory.updates, userMessages, recentUserMessages, responseMessage });
     }
     // 토론 모드는 자체 턴 오케스트레이션이 있으므로 멘션 호출을 만들지 않습니다.
     if (!context.discussion) {

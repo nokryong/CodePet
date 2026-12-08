@@ -4,7 +4,7 @@ const path = require("node:path");
 const { execFile, spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
-const { materialize } = require("./chat-memory-store");
+const { materialize, redacted } = require("./chat-memory-store");
 const { resolveGitHubCli } = require("./chat-memory-github-cli");
 
 const exec = promisify(execFile);
@@ -84,11 +84,11 @@ function redactDeletedEvents(files, allowed) {
   for (const logs of buckets.values()) {
     logs.sort((a, b) => a.device < b.device ? -1 : a.device > b.device ? 1 : 0);
     const records = materialize(logs.flatMap(log => log.parsed.map(event => ({ ...event, device: log.device }))));
-    const deleted = new Set(records.filter(record => record.status === "deleted").map(record => record.id));
+    const deleted = new Map(records.filter(record => record.status === "deleted").map(record => [record.id, record]));
     for (const log of logs) {
       if (!log.parsed.some(event => deleted.has(event.record.id) && event.record.text)) continue;
       files.set(log.name, log.parsed.map(event => JSON.stringify(deleted.has(event.record.id)
-        ? { ...event, record: { ...event.record, text: "", key: null, source: null, reason: null } } : event)).join("\n") + "\n");
+        ? { ...event, record: redacted(event.record, deleted.get(event.record.id)) } : event)).join("\n") + "\n");
     }
   }
 }

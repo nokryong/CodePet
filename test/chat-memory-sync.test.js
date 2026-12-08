@@ -56,7 +56,7 @@ test("consent gates uploads, computers share project and personal logs, and dele
   };
   const home = makeDevice(t, provider, "home");
   home.store.remember("user", { type: "preference", text: "짧게 답하기" });
-  home.store.remember("app", { type: "decision", text: "Build with npm" });
+  const original = home.store.remember("app", { key: "build tool", type: "decision", text: "Build with npm" }).memory;
   home.store.remember("laptop-only", { type: "fact", text: "keep private fixture" });
   home.store.remember("local", { type: "fact", text: "keep outside Git fixture" });
   home.sync.setProjectSync("laptop-only", false);
@@ -78,11 +78,21 @@ test("consent gates uploads, computers share project and personal logs, and dele
   await laptop.sync.syncNow();
   await home.sync.syncNow();
   assert.equal(home.store.list("app")[0].text, "Build with pnpm");
+  const other = laptop.store.remember("app", { type: "fact", text: "Requires Node on Windows", pinned: true }).memory;
+  const offline = laptop.store.merge("app", [laptop.store.list("app").find(memory => memory.key === "build tool").id, other.id], {
+    text: "Build with pnpm on Windows", trust: "inferred",
+  });
+  assert.equal(offline.ok, true);
+  assert.equal(offline.memory.pinned, true);
+  assert.equal(laptop.store.remember("app", { key: "old script", type: "procedure", text: original.text, source: original.source }).ok, true);
   home.store.forget("app", home.store.list("app")[0].id);
   await home.sync.syncNow();
   assert.doesNotMatch([...remote.values()].join(" "), /Build with (?:npm|pnpm)/);
   await laptop.sync.syncNow();
-  assert.deepEqual(laptop.store.list("app"), []);
+  assert.doesNotMatch([...remote.values()].join(" "), /Build with (?:npm|pnpm)/);
+  assert.deepEqual(laptop.store.list("app").map(memory => [memory.id, memory.pinned]), [[other.id, true]]);
+  await home.sync.syncNow();
+  assert.deepEqual(home.store.list("app"), laptop.store.list("app"));
   await home.sync.disable({ deleteRemote: true });
   assert.equal(home.sync.status().enabled, false);
   assert.equal(remote.size, 0);

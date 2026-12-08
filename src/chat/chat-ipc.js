@@ -309,12 +309,16 @@ function createChatFeature(options) {
     const meta = store?.readMeta(sessionId);
     if (!meta) return null;
     try {
-      const options = { query: query.slice(0, 2000), limit: 6, maxChars: 1500 };
+      const context = store.readMessagesPage(sessionId, {
+        limit: 4,
+        filter: message => message.author === "user" && typeof message.text === "string" && message.text !== query,
+      }).messages.map(message => message.text.slice(0, 300));
+      const options = { query: query.slice(0, 2000), context, limit: 6, maxChars: 1500 };
       const project = meta.projectId ? memoryStore.snapshot(meta.projectId, options) : null;
-      const user = memoryStore.snapshot("user", { ...options, limit: project ? 4 : 6, maxChars: project ? 900 : 1500 });
-      const projectKeys = new Set((project?.memories || []).map(memory => memory.key).filter(Boolean));
+      const excludeKeys = project ? memoryStore.list(meta.projectId).map(memory => memory.key).filter(Boolean) : [];
+      const user = memoryStore.snapshot("user", { ...options, excludeKeys, limit: project ? 4 : 6, maxChars: project ? 900 : 1500 });
       const entries = [
-        ...user.memories.filter(memory => !projectKeys.has(memory.key)).map(memory => ({ ...memory, scope: "user" })),
+        ...user.memories.map(memory => ({ ...memory, scope: "user" })),
         ...(project?.memories || []).map(memory => ({ ...memory, scope: "project" })),
       ];
       return { projectId: meta.projectId ?? null, workspace: meta.workspace, entries,
@@ -1802,17 +1806,73 @@ function createChatFeature(options) {
       return publicMessagePage(sessionId, store.readMessagesPage(sessionId, { before }));
     }));
 
+    const memoryEntryPayload = (projectId, memory) => {
+      const withTitle = (entry) => {
+        const pub = publicProjectMemory(projectId, entry);
+        const sid = pub.source?.sessionId;
+        if (!sid || pub.source?.title) return pub;
+        const title = store.readMeta(sid)?.title || null;
+        return title ? { ...pub, source: { ...pub.source, title } } : pub;
+      };
+      return {
+        ...withTitle(memory),
+        history: memoryStore.history(projectId, memory.id).slice(0, -1).map(withTitle),
+      };
+    };
     ipcMain.handle("chat:memory:list", wrap(({ sessionId, projectId: expectedProjectId, query, scope }, event) => {
       const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
       const projectId = scope === "user" ? "user" : meta.projectId;
       const text = typeof query === "string" ? query.trim().slice(0, 300) : "";
       const results = text ? memoryStore.search(projectId, text, { limit: 100 }).results : memoryStore.list(projectId);
-      const memories = results.map(memory => ({
-        ...publicProjectMemory(projectId, memory),
-        history: memory.supersedes ? memoryStore.history(projectId, memory.id).slice(0, -1)
-          .map(entry => publicProjectMemory(projectId, entry)) : [],
-      }));
+      const memories = results.map(memory => memoryEntryPayload(projectId, memory));
       return { projectId: meta.projectId ?? null, scope: scope === "user" ? "user" : "project", memories, readOnly: Boolean(meta.readOnly || !memoryStore.canWrite(projectId)) };
+    }));
+    ipcMain.handle("chat:memory:correct", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope, text, type }, event) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+      const projectId = scope === "user" ? "user" : meta.projectId;
+      requireWritableStore();
+      if (meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
+      const memory = memoryStore.get(projectId, id);
+      if (memory?.status !== "active") throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+      const nextText = typeof text === "string" ? text.trim() : "";
+      if (!nextText) throw new Error(uiText("기억 내용을 입력해 주세요."));
+      const source = memory.source
+        ? { ...memory.source, author: "user", ts: Math.max(Date.now(), Number(memory.source.ts) || 0) }
+        : { sessionId, messageId: null, author: "user", ts: Date.now() };
+      const result = memoryStore.correct(projectId, id, {
+        text: nextText,
+        ...(typeof type === "string" && type.trim() ? { type: type.trim() } : {}),
+        baseRev: rev ?? memory.rev,
+        trust: "conversation",
+        source,
+      });
+      if (!result?.ok) {
+        if (result?.code === "empty_text") throw new Error(uiText("기억 내용을 입력해 주세요."));
+        if (result?.code === "invalid_type") throw new Error(uiText("지원하지 않는 기억 유형이에요."));
+        if (result?.code === "forgotten") throw new Error(uiText("이미 삭제한 기억과 같은 내용이에요."));
+        throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+      }
+      if (!result.unchanged) {
+        broadcast("chat:memory:changed", { ...(scope === "user" ? {} : { projectId }) });
+        memorySync?.schedule();
+      }
+      return { memory: memoryEntryPayload(projectId, result.memory), unchanged: Boolean(result.unchanged) };
+    }));
+    ipcMain.handle("chat:memory:pin", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope, pinned }, event) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+      const projectId = scope === "user" ? "user" : meta.projectId;
+      requireWritableStore();
+      if (meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
+      if (typeof pinned !== "boolean") throw new Error(uiText("고정 상태 값이 올바르지 않아요."));
+      const memory = memoryStore.get(projectId, id);
+      if (memory?.status !== "active") throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+      const result = memoryStore.setPinned(projectId, id, pinned, { baseRev: rev ?? memory.rev });
+      if (!result?.ok) throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+      if (!result.unchanged) {
+        broadcast("chat:memory:changed", { ...(scope === "user" ? {} : { projectId }) });
+        memorySync?.schedule();
+      }
+      return { memory: memoryEntryPayload(projectId, result.memory), unchanged: Boolean(result.unchanged) };
     }));
     ipcMain.handle("chat:memory:forget", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope }, event) => {
       const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
