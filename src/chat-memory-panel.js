@@ -196,6 +196,7 @@
     let searchTimer = null;
     let editingId = null;
     let editDraft = "";
+    let reloadAfterEdit = false;
     const deletingIds = new Set();
     const savingIds = new Set();
 
@@ -257,6 +258,7 @@
         serverQuery = null;
         editingId = null;
         editDraft = "";
+        reloadAfterEdit = false;
         errorMessage = "";
         setStatus("");
         clearTimer();
@@ -530,11 +532,16 @@
       render();
     }
 
-    function cancelEdit() {
-      if (disposed || (editingId && savingIds.has(editingId))) return;
+    function finishEdit() {
       editingId = null;
       editDraft = "";
+      if (reloadAfterEdit) void load({ preserveStatus: true });
+    }
+
+    function cancelEdit() {
+      if (disposed || (editingId && savingIds.has(editingId))) return;
       setStatus("");
+      finishEdit();
       render();
     }
 
@@ -550,9 +557,8 @@
         return;
       }
       if (content === item.text) {
-        editingId = null;
-        editDraft = "";
         setStatus("");
+        finishEdit();
         render();
         return;
       }
@@ -586,9 +592,8 @@
         } else {
           items = items.map((entry) => (entry.id === item.id ? { ...entry, text: content } : entry));
         }
-        editingId = null;
-        editDraft = "";
         setStatus(uiText("기억을 수정했어요."));
+        finishEdit();
       } catch (error) {
         if (disposed) return;
         setStatus(error?.message || uiText("기억을 수정하지 못했어요."), true);
@@ -639,6 +644,11 @@
 
     async function load({ preserveStatus = false } = {}) {
       if (disposed) return;
+      if (preserveStatus && editingId) {
+        reloadAfterEdit = true;
+        return;
+      }
+      reloadAfterEdit = false;
       const seq = ++requestSeq;
       if (typeof api?.memoriesList !== "function") {
         loading = false;
@@ -660,6 +670,11 @@
         });
         if (disposed || seq !== requestSeq || activeScope !== scope) return;
         loading = false;
+        if (preserveStatus && editingId) {
+          reloadAfterEdit = true;
+          render();
+          return;
+        }
         if (!result?.ok) {
           errorMessage = result?.error || uiText("기억을 불러오지 못했어요.");
           if (items.length > 0) setStatus(errorMessage, true);

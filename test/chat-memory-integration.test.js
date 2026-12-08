@@ -146,6 +146,21 @@ test("a normal reply can automatically recover an earlier user decision with exa
   room.sendUserMessage("계속 진행해 줘.");
   await room.waitForIdle();
   assert.deepEqual(store.list(projectId), []);
+
+  const unrelated = { id: "u-other", author: "user", ts: 2, text: "버전은 package.json에서 관리해." };
+  const changed = applyMemoryUpdates(store, "review-room", {
+    memory: { projectId, entries: [] },
+    userMessages: [{ id: "u-latest", author: "user", ts: Date.now(), text: "이어서 진행해." }],
+    reviewSources: [previous, unrelated],
+    updates: [
+      { ...update, sourceMessageId: previous.id },
+      { op: "remember", key: "버전 관리", type: "procedure", text: unrelated.text, evidence: unrelated.text,
+        sourceMessageId: unrelated.id },
+    ],
+    responseMessage: { id: "review", author: "claude", text: "진행할게요.", ts: Date.now() },
+  });
+  assert.equal(changed, true);
+  assert.deepEqual(store.list(projectId).map(entry => entry.text), [unrelated.text]);
 });
 
 test("agent-only review cannot replace a user's fact or use a past deletion request", t => {

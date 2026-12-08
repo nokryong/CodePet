@@ -380,7 +380,7 @@ test("re-saving a deleted memory from evidence older than the deletion is refuse
   assert.equal(store.remember(PROJECT, { type: "fact", key: "DB", text: "DB는 PostgreSQL 16", source: source(1_005) }).code, "deleted");
   assert.equal(store.remember(PROJECT, { type: "fact", text: "db는 postgresql 15", source: source(1_005) }).code, "deleted");
   assert.equal(store.remember(PROJECT, { type: "fact", key: "DB", text: "DB는 PostgreSQL 16", source: source(now() + 1) }).ok, true);
-  assert.equal(store.latestDeletionAt(PROJECT), 1_010);
+  assert.equal(store.latestDeletionAt(PROJECT, { key: "DB" }), 1_010);
 });
 
 test("duplicates that differ only by spacing, quotes, or ending punctuation merge, keeping the direct edit", t => {

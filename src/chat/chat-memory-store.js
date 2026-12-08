@@ -451,19 +451,21 @@ class ChatMemoryStore {
     return this.load(projectId)?.data.revision || 0;
   }
 
-  latestDeletionAt(projectId) {
-    const memories = this.load(projectId)?.data.memories || [];
-    return memories.reduce((latest, record) =>
-      record.status === "deleted" ? Math.max(latest, record.deletedAt ?? record.updatedAt) : latest, -Infinity);
+  latestDeletionAt(projectId, input) {
+    return this.deletedSince(this.load(projectId)?.data, input, { includeLegacy: true });
   }
 
   // 같은 key나 같은 문장의 기억이 마지막으로 지워진 시각입니다. 없으면 -Infinity.
-  deletedSince(data, { key, text }) {
+  deletedSince(data, { key, text }, { includeLegacy = false } = {}) {
     const keyHash = key ? fingerprint(key) : null;
     const textHash = fingerprint(text);
-    return data.memories.reduce((latest, record) => record.status === "deleted"
-      && ((keyHash && record.keyHash === keyHash) || (textHash && record.textHash === textHash))
-      ? Math.max(latest, record.deletedAt ?? record.updatedAt) : latest, -Infinity);
+    return (data?.memories || []).reduce((latest, record) => {
+      if (record.status !== "deleted") return latest;
+      const matches = (keyHash && record.keyHash === keyHash) || (textHash && record.textHash === textHash);
+      // Old logs lack fingerprints. Avoid restoring their deleted content from past evidence.
+      const legacy = includeLegacy && !record.keyHash && !record.textHash;
+      return matches || legacy ? Math.max(latest, record.deletedAt ?? record.updatedAt) : latest;
+    }, -Infinity);
   }
 
   // 새 기억을 저장합니다. 같은 내용의 활성 기억이 있으면 그것을 돌려줍니다.

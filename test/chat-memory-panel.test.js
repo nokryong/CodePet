@@ -386,6 +386,7 @@ test("개인·프로젝트 기억을 패널에서 직접 수정하고 오류·�
   const panel = doc.createElement("section");
   const correctCalls = [];
   let shouldFail = false;
+  let syncUpdate;
 
   const store = {
     project: [{ id: "p1", type: "decision", text: "기존 프로젝트 규칙", rev: 2, updatedAt: 1700000001000, history: [] }],
@@ -415,11 +416,13 @@ test("개인·프로젝트 기억을 패널에서 직접 수정하고 오류·�
           rev: payload.rev + 1,
           updatedAt: 1700000009000,
           source: { sessionId: payload.sessionId, author: "user" },
+          history: [...prev.history, prev],
         };
         store[payload.scope] = list.map((entry) => (entry.id === payload.id ? next : entry));
         return { ok: true, memory: next };
       },
       memoriesDelete: async () => ({ ok: true }),
+      onMemoriesUpdated: (handler) => { syncUpdate = handler; return () => {}; },
     },
   });
 
@@ -453,6 +456,11 @@ test("개인·프로젝트 기억을 패널에서 직접 수정하고 오류·�
   editor = panel.find((el) => el.classList.contains("memory-edit-input"));
   editor.value = "새 프로젝트 규칙";
   editor.dispatchEvent("input");
+  const original = store.project[0];
+  store.project[0] = { ...original, id: "synced-p1", rev: 3, text: "다른 PC에서 바꾼 프로젝트 규칙" };
+  syncUpdate({ projectId: "proj-1" });
+  await flush();
+  assert.equal(panel.find((el) => el.classList.contains("memory-edit-input")).value, "새 프로젝트 규칙");
   shouldFail = true;
   panel.find((el) => el.classList.contains("memory-save-btn")).dispatchEvent("click");
   await flush();
@@ -461,6 +469,7 @@ test("개인·프로젝트 기억을 패널에서 직접 수정하고 오류·�
   assert.match(panel.find((el) => el.classList.contains("memory-status")).textContent, /새로고침/);
 
   // 프로젝트 기억 Ctrl+Enter 저장 성공 → 새 내용·이력 반영
+  store.project[0] = original;
   shouldFail = false;
   panel.find((el) => el.classList.contains("memory-edit-input")).dispatchEvent("keydown", { key: "Enter", ctrlKey: true });
   await flush();

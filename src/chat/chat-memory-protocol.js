@@ -147,13 +147,14 @@ function applyMemoryUpdates(store, sessionId, { memory, updates, userMessages, r
       continue;
     }
     if (previousSource && (!latestUser || known || latest || !["decision", "preference", "procedure"].includes(update.type))) continue;
-    if (latestUser && store.latestDeletionAt(projectId) >= (userSource || latestUser).ts) continue;
     if (!known && latest && !(userSource && latest.source?.ts < userSource.ts)) continue;
     const target = known || latest;
+    const memoryKey = target?.key || key;
+    if (latestUser && store.latestDeletionAt(projectId, { key: memoryKey, text: update.text }) >= (userSource || latestUser).ts) continue;
     if (!userSource && target?.trust === "conversation") continue;
     if (!userSource && [update.type, target?.type].some(type => type === "decision" || type === "preference")) continue;
     const input = {
-      key: target?.key || key,
+      key: memoryKey,
       type: update.type,
       text: update.text,
       source: { sessionId, messageId: source.id, author: source.author, ts: source.ts },
