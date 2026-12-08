@@ -929,6 +929,20 @@ body {
   white-space: nowrap;
 }
 
+.project-group-label::before {
+  content: "";
+  flex: 0 0 6px;
+  height: 6px;
+  margin-right: 3px;
+  border-inline-end: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.project-group details[open] .project-group-label::before {
+  transform: rotate(45deg);
+}
+
 .project-group-add {
   min-width: 26px;
   min-height: 26px;

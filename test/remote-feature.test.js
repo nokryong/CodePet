@@ -4,12 +4,13 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const http = require("node:http");
-const { EventEmitter } = require("node:events");
+const { EventEmitter, once } = require("node:events");
 const { pathToFileURL } = require("node:url");
 const { ChatRoom } = require("../src/chat/chat-room");
 const { ChatStore } = require("../src/chat/chat-store");
 const { createChatFeature } = require("../src/chat/chat-ipc");
 const { createRemoteFeature, TAILNET_PORT } = require("../src/remote/remote-feature");
+const { RemoteAuth } = require("../src/remote/remote-auth");
 
 const agents = ["claude", "codex"].map(id => ({ id, name: id === "claude" ? "클" : "짚", available: true, enabled: true }));
 
@@ -66,7 +67,7 @@ function setup(t) {
     onStatus: status => statuses.push(status),
   });
   t.after(() => feature.close());
-  return { feature, room, sidecars, statuses, getConfig: () => config };
+  return { feature, room, sidecars, statuses, dir, getConfig: () => config };
 }
 
 // 사이드카가 tailnet에서 받은 요청을 브리지로 넘기는 것처럼 보냅니다.
@@ -169,6 +170,46 @@ test("a paired phone drives a real room through the sidecar: send, stream, appro
   assert.equal(sidecar.stopped, true);
   assert.equal(feature.status().running, false);
   await assert.rejects(viaSidecar(port, secret, "/v1/health"));
+});
+
+test("re-pairing replaces only the proven phone, closes its old stream and survives restart", { timeout: 5000 }, async t => {
+  const { feature, sidecars, dir } = setup(t);
+  const { bridgePort } = await feature.enable();
+  const secret = sidecars[0].options.secret;
+  const request = (route, options) => viaSidecar(bridgePort, secret, route, options);
+  const pair = (body = {}, token) => request("/v1/pair", {
+    method: "POST", token, body: { code: feature.startPairing().pairing.code, deviceName: "Galaxy", ...body },
+  });
+  const { json: first } = await pair();
+  const { json: sameName } = await pair();
+  assert.notEqual(first.deviceId, sameName.deviceId);
+  const { stream: oldStream } = await request("/v1/events", { token: first.token });
+  assert.equal(feature.status().devices.find(device => device.id === first.deviceId).connected, true);
+  assert.equal(feature.status().devices.find(device => device.id === sameName.deviceId).connected, false);
+  const closed = once(oldStream, "end");
+  oldStream.resume();
+
+  const pairingKey = "a1".repeat(32);
+  const { json: migrated } = await pair({ pairingKey }, first.token);
+  await closed;
+  assert.equal(migrated.deviceId, first.deviceId);
+  assert.equal((await request("/v1/rooms", { token: first.token })).status, 401);
+  assert.equal((await request("/v1/rooms", { token: sameName.token })).status, 200);
+  assert.equal((await request("/v1/pair", { method: "POST", body: { pairingKey } })).status, 400);
+
+  const { json: retried } = await pair({ pairingKey, deviceName: "Renamed phone" });
+  assert.equal(retried.deviceId, first.deviceId);
+  assert.equal((await request("/v1/rooms", { token: migrated.token })).status, 401);
+  assert.equal(feature.status().devices.length, 2);
+  assert.ok(feature.status().devices.every(device => !Object.hasOwn(device, "pairingKeyHash")));
+
+  await feature.close();
+  const remoteDir = path.join(dir, "remote");
+  const disk = fs.readFileSync(path.join(remoteDir, "devices.json"), "utf8");
+  assert.equal(disk.includes(pairingKey) || disk.includes(retried.token), false);
+  const restarted = new RemoteAuth({ dir: remoteDir });
+  assert.equal(restarted.authenticate(retried.token).id, first.deviceId);
+  assert.equal(restarted.authenticate(sameName.token).id, sameName.deviceId);
 });
 
 test("pairing needs remote access on, and the setting resumes on launch", async t => {

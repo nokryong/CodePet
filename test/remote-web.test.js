@@ -10,6 +10,7 @@ const {
 const { renderMarkdownInto } = require("../src/remote-web/markdown-lite");
 const {
   createRemoteState,
+  getPairingKey,
   STORAGE_KEY_V1,
   STORAGE_KEY_V2,
   loadPcRegistry,
@@ -543,6 +544,15 @@ test("멀티 PC 레지스트리는 기존 단일 세션을 마이그레이션하
   ]);
   assert.equal(store.getState().tailnetPeers["soon-desktop.tail123.ts.net"], false);
   assert.equal(store.getState().tailnetPeers["soon-vm-win.tail123.ts.net"], true);
+});
+
+test("a phone reuses a private pairing key for the same PC and uses separate keys for other PCs", () => {
+  const data = new Map();
+  const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
+  const first = getPairingKey(storage, "pc-one");
+  assert.match(first, /^[0-9a-f]{64}$/u);
+  assert.equal(getPairingKey(storage, "pc-one"), first);
+  assert.notEqual(getPairingKey(storage, "pc-two"), first);
 });
 
 test("v3 E2E: 사용량·검색·스킬·대기열·토론·작업기록·모델/추론 강도 설정", async (t) => {

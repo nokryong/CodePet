@@ -37,6 +37,7 @@ function createRemoteFeature({
   function status() {
     const pairing = auth.pairingStatus();
     const host = sidecarState?.host || null;
+    const connectedDevices = bridge?.connectedDeviceIds();
     return {
       enabled: Boolean(getConfig()?.enabled),
       running: Boolean(bridge?.server),
@@ -56,7 +57,7 @@ function createRemoteFeature({
         expiresAt: pairing.expiresAt,
         qr: JSON.stringify({ v: 1, host, port: TAILNET_PORT, code: pairing.code, fp: auth.pcId }),
       } : null,
-      devices: auth.listDevices(),
+      devices: auth.listDevices().map(device => ({ ...device, connected: Boolean(connectedDevices?.has(device.id)) })),
       error: lastError,
     };
   }
@@ -74,7 +75,7 @@ function createRemoteFeature({
         sidecarSecret: createSidecar ? secret : null,
         expectedLogin: () => sidecarState?.login || null,
       });
-      bridge.onPaired = notify;
+      bridge.onDevicesChanged = notify;
       try {
         await bridge.start();
         if (createSidecar) {

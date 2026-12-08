@@ -147,6 +147,10 @@ class RemoteBridge {
     }
   }
 
+  connectedDeviceIds() {
+    return new Set([...this.clients].map(client => client.deviceId));
+  }
+
   // ---- request handling ----
 
   allowedOrigins() {
@@ -272,7 +276,7 @@ class RemoteBridge {
         return this.json(res, 200, { ok: true });
       }
       case "POST /approvals/:id": return this.respondApproval(req, res, parts[2]);
-      case "GET /events": return this.openStream(req, res, url.searchParams, device);
+      case "GET /events": return this.openStream(res, url.searchParams, device);
       default: throw new HttpError(404, "not_found", "Unknown endpoint.");
     }
   }
@@ -315,13 +319,15 @@ class RemoteBridge {
 
   async pair(req, res) {
     const body = await readBody(req);
-    const result = this.auth.pair(body.code, body.deviceName);
+    const authorization = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || ""));
+    const result = this.auth.pair(body.code, body.deviceName, { pairingKey: body.pairingKey, previousToken: authorization?.[1] });
     if (!result.ok) {
       if (result.code === "rate_limited") throw new HttpError(429, "rate_limited", "Too many attempts. Wait a minute.");
       if (result.code === "read_only") throw new HttpError(503, "read_only", "CodePet storage is read-only.");
       throw new HttpError(400, "invalid_code", "The code is wrong or expired.");
     }
-    this.onPaired?.();
+    this.disconnectDevice(result.deviceId);
+    this.onDevicesChanged?.();
     return this.json(res, 200, { deviceId: result.deviceId, token: result.token, pcId: this.auth.pcId, pcName: this.pcName });
   }
 
@@ -619,7 +625,7 @@ class RemoteBridge {
     return this.json(res, 200, { ok: true });
   }
 
-  openStream(req, res, params, device) {
+  openStream(res, params, device) {
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-store",
@@ -640,7 +646,10 @@ class RemoteBridge {
       }
     }
     this.clients.add(client);
-    req.on("close", () => this.clients.delete(client));
+    this.onDevicesChanged?.();
+    res.once("close", () => {
+      if (this.clients.delete(client)) this.onDevicesChanged?.();
+    });
   }
 
   // ---- events ----

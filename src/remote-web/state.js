@@ -103,6 +103,21 @@
     return { activeKey, pcs: nextPcs };
   }
 
+  function getPairingKey(storage, pcId, crypto = globalThis.crypto) {
+    if (typeof pcId !== "string" || !pcId || pcId.length > 128) return "";
+    const key = "codepet.remote.pairing.v1:" + pcId;
+    try {
+      const saved = storage.getItem(key);
+      if (typeof saved === "string" && /^[0-9a-f]{64}$/u.test(saved)) return saved;
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const value = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+      storage.setItem(key, value);
+      return value;
+    } catch {
+      return "";
+    }
+  }
+
   function sortRooms(rooms) {
     return [...rooms].sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
   }
@@ -498,6 +513,7 @@
   }
 
   return {
+    getPairingKey,
     createRemoteState,
     STORAGE_KEY_V1,
     STORAGE_KEY_V2,

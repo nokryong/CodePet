@@ -12,6 +12,7 @@
   const { renderMarkdownInto } = globalThis.codepetRemoteMarkdown;
   const {
     createRemoteState,
+    getPairingKey,
     loadPcRegistry,
     savePcRegistry,
     upsertPcRecord,
@@ -47,6 +48,7 @@
   const INLINE_EMOTE_TAG = /\[\[CODEPET_EMOTE:([^\]\r\n]{1,40})\]\]/g;
 
   const store = createRemoteState();
+  const expandedProjectsByPc = new Map();
   let registry = loadPcRegistry(globalThis.localStorage);
   let connectEpoch = 0;
   let offlineRetryTimer = null;
@@ -965,16 +967,23 @@
       }
     }
 
+    const pcKey = state.activePcKey || "";
+    const expanded = expandedProjectsByPc.get(pcKey) || new Set();
+    expandedProjectsByPc.set(pcKey, expanded);
     const nodes = [];
-    for (const group of groups.values()) {
+    for (const [groupKey, group] of groups) {
       if (!group.rooms.length) continue;
       const li = document.createElement("li");
       li.className = "project-group";
       const details = document.createElement("details");
-      details.open = true;
+      details.open = expanded.has(groupKey);
 
       const summary = document.createElement("summary");
       summary.className = "project-group-head";
+      summary.addEventListener("click", () => {
+        if (details.open) expanded.delete(groupKey);
+        else expanded.add(groupKey);
+      });
       const label = document.createElement("span");
       label.className = "project-group-label";
       label.append(createFolderIcon(), document.createTextNode(group.name));
@@ -2386,9 +2395,15 @@
       const health = await healthWithTimeout(pairingClient);
       if (epoch !== connectEpoch) return;
       if (parsed.fp && health?.pcId !== parsed.fp) throw new Error(uiText("PC가 일치하지 않아요. 해당 PC의 QR 코드를 다시 스캔해 주세요."));
+      const previous = registry.pcs.find(pc => pc.pcId && pc.pcId === health?.pcId);
+      const sameAddress = previous && (target.host
+        ? target.host.toLowerCase() === previous.host?.toLowerCase() && target.port === previous.port
+        : !previous.host && normalizeBaseUrl(previous.baseUrl) === baseUrl);
+      if (sameAddress) pairingClient.setToken(previous.token);
       const paired = await pairingClient.pair({
         code: parsed.code,
         deviceName: pairDeviceName.value.trim() || defaultDeviceName(),
+        pairingKey: getPairingKey(globalThis.localStorage, health?.pcId),
       });
       if (epoch !== connectEpoch) return;
       const session = {

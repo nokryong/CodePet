@@ -343,16 +343,13 @@
       for (const device of status.devices) {
         const row = el("div", "settings-row remote-device-row");
         const copy = el("div", "row-copy");
-        copy.append(
-          el("strong", "", device.name || device.id),
-          el(
-            "small",
-            "",
-            device.lastSeen
-              ? uiText`최근 접속: ${formatDateTime(device.lastSeen)}`
-              : uiText("접속 기록 없음")
-          )
-        );
+        copy.append(el("strong", "", device.name || device.id));
+        if (device.connected) copy.append(el("small", "", uiText("현재 접속 중")));
+        if (device.createdAt) copy.append(el("small", "", uiText`연결 등록: ${formatDateTime(device.createdAt)}`));
+        const lastSeen = device.lastSeenAt || device.lastSeen;
+        copy.append(el("small", "", lastSeen
+          ? uiText`최근 접속: ${formatDateTime(lastSeen)}`
+          : uiText("접속 기록 없음")));
         const revokeBtn = el("button", "button button-compact button-danger remote-revoke-btn", uiText("연결 해제"));
         revokeBtn.type = "button";
         revokeBtn.dataset.deviceId = device.id;

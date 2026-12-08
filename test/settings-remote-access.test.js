@@ -261,7 +261,7 @@ test("원격 접속 설정 UI는 켜기·Tailscale 로그인·QR/코드/카운�
   current = {
     ...current,
     tailnet: { state: "Running", host: "home.tail.ts.net", login: "nokryong@github", authUrl: null },
-    devices: [{ id: "dev-1", name: "Galaxy S25", createdAt: baseNow - 60_000, lastSeen: baseNow }],
+    devices: [{ id: "dev-1", name: "Galaxy S25", createdAt: baseNow - 60_000, lastSeenAt: baseNow, connected: true }],
   };
   statusHandler(current);
   assert.equal(statusEl.querySelector(".remote-open-login-btn"), null);
@@ -282,6 +282,9 @@ test("원격 접속 설정 UI는 켜기·Tailscale 로그인·QR/코드/카운�
 
   // 5. 연결된 기기 목록 + 연결 해제
   assert.match(devices.textContent, /Galaxy S25/);
+  assert.match(devices.textContent, /현재 접속 중/);
+  assert.match(devices.textContent, /연결 등록: 12-07 12:30/);
+  assert.match(devices.textContent, /최근 접속: 12-07 12:30/);
   devices.querySelector(".remote-revoke-btn").dispatchEvent("click");
   await flush();
   assert.deepEqual(calls.revoke, ["dev-1"]);

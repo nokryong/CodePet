@@ -367,11 +367,15 @@
       },
       getToken: () => currentToken,
       health: (signal) => requestJson("/v1/health", { auth: false, signal }),
-      pair: ({ code, deviceName }, signal) =>
+      pair: ({ code, deviceName, pairingKey }, signal) =>
         requestJson("/v1/pair", {
           method: "POST",
-          auth: false,
-          body: { code: String(code || "").replace(/[\s-]+/g, "").toUpperCase(), deviceName: String(deviceName || "").trim() || "CodePet Mobile" },
+          auth: Boolean(currentToken),
+          body: {
+            code: String(code || "").replace(/[\s-]+/g, "").toUpperCase(),
+            deviceName: String(deviceName || "").trim() || "CodePet Mobile",
+            ...(pairingKey ? { pairingKey } : {}),
+          },
           signal,
         }),
       listProjects: (signal) => requestJson("/v1/projects", { signal }),

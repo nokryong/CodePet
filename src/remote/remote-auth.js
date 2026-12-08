@@ -53,11 +53,11 @@ class RemoteAuth {
     return { pcId: typeof data?.pcId === "string" && data.pcId ? data.pcId : randomUUID(), devices };
   }
 
-  save() {
+  save(state = this.state) {
     if (this.readOnly()) return;
     fs.mkdirSync(this.dir, { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: "utf8", mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { encoding: "utf8", mode: 0o600 });
     fs.renameSync(tmp, this.file);
   }
 
@@ -88,36 +88,50 @@ class RemoteAuth {
   }
 
   // 코드가 맞으면 기기를 등록하고 토큰 원문을 한 번만 돌려줍니다.
-  pair(code, deviceName) {
+  pair(code, deviceName, { pairingKey, previousToken } = {}) {
     if (this.rateLimited()) return { ok: false, code: "rate_limited" };
     const active = this.pairingStatus();
     const input = String(code || "").toUpperCase().replace(/[\s-]/g, "");
-    const matches = active && input.length === CODE_LENGTH &&
-      timingSafeEqual(Buffer.from(input.padEnd(CODE_LENGTH)), Buffer.from(active.code));
+    const inputBytes = Buffer.from(input);
+    const matches = active && inputBytes.length === CODE_LENGTH &&
+      timingSafeEqual(inputBytes, Buffer.from(active.code));
     if (!matches) {
       this.failures.push(this.now());
       return { ok: false, code: "invalid_code" };
     }
     if (this.readOnly()) return { ok: false, code: "read_only" };
-    this.pairing = null;
+    const pairingKeyHash = typeof pairingKey === "string" && /^[0-9a-f]{64}$/u.test(pairingKey)
+      ? hashToken(pairingKey) : null;
+    const sameInstallation = pairingKeyHash && this.state.devices.find(entry => sameHash(entry.pairingKeyHash, pairingKeyHash));
+    const prior = sameInstallation || this.findDevice(previousToken);
+    const installationHash = pairingKeyHash || prior?.pairingKeyHash;
     const token = randomBytes(32).toString("base64url");
+    const now = this.now();
     const device = {
-      id: randomUUID(),
+      id: prior?.id || randomUUID(),
       name: cleanName(deviceName),
       tokenHash: hashToken(token),
-      createdAt: this.now(),
-      lastSeenAt: this.now(),
+      ...(installationHash ? { pairingKeyHash: installationHash } : {}),
+      createdAt: now,
+      lastSeenAt: now,
     };
-    this.state.devices = [...this.state.devices, device].slice(-MAX_DEVICES);
-    this.save();
+    const devices = this.state.devices.filter(entry => entry.id !== device.id);
+    const state = { ...this.state, devices: [...devices, device].slice(-MAX_DEVICES) };
+    this.save(state);
+    this.state = state;
+    this.pairing = null;
     return { ok: true, deviceId: device.id, token };
+  }
+
+  findDevice(token) {
+    if (typeof token !== "string" || token.length < 20 || token.length > 200) return null;
+    const hash = hashToken(token);
+    return this.state.devices.find(entry => sameHash(entry.tokenHash, hash)) || null;
   }
 
   // Bearer 토큰으로 기기를 찾습니다. 없거나 지운 기기면 null입니다.
   authenticate(token) {
-    if (typeof token !== "string" || token.length < 20 || token.length > 200) return null;
-    const hash = hashToken(token);
-    const device = this.state.devices.find(entry => sameHash(entry.tokenHash, hash));
+    const device = this.findDevice(token);
     if (!device) return null;
     const now = this.now();
     if (now - (device.lastSeenAt || 0) > SEEN_WRITE_INTERVAL_MS) {
