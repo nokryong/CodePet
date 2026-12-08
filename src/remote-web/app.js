@@ -2138,8 +2138,9 @@
           );
         }
       },
-      onResync: async () => {
+      onResync: async (event) => {
         if (epoch !== connectEpoch) return;
+        store.applyEvent(event);
         try {
           await refreshProjects();
           await refreshRooms();

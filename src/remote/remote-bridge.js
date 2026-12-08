@@ -640,14 +640,17 @@ class RemoteBridge {
     if (Number.isSafeInteger(after) && after >= oldest - 1 && after <= this.seq) {
       for (const event of this.events) if (event.seq > after) this.write(client, event);
     } else {
-      if (after !== null) {
-        this.write(client, { seq: this.seq, type: "resync", data: {} });
-      } else {
+      const snapshot = params.get("turnSnapshot") === "1";
+      const rooms = this.api.activeAgents?.() || [];
+      if (after === null) {
         for (const approval of this.approvals.values()) {
-          this.write(client, { seq: this.seq, type: "approval.requested", data: approval });
+          this.write(client, { type: "approval.requested", data: approval });
         }
       }
-      this.writeTurnSnapshot(client, { snapshot: params.get("turnSnapshot") === "1", resync: after !== null });
+      // The event ID must advance only after the client has the complete snapshot.
+      if (!snapshot) this.writeLegacyTurnSnapshot(client, rooms, after !== null);
+      const type = after !== null ? "resync" : snapshot ? "turns.snapshot" : "ping";
+      this.write(client, { seq: this.seq, type, data: snapshot ? { rooms } : {} });
     }
     this.clients.add(client);
     this.onDevicesChanged?.();
@@ -656,15 +659,9 @@ class RemoteBridge {
     });
   }
 
-  writeTurnSnapshot(client, { snapshot, resync }) {
-    const rooms = this.api.activeAgents?.() || [];
-    // Writing within openStream keeps this state ahead of any subsequent live events.
-    if (snapshot) {
-      this.write(client, { seq: this.seq, type: "turns.snapshot", data: { rooms } });
-      return;
-    }
+  writeLegacyTurnSnapshot(client, rooms, resync) {
     const writeStatus = (sessionId, agent, state) =>
-      this.write(client, { seq: this.seq, type: "turn.status", data: { sessionId, agent, state } });
+      this.write(client, { type: "turn.status", data: { sessionId, agent, state } });
     if (resync) {
       // Installed clients without snapshot support can still clear stale badges using done events.
       const activeByRoom = new Map(rooms.map(({ sessionId, agents }) => [sessionId, new Set(agents)]));
@@ -682,7 +679,8 @@ class RemoteBridge {
   // ---- events ----
 
   write(client, event) {
-    client.res.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`);
+    const id = event.seq == null ? "" : `id: ${event.seq}\n`;
+    client.res.write(`${id}event: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`);
   }
 
   broadcastRaw(type, data) {

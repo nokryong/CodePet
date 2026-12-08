@@ -219,15 +219,16 @@ test("resync repairs missed finishes and preserves agents whose new turns are ac
   api.activeAgents = () => [{ sessionId: "s1", agents: ["codex"] }];
   for (let index = 0; index < 500; index += 1) bridge.publish("usage.updated", { providers: [] });
 
-  const events = await readEvents(await call(`/v1/events?since=${startup.id}&turnSnapshot=1`, { token }), 2);
-  assert.deepEqual(events.map(({ event }) => event), ["resync", "turns.snapshot"]);
-  events.forEach(store.applyEvent);
+  const [snapshot] = await readEvents(await call(`/v1/events?since=${startup.id}&turnSnapshot=1`, { token }), 1);
+  assert.equal(snapshot.event, "resync");
+  assert.ok(Number(snapshot.id) > Number(startup.id));
+  store.applyEvent(snapshot);
   assert.deepEqual(store.getState().turnsByRoom, { s1: { codex: "running" } });
   assert.deepEqual(store.getState().turnLabelsByRoom, {});
   assert.deepEqual(store.getState().stepsByRoom, {});
 
   bridge.handleChatEvent("chat:typing", { sessionId: "s1", agentId: "codex", busy: false });
-  const status = await readEvents(await call(`/v1/events?since=${events[1].id}`, { token }), 1);
+  const status = await readEvents(await call(`/v1/events?since=${snapshot.id}`, { token }), 1);
   status.forEach(store.applyEvent);
   assert.deepEqual(store.getState().turnsByRoom.s1, {});
 });
@@ -239,10 +240,11 @@ test("clients that predate turn snapshots recover through ordinary turn status e
   api.activeAgents = () => [{ sessionId: "s1", agents: ["codex"] }];
   const events = await readEvents(await call("/v1/events?since=9999", { token }), 3);
   assert.deepEqual(events.map(({ event, data }) => [event, data]), [
-    ["resync", {}],
     ["turn.status", { sessionId: "s1", agent: "agy", state: "done" }],
     ["turn.status", { sessionId: "s1", agent: "codex", state: "running" }],
+    ["resync", {}],
   ]);
+  assert.deepEqual(events.map(({ id }) => id), [undefined, undefined, "0"]);
 });
 
 test("serves the mobile web app but never the mock server or paths outside it", async t => {
