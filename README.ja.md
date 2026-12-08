@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.4](https://github.com/nokryong/CodePet/releases/tag/v1.8.4) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.5](https://github.com/nokryong/CodePet/releases/tag/v1.8.5) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -47,6 +47,7 @@ Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデ�
 
 ## 最近の更新
 
+- **1.8.5** でスマートフォンの再接続を改善し、モバイルのプロジェクトを初期状態で折りたたみます。
 - **1.8.4** で Android のランチャーアイコンをデスクトップ版と統一しました。
 - **1.8.3** で、モバイルでエージェントの返信が重複する問題を修正しました。
 - **1.8.2** でモバイルに検索、スキル選択、作業ログ、使用量、ターン管理を追加しました。従量制ではない接続では、APK のダウンロードと検証をバックグラウンドで行えます。
@@ -123,7 +124,7 @@ Claude はワークスペースへの書き込みモードで設定済みの MCP
 
 ## Android からのリモートアクセス
 
-Android 8.0 以降に [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.4/CodePet-Remote-1.8.4.apk) をインストールします。エージェントと作業フォルダーは PC 側にあるため、接続中は PC と CodePet を起動しておいてください。両方のアプリに Tailscale を内蔵しているため、別途 Tailscale アプリをインストールせずにインターネット経由で接続できます。
+Android 8.0 以降に [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.5/CodePet-Remote-1.8.5.apk) をインストールします。エージェントと作業フォルダーは PC 側にあるため、接続中は PC と CodePet を起動しておいてください。両方のアプリに Tailscale を内蔵しているため、別途 Tailscale アプリをインストールせずにインターネット経由で接続できます。
 
 1. PC の **設定 → 一般 → リモートアクセス → スマホからのリモートアクセスを許可** を有効にします。
 2. PC と Android アプリで同じ GitHub アカウントを使って Tailscale にサインインします。

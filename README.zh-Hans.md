@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.4](https://github.com/nokryong/CodePet/releases/tag/v1.8.4) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.5](https://github.com/nokryong/CodePet/releases/tag/v1.8.5) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.5** 改善手机重新配对流程，移动端项目默认折叠。
 - **1.8.4** 将 Android 启动器图标与桌面版图标统一。
 - **1.8.3** 修复移动远程版重复显示智能体回复的问题。
 - **1.8.2** 在移动端新增搜索、技能选择、工作记录、用量和轮次管理。通过非按流量计费的网络可以在后台下载并验证 APK 更新。
@@ -123,7 +124,7 @@ Claude 在写入工作区模式下可使用已配置的 MCP 服务器；仅聊�
 
 ## Android 远程访问
 
-在 Android 8.0 或更高版本上安装 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.4/CodePet-Remote-1.8.4.apk)。智能体和工作区都在电脑上，使用手机连接时请保持电脑开机并运行 CodePet。两端均内置 Tailscale，可以通过互联网连接，无需另外安装 Tailscale 应用。
+在 Android 8.0 或更高版本上安装 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.5/CodePet-Remote-1.8.5.apk)。智能体和工作区都在电脑上，使用手机连接时请保持电脑开机并运行 CodePet。两端均内置 Tailscale，可以通过互联网连接，无需另外安装 Tailscale 应用。
 
 1. 在电脑上打开 **设置 → 常规 → 远程访问 → 允许从手机远程访问**。
 2. 在电脑和 Android 应用上使用同一个 GitHub 账号登录 Tailscale。
