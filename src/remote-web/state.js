@@ -259,6 +259,10 @@
           ...state,
           stepsByRoom: { ...state.stepsByRoom, [data.sessionId]: roomSteps },
         };
+      } else if (event === "turns.snapshot" && Array.isArray(data?.rooms)) {
+        const turnsByRoom = Object.fromEntries(data.rooms.map(({ sessionId, agents }) =>
+          [sessionId, Object.fromEntries(agents.map(agent => [agent, "running"]))]));
+        state = { ...state, turnsByRoom, turnLabelsByRoom: {}, stepsByRoom: {} };
       } else if (event === "turn.status" && data?.sessionId && data?.agent) {
         const roomTurns = { ...(state.turnsByRoom[data.sessionId] || {}) };
         const roomLabels = { ...(state.turnLabelsByRoom[data.sessionId] || {}) };

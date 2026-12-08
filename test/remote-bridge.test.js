@@ -172,9 +172,9 @@ test("chat events stream as protocol events with replay and resync", async t => 
   const token = await pairDevice();
   bridge.handleChatEvent("chat:approval-request", { sessionId: "s1", approvalId: "a9", agentId: "codex", summary: "승인" });
 
-  const stream = await call("/v1/events", { token });
+  const stream = await call("/v1/events?turnSnapshot=1", { token });
   assert.equal(stream.headers.get("content-type"), "text/event-stream; charset=utf-8");
-  const pending = readEvents(stream, 6);
+  const pending = readEvents(stream, 7);
   await new Promise(resolve => setTimeout(resolve, 30));
   bridge.handleChatEvent("chat:run-event", { sessionId: "s1", runId: "r1", agentId: "claude", kind: "run-start" });
   bridge.handleChatEvent("chat:run-event", { sessionId: "s1", runId: "r1", agentId: "claude", kind: "delta", text: "안녕" });
@@ -184,20 +184,65 @@ test("chat events stream as protocol events with replay and resync", async t => 
   bridge.handleChatEvent("chat:sessions-changed", {});
   const events = await pending;
   assert.deepEqual(events.map(event => event.event),
-    ["approval.requested", "turn.status", "message.delta", "turn.status", "message.done", "room.updated"]);
-  assert.equal(events[2].data.messageId, "stream-r1");
-  assert.equal(events[4].data.message.authorName, "클");
-  assert.equal(events[5].data.room.busy, true);
+    ["approval.requested", "turns.snapshot", "turn.status", "message.delta", "turn.status", "message.done", "room.updated"]);
+  assert.equal(events[3].data.messageId, "stream-r1");
+  assert.equal(events[5].data.message.authorName, "클");
+  assert.equal(events[6].data.room.busy, true);
 
-  const replay = await readEvents(await call(`/v1/events?since=${events[2].id}`, { token }), 3);
+  const replay = await readEvents(await call(`/v1/events?since=${events[3].id}`, { token }), 3);
   assert.deepEqual(replay.map(event => event.event), ["turn.status", "message.done", "room.updated"]);
   const mobile = createRemoteState();
-  for (const event of [...events.slice(0, 3), ...replay]) mobile.applyEvent(event);
+  for (const event of [...events.slice(0, 4), ...replay]) mobile.applyEvent(event);
   assert.deepEqual(mobile.getState().messagesByRoom.s1.map(message => message.id), ["m9"]);
-  assert.equal(events[4].data.streamId, "stream-r1");
+  assert.equal(events[5].data.streamId, "stream-r1");
 
   const resync = await readEvents(await call("/v1/events?since=999999", { token }), 1);
   assert.equal(resync[0].event, "resync");
+});
+
+test("resync repairs missed finishes and preserves agents whose new turns are active", { timeout: 5000 }, async t => {
+  const { api, bridge, call, pairDevice } = await startBridge(t);
+  const token = await pairDevice();
+  const store = createRemoteState();
+  api.activeAgents = () => [{ sessionId: "s1", agents: ["agy", "codex"] }, { sessionId: "s2", agents: ["claude"] }];
+
+  bridge.handleChatEvent("chat:run-event", { sessionId: "s1", agentId: "agy", kind: "status", label: "old turn" });
+  const startup = (await readEvents(await call("/v1/events?turnSnapshot=1", { token }), 1))[0];
+  store.applyEvent(startup);
+  assert.deepEqual(store.getState().turnsByRoom, { s1: { agy: "running", codex: "running" }, s2: { claude: "running" } });
+  for (const agent of ["agy", "codex"]) {
+    store.applyEvent({ event: "turn.status", data: { sessionId: "s1", agent, state: "running", label: "old turn" } });
+    store.applyEvent({ event: "step.updated", data: { sessionId: "s1", agent, step: { id: "old", state: "active" } } });
+    bridge.handleChatEvent("chat:typing", { sessionId: "s1", agentId: agent, busy: false });
+  }
+  bridge.handleChatEvent("chat:typing", { sessionId: "s1", agentId: "codex", busy: true });
+  api.activeAgents = () => [{ sessionId: "s1", agents: ["codex"] }];
+  for (let index = 0; index < 500; index += 1) bridge.publish("usage.updated", { providers: [] });
+
+  const events = await readEvents(await call(`/v1/events?since=${startup.id}&turnSnapshot=1`, { token }), 2);
+  assert.deepEqual(events.map(({ event }) => event), ["resync", "turns.snapshot"]);
+  events.forEach(store.applyEvent);
+  assert.deepEqual(store.getState().turnsByRoom, { s1: { codex: "running" } });
+  assert.deepEqual(store.getState().turnLabelsByRoom, {});
+  assert.deepEqual(store.getState().stepsByRoom, {});
+
+  bridge.handleChatEvent("chat:typing", { sessionId: "s1", agentId: "codex", busy: false });
+  const status = await readEvents(await call(`/v1/events?since=${events[1].id}`, { token }), 1);
+  status.forEach(store.applyEvent);
+  assert.deepEqual(store.getState().turnsByRoom.s1, {});
+});
+
+test("clients that predate turn snapshots recover through ordinary turn status events", { timeout: 5000 }, async t => {
+  const { api, call, pairDevice } = await startBridge(t);
+  const token = await pairDevice();
+  api.rooms[0].agents = [{ id: "agy" }, { id: "codex" }];
+  api.activeAgents = () => [{ sessionId: "s1", agents: ["codex"] }];
+  const events = await readEvents(await call("/v1/events?since=9999", { token }), 3);
+  assert.deepEqual(events.map(({ event, data }) => [event, data]), [
+    ["resync", {}],
+    ["turn.status", { sessionId: "s1", agent: "agy", state: "done" }],
+    ["turn.status", { sessionId: "s1", agent: "codex", state: "running" }],
+  ]);
 });
 
 test("serves the mobile web app but never the mock server or paths outside it", async t => {
@@ -309,14 +354,14 @@ test("v2: agent emoticons become parts with asset urls, and tool steps stream", 
   assert.match(message.emoticons[0].url, /^v1\/assets\/emoticons\/(new|classic)\/claude\//);
   assert.equal((await call(`/${message.emoticons[0].url}`)).status, 200);
 
-  const stream = await call("/v1/events", { token });
-  const pending = readEvents(stream, 5);
+  const stream = await call("/v1/events?turnSnapshot=1", { token });
+  const pending = readEvents(stream, 6);
   await new Promise(resolve => setTimeout(resolve, 30));
   bridge.handleChatEvent("chat:run-event", { sessionId: "s1", agentId: "codex", kind: "tool-call", id: "t1", tool: "shell", command: "npm test" });
   bridge.handleChatEvent("chat:run-event", { sessionId: "s1", agentId: "codex", kind: "tool-result", id: "t1", tool: "shell", error: true });
   api.rooms.push({ id: "s9", title: "새 방", updatedAt: 3 });
   bridge.handleChatEvent("chat:sessions-changed", {});
-  const events = await pending;
+  const [, ...events] = await pending;
   assert.deepEqual(events.slice(0, 2).map(event => event.event), ["step.updated", "step.updated"]);
   assert.equal(events.at(-1).event, "rooms.changed");
   assert.ok(events.some(event => event.event === "room.updated" && event.data.room.id === "s9"));
@@ -395,12 +440,12 @@ test("v3: usage, search, skills, turn queue, discussion, traces, and model chang
     ["send", ["skill-a"]],
   ]);
 
-  const stream = await call("/v1/events", { token });
-  const pending = readEvents(stream, 2);
+  const stream = await call("/v1/events?turnSnapshot=1", { token });
+  const pending = readEvents(stream, 3);
   await new Promise(resolve => setTimeout(resolve, 30));
   bridge.handleChatEvent("chat:turn-state", { sessionId: "s1", current: "claude", queued: [] });
   bridge.handleChatEvent("chat:usage-mini", [{ id: "claude", remaining: 40 }]);
-  const events = await pending;
+  const [, ...events] = await pending;
   assert.deepEqual(events.map(event => event.event), ["turns.updated", "usage.updated"]);
   assert.deepEqual(events[0].data, { sessionId: "s1", turns: { current: "claude", queued: [] } });
   assert.equal(events[1].data.providers[0].remaining, 40);

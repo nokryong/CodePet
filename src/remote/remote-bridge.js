@@ -635,21 +635,48 @@ class RemoteBridge {
     res.write(": codepet\n\n");
     const client = { res, deviceId: device.id };
     const since = params.get("since");
-    if (since !== null && since !== "") {
-      const after = Number.parseInt(since, 10);
-      const oldest = this.events[0]?.seq ?? this.seq + 1;
-      if (!Number.isSafeInteger(after) || after < oldest - 1 || after > this.seq) this.write(client, { seq: this.seq, type: "resync", data: {} });
-      else for (const event of this.events) if (event.seq > after) this.write(client, event);
+    const after = since ? Number.parseInt(since, 10) : null;
+    const oldest = this.events[0]?.seq ?? this.seq + 1;
+    if (Number.isSafeInteger(after) && after >= oldest - 1 && after <= this.seq) {
+      for (const event of this.events) if (event.seq > after) this.write(client, event);
     } else {
-      for (const approval of this.approvals.values()) {
-        this.write(client, { seq: this.seq, type: "approval.requested", data: approval });
+      if (after !== null) {
+        this.write(client, { seq: this.seq, type: "resync", data: {} });
+      } else {
+        for (const approval of this.approvals.values()) {
+          this.write(client, { seq: this.seq, type: "approval.requested", data: approval });
+        }
       }
+      this.writeTurnSnapshot(client, { snapshot: params.get("turnSnapshot") === "1", resync: after !== null });
     }
     this.clients.add(client);
     this.onDevicesChanged?.();
     res.once("close", () => {
       if (this.clients.delete(client)) this.onDevicesChanged?.();
     });
+  }
+
+  writeTurnSnapshot(client, { snapshot, resync }) {
+    const rooms = this.api.activeAgents?.() || [];
+    // Writing within openStream keeps this state ahead of any subsequent live events.
+    if (snapshot) {
+      this.write(client, { seq: this.seq, type: "turns.snapshot", data: { rooms } });
+      return;
+    }
+    const writeStatus = (sessionId, agent, state) =>
+      this.write(client, { seq: this.seq, type: "turn.status", data: { sessionId, agent, state } });
+    if (resync) {
+      // Installed clients without snapshot support can still clear stale badges using done events.
+      const activeByRoom = new Map(rooms.map(({ sessionId, agents }) => [sessionId, new Set(agents)]));
+      for (const room of this.listRooms()) {
+        for (const { id } of room.agents || []) {
+          if (!activeByRoom.get(room.id)?.has(id)) writeStatus(room.id, id, "done");
+        }
+      }
+    }
+    for (const { sessionId, agents } of rooms) {
+      for (const agent of agents) writeStatus(sessionId, agent, "running");
+    }
   }
 
   // ---- events ----

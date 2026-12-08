@@ -284,10 +284,11 @@
         const controller = new AbortController();
         activeController = controller;
         onStateChange(attempt === 0 ? "connecting" : "reconnecting");
-        const query = lastId !== null ? `?since=${encodeURIComponent(lastId)}` : "";
+        const query = new URLSearchParams({ turnSnapshot: "1" });
+        if (lastId !== null) query.set("since", lastId);
 
         try {
-          const response = await fetchImpl(resolveUrl(`/v1/events${query}`), {
+          const response = await fetchImpl(resolveUrl(`/v1/events?${query}`), {
             method: "GET",
             headers: {
               Accept: "text/event-stream",

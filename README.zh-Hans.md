@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.5](https://github.com/nokryong/CodePet/releases/tag/v1.8.5) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.6](https://github.com/nokryong/CodePet/releases/tag/v1.8.6) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.6** 改善共享记忆，远程聊天重新连接时会恢复正确的工作状态。
 - **1.8.5** 改善手机重新配对流程，移动端项目默认折叠。
 - **1.8.4** 将 Android 启动器图标与桌面版图标统一。
 - **1.8.3** 修复移动远程版重复显示智能体回复的问题。

@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.6 — 2026-12-08
+
+### 한국어
+
+- 원격 채팅이 재연결되면 에이전트 작업 표시를 실제 실행 상태로 갱신합니다. 기존 Android 앱에서도 PC를 업데이트하면 적용됩니다.
+- 에이전트가 최근 대화에서 공유 기억을 저장하고 중복을 정리할 수 있습니다. 기억 패널에서 출처를 보고 내용을 수정하거나 고정할 수 있습니다.
+
+### English
+
+- Remote chat restores the current agent activity when it reconnects. The desktop update also fixes this for the existing Android app.
+- Agents can save shared memories from recent conversation and merge duplicates. The memory panel shows sources and lets you edit or pin entries.
+
+### 日本語
+
+- リモートチャットが再接続されたときに、エージェントの作業表示を実際の状態に更新します。PC を更新すると、既存の Android アプリにも適用されます。
+- エージェントが最近の会話から共有メモリを保存し、重複を統合できます。メモリパネルで出典を確認し、項目を編集または固定できます。
+
+### 简体中文
+
+- 远程聊天重新连接时会恢复正确的智能体工作状态。更新电脑端后，现有 Android 应用也能使用此修复。
+- 智能体可从近期对话中保存共享记忆并合并重复内容。记忆面板支持查看来源、编辑和置顶。
+
+### 繁體中文
+
+- 遠端聊天重新連線時會恢復正確的代理程式工作狀態。更新電腦端後，現有 Android 應用程式也能使用此修正。
+- 代理程式可從近期對話中儲存共享記憶並合併重複內容。記憶面板支援檢視來源、編輯及釘選。
+
 ## 1.8.5 — 2026-12-08
 
 ### 한국어

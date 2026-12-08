@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.5](https://github.com/nokryong/CodePet/releases/tag/v1.8.5) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.6](https://github.com/nokryong/CodePet/releases/tag/v1.8.6) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -47,6 +47,7 @@ Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデ�
 
 ## 最近の更新
 
+- **1.8.6** で共有メモリを改善し、リモートチャットの再接続時に作業表示を実際の状態に更新します。
 - **1.8.5** でスマートフォンの再接続を改善し、モバイルのプロジェクトを初期状態で折りたたみます。
 - **1.8.4** で Android のランチャーアイコンをデスクトップ版と統一しました。
 - **1.8.3** で、モバイルでエージェントの返信が重複する問題を修正しました。

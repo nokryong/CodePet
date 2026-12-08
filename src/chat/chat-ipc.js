@@ -1327,6 +1327,10 @@ function createChatFeature(options) {
     };
     return {
       hasRoom: (sessionId) => Boolean(ensureStore() && typeof sessionId === "string" && store.hasSession(sessionId)),
+      activeAgents: () => [...rooms].flatMap(([sessionId, room]) => {
+        const { typing } = room.state();
+        return typing.length ? [{ sessionId, agents: typing }] : [];
+      }),
       listRooms: () => {
         if (!ensureStore()) return [];
         const projects = projectNames();
