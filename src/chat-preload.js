@@ -72,6 +72,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   invocations: (input) => ipcRenderer.invoke("chat:invocations", input),
   messagesHistory: (sessionId, before) => ipcRenderer.invoke(INVOKE.MESSAGES_HISTORY, { sessionId, before }),
   memoriesList: ({ sessionId, projectId, query, scope }) => ipcRenderer.invoke("chat:memory:list", { sessionId, projectId, query, scope }),
+  memoriesCorrect: ({ sessionId, projectId, id, rev, scope, text }) =>
+    ipcRenderer.invoke("chat:memory:correct", { sessionId, projectId, id, rev, scope, text }),
   memoriesDelete: ({ sessionId, projectId, id, rev, scope }) => ipcRenderer.invoke("chat:memory:forget", { sessionId, projectId, id, rev, scope }),
   onMemoriesUpdated: (handler) => subscribe("chat:memory:changed", handler),
   providersRefresh: () => ipcRenderer.invoke(INVOKE.PROVIDERS_REFRESH),
