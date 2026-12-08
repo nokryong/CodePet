@@ -112,3 +112,59 @@ test("memory control lines are hidden from streaming output and unsupported entr
   assert.equal(extractMemoryUpdates(`${row}\n본문`).updates.length, 0);
   assert.deepEqual(extractMemoryUpdates("본문\n[[CODEPET_MEMORY:{bad}]]"), { text: "본문", updates: [] });
 });
+
+test("a normal reply can automatically recover an earlier user decision with exact evidence", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-memory-review-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const projectId = "project-a";
+  const store = new ChatMemoryStore({ root });
+  const decision = "이 프로젝트 배포 전에는 Linux 스모크 테스트를 돌려.";
+  const previous = { id: "u-old", author: "user", authorType: "user", ts: 1, text: decision };
+  const update = { op: "remember", key: "배포 검증", type: "procedure", text: decision, evidence: decision };
+  const reply = id => control({ ...update, sourceMessageId: id });
+  const room = new ChatRoom({
+    sessionId: "review-room",
+    agents: [agents[0]],
+    initialMessages: [previous, { id: "agent-old", authorType: "agent", author: "claude", text: "알겠습니다.", ts: 2 }],
+    readMemory: () => ({ projectId, writable: true, entries: [] }),
+    writeMemory: (input) => applyMemoryUpdates(store, "review-room", input),
+    runAgent: ({ prompt }) => {
+      assert.match(prompt, /사용자가 기억하라고 할 때까지 기다리지 마세요/);
+      assert.match(prompt, /"sourceMessageId":"u-old"/);
+      assert.doesNotMatch(prompt, /"sourceMessageId":"agent-old"/);
+      return { promise: Promise.resolve({ ok: true, text: "진행할게요.\n" + reply("incorrect") + "\n" + reply("u-old") }), cancel() {} };
+    },
+  });
+
+  room.sendUserMessage("그럼 진행해 줘.");
+  await room.waitForIdle();
+  const [memory] = store.list(projectId);
+  assert.equal(memory.text, decision);
+  assert.equal(memory.source.messageId, previous.id);
+  assert.equal(room.messages.at(-1).text, "진행할게요.");
+  assert.ok(store.forget(projectId, memory.id).ok);
+  room.sendUserMessage("계속 진행해 줘.");
+  await room.waitForIdle();
+  assert.deepEqual(store.list(projectId), []);
+});
+
+test("agent-only review cannot replace a user's fact or use a past deletion request", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-memory-review-trust-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new ChatMemoryStore({ root });
+  const projectId = "project-a";
+  const saved = store.remember(projectId, { key: "port", type: "fact", text: "포트는 3000",
+    source: { author: "user", ts: 1 } }).memory;
+  const changed = applyMemoryUpdates(store, "room", {
+    memory: { projectId, entries: [saved] },
+    userMessages: [{ id: "u-new", author: "user", ts: 11, text: "결과 알려줘." }],
+    reviewSources: [{ id: "u-old", author: "user", ts: 10, text: "이 기억은 지워줘." }],
+    updates: [
+      { op: "remember", id: saved.id, type: "fact", text: "포트는 4000", evidence: "포트는 4000" },
+      { op: "forget", id: saved.id, sourceMessageId: "u-old", evidence: "이 기억은 지워줘." },
+    ],
+    responseMessage: { id: "r", author: "claude", text: "포트는 4000", ts: 12 },
+  });
+  assert.equal(changed, false);
+  assert.equal(store.get(projectId, saved.id).text, "포트는 3000");
+});

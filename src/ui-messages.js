@@ -1139,6 +1139,7 @@
   "현재 스레드의 프로젝트 기억만 볼 수 있어요.": ["Only the current thread’s project memories can be viewed.", "現在のスレッドのプロジェクトの記憶だけを表示できます。", "只能查看当前会话的项目记忆。", "只能檢視目前會話的專案記憶。"],
   "스레드의 프로젝트가 바뀌었어요.": ["This thread’s project has changed.", "スレッドのプロジェクトが変わりました。", "此会话的项目已更改。", "此會話的專案已變更。"],
   "기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요.": ["This memory changed or was deleted. Refresh the list.", "記憶が変更または削除されました。一覧を更新してください。", "此记忆已更改或删除，请刷新列表。", "此記憶已變更或刪除，請重新整理清單。"],
+  "기억은 비밀값 없이 1~300자로 입력해 주세요.": ["Enter 1–300 characters without secrets.", "秘密情報を含めず、1～300文字で入力してください。", "请输入 1 到 300 个字符，且不要包含秘密信息。", "請輸入 1 到 300 個字元，且不要包含機密資訊。"],
   "현재 스레드의 참가자만 검사할 수 있습니다.": ["Only participants in the current thread can be checked.", "確認できるのは現在のスレッドの参加者だけです。", "只能检查当前会话的参与者。", "只能檢查目前會話的參與者。"],
   "현재 실행은 작업 중 전달을 지원하지 않아 응답 후 전달해요": ["The current run does not support mid-task delivery, so the message is sent after the reply", "現在の実行は作業中の受け渡しに対応していないため、応答後に渡します", "当前运行不支持中途传递，将在回复后传递", "目前執行不支援中途傳遞，將在回覆後傳遞"],
   "현재 에이전트 남은 한도가 이 값 이하일 때 위임합니다": ["Hand off when the current agent's remaining quota is at or below this value", "現在のエージェントの残量がこの値以下になると引き継ぎます", "当前智能体的剩余额度低于或等于此值时移交", "目前代理程式的剩餘額度低於或等於此值時移交"],

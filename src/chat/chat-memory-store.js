@@ -401,6 +401,12 @@ class ChatMemoryStore {
     return this.load(projectId)?.data.revision || 0;
   }
 
+  latestDeletionAt(projectId) {
+    const memories = this.load(projectId)?.data.memories || [];
+    return memories.reduce((latest, record) =>
+      record.status === "deleted" ? Math.max(latest, record.updatedAt) : latest, -Infinity);
+  }
+
   // 새 기억을 저장합니다. 같은 내용의 활성 기억이 있으면 그것을 돌려줍니다.
   remember(projectId, input = {}) {
     const state = this.load(projectId);

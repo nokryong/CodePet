@@ -123,6 +123,11 @@ function groupInstructions({
   return lines;
 }
 
+function memorySourceLabel(context, message) {
+  if (!context.memorySnapshot?.writable || !context.reviewSources?.some(source => source.id === message.id)) return "";
+  return "\n" + JSON.stringify({ sourceMessageId: message.id });
+}
+
 function buildAgentPrompt(context) {
   const { agent, agents, messages, maxMessages = DEFAULT_MAX_MESSAGES, continued, extraLines = [] } = context;
   const agentsById = new Map(agents.map((entry) => [entry.id, entry]));
@@ -135,7 +140,7 @@ function buildAgentPrompt(context) {
   if (omitted > 0) lines.push(`(이전 메시지 ${omitted}개 생략)`);
   for (const message of recent) {
     lines.push(
-      `[${speakerLabel(message, agentsById)}] ${replyPrefix(message, agentsById)}${message.text}${attachmentSuffix(message)}`
+      `[${speakerLabel(message, agentsById)}] ${replyPrefix(message, agentsById)}${message.text}${attachmentSuffix(message)}${memorySourceLabel(context, message)}`
     );
   }
   lines.push("=== 대화 끝 ===");
@@ -153,8 +158,9 @@ function localChatMessages(context, attachmentLines) {
   for (const message of messages.slice(-maxMessages)) {
     const role = message.authorType === "user" ? "user" : "assistant";
     const peer = role === "assistant" && message.author !== agent.id;
+    const reviewSource = message.id === context.userMessageId ? "" : memorySourceLabel(context, message);
     const content = (peer ? `[${speakerLabel(message, agentsById)}] ` : "")
-      + replyPrefix(message, agentsById) + message.text + attachmentSuffix(message);
+      + replyPrefix(message, agentsById) + message.text + attachmentSuffix(message) + reviewSource;
     // Some inference servers require strictly alternating conversation roles.
     if (result.length === 1 && role === "assistant") result.push({ role: "user", content: "이전 대화를 이어갑니다." });
     if (result.at(-1).role === role) result.at(-1).content += "\n\n" + content;

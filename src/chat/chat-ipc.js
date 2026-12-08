@@ -11,6 +11,7 @@ const { ChatMemoryStore } = require("./chat-memory-store");
 const { createChatMemorySync, GITHUB_DEVICE_LOGIN_URL } = require("./chat-memory-sync");
 const { createRemoteFeature } = require("../remote/remote-feature");
 const { applyMemoryUpdates } = require("./chat-memory-protocol");
+const { redactSensitiveText } = require("./chat-run-diagnostics");
 const {
   createCapabilityService,
   toPublicProviders,
@@ -1825,6 +1826,29 @@ function createChatFeature(options) {
       broadcast("chat:memory:changed", { ...(scope === "user" ? {} : { projectId }) });
       memorySync?.schedule();
       return { id, deleted: result.deleted };
+    }));
+
+    ipcMain.handle("chat:memory:correct", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope, text }, event) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+      const projectId = scope === "user" ? "user" : scope === "project" ? meta.projectId : null;
+      requireWritableStore();
+      if (meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
+      const content = typeof text === "string" ? text.trim() : "";
+      if (!content || content.length > 300 || redactSensitiveText(content) !== content
+        || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(content)) {
+        throw new Error(uiText("기억은 비밀값 없이 1~300자로 입력해 주세요."));
+      }
+      const memory = projectId && memoryStore.get(projectId, id);
+      if (memory?.status !== "active" || !Number.isSafeInteger(rev) || memory.rev !== rev) {
+        throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+      }
+      const result = memoryStore.correct(projectId, id, { text: content, baseRev: rev, source: { sessionId, author: "user" } });
+      if (!result.ok) throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+      if (!result.unchanged) {
+        broadcast("chat:memory:changed", scope === "project" ? { projectId } : {});
+        memorySync?.schedule();
+      }
+      return { memory: publicProjectMemory(projectId, result.memory) };
     }));
 
     ipcMain.handle("chat:workspace:changes", wrap(async ({ sessionId }) => {

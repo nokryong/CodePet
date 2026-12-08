@@ -7,7 +7,7 @@ const { parseMentions } = require("./chat-mention");
 const { buildAgentPrompt, DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
 const { repeatFailureNotice } = require("./chat-repeat-failure");
-const { extractMemoryUpdates, memoryEventFilter } = require("./chat-memory-protocol");
+const { extractMemoryUpdates, memoryEventFilter, memoryReviewSources } = require("./chat-memory-protocol");
 const { localCharacter } = require("../chat-artwork");
 
 // 채팅방 오케스트레이션.
@@ -738,6 +738,8 @@ class ChatRoom extends EventEmitter {
     const memorySnapshot = context.memorySnapshot === undefined
       ? this.readMemory?.(context.userMessage?.text || messages.at(-1)?.text || "") ?? null
       : context.memorySnapshot;
+    const reviewSources = context.userMessage && memorySnapshot?.writable
+      ? memoryReviewSources(visibleMessages.slice(-limit)) : [];
     const promptContext = {
       agent,
       agents: promptAgents,
@@ -756,6 +758,7 @@ class ChatRoom extends EventEmitter {
       mentionsEnabled: !context.discussion,
       steeredMessageIds: new Set(),
       memorySnapshot: memorySnapshot && this.validateMemory?.(memorySnapshot) !== false ? memorySnapshot : null,
+      reviewSources,
     };
     const delegatedAgent = context.delegatedFrom ? this.findAgent(context.delegatedFrom) : null;
     if (delegatedAgent) {
@@ -1007,7 +1010,9 @@ class ChatRoom extends EventEmitter {
     if (parsedMemory.updates.length) {
       const userMessages = [context.userMessage, ...this.messages.filter(message => promptContext.steeredMessageIds.has(message.id))]
         .filter(Boolean);
-      this.writeMemory?.({ memory, updates: parsedMemory.updates, userMessages, responseMessage });
+      this.writeMemory?.({
+        memory, updates: parsedMemory.updates, userMessages, responseMessage, reviewSources: promptContext.reviewSources,
+      });
     }
     // 토론 모드는 자체 턴 오케스트레이션이 있으므로 멘션 호출을 만들지 않습니다.
     if (!context.discussion) {
