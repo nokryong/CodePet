@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.5 — 2026-12-08
+
+### 한국어
+
+- 같은 폰을 다시 연결하면 기존 등록을 갱신합니다. PC 설정에서 등록 시각, 최근 접속, 현재 접속 여부를 확인할 수 있습니다.
+- Android 연결 화면의 돌아가기 버튼이 상태 표시줄과 겹치는 문제를 수정했습니다.
+- 모바일 대화 목록에서 프로젝트는 기본으로 접혀 있고, 열어 둔 프로젝트는 목록을 새로고침해도 펼쳐진 상태를 유지합니다.
+
+### English
+
+- Pairing the same phone again updates its existing registration. PC settings show when each device was paired, when it last connected, and whether it is connected now.
+- Fixed the Back button overlapping the Android status bar on the pairing screen.
+- Projects start collapsed in the mobile chat list. Folders you open stay expanded when the list refreshes.
+
+### 日本語
+
+- 同じスマートフォンを再接続すると、既存の登録が更新されます。PC の設定で登録日時、最終接続日時、接続中かどうかを確認できます。
+- Android のペアリング画面で戻るボタンがステータスバーと重なる問題を修正しました。
+- モバイルのチャット一覧ではプロジェクトが初期状態で折りたたまれます。開いたフォルダーは一覧を更新しても開いたままです。
+
+### 简体中文
+
+- 重新配对同一台手机时会更新已有登记。电脑设置会显示配对时间、最近连接时间和当前连接状态。
+- 修复 Android 配对界面的返回按钮与状态栏重叠的问题。
+- 移动端会话列表中的项目默认折叠，刷新列表时会保留已展开的项目。
+
+### 繁體中文
+
+- 重新配對同一部手機時會更新現有登記。電腦設定會顯示配對時間、最近連線時間和目前連線狀態。
+- 修正 Android 配對畫面的返回按鈕與狀態列重疊的問題。
+- 行動版對話列表中的專案預設收合，重新整理列表時會保留已展開的專案。
+
 ## 1.8.4 — 2026-12-07
 
 ### 한국어
