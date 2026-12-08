@@ -297,3 +297,116 @@ test("personal memory lives in the user scope, separate from projects", t => {
   assert.equal(store.snapshot(USER_SCOPE).scopeKey, "user");
   assert.deepEqual(store.syncableScopes(), ["user"]);
 });
+
+// 두 PC가 각자 폴더를 쓰고, sync()는 동기화 저장소처럼 자기 로그 파일만 서로에게 복사합니다.
+function devices(t) {
+  const now = clock();
+  const roots = { home: temporaryRoot(t), laptop: temporaryRoot(t) };
+  const home = new ChatMemoryStore({ root: roots.home, now, deviceId: "home" });
+  const laptop = new ChatMemoryStore({ root: roots.laptop, now, deviceId: "laptop" });
+  const sync = () => {
+    for (const [from, to] of [["home", "laptop"], ["laptop", "home"]]) {
+      const base = path.join(roots[from], "memory");
+      if (!fs.existsSync(base)) continue;
+      for (const scope of fs.readdirSync(base, { withFileTypes: true }).filter(entry => entry.isDirectory())) {
+        const file = path.join(base, scope.name, `${from}.jsonl`);
+        if (!fs.existsSync(file)) continue;
+        fs.mkdirSync(path.join(roots[to], "memory", scope.name), { recursive: true });
+        fs.copyFileSync(file, path.join(roots[to], "memory", scope.name, `${from}.jsonl`));
+      }
+    }
+    home.reload();
+    laptop.reload();
+  };
+  return { roots, now, home, laptop, sync };
+}
+
+test("a direct user edit on one PC beats a later agent edit made on another PC", t => {
+  const { home, laptop, sync } = devices(t);
+  const base = home.remember(PROJECT, { type: "decision", key: "port", text: "포트는 3000", source: source(1_000) }).memory;
+  sync();
+  home.correct(PROJECT, base.id, { text: "포트는 4000", origin: "manual", source: { author: "user", ts: 1_010 } });
+  laptop.correct(PROJECT, base.id, { text: "포트는 5000", source: source(1_020, { author: "codex" }) });
+  sync();
+  for (const store of [home, laptop]) {
+    const [current] = store.list(PROJECT);
+    assert.equal(current.text, "포트는 4000");
+    assert.equal(current.origin, "manual");
+  }
+});
+
+test("a later user statement still beats an earlier direct edit made elsewhere", t => {
+  const { home, laptop, sync } = devices(t);
+  const base = home.remember(PROJECT, { type: "decision", key: "port", text: "포트는 3000", source: source(1_000) }).memory;
+  sync();
+  home.correct(PROJECT, base.id, { text: "포트는 4000", origin: "manual", source: { author: "user", ts: 1_010 } });
+  laptop.correct(PROJECT, base.id, { text: "포트는 6000", source: source(1_030, { author: "user" }) });
+  sync();
+  assert.deepEqual(home.list(PROJECT).map(memory => memory.text), ["포트는 6000"]);
+  assert.deepEqual(laptop.list(PROJECT).map(memory => memory.text), ["포트는 6000"]);
+});
+
+test("a deletion is not undone by an unsynced PC re-saving the same memory from older evidence", t => {
+  const { roots, now, home, laptop, sync } = devices(t);
+  const base = home.remember(PROJECT, { type: "procedure", key: "배포 검증", text: "배포 전에 스모크 테스트", source: source(1_000) }).memory;
+  // 노트북은 아직 동기화 전이라 집 PC의 기억도 삭제도 모른 채, 삭제 전의 대화를 근거로 같은 key와 같은 문장을 저장합니다.
+  laptop.remember(PROJECT, { type: "procedure", key: "배포 검증", text: "배포 직전 스모크 테스트 필수", source: source(1_030) });
+  laptop.remember(PROJECT, { type: "procedure", text: "배포 전에 스모크 테스트.", source: source(1_040) });
+  now.advance(100);
+  home.forget(PROJECT, base.id);
+  sync();
+  assert.deepEqual(home.list(PROJECT), []);
+  assert.deepEqual(laptop.list(PROJECT), []);
+  // 각 PC는 다음에 기억을 읽을 때 자기 로그의 본문을 지우고, 다음 동기화로 상대에게도 전해집니다.
+  sync();
+  home.list(PROJECT);
+  laptop.list(PROJECT);
+  assert.doesNotMatch(readScopeLogs(roots.home), /스모크/);
+  assert.doesNotMatch(readScopeLogs(roots.laptop), /스모크/);
+
+  // 지운 뒤에 사용자가 다시 말한 기억은 살아납니다.
+  const again = laptop.remember(PROJECT, { type: "procedure", key: "배포 검증", text: "배포 전에 스모크 테스트", source: source(now() + 50) });
+  assert.equal(again.ok, true);
+  sync();
+  assert.deepEqual(home.list(PROJECT).map(memory => memory.text), ["배포 전에 스모크 테스트"]);
+});
+
+test("re-saving a deleted memory from evidence older than the deletion is refused locally", t => {
+  const now = clock();
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now });
+  const base = store.remember(PROJECT, { type: "fact", key: "DB", text: "DB는 PostgreSQL 15", source: source(1_000) }).memory;
+  now.advance(10);
+  store.forget(PROJECT, base.id);
+  assert.equal(store.remember(PROJECT, { type: "fact", key: "DB", text: "DB는 PostgreSQL 16", source: source(1_005) }).code, "deleted");
+  assert.equal(store.remember(PROJECT, { type: "fact", text: "db는 postgresql 15", source: source(1_005) }).code, "deleted");
+  assert.equal(store.remember(PROJECT, { type: "fact", key: "DB", text: "DB는 PostgreSQL 16", source: source(now() + 1) }).ok, true);
+  assert.equal(store.latestDeletionAt(PROJECT), 1_010);
+});
+
+test("duplicates that differ only by spacing, quotes, or ending punctuation merge, keeping the direct edit", t => {
+  const { home, laptop, sync } = devices(t);
+  home.remember(PROJECT, { type: "fact", text: "테스트는 node --test로 실행", source: source(1_000) });
+  assert.equal(home.remember(PROJECT, { type: "fact", text: "테스트는  node --test로 실행.", source: source(1_001) }).deduped, true);
+  // "3.0"과 "30"은 다른 기억입니다.
+  home.remember(PROJECT, { type: "fact", text: "버전 3.0", source: source(1_002) });
+  assert.equal(home.remember(PROJECT, { type: "fact", text: "버전 30", source: source(1_003) }).ok, true);
+  assert.equal(home.list(PROJECT).length, 3);
+
+  laptop.remember(PROJECT, { type: "fact", text: "\"테스트는 node --test로 실행!\"", origin: "manual", source: { author: "user", ts: 1_004 } });
+  sync();
+  const tests = home.list(PROJECT).filter(memory => memory.text.includes("node --test"));
+  assert.equal(tests.length, 1);
+  assert.equal(tests[0].origin, "manual");
+  assert.deepEqual(home.snapshot(PROJECT).ids, laptop.snapshot(PROJECT).ids);
+});
+
+test("deleted tombstones keep only short fingerprints, never the text or key", t => {
+  const root = temporaryRoot(t);
+  const store = new ChatMemoryStore({ root, now: clock(), deviceId: "home" });
+  const base = store.remember(PROJECT, { type: "preference", key: "비밀 키워드", text: "아주 비밀스러운 취향", source: source(1_000) }).memory;
+  store.forget(PROJECT, base.id);
+  const logs = readScopeLogs(root);
+  assert.doesNotMatch(logs, /비밀/);
+  assert.match(logs, /"keyHash":"[0-9a-f]{24}"/);
+  assert.match(logs, /"textHash":"[0-9a-f]{24}"/);
+});

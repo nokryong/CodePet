@@ -70,9 +70,29 @@ function queryTerms(query) {
   return [...terms];
 }
 
+// 공백, 따옴표, 끝맺음 부호, 대소문자만 다른 기억을 같은 기억으로 봅니다.
+// "3.0"과 "30"처럼 뜻이 바뀌는 문장 안쪽 부호는 그대로 둡니다.
+function normalizeForMatch(value) {
+  return String(value || "").normalize("NFKC").toLowerCase()
+    .replace(/["'`‘’“”]/gu, "")
+    .replace(/[\s.!?。！？…~]+$/u, "")
+    .replace(/\s+/gu, "");
+}
+
+// 지운 기억의 흔적에는 본문 대신 짧은 지문만 남깁니다.
+function fingerprint(value) {
+  const normalized = normalizeForMatch(value);
+  return normalized ? createHash("sha256").update(normalized, "utf8").digest("hex").slice(0, 24) : null;
+}
+
+const isManual = record => record?.origin === "manual";
+// 사용자가 직접 고쳤거나 사용자 발언을 근거로 남긴 기억은 에이전트 추론보다 앞섭니다.
+const isUserBacked = record => isManual(record) || record?.source?.author === "user";
+
 function publicMemory(record) {
   return {
     id: record.id,
+    ...(isManual(record) ? { origin: "manual" } : {}),
     ...(record.key ? { key: record.key } : {}),
     type: record.type,
     text: record.text,
@@ -88,8 +108,13 @@ function publicMemory(record) {
   };
 }
 
-function redacted(record) {
-  return { ...record, status: "deleted", key: null, text: "", source: null, reason: null };
+function redacted(record, deletedAt = record.deletedAt ?? record.updatedAt) {
+  return {
+    ...record, status: "deleted", key: null, text: "", source: null, reason: null,
+    keyHash: record.key ? fingerprint(record.key) : record.keyHash ?? null,
+    textHash: record.text ? fingerprint(record.text) : record.textHash ?? null,
+    deletedAt,
+  };
 }
 
 function sourceTs(record) {
@@ -123,6 +148,27 @@ function materialize(events) {
   }
   const records = new Map([...byId].map(([id, record]) => [id, { ...record }]));
 
+  // 지운 기억과 같은 key나 같은 문장을, 지우기 전에 한 말로 다른 기기가 다시 저장했으면 지운 결정이 이깁니다.
+  // 지운 뒤에 사용자가 다시 말했거나 직접 고친 기억은 살립니다.
+  const tombstones = new Map();
+  for (const record of records.values()) {
+    if (record.status !== "deleted") continue;
+    const at = record.deletedAt ?? record.updatedAt;
+    for (const hash of [record.keyHash && `k:${record.keyHash}`, record.textHash && `t:${record.textHash}`]) {
+      if (hash) tombstones.set(hash, Math.max(tombstones.get(hash) ?? -Infinity, at));
+    }
+  }
+  if (tombstones.size) {
+    for (const record of records.values()) {
+      if (record.status === "deleted" || isManual(record)) continue;
+      const deletedAt = Math.max(
+        tombstones.get(record.key ? `k:${fingerprint(record.key)}` : "") ?? -Infinity,
+        tombstones.get(`t:${fingerprint(record.text)}`) ?? -Infinity,
+      );
+      if (sourceTs(record) <= deletedAt) records.set(record.id, redacted(record, deletedAt));
+    }
+  }
+
   // 지운 기억을 이어서 고친 기록은 함께 지웁니다. 다른 기기가 지운 사실을 모른 채 고쳤더라도
   // 지운 결정이 이깁니다.
   let changed = true;
@@ -132,14 +178,15 @@ function materialize(events) {
       if (record.status === "deleted") continue;
       const parent = record.supersedes && records.get(record.supersedes);
       if (parent?.status === "deleted") {
-        records.set(record.id, redacted(record));
+        records.set(record.id, redacted(record, parent.deletedAt ?? parent.updatedAt));
         changed = true;
       }
     }
   }
 
   // 두 기기가 같은 기억을 동시에 고쳤거나 같은 key로 따로 기억했으면 활성 기억이 여럿이 됩니다.
-  // 더 나중에 한 말이 현재 값이 되고, 나머지는 그 값의 이력이 됩니다.
+  // 사용자가 직접 고치거나 말한 값이 에이전트 추론보다 앞서고, 그 안에서는 더 나중에 한 말이
+  // 현재 값이 됩니다. 나머지는 그 값의 이력이 됩니다.
   const groups = new Map();
   for (const record of records.values()) {
     if (record.status !== "active") continue;
@@ -151,16 +198,19 @@ function materialize(events) {
   }
   for (const members of groups.values()) {
     if (members.length < 2) continue;
-    members.sort((a, b) => sourceTs(b) - sourceTs(a) || b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
+    members.sort((a, b) => Number(isUserBacked(b)) - Number(isUserBacked(a))
+      || sourceTs(b) - sourceTs(a) || b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1));
     const [winner, ...losers] = members;
     for (const loser of losers) records.set(loser.id, { ...loser, status: "superseded", supersededBy: winner.id });
   }
 
-  // 같은 문장을 두 기기가 따로 기억했으면 먼저 기억한 쪽 하나만 남깁니다.
+  // 같은 문장을 두 기기가 따로 기억했으면 하나만 남깁니다. 사용자가 직접 고친 쪽을 먼저,
+  // 그다음 먼저 기억한 쪽을 남깁니다.
   const byText = new Map();
-  for (const record of [...records.values()].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))) {
+  for (const record of [...records.values()].sort((a, b) => Number(isManual(b)) - Number(isManual(a))
+    || a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))) {
     if (record.status !== "active") continue;
-    const folded = foldText(record.text);
+    const folded = normalizeForMatch(record.text);
     const first = byText.get(folded);
     if (first) records.set(record.id, { ...record, status: "superseded", supersededBy: first.id });
     else byText.set(folded, record);
@@ -404,7 +454,16 @@ class ChatMemoryStore {
   latestDeletionAt(projectId) {
     const memories = this.load(projectId)?.data.memories || [];
     return memories.reduce((latest, record) =>
-      record.status === "deleted" ? Math.max(latest, record.updatedAt) : latest, -Infinity);
+      record.status === "deleted" ? Math.max(latest, record.deletedAt ?? record.updatedAt) : latest, -Infinity);
+  }
+
+  // 같은 key나 같은 문장의 기억이 마지막으로 지워진 시각입니다. 없으면 -Infinity.
+  deletedSince(data, { key, text }) {
+    const keyHash = key ? fingerprint(key) : null;
+    const textHash = fingerprint(text);
+    return data.memories.reduce((latest, record) => record.status === "deleted"
+      && ((keyHash && record.keyHash === keyHash) || (textHash && record.textHash === textHash))
+      ? Math.max(latest, record.deletedAt ?? record.updatedAt) : latest, -Infinity);
   }
 
   // 새 기억을 저장합니다. 같은 내용의 활성 기억이 있으면 그것을 돌려줍니다.
@@ -416,16 +475,21 @@ class ChatMemoryStore {
     if (!type) return { ok: false, code: "invalid_type" };
     if (!text) return { ok: false, code: "empty_text" };
     if (!this.writable(state)) return { ok: false, code: "read_only" };
-    const folded = foldText(text);
-    const duplicate = state.data.memories.find((record) => record.status === "active" && foldText(record.text) === folded);
+    const folded = normalizeForMatch(text);
+    const duplicate = state.data.memories.find((record) => record.status === "active" && normalizeForMatch(record.text) === folded);
     if (duplicate) return { ok: true, deduped: true, memory: publicMemory(duplicate) };
     const key = cleanText(input.key, 100);
+    const manual = input.origin === "manual";
+    const now = this.now();
+    const source = cleanSource(input.source, now);
+    // 지우기 전에 한 말로 같은 기억을 다시 만들면 지운 결정을 되돌리게 되므로 막습니다.
+    if (!manual && this.deletedSince(state.data, { key, text }) >= source.ts) return { ok: false, code: "deleted" };
     const current = key && state.data.memories.find(record => record.status === "active" && record.key === key);
     if (current) return { ok: false, code: "conflict", current: publicMemory(current) };
-    const now = this.now();
     const record = {
       id: randomUUID(),
       ...(key ? { key } : {}),
+      ...(manual ? { origin: "manual" } : {}),
       type,
       text,
       status: "active",
@@ -433,7 +497,7 @@ class ChatMemoryStore {
       rev: 1,
       createdAt: now,
       updatedAt: now,
-      source: cleanSource(input.source, now),
+      source,
       supersedes: null,
       supersededBy: null,
       reason: null,
@@ -470,6 +534,7 @@ class ChatMemoryStore {
     const record = {
       id: randomUUID(),
       ...(target.key ? { key: target.key } : {}),
+      ...(input.origin === "manual" ? { origin: "manual" } : {}),
       type,
       text,
       status: "active",
@@ -505,7 +570,7 @@ class ChatMemoryStore {
       if (record.supersededBy && deleted.has(record.supersededBy)) deleted.add(record.id);
     }
     const memories = state.data.memories.map(record => deleted.has(record.id)
-      ? { ...redacted(record), rev: record.rev + 1, updatedAt: now } : record);
+      ? { ...redacted(record, now), rev: record.rev + 1, updatedAt: now } : record);
     this.persist(state, memories);
     return { ok: true, deleted: [...deleted] };
   }

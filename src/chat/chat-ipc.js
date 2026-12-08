@@ -1842,7 +1842,7 @@ function createChatFeature(options) {
       if (memory?.status !== "active" || !Number.isSafeInteger(rev) || memory.rev !== rev) {
         throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
       }
-      const result = memoryStore.correct(projectId, id, { text: content, baseRev: rev, source: { sessionId, author: "user" } });
+      const result = memoryStore.correct(projectId, id, { text: content, baseRev: rev, origin: "manual", source: { sessionId, author: "user" } });
       if (!result.ok) throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
       if (!result.unchanged) {
         broadcast("chat:memory:changed", scope === "project" ? { projectId } : {});
