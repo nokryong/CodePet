@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | **繁體中文**
 
-[v1.8.6](https://github.com/nokryong/CodePet/releases/tag/v1.8.6) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
+[v1.8.7](https://github.com/nokryong/CodePet/releases/tag/v1.8.7) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
 
 專為 Codex、Antigravity（AGY）、Claude Code 與本地模型打造的桌面寵物與多代理程式工作空間。隨時追蹤代理程式工作狀態、查看剩餘用量限額、切換帳號，並在共享聊天室中與已安裝的代理程式共同協作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.7** 會自動復原重新啟動或異常結束後遺留的資料儲存鎖定。
 - **1.8.6** 改善共享記憶，遠端聊天重新連線時會恢復正確的工作狀態。
 - **1.8.5** 改善手機重新配對流程，行動版專案預設收合。
 - **1.8.4** 統一 Android 啟動器圖示與桌面版圖示。

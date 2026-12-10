@@ -97,3 +97,83 @@ for (const code of ['ENOTSUP', 'EPERM']) {
     assert.equal(fs.readFileSync(path.join(dir, 'sentinel'), 'utf8'), 'unchanged');
   });
 }
+
+test('recovers empty or truncated JSON locks and preserves unknown plain-text lock files', t => {
+  const dir = root(t), file = path.join(dir, '.writer-lock');
+  for (const corrupt of ['', '   \n', '{"hostname":"' + os.hostname()]) {
+    fs.writeFileSync(file, corrupt);
+    const release = acquireWriter(dir);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+    release();
+    assert.deepEqual(fs.readdirSync(dir), []);
+  }
+
+  fs.writeFileSync(file, 'external-lock-format');
+  assert.throws(() => acquireWriter(dir), /소유 호스트/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'external-lock-format');
+});
+
+test('recovers a pre-boot lock with startedAt even when process start lookup fails', t => {
+  const dir = root(t), file = path.join(dir, '.writer-lock');
+  const pid = 2147483000;
+  const now = Date.now();
+  const owner = {
+    hostname: os.hostname(),
+    pid,
+    token: 'vm-reboot-stale',
+    startedAt: new Date(now - 180000).toISOString(),
+  };
+  fs.writeFileSync(file, JSON.stringify(owner));
+  t.mock.method(process, 'kill', () => true);
+  t.mock.method(os, 'uptime', () => 60);
+  const execFileSync = childProcess.execFileSync;
+  t.mock.method(childProcess, 'execFileSync', (executable, args, options) => {
+    if (args.at(-1).includes(`-Id ${pid} `)) throw new Error('Access is denied');
+    return execFileSync(executable, args, options);
+  });
+  const statSync = fs.statSync;
+  t.mock.method(fs, 'statSync', (target, ...args) => {
+    if (target === file) return { birthtimeMs: now - 120000, mtimeMs: now - 120000 };
+    return statSync(target, ...args);
+  });
+
+  const release = acquireWriter(dir);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  release();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('recovers when a corrupt .writer-lock.recovery file was left behind', t => {
+  const dir = root(t);
+  const file = path.join(dir, '.writer-lock');
+  const recovery = path.join(dir, '.writer-lock.recovery');
+  fs.writeFileSync(file, JSON.stringify({ hostname: os.hostname(), pid: 2147483000, token: 'dead' }));
+  fs.writeFileSync(recovery, '');
+  t.mock.method(process, 'kill', () => { throw Object.assign(new Error('dead'), { code: 'ESRCH' }); });
+
+  const release = acquireWriter(dir);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  assert.equal(fs.existsSync(recovery), false);
+  release();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('retries cleanly if the previous lock disappears right after EEXIST', t => {
+  const dir = root(t), file = path.join(dir, '.writer-lock');
+  fs.writeFileSync(file, JSON.stringify({ hostname: os.hostname(), pid: 2147483000, token: 'vanishing' }));
+  const readFileSync = fs.readFileSync;
+  let injected = false;
+  t.mock.method(fs, 'readFileSync', (target, ...args) => {
+    if (!injected && target === file) {
+      injected = true;
+      fs.unlinkSync(file);
+      throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+    }
+    return readFileSync(target, ...args);
+  });
+
+  const release = acquireWriter(dir);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, process.pid);
+  release();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});

@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.7 — 2026-12-10
+
+### 한국어
+
+- 재부팅이나 비정상 종료 뒤에 남은 저장소 잠금을 자동으로 복구해, "저장소를 사용할 수 없습니다" 오류 없이 시작합니다. 비어 있거나 손상된 잠금 파일도 복구합니다.
+
+### English
+
+- CodePet automatically recovers a data store lock left behind by a restart or crash, so it starts without the "The data store is unavailable." error. Empty or damaged lock files are recovered too.
+
+### 日本語
+
+- 再起動や異常終了の後に残ったデータ保存先のロックを自動で復旧し、「データ保存先を使用できません。」エラーなしで起動します。空または破損したロックファイルも復旧します。
+
+### 简体中文
+
+- 自动恢复重启或异常退出后遗留的数据存储锁，启动时不再出现"无法使用数据存储。"错误。空的或损坏的锁文件也会被恢复。
+
+### 繁體中文
+
+- 自動復原重新啟動或異常結束後遺留的資料儲存鎖定，啟動時不再出現「無法使用資料儲存。」錯誤。空白或損毀的鎖定檔也會一併復原。
+
 ## 1.8.6 — 2026-12-08
 
 ### 한국어
