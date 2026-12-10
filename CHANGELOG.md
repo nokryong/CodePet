@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.13 — 2026-12-10
+
+### 한국어
+
+- 기억과 사용 횟수를 PC 간에 동기화합니다. 사용 횟수와 출처, 최근 사용 시각을 반영해 질문에 맞는 기억의 우선순위를 정합니다.
+- 기억 탭에서 매일 정리할 시간을 지정하거나 바로 정리할 수 있습니다. 같은 날에는 한 PC가 정리하며, 정리 내역을 보고 되돌리거나 잠든 기억을 되살릴 수 있습니다.
+- 구글 드라이브 등으로 공유하는 비-Git 폴더에서 같은 프로젝트 기억을 사용할 수 있습니다. 이미 등록된 프로젝트에도 폴더 이름표를 추가하고 기존 기억을 옮깁니다.
+
+### English
+
+- Memories and usage counts sync across PCs. Usage, sources, and recency help rank memories relevant to the conversation.
+- Schedule daily cleanup or run it from the Memory tab. One PC handles each day's cleanup. You can review and undo the changes or restore an archived memory.
+- Non-Git folders shared through services such as Google Drive can share project memories. Existing projects receive a folder marker and keep their memories during migration.
+
+### 日本語
+
+- 記憶と使用回数を PC 間で同期します。使用回数、情報源、最後に使用した日時をもとに、会話に関連する記憶の優先順位を決めます。
+- 記憶タブで毎日の整理時刻を設定したり、すぐに整理したりできます。各日の整理は 1 台の PC が担当します。変更を確認して取り消したり、保管した記憶を復元したりできます。
+- Google ドライブなどで共有する Git 管理外のフォルダーでも、同じプロジェクトの記憶を使えます。登録済みのプロジェクトにはフォルダー識別ファイルを追加し、既存の記憶を移行します。
+
+### 简体中文
+
+- 在多台电脑之间同步记忆和使用次数。根据使用次数、来源和最近使用时间，为与当前对话相关的记忆排序。
+- 可以在记忆标签页安排每日整理，也可以立即整理。每天由一台电脑执行整理，可以查看并撤销变更，或恢复已归档的记忆。
+- 通过 Google 云端硬盘等服务共享的非 Git 文件夹可以共用项目记忆。系统会为已登记的项目添加文件夹标识并迁移现有记忆。
+
+### 繁體中文
+
+- 在多台電腦之間同步記憶和使用次數。根據使用次數、來源和最近使用時間，為與目前對話相關的記憶排序。
+- 可以在記憶分頁排定每日整理，也可以立即整理。每天由一台電腦執行整理，可以查看並復原變更，或還原已封存的記憶。
+- 透過 Google 雲端硬碟等服務共用的非 Git 資料夾可以共用專案記憶。系統會為已登錄的專案加入資料夾識別標記，並移轉現有記憶。
+
 ## 1.8.12 — 2026-12-10
 
 ### 한국어
