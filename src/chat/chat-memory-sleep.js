@@ -37,12 +37,15 @@ function history(entries) {
 
 function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, formatStatus = value => value,
   idle = () => true, now = Date.now, autoStart = true }) {
-  const journal = path.join(store.memoryRoot(), "sleep", `${store.deviceId()}.pending`);
+  const device = store.deviceId();
+  const journal = path.join(store.memoryRoot(), "sleep", `${device}.pending`);
+  const compactionState = path.join(store.memoryRoot(), "sleep", `${device}.compacted`);
   let pending = null;
   let stopped = false;
   let error = null;
   let controller = null;
   let attemptedAt = -Infinity;
+  let compactedDay;
   const readConfig = () => sleepConfig(sync.sleepMetadata().get(CONFIG));
   const status = () => formatStatus({ ...readConfig(), running: Boolean(pending), syncEnabled: sync.status().enabled, error,
     history: history(sync.sleepMetadata()).slice(0, HISTORY_LIMIT).map(({ token, leaseUntil, ...entry }) => entry) });
@@ -55,6 +58,22 @@ function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, format
       const previous = sleepConfig(entries.get(CONFIG));
       entries.set(CONFIG, { enabled: input.enabled, time: input.time, enabledAt: input.enabled && !previous.enabled ? now() : previous.enabledAt });
     }).then(() => { onStatus(status()); return status(); });
+  }
+
+  function compactCompletedRun() {
+    const completed = history(sync.sleepMetadata()).find(entry => entry.status === "done");
+    if (!completed) return;
+    try {
+      compactedDay ??= readJson(compactionState, "");
+      if (compactedDay >= completed.date) return;
+      const results = store.compactAll();
+      if (Object.values(results).some(({ before, after }) => after < before)) sync.schedule();
+      writeJson(compactionState, completed.date);
+      compactedDay = completed.date;
+    } catch {
+      // A failed local maintenance pass can retry on the next tick.
+      console.warn("[code-pet] 기억 로그 압축 실패");
+    }
   }
 
   async function finish(record) {
@@ -112,6 +131,7 @@ function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, format
     writeJson(journal, record);
     if (!await finish(record) && record.operations.length) throw new Error("Memory sleep changed on another PC.");
     if (failure) throw failure;
+    if (!stopped && !isUndo) compactCompletedRun();
   }
 
   function start(date, isUndo = false, manual = false) {
@@ -130,7 +150,9 @@ function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, format
   }
 
   function tick() {
-    if (stopped || pending || !sync.status().enabled || !idle() || now() - attemptedAt < TICK_MS) return;
+    if (stopped || pending || !sync.status().enabled || !idle()) return;
+    compactCompletedRun();
+    if (now() - attemptedAt < TICK_MS) return;
     const config = readConfig();
     if (!config.enabled) return;
     const date = lastDue(now(), config);

@@ -114,6 +114,33 @@ test("two PCs race for the daily lease and only one publishes a run and undo", a
   assert.equal(runs, 1);
 });
 
+test("both PCs compact only their own logs after the same completed run", async t => {
+  const at = +new Date(2026, 11, 10, 5);
+  const remote = repository();
+  const home = device(t, remote, "home", () => at);
+  const vm = device(t, remote, "vm", () => at);
+  const createLog = ({ store, id }) => {
+    const memory = store.remember("user", { type: "fact", text: `Fixture for ${id}` }).memory;
+    assert.equal(store.setPinned("user", memory.id, true).ok, true);
+    return memory.id;
+  };
+  const lines = (store, deviceId) => fs.readFileSync(store.logPath("user", deviceId), "utf8").trim().split(/\r?\n/u).length;
+  createLog({ store: home.store, id: "home" });
+  const vmId = createLog({ store: vm.store, id: "vm" });
+  await vm.sync.syncNow();
+  await home.sleep.runNow();
+  assert.equal(lines(home.store, "home"), 1);
+  assert.equal(lines(home.store, "vm"), 2);
+  assert.equal(lines(vm.store, "vm"), 2);
+  await vm.sync.syncNow();
+  vm.sleep.tick();
+  assert.equal(lines(vm.store, "vm"), 1);
+  assert.equal(vm.store.get("user", vmId).pinned, true);
+  assert.equal(vm.store.setPinned("user", vmId, false).ok, true);
+  vm.sleep.tick();
+  assert.equal(lines(vm.store, "vm"), 2);
+});
+
 test("daily scheduling catches up across midnight and does not backdate before it was enabled", () => {
   const now = +new Date(2026, 11, 10, 2, 30);
   assert.equal(lastDue(now, { time: "04:00", enabledAt: 0 }), "2026-12-09");
