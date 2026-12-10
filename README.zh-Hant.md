@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | **繁體中文**
 
-[v1.8.12](https://github.com/nokryong/CodePet/releases/tag/v1.8.12) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
+[v1.8.13](https://github.com/nokryong/CodePet/releases/tag/v1.8.13) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
 
 專為 Codex、Antigravity（AGY）、Claude Code 與本地模型打造的桌面寵物與多代理程式工作空間。隨時追蹤代理程式工作狀態、查看剩餘用量限額、切換帳號，並在共享聊天室中與已安裝的代理程式共同協作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.13** 支援在多台電腦間同步記憶使用次數、排程整理記憶，以及透過非 Git 同步資料夾共用專案記憶。
 - **1.8.12** 預先下載並驗證 Windows 可攜版更新，按下安裝後才套用更新。
 - **1.8.11** 切換至舊版電腦時，整個桌面視窗也維持相同版面。
 - **1.8.9** 支援在桌面聊天的側邊欄切換電腦，並使用已儲存的配對進行連線。
