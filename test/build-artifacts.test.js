@@ -54,6 +54,9 @@ for (const [platform, packages, unpacked] of [
 
 test("packaging adds the staged GitHub CLI without registering the configured icons twice", async (t) => {
   const { getConfig } = require("app-builder-lib/out/util/config/config");
+  const { log } = require("builder-util");
+  // The builder logger writes raw chunks to the test runner's serialized stdout stream.
+  t.mock.method(log, "info", () => {});
   const options = fixture(t);
   const icon = { from: "build/icon.ico", to: "icon.ico" };
   write(options.projectDir, "package.json", JSON.stringify({ name: "test-app", build: { extraResources: [icon] } }));
