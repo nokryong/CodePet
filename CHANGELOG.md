@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.12 — 2026-12-10
+
+### 한국어
+
+- Windows 포터블은 자동 업데이트 확인이 켜져 있으면 새 버전을 미리 다운로드하고 검증합니다. 설정에서 설치 버튼을 눌렀을 때 업데이트를 적용하고 재시작합니다.
+- 같은 PC를 다시 선택할 때 예전 원격 화면이 남아 있으면 데스크톱 화면을 다시 엽니다. 호스트 이름의 대소문자가 다른 기존 페어링도 재사용합니다.
+
+### English
+
+- With automatic update checks enabled, Windows portable builds download and verify updates in advance. CodePet installs the update and restarts when you click Install in Settings.
+- Selecting a PC again restores the desktop view if an older remote view is still open. Saved pairings are reused when only the letter case of the hostname differs.
+
+### 日本語
+
+- Windows ポータブル版で自動更新確認が有効な場合、新しいバージョンを事前にダウンロードして検証します。設定でインストールを選ぶと更新を適用して再起動します。
+- 以前のリモート画面が残っている場合は、同じ PC を選び直すとデスクトップ画面が開きます。ホスト名の大文字と小文字が異なっていても、保存済みのペアリングを再利用できます。
+
+### 简体中文
+
+- Windows 便携版启用自动检查更新时，会提前下载并验证更新。点击设置中的安装按钮后，CodePet 会应用更新并重启。
+- 如果仍显示旧版远程界面，重新选择同一台电脑即可恢复桌面界面。主机名仅有大小写差异时，可以复用已保存的配对。
+
+### 繁體中文
+
+- Windows 可攜版啟用自動檢查更新時，會預先下載並驗證更新。按下設定中的安裝按鈕後，CodePet 會套用更新並重新啟動。
+- 若仍顯示舊版遠端介面，重新選擇同一台電腦即可恢復桌面介面。主機名稱僅有大小寫差異時，可以沿用已儲存的配對。
+
 ## 1.8.11 — 2026-12-10
 
 ### 한국어

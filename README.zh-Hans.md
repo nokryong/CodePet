@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.11](https://github.com/nokryong/CodePet/releases/tag/v1.8.11) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.12](https://github.com/nokryong/CodePet/releases/tag/v1.8.12) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.12** 提前下载并验证 Windows 便携版更新，点击安装后才应用更新。
 - **1.8.11** 切换至旧版本电脑时，整个桌面窗口也保持相同布局。
 - **1.8.9** 支持在桌面聊天的侧边栏切换电脑，并使用已保存的配对进行连接。
 - **1.8.8** 支持在桌面应用中打开另一台电脑上的 CodePet 聊天、发送消息和处理审批请求。
