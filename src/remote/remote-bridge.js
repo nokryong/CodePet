@@ -5,6 +5,7 @@ const { timingSafeEqual } = require("node:crypto");
 const { sniffImageMime } = require("../chat/chat-attachments");
 const { extractEmoticons } = require("../chat/chat-emoticons");
 const { redactSensitiveText } = require("../chat/chat-run-diagnostics");
+const { methods: desktopMethods, events: desktopEvents } = require("./desktop-chat-contract");
 
 // 폰 CodePet이 집 PC의 CodePet을 조종하는 원격 창구입니다. 규격은 docs/remote/protocol.md.
 // 127.0.0.1에서만 열리고, 바깥 연결은 tsnet 사이드카를 거쳐서만 들어옵니다.
@@ -22,6 +23,15 @@ const MAX_TEXT_LENGTH = 16_000;
 const EVENT_BUFFER = 500;
 const PING_MS = 25_000;
 const CLIENT_ID_TTL_MS = 10 * 60 * 1000;
+const DESKTOP_EVENT_CHANNELS = new Set(Object.values(desktopEvents));
+const DESKTOP_MAX_STREAMS_PER_DEVICE = 4;
+const DESKTOP_RUN_FIELDS = new Map([
+  ["run-start", ["startedAt"]],
+  ["status", ["label"]],
+  ["delta", ["text"]],
+  ["context-usage", ["used", "limit"]],
+  ["run-end", ["ok"]],
+]);
 const STATIC_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -92,6 +102,8 @@ class RemoteBridge {
     this.seq = 0;
     this.events = [];
     this.clients = new Set();
+    this.desktopContexts = new Map();
+    this.desktopApprovals = new Map();
     this.approvals = new Map();
     this.streams = new Map();
     this.rooms = new Map();
@@ -128,6 +140,7 @@ class RemoteBridge {
     this.pingTimer = null;
     for (const client of this.clients) client.res.end();
     this.clients.clear();
+    this.desktopContexts.clear();
     const server = this.server;
     this.server = null;
     if (!server) return Promise.resolve();
@@ -139,6 +152,8 @@ class RemoteBridge {
 
   // 기기 연결을 끊으면 열려 있는 이벤트 스트림도 바로 닫습니다.
   disconnectDevice(deviceId) {
+    if (deviceId) this.desktopContexts.delete(deviceId);
+    else this.desktopContexts.clear();
     for (const client of [...this.clients]) {
       if (!deviceId || client.deviceId === deviceId) {
         client.res.end();
@@ -203,6 +218,7 @@ class RemoteBridge {
       return;
     }
     const url = new URL(req.url, `http://127.0.0.1:${this.port}`);
+    if (url.pathname.startsWith("/v4/")) return this.handleDesktop(req, res, url);
     const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     if (parts[0] !== "v1") return this.serveStatic(req, res, url.pathname);
 
@@ -215,7 +231,10 @@ class RemoteBridge {
       return part;
     }).join("/")}`;
 
-    if (route === "GET /health") return this.json(res, 200, { ok: true, pcName: this.pcName, pcId: this.auth.pcId, version: this.version });
+    if (route === "GET /health") return this.json(res, 200, {
+      ok: true, pcName: this.pcName, pcId: this.auth.pcId, version: this.version,
+      ...(this.api.desktopInvoke ? { desktopMirror: 4 } : {}),
+    });
     if (route === "POST /pair") return this.pair(req, res);
 
     const device = this.requireDevice(req);
@@ -279,6 +298,64 @@ class RemoteBridge {
       case "GET /events": return this.openStream(res, url.searchParams, device);
       default: throw new HttpError(404, "not_found", "Unknown endpoint.");
     }
+  }
+
+  desktopContext(device) {
+    let context = this.desktopContexts.get(device.id);
+    if (!context) {
+      context = { pendingAttachments: new Map() };
+      this.desktopContexts.set(device.id, context);
+    }
+    return context;
+  }
+
+  async handleDesktop(req, res, url) {
+    if (!this.api.desktopInvoke) throw new HttpError(404, "not_found");
+    const device = this.requireDevice(req);
+    if (req.method === "GET" && url.pathname === "/v4/events") return this.openDesktopStream(res, device);
+    if (req.method !== "POST" || url.pathname !== "/v4/invoke") throw new HttpError(404, "not_found");
+
+    const isUpload = url.searchParams.get("upload") === "1";
+    const body = await readBody(req, isUpload ? MAX_UPLOAD_BODY_BYTES : MAX_BODY_BYTES);
+    const method = body.method;
+    if (typeof method !== "string" || !Object.hasOwn(desktopMethods, method)) {
+      throw new HttpError(403, "method_not_allowed", "This action is not available remotely.");
+    }
+    const args = body.args;
+    if (!args || typeof args !== "object" || Array.isArray(args)) throw new HttpError(400, "bad_arguments");
+    if ((isUpload && method !== "attachmentsAddPasted")
+      || (method === "send" && (typeof args.text !== "string" || args.text.length > MAX_TEXT_LENGTH))
+      || (method === "approvalRespond" && !["approve", "deny"].includes(args.decision))
+      || (method === "agentConfigure" && args.patch?.autoApprove === true)) {
+      throw new HttpError(400, "bad_arguments");
+    }
+    if (method === "attachmentsAddPasted") {
+      const files = Object.hasOwn(args, "files");
+      const records = files ? args.files : args.images;
+      if (!Array.isArray(records) || records.length > 10) throw new HttpError(400, "bad_arguments");
+      args[files ? "files" : "images"] = records.map((item) => {
+        if (typeof item?.name !== "string" || item.name.length > 160 || typeof item.base64 !== "string"
+          || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.base64) || item.base64.length % 4 !== 0) {
+          throw new HttpError(400, "bad_arguments");
+        }
+        const data = Buffer.from(item.base64, "base64");
+        if (data.length === 0 || data.length > MAX_IMAGE_BYTES) throw new HttpError(413, "too_large");
+        return { name: item.name, data };
+      });
+    }
+    // Revocation may have happened while the client was sending the request body.
+    this.requireDevice(req);
+    const reply = await this.api.desktopInvoke(method, args, this.desktopContext(device));
+    if (reply?.ok && ["sessionsCreate", "sessionsFork", "sessionsRename", "sessionsDelete", "sessionSetProject",
+      "projectsRename", "projectsDelete", "projectsSetCollapsed", "updateSidebar"].includes(method)) {
+      this.handleChatEvent("chat:sessions-changed", {
+        sessions: reply.sessions,
+        projects: reply.projects,
+        sidebarLayout: reply.sidebarLayout,
+        readOnly: reply.readOnly,
+      });
+    }
+    return this.json(res, 200, reply);
   }
 
   fail(res, error, req) {
@@ -659,6 +736,34 @@ class RemoteBridge {
     });
   }
 
+  openDesktopStream(res, device) {
+    if ([...this.clients].filter(client => client.desktop && client.deviceId === device.id).length >= DESKTOP_MAX_STREAMS_PER_DEVICE) {
+      throw new HttpError(429, "too_many_streams");
+    }
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    const client = { res, deviceId: device.id, desktop: true };
+    this.clients.add(client);
+    this.writeDesktop(client, "snapshot", { approvals: [...this.desktopApprovals.values()] });
+    this.onDevicesChanged?.();
+    res.once("close", () => {
+      if (this.clients.delete(client)) this.onDevicesChanged?.();
+    });
+  }
+
+  writeDesktop(client, channel, payload) {
+    // A slow connection reloads the current state instead of buffering indefinitely.
+    if (client.res.writableLength > 1024 * 1024) {
+      client.res.destroy();
+      return;
+    }
+    client.res.write(`data: ${JSON.stringify({ channel, payload })}\n\n`);
+  }
+
   writeLegacyTurnSnapshot(client, rooms, resync) {
     const writeStatus = (sessionId, agent, state) =>
       this.write(client, { type: "turn.status", data: { sessionId, agent, state } });
@@ -692,7 +797,7 @@ class RemoteBridge {
     const event = { seq: this.seq, type, data };
     this.events.push(event);
     if (this.events.length > EVENT_BUFFER) this.events.shift();
-    for (const client of this.clients) this.write(client, event);
+    for (const client of this.clients) if (!client.desktop) this.write(client, event);
   }
 
   rememberRooms() {
@@ -705,6 +810,25 @@ class RemoteBridge {
 
   // chat-ipc가 데스크톱 창으로 보내는 이벤트를 원격 규격 이벤트로 바꿉니다.
   handleChatEvent(channel, payload = {}) {
+    if (DESKTOP_EVENT_CHANNELS.has(channel)) {
+      let forwarded = payload;
+      if (channel === "chat:run-event") {
+        const { sessionId, agentId, runId, kind } = payload;
+        const fields = DESKTOP_RUN_FIELDS.get(kind);
+        forwarded = fields && { sessionId, agentId, runId, kind };
+        if (forwarded) for (const field of fields) forwarded[field] = payload[field];
+        if (kind === "status" && typeof forwarded.label === "string") forwarded.label = redactSensitiveText(forwarded.label);
+      }
+      if (channel === "chat:approval-request" && payload.approvalId) {
+        const { approvalId, sessionId, agentId, summary, detail, retryScope } = payload;
+        forwarded = { approvalId, sessionId, agentId, summary, detail, retryScope };
+        this.desktopApprovals.set(approvalId, forwarded);
+      }
+      if (channel === "chat:approval-resolved") this.desktopApprovals.delete(payload.approvalId);
+      for (const client of this.clients) {
+        if (client.desktop && forwarded) this.writeDesktop(client, channel, forwarded);
+      }
+    }
     const sessionId = payload.sessionId;
     switch (channel) {
       case "chat:message": {

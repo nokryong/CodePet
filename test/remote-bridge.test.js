@@ -108,6 +108,52 @@ test("pairing issues a one-time token, stores only its hash, and gates the API",
   assert.equal((await call("/v1/rooms", { token })).status, 401);
 });
 
+test("desktop mirror checks pairing, filters methods and streams, and isolates device state", { timeout: 5000 }, async t => {
+  const { auth, api, bridge, call, pairDevice } = await startBridge(t);
+  let upload;
+  api.desktopInvoke = async (method, args, context) => {
+    if (method === "sessionsSelect") context.activeSessionId = args.sessionId;
+    if (method === "attachmentsAddPasted") upload = args.images[0].data;
+    return { ok: true, activeSessionId: context.activeSessionId };
+  };
+  const invoke = (method, args, token, query = "") =>
+    call("/v4/invoke" + query, { method: "POST", body: { method, args }, token });
+  assert.equal((await invoke("state", {})).status, 401);
+  const first = await pairDevice();
+  const second = await pairDevice();
+  const firstDevice = auth.authenticate(first);
+  assert.equal((await (await call("/v1/health")).json()).desktopMirror, 4);
+  for (const blocked of ["constructor", "__proto__", "runWorkspaceCommand", "chat:tools:terminal", "openLocalLink", "applyWorkspaceHunk", "projectsCreate"]) {
+    assert.equal((await invoke(blocked, {}, first)).status, 403);
+  }
+  assert.equal((await invoke("activateWorkspaceTool", [], first)).status, 400);
+  assert.equal((await invoke("agentConfigure", { patch: { autoApprove: true } }, first)).status, 400);
+  assert.equal((await invoke("approvalRespond", { decision: "always" }, first)).status, 400);
+  assert.equal((await invoke("state", {}, first, "?upload=1")).status, 400);
+  assert.equal((await (await invoke("sessionsSelect", { sessionId: "one" }, first)).json()).activeSessionId, "one");
+  assert.equal((await (await invoke("state", {}, second)).json()).activeSessionId, undefined);
+  assert.equal((await invoke("attachmentsAddPasted", { images: [{ name: "image.png", base64: "AQID" }] }, first, "?upload=1")).status, 200);
+  assert.deepEqual(upload, Buffer.from([1, 2, 3]));
+
+  const stream = await call("/v4/events", { token: first });
+  const reader = stream.body.getReader();
+  const decoder = new TextDecoder();
+  const reads = [];
+  let buffer = "";
+  while (!buffer.includes("\n\n")) buffer += decoder.decode((await reader.read()).value);
+  reads.push(JSON.parse(buffer.trim().slice(6)));
+  assert.equal(reads[0].channel, "snapshot");
+  bridge.handleChatEvent("chat:tools:terminal-event", { text: "not exposed to paired views" });
+  bridge.handleChatEvent("chat:message", { sessionId: "s1", message: { id: "m1", author: "user", text: "remote message" } });
+  buffer = "";
+  while (!buffer.includes("\n\n")) buffer += decoder.decode((await reader.read()).value);
+  assert.equal(JSON.parse(buffer.trim().slice(6)).channel, "chat:message");
+  auth.revoke(firstDevice.id);
+  bridge.disconnectDevice(firstDevice.id);
+  assert.equal((await reader.read()).done, true);
+  assert.equal((await invoke("state", {}, first)).status, 401);
+});
+
 test("pairing codes are rate limited after repeated failures", async t => {
   const { auth, call } = await startBridge(t);
   auth.startPairing();

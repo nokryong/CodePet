@@ -2510,6 +2510,10 @@
       if (embedHost && registry.pcs.some(pc => pc.key === latest.activeKey)) registry.activeKey = latest.activeKey;
       syncRegistryStore();
       pairInput.value = "";
+      if (embedHost && health.desktopMirror === 4) {
+        location.replace(`/chat/?embed=1&pc=${embedHost}`);
+        return;
+      }
       const activePc = getActivePc();
       await connectToPc(activePc);
     } catch (error) {

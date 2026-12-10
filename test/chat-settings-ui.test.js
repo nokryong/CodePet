@@ -20,7 +20,7 @@ test("채팅의 설정, 계정, 한도 버튼이 안전한 preload API에 연결
   assert.match(preload, /openUsage: \(\) => ipcRenderer\.send\("chat:open-settings", "usage"\)/);
   assert.match(
     renderer,
-    /getElementById\("btn-settings"\)\.addEventListener\("click", \(\) => window\.chatApi\.openSettings\(\)\)/
+    /getElementById\("btn-settings"\)\.addEventListener\("click", \(\) => \{ if \(!isRemoteMirror\) window\.chatApi\.openSettings\?\.\(\); \}\)/
   );
 });
 

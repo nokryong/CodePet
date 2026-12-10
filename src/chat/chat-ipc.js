@@ -11,6 +11,7 @@ const { ChatMemoryStore } = require("./chat-memory-store");
 const { createChatMemorySync, GITHUB_DEVICE_LOGIN_URL } = require("./chat-memory-sync");
 const { createRemoteFeature } = require("../remote/remote-feature");
 const { createDesktopPcDirectory } = require("../remote/desktop-pcs");
+const { methods: desktopChatMethods } = require("../remote/desktop-chat-contract");
 const { applyMemoryUpdates } = require("./chat-memory-protocol");
 const {
   createCapabilityService,
@@ -261,6 +262,8 @@ function createChatFeature(options) {
   let chatWindow = null;
   let desktopPcView = null;
   let desktopPcDirectory = null;
+  const desktopHandlers = new Map();
+  const desktopChannels = new Set(Object.values(desktopChatMethods).map(([channel]) => channel));
   let changeListing = null;
   let changeListingRequest = 0;
   let shuttingDown = false;
@@ -447,28 +450,36 @@ function createChatFeature(options) {
     publishAttentionCount(ensureStore() ? store.listSessions() : []);
   }
 
-  function sessionsPayload() {
+  function sessionsPayload(context) {
     const list = ensureStore() ? store.listSessions() : [];
     publishAttentionCount(list);
     return {
       sessions: list,
       projects: store?.listProjects() || [],
       sidebarLayout: store?.getSidebarLayout(),
-      activeSessionId: getActiveSessionId(),
+      activeSessionId: getActiveSessionId(context),
       readOnly: Boolean(store?.readOnly || storeError),
     };
   }
 
-  function getActiveSessionId() {
+  function getActiveSessionId(context) {
     if (!ensureStore()) return null;
-    const configured = store.getConfig().activeSessionId;
+    const configured = context?.activeSessionId || store.getConfig().activeSessionId;
     if (configured && store.hasSession(configured)) return configured;
     const first = store.listSessions()[0];
     return first ? first.id : null;
   }
 
-  function setActiveSessionId(sessionId) {
+  function setActiveSessionId(sessionId, context) {
     if (!ensureStore() || store.readOnly) return;
+    if (context) {
+      if (context.activeSessionId !== sessionId) {
+        context.changeListing = null;
+        context.workspaceFiles = null;
+      }
+      context.activeSessionId = sessionId;
+      return;
+    }
     if (workspaceTools && workspaceTools.sessionId !== sessionId) closeWorkspaceTools();
     store.patchConfig({ activeSessionId: sessionId });
   }
@@ -530,14 +541,15 @@ function createChatFeature(options) {
     return store.setSessionAttention(sessionId, null);
   }
 
-  function pendingFor(sessionId) {
-    if (!pendingAttachments.has(sessionId)) pendingAttachments.set(sessionId, new Map());
-    return pendingAttachments.get(sessionId);
+  function pendingFor(sessionId, context) {
+    const all = context?.pendingAttachments || pendingAttachments;
+    if (!all.has(sessionId)) all.set(sessionId, new Map());
+    return all.get(sessionId);
   }
 
   // 세션 대화에 이미 저장된 첨부에서 id로 내부 레코드를 찾습니다(미리보기용).
-  function findAttachmentRecord(sessionId, attachmentId) {
-    const pending = pendingFor(sessionId).get(attachmentId);
+  function findAttachmentRecord(sessionId, attachmentId, context) {
+    const pending = pendingFor(sessionId, context).get(attachmentId);
     if (pending) return pending;
     if (!ensureStore()) return null;
     let before = null;
@@ -554,7 +566,7 @@ function createChatFeature(options) {
     return null;
   }
 
-  function attachmentImageSource(sessionId, attachmentId) {
+  function attachmentImageSource(sessionId, attachmentId, context) {
     const id = String(attachmentId || "");
     if (id.startsWith("legacy-img:")) {
       const entry = legacyGeneratedImages.get(sessionId)?.get(id);
@@ -564,7 +576,7 @@ function createChatFeature(options) {
         read: (raw) => readVerifiedImageFile(entry.filePath, { raw }),
       };
     }
-    const record = findAttachmentRecord(sessionId, id);
+    const record = findAttachmentRecord(sessionId, id, context);
     if (!record?.fileName) throw new Error(uiText("첨부를 찾을 수 없습니다."));
     const attachmentsDir = store.attachmentsDir(sessionId);
     return {
@@ -1087,7 +1099,7 @@ function createChatFeature(options) {
     return updateModelDefaults(saved, changes, ensureCapabilityService());
   }
 
-  function sessionState(sessionId) {
+  function sessionState(sessionId, context) {
     const room = getRoom(sessionId);
     const meta = store?.readMeta(sessionId);
     if (!room || !meta) return null;
@@ -1101,7 +1113,7 @@ function createChatFeature(options) {
       typing: room.state().typing,
       turnState: room.turnState(),
       contextUsage: Object.fromEntries(room.contextUsage),
-      pendingAttachments: [...pendingFor(sessionId).values()].map(publicAttachment),
+      pendingAttachments: [...pendingFor(sessionId, context).values()].map(publicAttachment),
     };
   }
 
@@ -1194,7 +1206,7 @@ function createChatFeature(options) {
     };
   }
 
-  async function fullState({ refreshProviders = false, backgroundProviders = false } = {}) {
+  async function fullState({ refreshProviders = false, backgroundProviders = false } = {}, context) {
     ensureStore({ retry: true });
     const service = ensureCapabilityService();
     if (backgroundProviders && !refreshProviders) refreshProvidersInBackground();
@@ -1204,7 +1216,8 @@ function createChatFeature(options) {
     if (store && !store.readOnly && store.listSessions().length === 0) {
       store.createSession({});
     }
-    const activeSessionId = getActiveSessionId();
+    const activeSessionId = getActiveSessionId(context);
+    if (context && !context.activeSessionId) setActiveSessionId(activeSessionId, context);
     if (activeSessionId) {
       if (!backgroundProviders || refreshProviders) await discoverParticipants(store.readMeta(activeSessionId), refreshProviders);
       refreshRoomAgents(activeSessionId);
@@ -1218,9 +1231,9 @@ function createChatFeature(options) {
       providersLoading: Boolean(providerRefresh),
       diagnostics: sessionDiagnostics(activeSessionId),
       permissionModes: PERMISSION_MODES,
-      ...sessionsPayload(),
+      ...sessionsPayload(context),
       activeSessionId,
-      session: activeSessionId ? sessionState(activeSessionId) : null,
+      session: activeSessionId ? sessionState(activeSessionId, context) : null,
     };
   }
 
@@ -1229,16 +1242,16 @@ function createChatFeature(options) {
     if (!sessionId || !store.hasSession(sessionId)) throw new Error(uiText("스레드를 찾을 수 없습니다."));
   }
 
-  function activeWorkspace(sessionId) {
+  function activeWorkspace(sessionId, context) {
     requireSession(sessionId);
-    if (sessionId !== getActiveSessionId()) throw new Error(uiText("현재 스레드의 변경사항만 볼 수 있습니다."));
+    if (sessionId !== getActiveSessionId(context)) throw new Error(uiText("현재 스레드의 변경사항만 볼 수 있습니다."));
     return store.readMeta(sessionId)?.workspace || null;
   }
 
-  function activeMemoryProject(sessionId, expectedProjectId, event, scope) {
-    requireLocalLinkWindow(event);
+  function activeMemoryProject(sessionId, expectedProjectId, event, scope, context) {
+    if (!context) requireLocalLinkWindow(event);
     requireSession(sessionId);
-    if (sessionId !== getActiveSessionId()) throw new Error(uiText("현재 스레드의 프로젝트 기억만 볼 수 있어요."));
+    if (sessionId !== getActiveSessionId(context)) throw new Error(uiText("현재 스레드의 프로젝트 기억만 볼 수 있어요."));
     const meta = store.readMeta(sessionId);
     if (scope !== "user" && (expectedProjectId ?? null) !== (meta?.projectId ?? null)) throw new Error(uiText("스레드의 프로젝트가 바뀌었어요."));
     return meta;
@@ -1252,9 +1265,10 @@ function createChatFeature(options) {
     return memory;
   }
 
-  function listedWorkspace(sessionId, file) {
-    const workspace = activeWorkspace(sessionId);
-    if (!workspace || changeListing?.sessionId !== sessionId || changeListing.workspace !== workspace || !changeListing.files.has(file)) {
+  function listedWorkspace(sessionId, file, context) {
+    const workspace = activeWorkspace(sessionId, context);
+    const listing = context ? context.changeListing : changeListing;
+    if (!workspace || listing?.sessionId !== sessionId || listing.workspace !== workspace || !listing.files.has(file)) {
       throw new Error(uiText("변경 목록에서 파일을 선택해 주세요."));
     }
     return workspace;
@@ -1332,6 +1346,12 @@ function createChatFeature(options) {
       return projectId;
     };
     return {
+      desktopInvoke: (method, args, context) => {
+        const [channel] = desktopChatMethods[method] || [];
+        const handler = desktopHandlers.get(channel);
+        if (!handler) return { ok: false, error: uiText("원격에서는 아직 지원하지 않아요.") };
+        return handler(undefined, args, context);
+      },
       hasRoom: (sessionId) => Boolean(ensureStore() && typeof sessionId === "string" && store.hasSession(sessionId)),
       activeAgents: () => [...rooms].flatMap(([sessionId, room]) => {
         const { typing } = room.state();
@@ -1622,9 +1642,9 @@ function createChatFeature(options) {
   }
 
   function wrap(handler) {
-    return async (event, input) => {
+    return async (event, input, context) => {
       try {
-        const data = await handler(input || {}, event);
+        const data = await handler(input || {}, event, context);
         return { ok: true, ...(data || {}) };
       } catch (error) {
         return { ok: false, error: error?.message || String(error) };
@@ -1699,6 +1719,15 @@ function createChatFeature(options) {
     return workspaceTools;
   }
 
+  function requireDesktopFiles(sessionId, context) {
+    const workspace = activeWorkspace(sessionId, context);
+    const current = context.workspaceFiles;
+    if (!workspace || current?.sessionId !== sessionId || current.workspace !== workspace) {
+      throw new Error(uiText("현재 스레드에서 작업 탭을 먼저 열어 주세요."));
+    }
+    return current;
+  }
+
   function terminalWorkspace(workspace) {
     const real = fs.realpathSync(workspace);
     if (path.relative(workspace, real)) throw new Error(uiText("작업 폴더가 변경되었습니다. 다시 선택해 주세요."));
@@ -1706,6 +1735,10 @@ function createChatFeature(options) {
   }
 
   function registerIpcHandlers() {
+    const register = (channel, handler) => {
+      if (desktopChannels.has(channel)) desktopHandlers.set(channel, handler);
+      ipcMain.handle(channel, handler);
+    };
     // Start pulling configured memory even when CodePet launches into the tray.
     if (options.startMemorySync) setImmediate(() => { if (!shuttingDown) ensureStore(); });
     function syncHandler(action) {
@@ -1781,15 +1814,15 @@ function createChatFeature(options) {
       requireLocalLinkWindow(event);
       await shell.openExternal(GITHUB_DEVICE_LOGIN_URL);
     }));
-    ipcMain.handle("chat:state", wrap(async (input) => fullState(input)));
+    register("chat:state", wrap((input, _event, context) => fullState(input, context)));
 
-    ipcMain.handle("chat:work-trace", wrap(async ({ sessionId, id, offset }, event) => {
-      requireLocalLinkWindow(event);
+    register("chat:work-trace", wrap(async ({ sessionId, id, offset }, event, context) => {
+      if (!context) requireLocalLinkWindow(event);
       requireSession(sessionId);
       const detail = await traceStore?.workDetails(sessionId, id);
       if (!detail) throw new Error(uiText("이 스레드에서 실행 기록을 찾지 못했습니다."));
       const { work, runId: _runId, ...info } = detail;
-      const canContinue = Boolean(work && !store.readMeta(sessionId)?.readOnly &&
+      const canContinue = Boolean(!context && work && !store.readMeta(sessionId)?.readOnly &&
         work.scope === workTraceScope(store.readMeta(sessionId)) && (detail.status === "running" || work.terminationConfirmed));
       const page = Number.isSafeInteger(offset) && offset >= 0 ? await traceStore.read(sessionId, { id, offset }) : null;
       return { ...info, canContinue, files: work?.files || [], checks: work?.checks || {}, attempts: work?.attempts || [], page };
@@ -1839,7 +1872,7 @@ function createChatFeature(options) {
         pendingWorkHandoffs.delete(key);
       }
     }));
-    ipcMain.handle("chat:invocations", wrap(async (input = {}) => {
+    register("chat:invocations", wrap(async (input = {}) => {
       if (!ensureStore()) return { accounts: [], rows: [], total: 0, legacyAnswers: 0 };
       if (input.sessionId) requireSession(input.sessionId);
       return require("./chat-invocations").readInvocations(store, {
@@ -1851,7 +1884,7 @@ function createChatFeature(options) {
       });
     }));
 
-    ipcMain.handle("chat:messages:history", wrap(async ({ sessionId, before }) => {
+    register("chat:messages:history", wrap(async ({ sessionId, before }) => {
       requireSession(sessionId);
       return publicMessagePage(sessionId, store.readMessagesPage(sessionId, { before }));
     }));
@@ -1869,16 +1902,16 @@ function createChatFeature(options) {
         history: memoryStore.history(projectId, memory.id).slice(0, -1).map(withTitle),
       };
     };
-    ipcMain.handle("chat:memory:list", wrap(({ sessionId, projectId: expectedProjectId, query, scope }, event) => {
-      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+    register("chat:memory:list", wrap(({ sessionId, projectId: expectedProjectId, query, scope }, event, context) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope, context);
       const projectId = scope === "user" ? "user" : meta.projectId;
       const text = typeof query === "string" ? query.trim().slice(0, 300) : "";
       const results = text ? memoryStore.search(projectId, text, { limit: 100 }).results : memoryStore.list(projectId);
       const memories = results.map(memory => memoryEntryPayload(projectId, memory));
       return { projectId: meta.projectId ?? null, scope: scope === "user" ? "user" : "project", memories, readOnly: Boolean(meta.readOnly || !memoryStore.canWrite(projectId)) };
     }));
-    ipcMain.handle("chat:memory:correct", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope, text, type }, event) => {
-      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+    register("chat:memory:correct", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope, text, type }, event, context) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope, context);
       const projectId = scope === "user" ? "user" : meta.projectId;
       requireWritableStore();
       if (meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
@@ -1908,8 +1941,8 @@ function createChatFeature(options) {
       }
       return { memory: memoryEntryPayload(projectId, result.memory), unchanged: Boolean(result.unchanged) };
     }));
-    ipcMain.handle("chat:memory:pin", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope, pinned }, event) => {
-      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+    register("chat:memory:pin", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope, pinned }, event, context) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope, context);
       const projectId = scope === "user" ? "user" : meta.projectId;
       requireWritableStore();
       if (meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
@@ -1924,8 +1957,8 @@ function createChatFeature(options) {
       }
       return { memory: memoryEntryPayload(projectId, result.memory), unchanged: Boolean(result.unchanged) };
     }));
-    ipcMain.handle("chat:memory:forget", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope }, event) => {
-      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+    register("chat:memory:forget", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope }, event, context) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope, context);
       const projectId = scope === "user" ? "user" : meta.projectId;
       requireWritableStore();
       if (meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
@@ -1937,8 +1970,18 @@ function createChatFeature(options) {
       return { id, deleted: result.deleted };
     }));
 
-    ipcMain.handle("chat:workspace:changes", wrap(async ({ sessionId }) => {
-      const workspace = activeWorkspace(sessionId);
+    register("chat:workspace:changes", wrap(async ({ sessionId }, _event, context) => {
+      const workspace = activeWorkspace(sessionId, context);
+      if (context) {
+        const pending = {};
+        context.changeListing = pending;
+        const changes = await listChanges(workspace);
+        if (context.changeListing === pending && sessionId === getActiveSessionId(context)
+          && workspace === store.readMeta(sessionId)?.workspace) {
+          context.changeListing = { sessionId, workspace, files: new Set(changes.files.map(file => file.path)) };
+        }
+        return changes;
+      }
       const request = ++changeListingRequest;
       changeListing = null;
       const { isRepo, branch, files, truncated } = await listChanges(workspace);
@@ -1948,8 +1991,8 @@ function createChatFeature(options) {
       return { isRepo, branch, files, truncated };
     }));
 
-    ipcMain.handle("chat:workspace:diff", wrap(async ({ sessionId, path: file }) => {
-      const workspace = listedWorkspace(sessionId, file);
+    register("chat:workspace:diff", wrap(async ({ sessionId, path: file }, _event, context) => {
+      const workspace = listedWorkspace(sessionId, file, context);
       const diff = await fileDiff(workspace, file);
       const comments = (store.readMeta(sessionId)?.diffComments || []).filter((comment) =>
         comment.workspace === workspace && comment.path === diff.path).map(({ workspace: _workspace, ...comment }) => comment);
@@ -2003,15 +2046,31 @@ function createChatFeature(options) {
       }
     }));
 
-    ipcMain.handle("chat:tools:activate", wrap(activateWorkspaceTool));
-    ipcMain.handle("chat:tools:files", wrap(({ sessionId, id }, event) =>
-      requireWorkspaceTool(sessionId, "files", event).files.list(id)));
-    ipcMain.handle("chat:tools:files-search", wrap(({ sessionId, query }, event) => {
+    register("chat:tools:activate", wrap(({ sessionId, tab }, event, context) => {
+      if (!context) return activateWorkspaceTool({ sessionId, tab }, event);
+      if (![null, "changes", "files", "memory"].includes(tab)) throw new Error(uiText("원격에서는 아직 지원하지 않아요."));
+      if (tab !== "files") {
+        context.workspaceFiles = null;
+        return {};
+      }
+      const workspace = activeWorkspace(sessionId, context);
+      context.workspaceFiles = workspace
+        ? { sessionId, workspace, files: require("./chat-workspace-tools").createWorkspaceFiles(workspace) }
+        : null;
+      return {};
+    }));
+    register("chat:tools:files", wrap(({ sessionId, id }, event, context) =>
+      (context ? requireDesktopFiles(sessionId, context) : requireWorkspaceTool(sessionId, "files", event)).files.list(id)));
+    register("chat:tools:files-search", wrap(({ sessionId, query }, event, context) => {
+      if (context) {
+        const tools = requireDesktopFiles(sessionId, context);
+        return tools.files.search(query, () => context.workspaceFiles === tools);
+      }
       const tools = requireWorkspaceTool(sessionId, "files", event);
       return tools.files.search(query, () => workspaceTools === tools && tools.tab === "files");
     }));
-    ipcMain.handle("chat:tools:preview", wrap(({ sessionId, id }, event) =>
-      requireWorkspaceTool(sessionId, "files", event).files.preview(id)));
+    register("chat:tools:preview", wrap(({ sessionId, id }, event, context) =>
+      (context ? requireDesktopFiles(sessionId, context) : requireWorkspaceTool(sessionId, "files", event)).files.preview(id)));
     ipcMain.handle("chat:tools:open-file", wrap(async ({ sessionId, id }, event) => {
       const tools = requireWorkspaceTool(sessionId, "files", event);
       const { file } = await tools.files.resolve(id);
@@ -2128,27 +2187,27 @@ function createChatFeature(options) {
       return {};
     }));
 
-    ipcMain.handle(
+    register(
       "chat:sessions:create",
-      wrap(async ({ projectId = null, inheritProject = false }) => {
+      wrap(async ({ projectId = null, inheritProject = false }, _event, context) => {
         requireWritableStore();
-        const activeId = inheritProject === true ? getActiveSessionId() : null;
+        const activeId = inheritProject === true ? getActiveSessionId(context) : null;
         const targetProject = inheritProject === true ? (activeId && store.readMeta(activeId)?.projectId) || null : projectId;
         if (targetProject != null) store.updateProject(targetProject, { collapsed: false });
         const meta = store.createSession({ projectId: targetProject });
         const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject) : null;
-        setActiveSessionId(meta.id);
+        setActiveSessionId(meta.id, context);
         refreshProvidersInBackground();
         return {
-          ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id),
+          ...sessionsPayload(context), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id, context),
           worktreeNotice: initial?.worktreeNotice,
         };
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:sessions:fork",
-      wrap(async ({ sessionId, untilMessageId = null }) => {
+      wrap(async ({ sessionId, untilMessageId = null }, _event, context) => {
         requireWritableStore();
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
@@ -2156,21 +2215,21 @@ function createChatFeature(options) {
         if (source?.projectId != null) store.updateProject(source.projectId, { collapsed: false });
         const targetMessageId = typeof untilMessageId === "string" && untilMessageId.trim() ? untilMessageId.trim() : null;
         const meta = store.forkSession(sessionId, { untilMessageId: targetMessageId });
-        setActiveSessionId(meta.id);
+        setActiveSessionId(meta.id, context);
         await discoverParticipants(meta);
         refreshProvidersInBackground();
         refreshRoomAgents(meta.id);
-        return { ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id) };
+        return { ...sessionsPayload(context), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id, context) };
       })
     );
 
-    ipcMain.handle("chat:sessions:set-project", wrap(({ sessionId, projectId = null }) => {
+    register("chat:sessions:set-project", wrap(({ sessionId, projectId = null }, _event, context) => {
       requireWritableStore();
       requireSession(sessionId);
       requireStableWorkspace(sessionId);
       const meta = store.readMeta(sessionId);
-      if (!meta || meta.readOnly || sessionId !== getActiveSessionId()) throw new Error(uiText("현재 스레드를 변경할 수 없습니다."));
-      if (meta.projectId === projectId) return { meta: publicMeta(meta), ...sessionsPayload() };
+      if (!meta || meta.readOnly || sessionId !== getActiveSessionId(context)) throw new Error(uiText("현재 스레드를 변경할 수 없습니다."));
+      if (meta.projectId === projectId) return { meta: publicMeta(meta), ...sessionsPayload(context) };
       requireEmptyThread(sessionId);
       if (meta.worktree) throw new Error(uiText("작업 환경을 로컬로 바꾼 뒤 프로젝트를 선택해 주세요."));
       if (projectId !== null) store.updateProject(projectId, { collapsed: false });
@@ -2213,7 +2272,7 @@ function createChatFeature(options) {
       }
     }));
 
-    ipcMain.handle("chat:sessions:fast-mode", wrap(({ sessionId, enabled }) => {
+    register("chat:sessions:fast-mode", wrap(({ sessionId, enabled }) => {
       requireWritableStore();
       requireSession(sessionId);
       const meta = store.readMeta(sessionId);
@@ -2236,7 +2295,7 @@ function createChatFeature(options) {
       return { ...sessionsPayload(), project };
     }));
 
-    ipcMain.handle("chat:projects:rename", wrap(({ projectId, name }) => {
+    register("chat:projects:rename", wrap(({ projectId, name }) => {
       requireWritableStore();
       const project = store.updateProject(projectId, { name });
       return { ...sessionsPayload(), project };
@@ -2271,14 +2330,14 @@ function createChatFeature(options) {
       };
     }));
 
-    ipcMain.handle("chat:projects:set-collapsed", wrap(({ projectId, collapsed }) => {
+    register("chat:projects:set-collapsed", wrap(({ projectId, collapsed }) => {
       requireWritableStore();
       if (typeof collapsed !== "boolean") throw new Error(uiText("프로젝트 접기 상태가 올바르지 않습니다."));
       const project = store.updateProject(projectId, { collapsed });
       return { project };
     }));
 
-    ipcMain.handle("chat:projects:delete", wrap(({ projectId }) => {
+    register("chat:projects:delete", wrap(({ projectId }) => {
       requireWritableStore();
       for (const id of workspaceJobs) {
         if (store.readMeta(id)?.projectId === projectId) requireStableWorkspace(id);
@@ -2287,24 +2346,24 @@ function createChatFeature(options) {
       return sessionsPayload();
     }));
 
-    ipcMain.handle("chat:sidebar:update", wrap((action) => {
+    register("chat:sidebar:update", wrap((action) => {
       requireWritableStore();
       return { sidebarLayout: store.updateSidebarLayout(action) };
     }));
 
-    ipcMain.handle(
+    register(
       "chat:sessions:select",
-      wrap(async ({ sessionId }) => {
+      wrap(async ({ sessionId }, _event, context) => {
         requireSession(sessionId);
-        setActiveSessionId(sessionId);
+        setActiveSessionId(sessionId, context);
         clearAttention(sessionId);
         refreshProvidersInBackground();
         refreshRoomAgents(sessionId);
-        return { ...sessionsPayload(), providersLoading: Boolean(providerRefresh), session: sessionState(sessionId) };
+        return { ...sessionsPayload(context), providersLoading: Boolean(providerRefresh), session: sessionState(sessionId, context) };
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:sessions:search",
       wrap(async ({ query }) => {
         if (!ensureStore()) return { results: [] };
@@ -2313,7 +2372,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:sessions:rename",
       wrap(async ({ sessionId, title }) => {
         requireSession(sessionId);
@@ -2322,9 +2381,9 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:sessions:delete",
-      wrap(async ({ sessionId }) => {
+      wrap(async ({ sessionId }, _event, context) => {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
         const meta = store.readMeta(sessionId);
@@ -2337,6 +2396,7 @@ function createChatFeature(options) {
           rooms.delete(sessionId);
         }
         pendingAttachments.delete(sessionId);
+        context?.pendingAttachments.delete(sessionId);
         legacyGeneratedImages.delete(sessionId);
         if (tools) closeWorkspaceTools();
         let worktreeNotice;
@@ -2354,12 +2414,12 @@ function createChatFeature(options) {
           workspaceJobs.delete(sessionId);
         }
         await traceStore?.discard(sessionId).catch(() => {});
-        let nextId = getActiveSessionId();
+        let nextId = getActiveSessionId(context);
         if (!nextId && !store.readOnly) {
           nextId = store.createSession({}).id;
         }
-        if (nextId) setActiveSessionId(nextId);
-        return { ...sessionsPayload(), session: nextId ? sessionState(nextId) : null, worktreeNotice };
+        if (nextId) setActiveSessionId(nextId, context);
+        return { ...sessionsPayload(context), session: nextId ? sessionState(nextId, context) : null, worktreeNotice };
       })
     );
 
@@ -2389,13 +2449,17 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:send",
-      wrap(async ({ sessionId, text, attachmentIds, replyTo, skillIds }) => {
+      wrap(async ({ sessionId, text, attachmentIds, replyTo, skillIds }, _event, context) => {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
+        if (context) {
+          requireWritableStore();
+          if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
+        }
         const room = getRoom(sessionId);
-        const pending = pendingFor(sessionId);
+        const pending = pendingFor(sessionId, context);
         const attachments = [];
         for (const id of Array.isArray(attachmentIds) ? attachmentIds : []) {
           const record = pending.get(id);
@@ -2413,7 +2477,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:skills:list",
       wrap(async ({ sessionId }) => {
         requireSession(sessionId);
@@ -2421,7 +2485,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:stop",
       wrap(async ({ sessionId }) => {
         requireSession(sessionId);
@@ -2430,7 +2494,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:turn:send-now",
       wrap(async ({ sessionId, messageId }) => {
         requireSession(sessionId);
@@ -2442,7 +2506,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:turn:interject",
       wrap(async ({ sessionId }) => {
         requireSession(sessionId);
@@ -2450,7 +2514,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:turn:cancel",
       wrap(async ({ sessionId, turnId }) => {
         requireSession(sessionId);
@@ -2461,7 +2525,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:discussion:start",
       wrap(async ({ sessionId, agentIds }) => {
         requireSession(sessionId);
@@ -2482,7 +2546,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:approval:respond",
       wrap(async ({ sessionId, approvalId, decision }) => {
         requireSession(sessionId);
@@ -2520,7 +2584,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:permission:set",
       wrap(async ({ sessionId, mode }) => {
         requireSession(sessionId);
@@ -2535,7 +2599,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:agent:configure",
       wrap(async ({ sessionId, agentId, patch }) => {
         configureAgent(sessionId, agentId, patch);
@@ -2635,30 +2699,37 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:attachments:add-pasted",
-      wrap(async ({ sessionId, images }) => {
+      wrap(async ({ sessionId, images, files }, _event, context) => {
         requireSession(sessionId);
-        return importPastedImages(sessionId, Array.isArray(images) ? images.slice(0, 10) : []);
+        if (context) {
+          requireWritableStore();
+          if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
+        }
+        const records = context && files ? files : images;
+        return importPastedImages(sessionId, Array.isArray(records) ? records.slice(0, 10) : [], context, !(context && files));
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:attachments:remove",
-      wrap(async ({ sessionId, attachmentId }) => {
+      wrap(async ({ sessionId, attachmentId }, _event, context) => {
         requireSession(sessionId);
-        pendingFor(sessionId).delete(String(attachmentId || ""));
-        return { pendingAttachments: [...pendingFor(sessionId).values()].map(publicAttachment) };
+        const pending = pendingFor(sessionId, context);
+        pending.delete(String(attachmentId || ""));
+        return { pendingAttachments: [...pending.values()].map(publicAttachment) };
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:attachments:preview",
-      wrap(async ({ sessionId, attachmentId, raw }, event) => {
-        if (raw === true) requireLocalLinkWindow(event);
+      wrap(async ({ sessionId, attachmentId, raw }, event, context) => {
+        if (raw === true && !context) requireLocalLinkWindow(event);
         requireSession(sessionId);
-        const preview = attachmentImageSource(sessionId, attachmentId).read(raw === true);
+        const preview = attachmentImageSource(sessionId, attachmentId, context).read(raw === true);
         if (!preview.ok) return preview;
+        if (raw === true && context) return { base64: Buffer.from(preview.bytes).toString("base64"), mime: preview.mime };
         return raw === true ? { bytes: preview.bytes, mime: preview.mime } : { dataUrl: preview.dataUrl };
       })
     );
@@ -2709,8 +2780,8 @@ function createChatFeature(options) {
     };
   }
 
-  function importPastedImages(sessionId, images) {
-    const pending = pendingFor(sessionId);
+  function importPastedImages(sessionId, images, context, requireImage = true) {
+    const pending = pendingFor(sessionId, context);
     const attachments = [];
     const errors = [];
     let sessionBytes = store.sessionAttachmentsSize(sessionId);
@@ -2723,7 +2794,7 @@ function createChatFeature(options) {
         data: image?.data,
         attachmentsDir: store.attachmentsDir(sessionId),
         currentSessionBytes: sessionBytes,
-        requireImage: true,
+        requireImage,
       });
       if (result.ok) {
         sessionBytes += result.addedBytes;

@@ -45,8 +45,10 @@ func desktopClientHandler(address, secret string, readPeers func(context.Context
 
 		listing := r.Method == http.MethodGet && r.URL.Path == "/peers"
 		host, endpoint, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/pc/"), "/")
+		desktopChat := (r.Method == http.MethodPost && endpoint == "v4/invoke") ||
+			(r.Method == http.MethodGet && endpoint == "v4/events")
 		if !listing && (!strings.HasPrefix(r.URL.Path, "/pc/") || !desktopPeerHost.MatchString(host) ||
-			!strings.HasPrefix(endpoint, "v1/") || strings.Contains(endpoint, "\\") ||
+			(!strings.HasPrefix(endpoint, "v1/") && !desktopChat) || strings.Contains(endpoint, "\\") ||
 			slices.ContainsFunc(strings.Split(endpoint, "/"), func(part string) bool { return part == "." || part == ".." })) {
 			http.NotFound(w, r)
 			return

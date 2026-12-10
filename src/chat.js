@@ -1586,6 +1586,7 @@ function renderHeader() {
   if (emptyDiscussionButton) emptyDiscussionButton.disabled = !canEditSession || !discussable;
   if (emptyReviewButton) emptyReviewButton.disabled = !canEditSession || !agents.some((agent) => agent.available && agent.enabled);
   exportSessionButton.disabled = !activeSessionId;
+  remoteMirrorUi?.reapply();
 }
 
 const USAGE_MINI_COLORS = { codex: "#10a37f", agy: "#3b82f6", claude: "#d97757" };
@@ -4020,12 +4021,12 @@ composerBox.addEventListener("dragleave", () => composerBox.classList.remove("is
 composerBox.addEventListener("drop", async (event) => {
   event.preventDefault();
   composerBox.classList.remove("is-dragover");
-  const paths = [...(event.dataTransfer?.files || [])]
-    .map((file) => window.chatApi.pathForFile(file))
-    .filter(Boolean);
-  if (paths.length === 0) return;
-  const result = await call(window.chatApi.attachmentsAddDropped(activeSessionId, paths));
-  applyPendingAttachmentResult(result);
+  const files = [...(event.dataTransfer?.files || [])];
+  const input = window.chatApi.pcTarget?.remote ? files : files.map(file => window.chatApi.pathForFile(file)).filter(Boolean);
+  if (input.length === 0) return;
+  const sessionId = activeSessionId;
+  const result = await call(window.chatApi.attachmentsAddDropped(sessionId, input));
+  if (sessionId === activeSessionId) applyPendingAttachmentResult(result);
 });
 
 composerInput.addEventListener("paste", async (event) => {
@@ -4536,6 +4537,7 @@ exportSessionButton.addEventListener("click", async () => {
     flashNotice(uiText`${result.fileName || uiText("스레드")} 파일로 내보냈습니다.`, false);
   }
   exportSessionButton.disabled = !activeSessionId;
+  remoteMirrorUi?.reapply();
 });
 
 let providerRefresh = null;
@@ -4621,12 +4623,14 @@ sessionTitleEl.addEventListener("dblclick", () => {
 });
 
 // --- 타이틀바 ---
-document.getElementById("btn-settings").addEventListener("click", () => window.chatApi.openSettings());
-document.getElementById("btn-sidebar-accounts")?.addEventListener("click", () => window.chatApi.openAccountSettings());
-document.getElementById("btn-minimize").addEventListener("click", () => window.chatApi.minimize());
-document.getElementById("btn-maximize").addEventListener("click", () => window.chatApi.maximize());
-document.getElementById("btn-close").addEventListener("click", () => window.chatApi.close());
-window.chatApi.onMaximizedState((isMaximized) => {
+const isRemoteMirror = Boolean(window.chatApi?.pcTarget?.remote);
+let remoteMirrorUi = null;
+document.getElementById("btn-settings").addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.openSettings?.(); });
+document.getElementById("btn-sidebar-accounts")?.addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.openAccountSettings?.(); });
+document.getElementById("btn-minimize").addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.minimize?.(); });
+document.getElementById("btn-maximize").addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.maximize?.(); });
+document.getElementById("btn-close").addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.close?.(); });
+window.chatApi.onMaximizedState?.((isMaximized) => {
   document.querySelector(".icon-maximize").style.display = isMaximized ? "none" : "";
   document.querySelector(".icon-restore").style.display = isMaximized ? "" : "none";
 });
@@ -4691,6 +4695,7 @@ function applyFullState(full) {
   renderTyping();
   renderTurnQueue();
   renderPendingAttachments();
+  remoteMirrorUi?.reapply();
 }
 
 // --- 이벤트 구독 ---
@@ -4746,7 +4751,7 @@ window.chatApi.onReset(({ sessionId }) => {
   renderTurnQueue();
 });
 window.chatApi.onRunEvent(handleRunEvent);
-window.chatApi.onOpenSession(({ sessionId }) => {
+window.chatApi.onOpenSession?.(({ sessionId }) => {
   window.workspacePages?.close();
   selectSession(sessionId);
 });
@@ -4776,7 +4781,7 @@ window.chatApi.onProvidersChanged(({ sessionId, providers: nextProviders, diagno
   renderHeader();
   renderAgents();
   if (!doctorBackdrop.hidden) renderDoctor();
-  else if (localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
+  else if (!isRemoteMirror && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
 });
 function showNextApproval() {
   if (activeApproval || approvalQueue.length === 0) return;
@@ -4814,27 +4819,39 @@ window.chatApi.onApprovalResolved(({ sessionId, approvalId }) => {
     showNextApproval();
   }
 });
-window.chatApi.onAppearance(applyAppearance);
-window.chatApi.onLocalLinkError((error) => flashNotice(error));
+window.chatApi.onAppearance?.(applyAppearance);
+window.chatApi.onLocalLinkError?.((error) => flashNotice(error));
+window.chatApi.onRemoteResync?.(async () => {
+  const sessionId = activeSessionId;
+  const full = await call(window.chatApi.state({ backgroundProviders: true }));
+  if (full && sessionId === activeSessionId) applyFullState(full);
+});
 
 // --- 초기화 ---
-const remotePcSwitcher = window.chatRemotePcs?.mountRemotePcSwitcher?.({
-  switcherEl: document.getElementById("sidebar-pc-switcher"),
-  listEl: document.getElementById("pc-switch-list"),
-  badgeEl: document.getElementById("pc-remote-badge"),
-  badgeTextEl: document.getElementById("pc-remote-badge-text"),
-  workspaceEl: document.getElementById("chat-workspace"),
-  stageEl: document.getElementById("remote-pc-stage"),
-  stageLabelEl: document.getElementById("remote-pc-stage-label"),
-  api: window.chatApi?.remotePcs,
-  onError: (message) => flashNotice(message),
+remoteMirrorUi = window.chatRemoteMirror?.applyRemoteMirrorUi?.({
+  pcTarget: window.chatApi?.pcTarget,
+  onBlocked: (message) => flashNotice(message),
 }) || null;
+
+const remotePcSwitcher = !isRemoteMirror
+  ? (window.chatRemotePcs?.mountRemotePcSwitcher?.({
+    switcherEl: document.getElementById("sidebar-pc-switcher"),
+    listEl: document.getElementById("pc-switch-list"),
+    badgeEl: document.getElementById("pc-remote-badge"),
+    badgeTextEl: document.getElementById("pc-remote-badge-text"),
+    workspaceEl: document.getElementById("chat-workspace"),
+    stageEl: document.getElementById("remote-pc-stage"),
+    stageLabelEl: document.getElementById("remote-pc-stage-label"),
+    api: window.chatApi?.remotePcs,
+    onError: (message) => flashNotice(message),
+  }) || null)
+  : null;
 
 (async () => {
   const full = await call(window.chatApi.state({ backgroundProviders: true }));
   if (full) {
     applyFullState(full);
-    if (!providersLoading && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
+    if (!isRemoteMirror && !providersLoading && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
   }
   composerInput.focus();
 })();

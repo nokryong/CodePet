@@ -51,3 +51,24 @@ test("desktop remote uses trusted local assets and only forwards CodePet peer AP
   assert.equal(events.headers.get("Content-Type"), "text/event-stream");
   assert.match(await events.text(), /event: ping/);
 });
+
+test("desktop mirror serves only packaged renderer assets and forwards the two v4 methods", async () => {
+  const calls = [];
+  const remote = { requestDesktop: async (path, options) => {
+    calls.push([path, options.method]);
+    return Response.json({ ok: true });
+  } };
+  const handler = createDesktopRemoteHandler(remote);
+  const call = (path, method = "GET") => handler(new Request(origin + path, { method }));
+  const document = await (await call("/chat/")).text();
+  assert.match(document, /remote-chat-api\.js[\s\S]*?chat\.js/u);
+  assert.equal((await call("/chat/chat-remote-mirror.js")).status, 200);
+  for (const path of ["/chat/chat-preload.js", "/chat/settings.html", "/chat/chat-icon/emoticons/new/gpt/%2e%2e%2f..%2fmain.js", `${peer}/v4/other`]) {
+    assert.equal((await call(path)).status, 404);
+  }
+  assert.equal((await call(`${peer}/v4/invoke`)).status, 404);
+  assert.equal((await call(`${peer}/v4/events`, "POST")).status, 404);
+  assert.equal((await call(`${peer}/v4/invoke`, "POST")).status, 200);
+  assert.equal((await call(`${peer}/v4/events`)).status, 200);
+  assert.deepEqual(calls, [[`${peer}/v4/invoke`, "POST"], [`${peer}/v4/events`, "GET"]]);
+});

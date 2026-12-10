@@ -217,3 +217,58 @@ All additions are backward compatible.
 |-|-|
 | `turns.updated` | `{sessionId, turns:TurnState}` |
 | `usage.updated` | `{providers:[...]}` |
+
+## v4 Desktop mirror (PC to PC)
+
+v4 lets a desktop CodePet show another PC with its own desktop chat screen (`chat.html`). It does not rebuild each feature as a REST route. Instead, it forwards the same `chatApi` calls the desktop renderer already makes and runs them through the host's existing chat IPC handlers. The mobile app keeps using v1–v3.
+
+`GET /v1/health` adds `"desktopMirror": 4` when the host supports v4. Clients fall back to the v1 screen (`remote-web`) when the field is missing.
+
+### Transport
+
+The requesting PC's sidecar only forwards these two routes to a peer, in addition to `v1/*`:
+
+| Method | Path | Body | Result |
+|-|-|-|-|
+| POST | `/pc/<host>/v4/invoke` | `{"method":"<chatApi name>","args":{...}}` | The handler's JSON reply, unchanged |
+| POST | `/pc/<host>/v4/invoke?upload=1` | Same, `attachmentsAddPasted` only. Each record is `{name, base64}` | Larger body limit for image uploads |
+| GET | `/pc/<host>/v4/events` | – | SSE stream. Each event is `data: {"channel":"chat:...","payload":{...}}` |
+
+- **Auth:** the same bearer token as v1, checked again after the body is read so a device revoked mid-upload is rejected.
+- **Unknown or blocked method:** `403 method_not_allowed`.
+- **Malformed arguments:** `400 bad_arguments`.
+
+### Allowlist
+
+The allowlist lives in `src/remote/desktop-chat-contract.js` and is shared by the host bridge and the renderer adapter (`src/remote/remote-chat-api.js`).
+
+- `methods` maps a `chatApi` name to an IPC channel and its argument names. Only these channels are callable.
+- `events` lists the broadcast channels forwarded on `/v4/events`.
+- `unsupported` is exposed to the screen as `chatApi.pcTarget.unsupported`. The screen greys these controls out with "원격에서는 아직 지원하지 않아요".
+
+| Group | Remote status |
+|-|-|
+| Threads, projects (rename, collapse, delete), sidebar, search | Allowed |
+| Send, stop, interject, queue, discussion, approvals, permission mode, model and effort | Allowed |
+| Memory list, correct, pin, delete; skills; work traces | Allowed |
+| Changed files, diff, file list, search and preview | Allowed, read-only |
+| Pasted or dropped attachments (bytes are uploaded) | Allowed |
+| Folder pickers (`projectsCreate`, `projectsChooseFolder`, `workspaceChoose`), worktrees | Blocked: they open a native dialog on the host |
+| Applying hunks, diff comments | Blocked for now (planned) |
+| Terminal, embedded browser, opening files or links on the host | Blocked. Terminal access may come later as a separate opt-in setting |
+| Accounts, adding or removing agents, settings, window controls, `pathForFile` | Blocked |
+
+### Host-side rules
+
+- **Per-device context.** Each paired device has its own active thread, pending attachments and open file tool. One PC browsing a thread never changes what the host's own window shows.
+- **Extra validation on top of the normal handlers:**
+  - `send` text is limited to 16,000 characters.
+  - `approvalRespond` accepts only `approve` or `deny`.
+  - `agentConfigure` can't turn on `autoApprove`.
+  - Uploads take at most 10 files, each within the image size limit.
+  - Threads that are read-only, or a store that is read-only, reject writes.
+- **File tools.** The file tool reads only inside the active thread's workspace, through the same workspace file service the desktop uses. It opens after `activateWorkspaceTool` with `tab:"files"`. Only `null`, `changes`, `files` and `memory` tabs are accepted.
+- **Event streams.** At most 4 streams per device.
+  - A new stream starts with `{"channel":"snapshot","payload":{"approvals":[...]}}` so pending approvals survive reconnects.
+  - A client that falls more than 1 MiB behind is disconnected and reloads its state.
+  - After a successful thread or project change, the host also emits `chat:sessions-changed`.

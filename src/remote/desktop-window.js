@@ -7,13 +7,32 @@ const ORIGIN = `${SCHEME}://desktop`;
 const PARTITION = "persist:codepet-desktop-remote";
 const PEER_HOST = String.raw`codepet-[a-f0-9]{8}(?:-[0-9]+)?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net`;
 const PEER_ROUTE = new RegExp(`^/pc/${PEER_HOST}/v1/`);
+const MIRROR_ROUTE = new RegExp(`^/pc/${PEER_HOST}/v4/(invoke|events)$`);
 const PEER_HOST_PATTERN = new RegExp(`^${PEER_HOST}$`);
 const API_METHODS = new Set(["GET", "POST", "PATCH", "DELETE"]);
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const SCRIPT_TYPE = "application/javascript; charset=utf-8";
+const CHAT_STYLES = [
+  "chat", "chat-side-panel", "chat-sidebar", "chat-thread", "chat-work-review", "chat-composer",
+  "chat-content", "chat-overlays", "chat-responsive", "app-theme", "workspace-pages",
+];
+const CHAT_SCRIPTS = [
+  "ui-messages", "ui-i18n", "chat-local-path", "chat-web-url", "chat-markdown", "chat-diff-lines",
+  "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork", "appearance-settings",
+  "workspace-pages", "chat-terminal", "chat-images", "chat-invocations-ui", "chat-work-review",
+  "chat-sidebar-layout", "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-remote-access",
+  "chat-remote-pcs", "chat-remote-mirror", "chat",
+];
+const MIRROR_BOOTSTRAP = [
+  "../state.js", "../protocol-client.js", "desktop-chat-contract.js", "remote-chat-api.js",
+].map(src => `<script src="${src}"></script>`).join("\n");
 const ASSETS = new Map([
   ["/", ["remote-web/index.html", "text/html; charset=utf-8"]],
   ["/styles.css", ["remote-web/styles.css", "text/css; charset=utf-8"]],
+  ["/chat/", ["chat.html", "text/html; charset=utf-8"]],
+  ...CHAT_STYLES.map(name => [`/chat/${name}.css`, [`${name}.css`, "text/css; charset=utf-8"]]),
+  ...CHAT_SCRIPTS.map(name => [`/chat/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
+  ...["desktop-chat-contract", "remote-chat-api"].map(name => [`/chat/${name}.js`, [`remote/${name}.js`, SCRIPT_TYPE]]),
   ...["app", "app-update", "protocol-client", "state", "markdown-lite"].map(name =>
     [`/${name}.js`, [`remote-web/${name}.js`, SCRIPT_TYPE]]),
   ...["ui-messages", "ui-i18n"].map(name => [`/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
@@ -35,12 +54,23 @@ function isDesktopPeerHost(host) {
   return typeof host === "string" && host.length <= 253 && PEER_HOST_PATTERN.test(host) && !/\s/.test(host);
 }
 
-function desktopRemoteUrl(host) {
+function desktopRemoteUrl(host, { mirror = true } = {}) {
   if (!isDesktopPeerHost(host)) throw new Error(uiText("연결할 PC를 선택해 주세요."));
-  const url = new URL(ORIGIN + "/");
+  const url = new URL(ORIGIN + (mirror ? "/chat/" : "/"));
   url.searchParams.set("embed", "1");
   url.searchParams.set("pc", host);
   return url.href;
+}
+
+function mirrorAsset(pathname) {
+  if (!pathname.startsWith("/chat/")) return null;
+  let relative;
+  try { relative = decodeURIComponent(pathname.slice("/chat/".length)); } catch { return null; }
+  if (/^chat-assets\/(?:claude|gpt|gemini|grok)\.png$/u.test(relative)) return [relative, "image/png"];
+  if (/^chat-icon\/emoticons\/(?:new\/)?(?:claude|gpt|gemini|grok|default)\/[a-z\p{L}\p{N}_ -]+\.(?:png|webp)$/iu.test(relative)) {
+    return [relative, relative.endsWith(".webp") ? "image/webp" : "image/png"];
+  }
+  return null;
 }
 
 function createDesktopRemoteHandler(remote, { readFile = fs.readFile } = {}) {
@@ -64,7 +94,10 @@ function createDesktopRemoteHandler(remote, { readFile = fs.readFile } = {}) {
         ready: remote.hasDesktopClient(),
       }), 200, "application/json");
     }
-    const allowedPeerRoute = PEER_ROUTE.test(url.pathname) && API_METHODS.has(request.method);
+    const mirror = MIRROR_ROUTE.exec(url.pathname);
+    const allowedPeerRoute = (PEER_ROUTE.test(url.pathname) && API_METHODS.has(request.method))
+      || (mirror?.[1] === "invoke" && request.method === "POST")
+      || (mirror?.[1] === "events" && request.method === "GET");
     const listing = url.pathname === "/peers" && request.method === "GET";
     if (listing || allowedPeerRoute) {
       const headers = new Headers();
@@ -85,10 +118,14 @@ function createDesktopRemoteHandler(remote, { readFile = fs.readFile } = {}) {
       return respond(JSON.stringify({ error: "remote_unavailable", message: uiText("원격 연결 모듈에 연결하지 못했어요.") }),
         503, "application/json");
     }
-    const asset = ASSETS.get(url.pathname);
+    const asset = ASSETS.get(url.pathname) || mirrorAsset(url.pathname);
     if (!asset || request.method !== "GET") return new Response(null, { status: 404 });
     try {
-      return respond(await readFile(path.join(__dirname, "..", asset[0])), 200, asset[1]);
+      const body = await readFile(path.join(__dirname, "..", asset[0]));
+      const content = url.pathname === "/chat/"
+        ? body.toString("utf8").replace(/<script\s/iu, script => `${MIRROR_BOOTSTRAP}\n    ${script}`)
+        : body;
+      return respond(content, 200, asset[1]);
     } catch {
       return new Response(null, { status: 404 });
     }
@@ -123,9 +160,21 @@ function desktopRemotePreferences(remoteSession) {
   };
 }
 
-function guardDesktopRemoteContents(contents) {
+function guardDesktopRemoteContents(contents, { embedded = false } = {}) {
   const prevent = (event) => event.preventDefault();
-  contents.on("will-frame-navigate", prevent);
+  contents.on("will-frame-navigate", (event) => {
+    if (embedded && event.isMainFrame) {
+      try {
+        const source = new URL(contents.getURL());
+        const dest = new URL(event.url);
+        const host = source.searchParams.get("pc");
+        const mirror = dest.pathname === "/chat/";
+        if (isDesktopPeerHost(host) && dest.href === desktopRemoteUrl(host, { mirror })
+          && source.href === desktopRemoteUrl(host, { mirror: !mirror })) return;
+      } catch {}
+    }
+    prevent(event);
+  });
   contents.on("will-redirect", prevent);
   contents.on("will-attach-webview", prevent);
   contents.setWindowOpenHandler(() => ({ action: "deny" }));

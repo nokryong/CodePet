@@ -1,0 +1,74 @@
+(function expose(root, factory) {
+  const contract = factory();
+  if (typeof module === "object" && module.exports) module.exports = contract;
+  else root.codepetDesktopChat = contract;
+})(globalThis, () => {
+  // Each entry defines the renderer method, host handler, and positional arguments.
+  const methods = {
+    state: ["chat:state", "*"],
+    invocations: ["chat:invocations", "*"],
+    messagesHistory: ["chat:messages:history", "sessionId", "before"],
+    memoriesList: ["chat:memory:list", "*"],
+    memoriesCorrect: ["chat:memory:correct", "*"],
+    memoriesPin: ["chat:memory:pin", "*"],
+    memoriesDelete: ["chat:memory:forget", "*"],
+    sessionsCreate: ["chat:sessions:create", "projectId", "inheritProject"],
+    sessionsFork: ["chat:sessions:fork", "sessionId", "untilMessageId"],
+    sessionSetProject: ["chat:sessions:set-project", "sessionId", "projectId"],
+    setFastMode: ["chat:sessions:fast-mode", "sessionId", "enabled"],
+    sessionsSelect: ["chat:sessions:select", "sessionId"],
+    sessionsSearch: ["chat:sessions:search", "query"],
+    sessionsRename: ["chat:sessions:rename", "sessionId", "title"],
+    sessionsDelete: ["chat:sessions:delete", "sessionId"],
+    projectsRename: ["chat:projects:rename", "projectId", "name"],
+    projectsSetCollapsed: ["chat:projects:set-collapsed", "projectId", "collapsed"],
+    projectsDelete: ["chat:projects:delete", "projectId"],
+    updateSidebar: ["chat:sidebar:update", "*"],
+    send: ["chat:send", "sessionId", "text", "attachmentIds", "replyTo", "skillIds"],
+    listSkills: ["chat:skills:list", "sessionId"],
+    stop: ["chat:stop", "sessionId"],
+    turnInterject: ["chat:turn:interject", "sessionId"],
+    turnCancel: ["chat:turn:cancel", "sessionId", "turnId"],
+    turnSendNow: ["chat:turn:send-now", "sessionId", "messageId"],
+    discussionStart: ["chat:discussion:start", "sessionId", "agentIds"],
+    approvalRespond: ["chat:approval:respond", "sessionId", "approvalId", "decision"],
+    permissionSet: ["chat:permission:set", "sessionId", "mode"],
+    agentConfigure: ["chat:agent:configure", "sessionId", "agentId", "patch"],
+    workTrace: ["chat:work-trace", "sessionId", "id", "offset"],
+    workspaceChanges: ["chat:workspace:changes", "sessionId"],
+    workspaceDiff: ["chat:workspace:diff", "sessionId", "path"],
+    activateWorkspaceTool: ["chat:tools:activate", "sessionId", "tab"],
+    workspaceFiles: ["chat:tools:files", "sessionId", "id"],
+    searchWorkspaceFiles: ["chat:tools:files-search", "sessionId", "query"],
+    workspaceFilePreview: ["chat:tools:preview", "sessionId", "id"],
+    attachmentsAddPasted: ["chat:attachments:add-pasted", "sessionId", "images"],
+    attachmentsRemove: ["chat:attachments:remove", "sessionId", "attachmentId"],
+    attachmentsPreview: ["chat:attachments:preview", "sessionId", "attachmentId"],
+  };
+
+  const events = {
+    onMessage: "chat:message",
+    onTyping: "chat:typing",
+    onTurnState: "chat:turn-state",
+    onReset: "chat:reset",
+    onRunEvent: "chat:run-event",
+    onSessionsChanged: "chat:sessions-changed",
+    onAgents: "chat:agents",
+    onProvidersChanged: "chat:providers-changed",
+    onUsageMini: "chat:usage-mini",
+    onApprovalRequest: "chat:approval-request",
+    onApprovalResolved: "chat:approval-resolved",
+    onMemoriesUpdated: "chat:memory:changed",
+  };
+
+  const unsupported = [
+    "providersRefresh", "diagnosticProbe", "openExternal", "openWebLink", "openLocalLink", "showLocalLinkMenu",
+    "worktreeAvailability", "setThreadWorkspace", "projectsCreate", "projectsChooseFolder", "sessionExport",
+    "workspaceChoose", "workspaceClear", "continueWork", "applyWorkspaceHunk", "commentWorkspaceDiff",
+    "openWorkspaceFile", "runWorkspaceCommand", "stopWorkspaceCommand", "workspacePty", "workspaceBrowser",
+    "accountsList", "agentAdd", "agentRemove", "pathForFile", "attachmentImageMenu",
+    "openSettings", "openAccountSettings", "openUsage", "settingsMarkup", "openPetSettings", "minimize", "maximize", "close",
+  ];
+
+  return { methods, events, unsupported };
+});

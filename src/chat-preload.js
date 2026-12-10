@@ -79,6 +79,7 @@ function setRemotePcBounds(rect) {
 }
 
 contextBridge.exposeInMainWorld("chatApi", {
+  pcTarget: { remote: false },
   remotePcs: {
     list: () => ipcRenderer.invoke("chat:remote:pcs:list"),
     show: ({ host }) => ipcRenderer.invoke("chat:remote:pcs:show", { host }),

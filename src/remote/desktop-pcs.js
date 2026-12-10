@@ -58,7 +58,7 @@ function createDesktopPcView(win, { WebContentsView, getRemoteSession, onCrash =
       if (!view) {
         const current = new WebContentsView({ webPreferences: desktopRemotePreferences(getRemoteSession(remote)) });
         view = current;
-        guardDesktopRemoteContents(current.webContents);
+        guardDesktopRemoteContents(current.webContents, { embedded: true });
         current.webContents.on("render-process-gone", () => {
           if (view !== current) return;
           const wasShown = shown;
