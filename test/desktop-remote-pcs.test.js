@@ -75,6 +75,7 @@ test("embedded remote view keeps bounds and host on return, and restores local o
   win.isDestroyed = () => false;
   win.getContentBounds = () => ({ width: 900, height: 700 });
   let child;
+  let currentUrl = "";
   const requests = [];
   const frame = {};
   win.contentView = {
@@ -88,8 +89,10 @@ test("embedded remote view keeps bounds and host on return, and restores local o
       this.webContents = Object.assign(new EventEmitter(), {
         setWindowOpenHandler() {},
         mainFrame: frame,
-        getURL: () => "codepet-remote://desktop/chat/?embed=1&pc=" + office,
-        loadURL: url => new Promise((resolve, reject) => requests.push({ url: new URL(url), resolve, reject })),
+        getURL: () => currentUrl,
+        loadURL: url => new Promise((resolve, reject) => requests.push({
+          url: new URL(url), reject, resolve: () => { currentUrl = url; resolve(); },
+        })),
         isDestroyed: () => Boolean(this.closed),
         close: () => { this.closed = true; },
       });
@@ -124,6 +127,14 @@ test("embedded remote view keeps bounds and host on return, and restores local o
   await view.show({}, office);
   assert.equal(requests.length, 2);
   assert.equal(child.visible, true);
+  currentUrl = "codepet-remote://desktop/?embed=1&pc=" + office;
+  view.showLocal();
+  const restored = view.show({}, office);
+  assert.equal(requests[2]?.url.pathname, "/chat/");
+  assert.equal(child.visible, false);
+  requests[2].resolve();
+  await restored;
+  assert.equal(child.visible, true);
   const crashed = child;
   crashed.webContents.emit("render-process-gone", {}, { reason: "crashed" });
   assert.equal(crashed.closed, true);
@@ -133,8 +144,8 @@ test("embedded remote view keeps bounds and host on return, and restores local o
   crashed.webContents.emit("render-process-gone");
   assert.equal(crashes, 1);
   const reopened = view.show({}, office);
-  assert.equal(requests[2].url.searchParams.get("pc"), office);
-  requests[2].resolve();
+  assert.equal(requests[3].url.searchParams.get("pc"), office);
+  requests[3].resolve();
   await reopened;
   assert.notEqual(child, crashed);
   assert.equal(child.visible, true);

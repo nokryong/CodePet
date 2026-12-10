@@ -73,7 +73,7 @@ function createDesktopPcView(win, { WebContentsView, getRemoteSession, onCrash =
         win.contentView.addChildView(current);
       }
       shown = true;
-      if (host !== target) {
+      if (host !== target || (loaded && view.webContents.getURL() !== url)) {
         host = target;
         loaded = false;
         updateBounds();

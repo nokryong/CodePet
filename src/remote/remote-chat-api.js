@@ -5,7 +5,7 @@
   const { createLegacyDesktopChat } = globalThis.codepetDesktopChatLegacy;
   const host = new URLSearchParams(location.search).get("pc");
   const validHost = /^codepet-[a-f0-9]{8}(?:-[0-9]+)?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net$/u.test(host || "") && host.length <= 253;
-  let record = validHost && loadPcRegistry(localStorage).pcs.find(pc => pc.host === host);
+  let record = validHost && loadPcRegistry(localStorage).pcs.find(pc => pc.host?.toLowerCase() === host);
   const prefix = validHost ? `/pc/${host}` : "";
   const baseUrl = validHost ? "codepet-remote://desktop" + prefix : "";
   const abort = new AbortController();

@@ -16,7 +16,7 @@ const host = "codepet-1234abcd.mesh.ts.net";
 const origin = "codepet-remote://desktop";
 const script = fs.readFileSync(path.join(__dirname, "../src/remote/remote-chat-api.js"), "utf8");
 
-async function remoteFixture(t, { advertiseV4 = false, routeV4 = false } = {}) {
+async function remoteFixture(t, { advertiseV4 = false, routeV4 = false, savedHost = host } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-remote-layout-"));
   const auth = new RemoteAuth({ dir: root });
   const sent = [];
@@ -58,7 +58,7 @@ async function remoteFixture(t, { advertiseV4 = false, routeV4 = false } = {}) {
     getItem: key => memory.get(key),
     setItem: (key, value) => memory.set(key, value),
   };
-  storage.savePcRegistry(localStorage, { pcs: [{ host, token, pcId: auth.pcId, pcName: "Home PC" }] });
+  storage.savePcRegistry(localStorage, { pcs: [{ host: savedHost, token, pcId: auth.pcId, pcName: "Home PC" }] });
   const handle = createDesktopRemoteHandler({
     requestDesktop(pathname, opts) {
       const endpoint = pathname.slice(`/pc/${host}`.length);
@@ -132,4 +132,10 @@ test("a current host retains rich v4 operations in the same desktop screen", asy
   assert.deepEqual(sent, [{ sessionId: "s2", text: "Send through v4" }]);
   assert.deepEqual(requests, ["/v1/health", "/v4/invoke", "/v4/invoke"]);
   assert.deepEqual(navigations, []);
+});
+
+test("the desktop adapter reuses a pairing stored with uppercase DNS characters", async t => {
+  const { api, requests } = await remoteFixture(t, { savedHost: host.toUpperCase(), advertiseV4: true, routeV4: true });
+  assert.equal((await api.state()).mirrored, true);
+  assert.deepEqual(requests, ["/v1/health", "/v4/invoke"]);
 });
