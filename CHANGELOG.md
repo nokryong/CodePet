@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.8 — 2026-12-10
+
+### 한국어
+
+- 데스크톱 CodePet에서 같은 Tailscale 계정의 다른 PC에 연결해 채팅을 열고, 메시지를 보내고, 승인 요청에 응답할 수 있습니다. **설정 → 원격 접속 → 원격 창 열기**에서 대상 PC를 선택하고 8자리 일회용 코드를 입력하면 이후에는 폰 없이 다시 연결할 수 있습니다.
+
+### English
+
+- Open another PC’s CodePet chats, send messages, and respond to approvals from your desktop. In **Settings → Remote access → Open remote window**, select a PC on the same Tailscale account and enter its one-time 8-character code. You can reconnect without a phone.
+
+### 日本語
+
+- デスクトップ版から別の PC の CodePet チャットを開き、メッセージの送信や承認リクエストへの対応ができます。**設定 → リモートアクセス → リモートウィンドウを開く**で同じ Tailscale アカウントの PC を選び、8 文字の使い捨てコードを入力してください。次回からはスマホなしで再接続できます。
+
+### 简体中文
+
+- 在桌面端打开另一台电脑上的 CodePet 聊天、发送消息和处理审批请求。在 **设置 → 远程访问 → 打开远程窗口** 中选择同一 Tailscale 账号下的电脑，输入 8 位一次性连接码。配对后无需手机即可重新连接。
+
+### 繁體中文
+
+- 在桌面版開啟另一台電腦上的 CodePet 聊天、傳送訊息和處理核准請求。在 **設定 → 遠端存取 → 開啟遠端視窗** 選擇使用同一 Tailscale 帳號的電腦，並輸入 8 碼一次性代碼。配對後無需手機即可重新連線。
+
 ## 1.8.7 — 2026-12-10
 
 ### 한국어
