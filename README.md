@@ -64,7 +64,7 @@ Download the package for your platform: `.exe` for Windows, `.AppImage` for Linu
 
 Right-click the pet or tray icon to open Settings, manage accounts, or launch **Agent chat…**.
 
-On Windows portable builds, the update button in Settings downloads and applies the new version, then restarts CodePet. On Linux and macOS, the same button opens the new version's download.
+On Windows portable builds, automatic update checks also download and verify new versions in advance. CodePet installs the update and restarts when you click the update button in Settings. On Linux and macOS, the same button opens the new version's download.
 
 ## Features
 

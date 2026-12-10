@@ -60,6 +60,15 @@ test("automatic update UI shows progress, prevents duplicate clicks and stays bu
   vm.runInNewContext(source.slice(source.indexOf("function registerUpdateControls()"), source.lastIndexOf("initialize();")), context);
   context.registerUpdateControls(); await new Promise(setImmediate);
   assert.match(button.title, /업데이트 후 재시작/);
+  progress({ phase: "downloading", percent: 42 });
+  assert.equal(button.disabled, true);
+  assert.equal(version.textContent, "다운로드 42%");
+  assert.equal(calls, 0);
+  progress({ phase: "ready" });
+  assert.match(button.title, /1\.0\.13 설치 및 재시작/);
+  assert.match(elements.status.textContent, /다운로드 및 검증 완료/);
+  assert.equal(button.disabled, false);
+  assert.equal(calls, 0);
   const click = buttonEvents.click();
   await buttonEvents.click(); assert.equal(calls, 1);
   progress({ phase: "downloading", percent: 42 });

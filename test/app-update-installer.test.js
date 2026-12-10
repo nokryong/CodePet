@@ -21,7 +21,8 @@ async function fixture(t, options = {}) {
   await fsp.writeFile(target, "original version");
   let quits = 0, spawns = 0, helperConfig;
   const updater = new AppUpdateInstaller({
-    app: { isPackaged: true, quit: () => { quits++; } }, platform: "win32", env: { PORTABLE_EXECUTABLE_FILE: target },
+    app: { isPackaged: true, getPath: () => path.join(dir, "profile"), quit: () => { quits++; } },
+    platform: "win32", env: { PORTABLE_EXECUTABLE_FILE: target },
     fetchImpl: async url => new Response(url.endsWith("SHA256SUMS") ? `${hash(bytes)}  ${release.asset.name}\n` : bytes),
     spawnImpl: (command, args, opts) => {
       spawns++;
@@ -84,9 +85,52 @@ test("download verifies bytes on disk, prepares the helper once, then requests n
   assert.equal(await fsp.readFile(f.target, "utf8"), "original version");
   assert.deepEqual(await fsp.readFile(path.join(f.config().stage, "update.exe")), bytes);
   assert.equal(await fsp.readFile(path.join(f.config().stage, "apply"), "utf8"), "apply");
-  assert.deepEqual(states.map(s => s.phase), ["downloading", "downloading", "verifying", "restarting"]);
-  assert.equal(states[1].percent, 100);
+  assert.deepEqual(states.map(s => s.phase), ["verifying", "downloading", "downloading", "verifying", "ready", "verifying", "restarting"]);
+  assert.equal(states[2].percent, 100);
   await delay(350); assert.equal(f.quits(), 1);
+});
+
+test("prefetch verifies one download, keeps CodePet running and only installs on demand", async t => {
+  const f = await fixture(t);
+  const fetch = f.updater.fetch;
+  const requested = [];
+  f.updater.fetch = async url => { requested.push(url); return fetch(url); };
+  f.updater.prefetch(release);
+  f.updater.prefetch(release);
+  const prepared = await f.updater.prepare(release);
+  assert.deepEqual(requested, [release.checksumUrl, release.asset.url]);
+  assert.equal(f.updater.state.phase, "ready");
+  assert.equal(f.spawns(), 0);
+  assert.equal(f.quits(), 0);
+  assert.equal(await fsp.readFile(f.target, "utf8"), "original version");
+  assert.deepEqual(await fsp.readFile(prepared.payload), bytes);
+  assert.equal((await fsp.readdir(f.dir)).some(name => name.startsWith(".codepet-update-")), false);
+  f.updater.fetch = () => { throw new Error("Network went offline"); };
+  await f.updater.install(release);
+  assert.equal(f.spawns(), 1);
+  await delay(350);
+  assert.equal(f.quits(), 1);
+});
+
+test("a new process validates the cached executable against the release manifest without downloading it again", async t => {
+  const f = await fixture(t);
+  const saved = await f.updater.prepare(release);
+  const requested = [];
+  const second = new AppUpdateInstaller({ app: f.updater.app, platform: "win32", env: f.updater.env,
+    fetchImpl: async url => { requested.push(url); return f.updater.fetch(url); } });
+  const prepared = await second.prepare(release);
+  assert.equal(prepared.payload, saved.payload);
+  assert.deepEqual(requested, [release.checksumUrl]);
+  assert.equal(second.state.phase, "ready");
+
+  await fsp.writeFile(prepared.payload, Buffer.alloc(bytes.length));
+  second.startHelper = () => assert.fail("must reject a changed cache before starting the helper");
+  await assert.rejects(second.install(release), /changed before installation/);
+  assert.equal(f.quits(), 0);
+  requested.length = 0;
+  await second.prepare(release);
+  assert.deepEqual(requested, [release.checksumUrl, release.asset.url]);
+  assert.deepEqual(await fsp.readFile(saved.payload), bytes);
 });
 
 test("checksum mismatch, interrupted/oversized downloads and helper failures preserve the original and allow retry", async t => {
@@ -110,7 +154,7 @@ test("checksum mismatch, interrupted/oversized downloads and helper failures pre
       await assert.rejects(f.updater.install(release));
       assert.equal(f.quits(), 0); assert.equal(f.updater.state.phase, "error");
       assert.equal(await fsp.readFile(f.target, "utf8"), "original version");
-      assert.deepEqual(await fsp.readdir(f.dir), ["CodePet.exe"]);
+      assert.equal((await fsp.readdir(f.dir)).some(name => name.startsWith(".codepet-update-")), false);
       f.updater.fetch = originalFetch; f.updater.spawn = originalSpawn;
       await f.updater.install(release);
       await delay(350); assert.equal(f.quits(), 1);

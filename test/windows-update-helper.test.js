@@ -127,11 +127,15 @@ test("Windows helper replaces and restarts a native EXE, or restores it after fa
       const checksum = createHash('sha256').update(bytes).digest('hex');
       const root = 'https://github.com/nokryong/CodePet/releases/download/v9.9.9/';
       const updater = new AppUpdateInstaller({
-        app: { isPackaged: true, quit: () => process.exit(0) },
+        app: { isPackaged: true, getPath: () => ${JSON.stringify(path.join(folder, "profile"))}, quit: () => process.exit(0) },
         fetchImpl: async url => new Response(url.endsWith('SHA256SUMS') ? checksum + '  CodePet-9.9.9.exe\\n' : bytes),
       });
-      updater.install({ asset: { name: 'CodePet-9.9.9.exe', url: root + 'CodePet-9.9.9.exe', size: bytes.length },
-        checksumUrl: root + 'SHA256SUMS' }).catch(error => { console.error(error.stack); process.exit(1); });
+      const release = { asset: { name: 'CodePet-9.9.9.exe', url: root + 'CodePet-9.9.9.exe', size: bytes.length },
+        checksumUrl: root + 'SHA256SUMS' };
+      updater.prepare(release).then(() => {
+        updater.fetch = () => { throw new Error('Unexpected download during installation'); };
+        return updater.install(release);
+      }).catch(error => { console.error(error.stack); process.exit(1); });
     `);
     // Exercise the real AppUpdateInstaller launch options, then let that parent
     // exit. Directly spawning the PowerShell script misses Windows detach bugs.

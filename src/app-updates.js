@@ -95,17 +95,31 @@ class AppUpdateChecker {
   }
 }
 
+function prefetchPortableUpdate(updater, release) {
+  if (updater?.supported && release.status === "available" && release.asset && release.checksumUrl) {
+    updater.prefetch(release);
+  }
+}
+
+function restorePreparedRelease(result, updater) {
+  return result.status === "unavailable" ? updater?.prepared?.release || result : result;
+}
+
 function registerUpdateIpc({ ipcMain, shell, checker, updater, autoUpdateEnabled = () => true }) {
   ipcMain.handle("settings:check-update", async (_event, input) => {
     const force = input?.force === true;
-    const { currentVersion, latestVersion, status, retryAfterMs } = force || autoUpdateEnabled()
-      ? await checker.check({ force })
+    const result = force || autoUpdateEnabled()
+      ? restorePreparedRelease(await checker.check({ force }), updater)
       : { currentVersion: checker.currentVersion, status: "manual-only" };
+    if (autoUpdateEnabled()) prefetchPortableUpdate(updater, result);
+    const { currentVersion, latestVersion, status, retryAfterMs } = result;
+    const update = updater?.state;
+    const showProgress = status !== "manual-only" && (status === "available" || update?.phase !== "ready");
     return { currentVersion, latestVersion, status, ...(retryAfterMs ? { retryAfterMs } : {}),
-      automatic: Boolean(updater?.supported), update: updater?.state };
+      automatic: Boolean(updater?.supported), ...(showProgress ? { update } : {}) };
   });
   ipcMain.handle("settings:download-update", async () => {
-    const result = await checker.check();
+    const result = restorePreparedRelease(await checker.check(), updater);
     if (result.status !== "available") return { ok: false, error: uiText("지금 다운로드할 새 버전을 확인하지 못했습니다.") };
     try {
       if (updater?.supported) {
@@ -122,4 +136,4 @@ function registerUpdateIpc({ ipcMain, shell, checker, updater, autoUpdateEnabled
   });
 }
 
-module.exports = { AppUpdateChecker, registerUpdateIpc, isNewerStableVersion, downloadTarget, RELEASE_REPOSITORY, RELEASE_API };
+module.exports = { AppUpdateChecker, registerUpdateIpc, prefetchPortableUpdate, isNewerStableVersion, downloadTarget, RELEASE_REPOSITORY, RELEASE_API };

@@ -181,3 +181,34 @@ test("portable update IPC uses trusted metadata, exposes progress and never open
   const error = await handlers.get("settings:download-update")();
   assert.equal(error.ok, false); assert.match(error.error, /기존 버전은 유지/);
 });
+
+test("automatic preparation respects the toggle, and a prepared update is offered offline without applying it", async () => {
+  const handlers = new Map(), prefetched = [], installed = [];
+  let enabled = true, now = 0, offline = false;
+  const available = release();
+  available.assets.push({ name: "SHA256SUMS", browser_download_url: `${root}/download/${available.tag_name}/SHA256SUMS` });
+  const checker = new AppUpdateChecker({ currentVersion: "1.0.12", platform: "win32", arch: "x64", now: () => now,
+    fetchImpl: async () => offline ? { ok: false, status: 503 } : response(available) });
+  const updater = { supported: true, prefetch: value => prefetched.push(value), install: async value => installed.push(value) };
+  registerUpdateIpc({ checker, updater, autoUpdateEnabled: () => enabled, ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, shell: {} });
+  const check = handlers.get("settings:check-update");
+  assert.equal((await check()).status, "available");
+  assert.equal(prefetched.length, 1);
+  assert.equal(installed.length, 0);
+  assert.match(prefetched[0].checksumUrl, /\/SHA256SUMS$/);
+  updater.prepared = { release: prefetched[0] };
+  updater.state = { phase: "ready" };
+  enabled = false;
+  assert.equal((await check()).status, "manual-only");
+  await check({}, { force: true });
+  assert.equal(prefetched.length, 1);
+
+  offline = true;
+  now = 16 * 60_000;
+  const offlineState = await check({}, { force: true });
+  assert.equal(offlineState.status, "available");
+  assert.deepEqual(offlineState.update, { phase: "ready" });
+  assert.equal(installed.length, 0);
+  assert.deepEqual(await handlers.get("settings:download-update")(), { ok: true, restarting: true });
+  assert.deepEqual(installed, [prefetched[0]]);
+});

@@ -94,7 +94,7 @@ const { createChatFeature } = require("./chat/chat-ipc");
 const { badgeBitmap, badgeLabel, withAttentionDot } = require("./chat-attention-badge");
 const { createLiveFeature } = require("./live/live-feature");
 const { buildWindowsCodexLaunchScript } = require("./codex-desktop-launch");
-const { AppUpdateChecker, registerUpdateIpc } = require("./app-updates");
+const { AppUpdateChecker, registerUpdateIpc, prefetchPortableUpdate } = require("./app-updates");
 const { AppUpdateInstaller, acknowledgeUpdateStartup } = require("./app-update-installer");
 const { getInstalledFonts } = require("./installed-fonts");
 const {
@@ -3340,6 +3340,7 @@ function createWindow() {
 
 // preload가 노출한 API 호출을 main process에서 처리합니다.
 const appUpdateChecker = new AppUpdateChecker({ currentVersion: app.getVersion() });
+const updater = new AppUpdateInstaller({ app });
 let announcedUpdateVersion;
 let updateNotice;
 
@@ -3350,8 +3351,9 @@ function readGeneralSettings() {
 function checkForAutomaticUpdate() {
   if (isQuitting || process.env.CODEPET_PACKAGE_SMOKE_OUTPUT || !readGeneralSettings().autoUpdate) return;
   void appUpdateChecker.check().then((result) => {
-    if (result.status !== "available" || result.latestVersion === announcedUpdateVersion || isQuitting
-      || !readGeneralSettings().autoUpdate || !Notification.isSupported()) return;
+    if (isQuitting || !readGeneralSettings().autoUpdate) return;
+    prefetchPortableUpdate(updater, result);
+    if (result.status !== "available" || result.latestVersion === announcedUpdateVersion || !Notification.isSupported()) return;
     announcedUpdateVersion = result.latestVersion;
     const notice = new Notification({ title: uiText("CodePet 업데이트"), body: uiText`새 버전 ${result.latestVersion}을 사용할 수 있습니다.` });
     updateNotice = notice;
@@ -3462,7 +3464,6 @@ function registerIpcHandlers() {
     console.warn("[desktop-pet] Unknown bubble action ignored.", actionId);
   });
 
-  const updater = new AppUpdateInstaller({ app });
   updater.on("progress", (state) => {
     chatFeature.getWindow()?.webContents.send("settings:update-progress", state);
   });

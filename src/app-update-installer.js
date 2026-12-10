@@ -50,6 +50,11 @@ function portableTarget({ platform, isPackaged, env }) {
   return platform === "win32" && isPackaged && target && path.isAbsolute(target) && /\.exe$/i.test(target) ? target : null;
 }
 
+function sameRelease(left, right) {
+  return left.checksumUrl === right.checksumUrl && left.asset?.url === right.asset?.url
+    && left.asset?.name === right.asset?.name && left.asset?.size === right.asset?.size;
+}
+
 class AppUpdateInstaller extends EventEmitter {
   constructor({ app, platform = process.platform, env = process.env, fetchImpl = globalThis.fetch, spawnImpl = spawn }) {
     super();
@@ -61,6 +66,9 @@ class AppUpdateInstaller extends EventEmitter {
     this.spawn = spawnImpl;
     this.state = { phase: "idle" };
     this.pending = null;
+    this.preparing = null;
+    this.prepared = null;
+    this.retryPrefetchAt = 0;
   }
 
   report(phase, percent) {
@@ -78,34 +86,67 @@ class AppUpdateInstaller extends EventEmitter {
     return this.pending;
   }
 
-  async performInstall(release) {
+  prefetch(release) {
+    if (this.pending || this.preparing || Date.now() < this.retryPrefetchAt) return;
+    void this.prepare(release).catch(() => { this.retryPrefetchAt = Date.now() + 60_000; });
+  }
+
+  prepare(release) {
+    if (this.preparing) {
+      const { release: active, promise } = this.preparing;
+      return sameRelease(active, release) ? promise : promise.catch(() => {}).then(() => this.prepare(release));
+    }
+    if (this.prepared && sameRelease(this.prepared.release, release)) return Promise.resolve(this.prepared);
+    this.prepared = null;
+    const promise = this.preparePayload(release).then((payload) => {
+      this.prepared = { release, ...payload };
+      this.report("ready");
+      return this.prepared;
+    }).catch(error => {
+      this.report("error");
+      throw error;
+    }).finally(() => { this.preparing = null; });
+    this.preparing = { release, promise };
+    return promise;
+  }
+
+  async preparePayload(release) {
     if (!this.supported || !release.asset || !release.checksumUrl) throw new Error("No verified portable update available");
     const { asset } = release;
     if (!/^CodePet-[0-9]+\.[0-9]+\.[0-9]+(?:-(?:x64|arm64|ia32))?\.exe$/.test(asset.name)
       || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_DOWNLOAD) {
       throw new Error("Invalid update asset");
     }
-    const targetStat = await fsp.lstat(this.target);
-    if (!targetStat.isFile() || targetStat.isSymbolicLink()) throw new Error("Invalid portable executable");
-    // A sibling staging directory both checks write access and keeps replacement on one volume.
-    const stage = await fsp.mkdtemp(path.join(path.dirname(this.target), ".codepet-update-"));
-    let helper;
+    this.report("verifying");
+    const cache = path.join(this.app.getPath("userData"), "portable-update");
+    await fsp.mkdir(cache, { recursive: true });
+    const cacheStat = await fsp.lstat(cache);
+    if (!cacheStat.isDirectory() || cacheStat.isSymbolicLink()) throw new Error("Invalid update cache");
+    const payload = path.join(cache, "update.exe");
+    const partial = path.join(cache, "update.part");
+    const signal = AbortSignal.timeout(5 * 60_000);
+    const manifestResponse = await fetchReleaseFile(release.checksumUrl, this.fetch, signal);
+    const manifestChunks = [];
+    let manifestSize = 0;
+    for await (const chunk of manifestResponse.body) {
+      manifestSize += chunk.length;
+      if (manifestSize > 1024 * 1024) throw new Error("Checksum manifest is too large");
+      manifestChunks.push(Buffer.from(chunk));
+    }
+    const sha256 = checksumFor(Buffer.concat(manifestChunks).toString("utf8"), asset.name);
+    const cached = await fsp.lstat(payload).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (cached?.isFile() && cached.size === asset.size && await fileHash(payload) === sha256) return { payload, sha256 };
+
+    // The app holds a single-instance lock for this userData directory.
+    await fsp.rm(partial, { force: true });
     try {
       this.report("downloading", 0);
-      const signal = AbortSignal.timeout(5 * 60_000);
-      const manifestResponse = await fetchReleaseFile(release.checksumUrl, this.fetch, signal);
-      const manifestChunks = [];
-      let manifestSize = 0;
-      for await (const chunk of manifestResponse.body) {
-        manifestSize += chunk.length;
-        if (manifestSize > 1024 * 1024) throw new Error("Checksum manifest is too large");
-        manifestChunks.push(Buffer.from(chunk));
-      }
-      const sha256 = checksumFor(Buffer.concat(manifestChunks).toString("utf8"), asset.name);
       const response = await fetchReleaseFile(asset.url, this.fetch, signal);
-      const payload = path.join(stage, "update.exe");
-      const file = await fsp.open(payload, "wx");
-      let received = 0, lastPercent = -1;
+      const file = await fsp.open(partial, "wx");
+      let received = 0, lastPercent = 0;
       try {
         for await (const chunk of response.body) {
           received += chunk.length;
@@ -117,12 +158,38 @@ class AppUpdateInstaller extends EventEmitter {
         await file.sync();
       } finally { await file.close(); }
       this.report("verifying");
-      if (received !== asset.size || await fileHash(payload) !== sha256) throw new Error("Download integrity check failed");
+      if (received !== asset.size || await fileHash(partial) !== sha256) throw new Error("Download integrity check failed");
+      await fsp.rename(partial, payload);
+      return { payload, sha256 };
+    } finally { await fsp.rm(partial, { force: true }); }
+  }
+
+  async performInstall(release) {
+    const { payload, sha256 } = await this.prepare(release);
+    this.report("verifying");
+    const targetStat = await fsp.lstat(this.target);
+    if (!targetStat.isFile() || targetStat.isSymbolicLink()) throw new Error("Invalid portable executable");
+    // Replacement still stages beside the executable, on the same volume.
+    const stage = await fsp.mkdtemp(path.join(path.dirname(this.target), ".codepet-update-"));
+    let helper;
+    try {
+      const stagedPayload = path.join(stage, "update.exe");
+      try {
+        await fsp.copyFile(payload, stagedPayload, fs.constants.COPYFILE_EXCL);
+      } catch (error) {
+        if (error.code === "ENOENT") this.prepared = null;
+        throw error;
+      }
+      if (await fileHash(stagedPayload) !== sha256) {
+        this.prepared = null;
+        throw new Error("Prepared update changed before installation");
+      }
       const previousSha256 = await fileHash(this.target);
       helper = await this.startHelper({ target: this.target, stage, sha256, previousSha256, parentPid: process.pid });
       await fsp.writeFile(path.join(stage, "apply"), "apply", { flag: "wx" });
       this.report("restarting");
       helper.unref();
+      await fsp.rm(payload, { force: true }).catch(() => {});
       // Let the IPC response/progress reach the settings window before normal shutdown.
       setTimeout(() => this.app.quit(), 300);
     } catch (error) {
