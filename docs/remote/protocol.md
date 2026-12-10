@@ -1,7 +1,25 @@
 # CodePet Remote Protocol (v1)
 
-Phone CodePet (APK) controls the CodePet running on a home PC. The agents and
-workspaces stay on the PC; the phone only sends messages and shows results.
+CodePet on Android or on another desktop controls the CodePet running on a
+host PC. The agents and workspaces stay on the host.
+
+## Connect from another PC
+
+1. Enable remote access in CodePet on both PCs and sign both into the same
+   Tailscale account using the connection built into CodePet.
+2. On the host, choose **Pair new device** in **Settings → Remote access**.
+3. On the connecting PC, choose **Open remote window**, select the host, and
+   enter its one-time 8-character code. CodePet keeps this pairing in that
+   desktop window, including when it is reopened. The host can revoke it in
+   the same device list it uses for phones.
+
+Desktop discovery and outbound requests use the same embedded node as
+incoming connections. A loopback-only, authenticated sidecar endpoint exposes
+discovery and forwards the existing `/v1/` API to same-account CodePet hosts.
+The desktop window serves bundled assets in a private Electron session. It
+does not load webpages from the remote host. The phone is not involved in
+desktop pairing or later connections. Hosts that already support Android
+pairing can accept the desktop client without changing the pairing protocol.
 
 ## Topology
 

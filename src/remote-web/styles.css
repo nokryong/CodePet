@@ -539,6 +539,21 @@ body {
   font-size: 13px;
 }
 
+.pair-desktop:not([hidden]) {
+  display: grid;
+  gap: 8px;
+}
+
+.pair-desktop-status {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+#pair-desktop-refresh {
+  justify-self: start;
+}
+
 .pair-advanced {
   font-size: 13px;
   color: var(--muted);

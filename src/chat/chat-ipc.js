@@ -1724,6 +1724,11 @@ function createChatFeature(options) {
     for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "revoke"]) {
       ipcMain.handle(`chat:remote:${action}`, remoteHandler(action));
     }
+    ipcMain.handle("chat:remote:openDesktop", wrap(async (_input, event) => {
+      requireLocalLinkWindow(event);
+      if (!ensureStore() || !remote || !options.openRemoteDesktop) throw new Error(uiText("원격 접속 기능을 준비하는 중이에요."));
+      await options.openRemoteDesktop(remote);
+    }));
     ipcMain.handle("chat:remote:openLogin", wrap(async (_input, event) => {
       requireLocalLinkWindow(event);
       const url = remote?.status().tailnet?.authUrl;

@@ -106,6 +106,8 @@ function createRemoteFeature({
 
   return {
     status,
+    hasDesktopClient: () => Boolean(sidecar?.hasDesktopClient?.()),
+    requestDesktop: (pathname, options) => sidecar?.requestDesktop?.(pathname, options),
     // 설정에 켜져 있으면 앱 시작 때 자동으로 엽니다.
     async resume() {
       if (!getConfig()?.enabled || readOnly()) return status();

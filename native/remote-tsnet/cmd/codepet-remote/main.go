@@ -69,6 +69,25 @@ func run(ctx context.Context, stateDir, hostname string, bridgePort int, secret 
 	defer server.Close()
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
+	clientListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	clientAddress := clientListener.Addr().String()
+	clientPort := clientListener.Addr().(*net.TCPAddr).Port
+	transport := &http.Transport{DialContext: node.Dial, ResponseHeaderTimeout: 15 * time.Second}
+	defer transport.CloseIdleConnections()
+	readPeers := func(ctx context.Context) (tailnode.MobileStatus, error) {
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		return tailnode.ReadMobileStatus(ctx, client)
+	}
+	clientServer := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		Handler:           desktopClientHandler(clientAddress, secret, readPeers, transport),
+	}
+	defer clientServer.Close()
+	go func() { _ = clientServer.Serve(clientListener) }()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	output := json.NewEncoder(os.Stdout)
@@ -78,7 +97,10 @@ func run(ctx context.Context, stateDir, hostname string, bridgePort int, secret 
 		status, err := tailnode.ReadStatus(statusContext, client)
 		cancel()
 		if err == nil && status != previous {
-			if err := output.Encode(status); err != nil {
+			if err := output.Encode(struct {
+				tailnode.Status
+				ClientPort int `json:"clientPort"`
+			}{Status: status, ClientPort: clientPort}); err != nil {
 				return err
 			}
 			previous = status

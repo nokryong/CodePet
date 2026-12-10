@@ -88,6 +88,7 @@
 
     const toggleEl = container.querySelector("#remote-access-toggle");
     const summaryEl = container.querySelector("#remote-access-summary");
+    const openDesktopEl = container.querySelector("#remote-desktop-open");
     const dialogHost = container.querySelector("#remote-access-dialog");
     const statusHost = container.querySelector("#remote-access-status");
     const pairingHost = container.querySelector("#remote-access-pairing");
@@ -142,12 +143,12 @@
 
     function headlineText() {
       if (!api || typeof api.getStatus !== "function") return uiText("원격 접속 기능을 준비하는 중이에요.");
-      if (!status.enabled) return uiText("꺼짐 · 폰 원격 접속을 받지 않아요.");
+      if (!status.enabled) return uiText("꺼짐 · 원격 접속을 받지 않아요.");
       if (status.tailnet?.authUrl) return uiText("Tailscale 로그인이 필요해요.");
       if (status.tailnet?.state === "Running") {
         return status.tailnet.login
           ? uiText`켜짐 · ${status.tailnet.login} 계정으로 연결됨`
-          : uiText("켜짐 · 어디서나 폰으로 연결할 수 있어요.");
+          : uiText("켜짐 · 어디서나 연결할 수 있어요.");
       }
       if (status.tailnet) return uiText("켜짐 · 내장 원격 연결을 준비하는 중이에요.");
       if (status.running && status.bridgePort) {
@@ -253,8 +254,8 @@
         const row = el("div", "remote-pairing-bar");
         const copy = el("div", "remote-pairing-copy");
         copy.append(
-          el("strong", "", uiText("폰 기기 짝짓기")),
-          el("small", "", uiText("QR 코드와 8자리 일회용 코드(5분 유효)를 생성해 폰 앱과 연결해요."))
+          el("strong", "", uiText("기기 짝짓기")),
+          el("small", "", uiText("QR 코드나 8자리 일회용 코드로 폰과 PC를 연결해요."))
         );
         const startBtn = el("button", "button button-compact button-primary remote-start-pairing-btn", uiText("새 기기 연결 (QR)"));
         startBtn.type = "button";
@@ -279,7 +280,7 @@
 
       const info = el("div", "remote-pairing-info");
       info.append(
-        el("strong", "", uiText("폰의 CodePet 앱으로 QR을 스캔하세요")),
+        el("strong", "", uiText("폰으로 QR을 스캔하거나 연결할 PC에 코드를 입력하세요.")),
         el("code", "memory-sync-code remote-pairing-code", formatCode(status.pairing.code))
       );
 
@@ -335,7 +336,7 @@
       );
 
       if (status.devices.length === 0) {
-        devicesHost.replaceChildren(head, el("p", "memory-sync-projects-empty", uiText("아직 연결된 폰 기기가 없어요.")));
+        devicesHost.replaceChildren(head, el("p", "memory-sync-projects-empty", uiText("아직 연결된 기기가 없어요.")));
         return;
       }
 
@@ -370,6 +371,7 @@
         toggleEl.disabled = !supported || busy || status.readOnly;
       }
       if (summaryEl) summaryEl.textContent = headlineText();
+      if (openDesktopEl) openDesktopEl.disabled = status.readOnly || typeof api?.openDesktop !== "function";
       renderDisableDialog();
       renderStatusArea();
       renderPairingArea();
@@ -514,6 +516,14 @@
       render();
     }
 
+    openDesktopEl?.addEventListener("click", async () => {
+      try {
+        const result = await api.openDesktop();
+        if (result?.ok === false) showError(result.error);
+      } catch (error) {
+        showError(error?.message || uiText("원격 창을 열지 못했어요."));
+      }
+    });
     toggleEl?.addEventListener("change", () => {
       if (busy) {
         render();

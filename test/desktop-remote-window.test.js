@@ -1,0 +1,53 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { createDesktopRemoteHandler } = require("../src/remote/desktop-window");
+const { createRemoteClient } = require("../src/remote-web/protocol-client");
+
+const origin = "codepet-remote://desktop";
+const host = "codepet-1234abcd.mesh.ts.net";
+const peer = `/pc/${host}`;
+
+test("desktop remote uses trusted local assets and only forwards CodePet peer API requests", async () => {
+  const calls = [];
+  const remote = {
+    status: () => ({ enabled: true, pcName: "Client PC", tailnet: { state: "Running", login: "private", authUrl: "private" } }),
+    hasDesktopClient: () => true,
+    requestDesktop: async (path, options) => {
+      calls.push({ path, options });
+      if (path.endsWith("/v1/rooms")) return Response.json({ rooms: [] });
+      if (path.includes("/v1/events?")) {
+        return new Response("event: ping\ndata: {}\n\n", { headers: { "Content-Type": "text/event-stream" } });
+      }
+      return new Response("<script>untrusted</script>", {
+        headers: { "Content-Type": "text/html", "Set-Cookie": "private" },
+      });
+    },
+  };
+  const handle = createDesktopRemoteHandler(remote, { readFile: async () => "<html lang='ko'></html>" });
+  const request = (path, options) => handle(new Request(origin + path, options));
+
+  assert.equal((await request("/")).headers.get("Content-Type"), "text/html; charset=utf-8");
+  assert.deepEqual(await (await request("/local/status")).json(), { state: "Running", ready: true, pcName: "Client PC" });
+  for (const url of ["/mock-server.js", "/package.json", `${peer}/settings.html`, "/pc/example.com/v1/health"]) {
+    assert.equal((await request(url)).status, 404);
+  }
+  assert.equal((await handle(new Request("codepet-remote://another/local/status"))).status, 404);
+  assert.equal(calls.length, 0);
+
+  const client = createRemoteClient({ baseUrl: origin + peer, token: "paired-token",
+    fetchImpl: (url, options) => handle(new Request(url, options)) });
+  assert.deepEqual(await client.listRooms(), { rooms: [] });
+  assert.equal(calls[0].path, `${peer}/v1/rooms`);
+  assert.equal(calls[0].options.headers.get("Authorization"), "Bearer paired-token");
+
+  const res = await request(`${peer}/v1/pair`, { method: "POST", body: "{}", headers: { Cookie: "private", "X-CodePet-Sidecar": "forged" } });
+  assert.equal(res.headers.get("Content-Type"), "text/plain; charset=utf-8");
+  assert.equal(res.headers.has("Set-Cookie"), false);
+  assert.equal(calls[1].options.headers.has("Cookie"), false);
+  assert.equal(calls[1].options.headers.has("X-CodePet-Sidecar"), false);
+  assert.equal(await new Response(calls[1].options.body).text(), "{}");
+  const events = await request(`${peer}/v1/events?since=7`);
+  assert.equal(calls[2].path, `${peer}/v1/events?since=7`);
+  assert.equal(events.headers.get("Content-Type"), "text/event-stream");
+  assert.match(await events.text(), /event: ping/);
+});

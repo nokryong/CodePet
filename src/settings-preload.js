@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld("settingsApi", {
     },
   },
   remote: {
+    openDesktop: () => ipcRenderer.invoke("chat:remote:openDesktop"),
     getStatus: () => ipcRenderer.invoke("chat:remote:getStatus"),
     enable: () => ipcRenderer.invoke("chat:remote:enable"),
     disable: (options) => ipcRenderer.invoke("chat:remote:disable", options),

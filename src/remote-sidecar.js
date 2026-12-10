@@ -26,7 +26,7 @@ function remoteStatus(line) {
 
 function createRemoteSidecarFactory({ stateDir, resourcesPath = process.resourcesPath,
   platform = process.platform, arch = process.arch, executable = process.env.CODEPET_REMOTE_SIDECAR,
-  spawnProcess = spawn } = {}) {
+  spawnProcess = spawn, fetchImpl = globalThis.fetch } = {}) {
   const binary = executable || (resourcesPath && path.join(resourcesPath, "codepet-remote", `${platform}-${arch}`,
     platform === "win32" ? "codepet-remote.exe" : "codepet-remote"));
   if (!stateDir || !binary || !path.isAbsolute(binary) || !fs.existsSync(binary)) return null;
@@ -34,6 +34,14 @@ function createRemoteSidecarFactory({ stateDir, resourcesPath = process.resource
   return ({ bridgePort, secret, hostname }) => {
     const sidecar = new EventEmitter();
     let child = null;
+    let clientPort = null;
+    sidecar.hasDesktopClient = () => clientPort !== null;
+    sidecar.requestDesktop = (pathname, options) => {
+      if (!clientPort || !/^\/(?:peers$|pc\/)/.test(pathname)) return null;
+      const headers = new Headers(options.headers);
+      headers.set("X-CodePet-Sidecar", secret);
+      return fetchImpl(`http://127.0.0.1:${clientPort}${pathname}`, { ...options, headers, redirect: "error" });
+    };
     sidecar.start = async () => {
       if (child) return;
       const processHandle = spawnProcess(binary, ["--state-dir", stateDir, "--hostname", hostname,
@@ -47,12 +55,19 @@ function createRemoteSidecarFactory({ stateDir, resourcesPath = process.resource
       lines.on("line", (line) => {
         if (child !== processHandle) return;
         const status = remoteStatus(line);
-        if (status) sidecar.emit("status", status);
+        if (!status) return;
+        clientPort = null;
+        if (status.state === "Running") {
+          const { clientPort: port } = JSON.parse(line);
+          if (Number.isInteger(port) && port > 0 && port <= 65535) clientPort = port;
+        }
+        sidecar.emit("status", status);
       });
       processHandle.once("close", (code, signal) => {
         lines.close();
         if (child !== processHandle) return;
         child = null;
+        clientPort = null;
         sidecar.emit("status", { state: "Stopped" });
         sidecar.emit("error", new Error(`CodePet remote connection exited (${code ?? signal}).`));
       });
@@ -72,6 +87,7 @@ function createRemoteSidecarFactory({ stateDir, resourcesPath = process.resource
     sidecar.stop = async () => {
       const current = child;
       child = null;
+      clientPort = null;
       if (!current) return;
       await new Promise((resolve) => {
         const timer = setTimeout(() => current.kill("SIGKILL"), 1500);

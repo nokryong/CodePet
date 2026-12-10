@@ -19,7 +19,7 @@
   function normalizeBaseUrl(value) {
     const raw = String(value || "").trim().replace(/\/+$/u, "");
     if (!raw) return "";
-    if (!/^https?:\/\//i.test(raw)) return `http://${raw}`;
+    if (!/^(?:https?:\/\/|codepet-remote:\/\/desktop\/pc\/)/i.test(raw)) return `http://${raw}`;
     return raw;
   }
 

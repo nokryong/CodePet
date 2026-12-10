@@ -336,13 +336,20 @@
             <div class="settings-card">
               <label class="settings-row switch-row" for="remote-access-toggle">
                 <span>
-                  <strong>폰에서 원격 접속 허용</strong>
-                  <small id="remote-access-summary">꺼짐 · 폰 원격 접속을 받지 않아요.</small>
+                  <strong>원격 접속 허용</strong>
+                  <small id="remote-access-summary">꺼짐 · 원격 접속을 받지 않아요.</small>
                 </span>
                 <input id="remote-access-toggle" type="checkbox" />
                 <i aria-hidden="true"></i>
               </label>
 
+              <div class="settings-row">
+                <span class="row-copy">
+                  <strong>다른 PC에 원격 접속</strong>
+                  <small>같은 계정의 PC를 찾아 연결해요.</small>
+                </span>
+                <button class="button button-compact" id="remote-desktop-open" type="button">원격 창 열기</button>
+              </div>
               <div class="memory-sync-slot" id="remote-access-dialog" hidden></div>
               <div class="memory-sync-slot" id="remote-access-status" hidden></div>
               <div class="memory-sync-slot" id="remote-access-pairing" hidden></div>

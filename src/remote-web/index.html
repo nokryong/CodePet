@@ -43,6 +43,14 @@
             <button class="btn btn-primary btn-block" id="btn-scan-qr" type="button">QR 코드 스캔</button>
 
             <form class="pair-form" id="pair-form">
+              <div class="pair-desktop" id="pair-desktop" hidden>
+                <label class="field">
+                  <span>연결할 PC</span>
+                  <select id="pair-desktop-peer"></select>
+                </label>
+                <p class="pair-desktop-status" id="pair-desktop-status" role="status"></p>
+                <button class="btn btn-ghost btn-compact" id="pair-desktop-refresh" type="button">PC 목록 새로고침</button>
+              </div>
               <label class="field">
                 <span>연결 코드 또는 QR 데이터</span>
                 <textarea
@@ -463,16 +471,6 @@
 
     <script src="/ui-messages.js"></script>
     <script src="/ui-i18n.js"></script>
-    <script>
-      if (typeof globalThis.uiText !== "function") {
-        globalThis.uiText = (strings, ...values) => {
-          if (Array.isArray(strings)) {
-            return strings.reduce((acc, part, idx) => acc + part + (idx < values.length ? String(values[idx] ?? "") : ""), "");
-          }
-          return String(strings ?? "");
-        };
-      }
-    </script>
     <script src="./protocol-client.js"></script>
     <script src="./markdown-lite.js"></script>
     <script src="./state.js"></script>

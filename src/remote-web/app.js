@@ -18,8 +18,11 @@
     upsertPcRecord,
     removePcRecord,
   } = globalThis.codepetRemoteState;
-  const uiText = globalThis.uiText;
+  const uiText = globalThis.uiText ?? ((strings, ...values) => Array.isArray(strings)
+    ? strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "")
+    : String(strings ?? ""));
   const androidBridge = globalThis.CodePetAndroid || null;
+  const isDesktop = location.protocol === "codepet-remote:" && location.host === "desktop";
   const { selectAndroidUpdate } = globalThis.codepetRemoteAppUpdate;
 
   const THEME_STORAGE_KEY = "codepet.remote.theme.v1";
@@ -55,6 +58,7 @@
   let sseReconnectFailures = 0;
   let addingNewPc = false;
   let activeConnectKey = null;
+  let desktopPeerIds = new Map();
 
   let client = createRemoteClient();
 
@@ -93,6 +97,9 @@
   const pairBaseUrl = document.getElementById("pair-base-url");
   const pairError = document.getElementById("pair-error");
   const pairSubmitBtn = document.getElementById("btn-pair-submit");
+  const desktopPeerSelect = document.getElementById("pair-desktop-peer");
+  const desktopPeerStatus = document.getElementById("pair-desktop-status");
+  const desktopRefreshBtn = document.getElementById("pair-desktop-refresh");
 
   const roomsConnDot = document.getElementById("rooms-conn-dot");
   const roomsPcName = document.getElementById("rooms-pc-name");
@@ -2222,6 +2229,11 @@
   }
 
   async function resolveTailnetBaseUrl(host, port, fallbackUrl) {
+    if (isDesktop) {
+      const target = parseTailnetAddress(host);
+      if (!target || Number(port) !== target.port) throw new Error(uiText("연결할 PC를 선택해 주세요."));
+      return `codepet-remote://desktop/pc/${target.host}`;
+    }
     if (!host || typeof androidBridge?.connectTailnet !== "function") {
       return normalizeBaseUrl(fallbackUrl);
     }
@@ -2260,6 +2272,52 @@
     }
   }
 
+  async function refreshDesktopPeers() {
+    if (desktopRefreshBtn.disabled) return;
+    desktopRefreshBtn.disabled = true;
+    desktopPeerStatus.textContent = uiText("연결할 PC를 찾는 중이에요.");
+    const selected = desktopPeerSelect.value;
+    try {
+      const { state, ready, pcName } = await (await fetch("/local/status", { signal: AbortSignal.timeout(6000) })).json();
+      if (pcName && pairDeviceName.value === "CodePet PC") pairDeviceName.value = pcName.slice(0, 60);
+      if (!ready) {
+        desktopPeerSelect.replaceChildren(new Option(uiText("연결할 PC를 선택해 주세요."), ""));
+        desktopPeerIds = new Map();
+        desktopPeerStatus.textContent = state === "Disabled" || state === "NeedsLogin"
+          ? uiText("이 PC의 원격 접속 설정에서 연결을 켜고 로그인해 주세요.")
+          : uiText("원격 연결 모듈에 연결하지 못했어요.");
+        return;
+      }
+      const response = await fetch("/peers", { signal: AbortSignal.timeout(6000) });
+      if (!response.ok) throw new Error();
+      const { peers } = await response.json();
+      const candidates = await Promise.all((peers || []).map(async ({ host, online }) => {
+        let health;
+        if (online) {
+          try {
+            const baseUrl = await resolveTailnetBaseUrl(host, 7420);
+            health = await healthWithTimeout(createRemoteClient({ baseUrl }), 3000);
+          } catch {}
+        }
+        return { host, name: String(health?.pcName || host).slice(0, 160), pcId: health?.pcId, online };
+      }));
+      desktopPeerIds = new Map(candidates.map(({ host, pcId }) => [host, pcId]));
+      desktopPeerSelect.replaceChildren(new Option(uiText("연결할 PC를 선택해 주세요."), ""));
+      for (const peer of candidates) {
+        const label = peer.name === peer.host ? peer.name : `${peer.name} (${peer.host})`;
+        desktopPeerSelect.add(new Option(peer.online ? label : `${label} · ${uiText("오프라인")}`, peer.host));
+      }
+      desktopPeerSelect.value = desktopPeerIds.has(selected) ? selected : "";
+      desktopPeerStatus.textContent = candidates.length
+        ? uiText("대상 PC의 설정에서 ‘새 기기 연결’을 눌러 8자리 코드를 확인하세요.")
+        : uiText("같은 계정에 연결된 다른 CodePet PC가 없어요.");
+    } catch {
+      desktopPeerStatus.textContent = uiText("원격 연결 모듈에 연결하지 못했어요.");
+    } finally {
+      desktopRefreshBtn.disabled = false;
+    }
+  }
+
   function openAddPcView(canCancel = registry.pcs.length > 0) {
     connectEpoch += 1;
     clearOfflineRetry();
@@ -2270,6 +2328,7 @@
     showPairError("");
     pairInput.value = "";
     setScreen("pair");
+    if (isDesktop) void refreshDesktopPeers();
   }
 
   function cancelAddPc() {
@@ -2377,9 +2436,14 @@
     }
 
     let target = parsed;
-    if (androidBridge?.connectTailnet && !target.host) {
-      target = parseTailnetAddress(pairBaseUrl.value);
+    if ((isDesktop || androidBridge?.connectTailnet) && !target.host) {
+      target = parseTailnetAddress((isDesktop && desktopPeerSelect.value) || pairBaseUrl.value);
       if (!target) {
+        if (isDesktop) {
+          showPairError(uiText("연결할 PC를 선택해 주세요."));
+          desktopPeerSelect.focus();
+          return;
+        }
         showPairError(uiText("고급 연결 설정에 PC의 원격 주소를 입력하거나 QR 코드를 스캔해 주세요."));
         document.getElementById("pair-advanced").open = true;
         pairBaseUrl.focus();
@@ -2395,7 +2459,11 @@
       const pairingClient = createRemoteClient({ baseUrl });
       const health = await healthWithTimeout(pairingClient);
       if (epoch !== connectEpoch) return;
-      if (parsed.fp && health?.pcId !== parsed.fp) throw new Error(uiText("PC가 일치하지 않아요. 해당 PC의 QR 코드를 다시 스캔해 주세요."));
+      const expectedPcId = parsed.fp || (isDesktop && desktopPeerIds.get(target.host));
+      if (expectedPcId && health?.pcId !== expectedPcId) {
+        throw new Error(isDesktop ? uiText("대상 PC의 정보가 바뀌었어요. 연결 정보를 다시 확인해 주세요.")
+          : uiText("PC가 일치하지 않아요. 해당 PC의 QR 코드를 다시 스캔해 주세요."));
+      }
       const previous = registry.pcs.find(pc => pc.pcId && pc.pcId === health?.pcId);
       const sameAddress = previous && (target.host
         ? target.host.toLowerCase() === previous.host?.toLowerCase() && target.port === previous.port
@@ -2912,8 +2980,13 @@
 
   // Bootstrap
   applyThemeMode(loadThemeMode());
-  pairDeviceName.value = defaultDeviceName();
-  if (androidBridge?.connectTailnet) {
+  pairDeviceName.value = isDesktop ? "CodePet PC" : defaultDeviceName();
+  if (isDesktop) {
+    scanQrBtn.hidden = true;
+    document.getElementById("pair-desktop").hidden = false;
+    desktopRefreshBtn.addEventListener("click", () => void refreshDesktopPeers());
+  }
+  if (isDesktop || androidBridge?.connectTailnet) {
     pairBaseUrl.type = "text";
     pairBaseUrl.placeholder = "codepet-pc.example.ts.net";
     document.getElementById("pair-address-label").textContent = uiText("PC 원격 주소");

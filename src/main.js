@@ -1,5 +1,7 @@
 require("./host-environment").dropCodexDesktopEnvironment();
-const { app, BrowserWindow, Menu, Notification, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor, clipboard } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, nativeImage, ipcMain, screen, shell, dialog, powerMonitor, clipboard, protocol, session } = require("electron");
+const { registerDesktopRemoteScheme, createDesktopRemoteWindow } = require("./remote/desktop-window");
+registerDesktopRemoteScheme(protocol);
 const { spawn, spawnSync, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -463,6 +465,7 @@ let trayBadgeIcon = null;
 // 채팅 기능은 창·세션·IPC·프로세스 실행을 chat/chat-ipc.js가 조립합니다.
 const chatFeature = createChatFeature({
   startMemorySync: true,
+  openRemoteDesktop: createDesktopRemoteWindow({ BrowserWindow, session }),
   // 설치 패키지에 연결 프로그램이 없으면 null이 되고, 원격 창구는 PC 안에서만 열립니다.
   createRemoteSidecar: require("./remote-sidecar").createRemoteSidecarFactory({
     stateDir: path.join(require("./chat/chat-store").defaultRoot(), "remote", "tsnet"),

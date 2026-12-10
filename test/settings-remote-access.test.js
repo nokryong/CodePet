@@ -95,6 +95,8 @@ function createFixture() {
   toggle.type = "checkbox";
   const summary = doc.createElement("small");
   summary.id = "remote-access-summary";
+  const desktop = doc.createElement("button");
+  desktop.id = "remote-desktop-open";
   const dialog = doc.createElement("div");
   dialog.id = "remote-access-dialog";
   const statusEl = doc.createElement("div");
@@ -103,8 +105,8 @@ function createFixture() {
   pairing.id = "remote-access-pairing";
   const devices = doc.createElement("div");
   devices.id = "remote-access-devices";
-  section.append(toggle, summary, dialog, statusEl, pairing, devices);
-  return { doc, section, toggle, summary, dialog, statusEl, pairing, devices };
+  section.append(toggle, summary, desktop, dialog, statusEl, pairing, devices);
+  return { doc, section, toggle, summary, desktop, dialog, statusEl, pairing, devices };
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -162,8 +164,8 @@ test("원격 페어링 QR은 타이밍 선을 지나는 정렬 패턴을 유지�
 });
 
 test("원격 접속 설정 UI는 켜기·Tailscale 로그인·QR/코드/카운트다운·기기 해제·끄기 확인을 처리한다", async () => {
-  const { section, toggle, dialog, statusEl, pairing, devices } = createFixture();
-  const calls = { enable: 0, disable: [], startPairing: 0, cancelPairing: 0, revoke: [], openLogin: 0 };
+  const { section, toggle, desktop, dialog, statusEl, pairing, devices } = createFixture();
+  const calls = { enable: 0, disable: [], startPairing: 0, cancelPairing: 0, revoke: [], openLogin: 0, openDesktop: 0 };
   let statusHandler = null;
   let unsubscribed = false;
   const baseNow = 1796613000000;
@@ -232,6 +234,10 @@ test("원격 접속 설정 UI는 켜기·Tailscale 로그인·QR/코드/카운�
       calls.openLogin += 1;
       return { ok: true };
     },
+    async openDesktop() {
+      calls.openDesktop += 1;
+      return { ok: true };
+    },
     onStatus(fn) {
       statusHandler = fn;
       return () => { unsubscribed = true; };
@@ -245,6 +251,11 @@ test("원격 접속 설정 UI는 켜기·Tailscale 로그인·QR/코드/카운�
   });
   await flush();
   assert.equal(toggle.checked, false);
+  assert.equal(desktop.disabled, false);
+  desktop.dispatchEvent("click");
+  await flush();
+  assert.equal(calls.openDesktop, 1);
+  assert.equal(calls.enable, 0);
 
   // 1. 켜기 -> Tailscale 로그인 버튼 표시 및 클릭
   toggle.checked = true;
@@ -319,6 +330,7 @@ test("설정 HTML·CSS·JS와 채팅 임베드 HTML에 원격 접속 섹션과 Q
 
   assert.match(settingsHtml, /id="remote-access-section"/);
   assert.match(settingsHtml, /id="remote-access-toggle"/);
+  assert.match(settingsHtml, /id="remote-desktop-open"/);
   assert.match(settingsHtml, /src="\.\/qr-svg\.js"/);
   assert.match(settingsHtml, /src="\.\/settings-remote-access\.js"/);
   assert.match(chatHtml, /src="\.\/qr-svg\.js"/);
