@@ -1091,3 +1091,334 @@
   gap: 6px;
   margin-top: 2px;
 }
+
+/* --- 기억 선명도 · 잠든 기억 · 매일 수면 정리 --- */
+.memory-card.is-clarity-fading {
+  opacity: 0.84;
+  border-color: var(--line);
+}
+
+.memory-card.is-archived {
+  opacity: 0.78;
+  border-style: dashed;
+  background: var(--fill);
+}
+
+.memory-archived-badge {
+  background: var(--fill-strong);
+  color: var(--muted);
+}
+
+.memory-clarity {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.memory-clarity-track {
+  display: inline-block;
+  width: 28px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  overflow: hidden;
+  flex: none;
+}
+
+.memory-clarity-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.memory-clarity.is-vivid .memory-clarity-fill,
+.memory-clarity.is-pinned .memory-clarity-fill {
+  background: var(--ok, var(--accent));
+}
+
+.memory-clarity.is-vivid .memory-clarity-label,
+.memory-clarity.is-pinned .memory-clarity-label {
+  color: var(--ink-soft);
+}
+
+.memory-clarity.is-moderate .memory-clarity-fill {
+  background: var(--accent);
+}
+
+.memory-clarity.is-fading .memory-clarity-fill {
+  background: var(--faint);
+}
+
+.memory-clarity.is-fading .memory-clarity-label {
+  color: var(--faint);
+}
+
+.memory-restore-btn {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.memory-restore-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.memory-sleep-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--fill);
+  flex: none;
+}
+
+.memory-sleep-bar[hidden] {
+  display: none;
+}
+
+.memory-sleep-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.memory-sleep-schedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.memory-sleep-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.memory-sleep-toggle {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.memory-sleep-time {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-xs);
+}
+
+.memory-sleep-time:disabled {
+  opacity: 0.5;
+}
+
+.memory-sleep-run-btn {
+  height: 26px;
+  font-weight: 600;
+}
+
+.memory-sleep-run-btn.is-running {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.memory-sleep-meta {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.memory-sleep-report {
+  margin-bottom: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  flex: none;
+}
+
+.memory-sleep-report.is-undone {
+  opacity: 0.78;
+}
+
+.memory-sleep-report-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--text-xs);
+}
+
+.memory-sleep-report-title {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.memory-sleep-report-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.memory-sleep-undone-badge {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+}
+
+.memory-sleep-report-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-sleep-report-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.memory-sleep-entry-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-sleep-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--fill);
+}
+
+.memory-sleep-entry.is-undone {
+  opacity: 0.62;
+}
+
+.memory-sleep-entry-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+
+.memory-sleep-entry-text {
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.memory-sleep-undo-entry-btn {
+  height: 24px;
+  padding: 0 8px;
+}
+
+.memory-sleep-report-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.memory-archived-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  flex: none;
+}
+
+.memory-archived-summary {
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--muted);
+  padding: 2px 0;
+}
+
+.memory-archived-summary:hover {
+  color: var(--ink);
+}
+
+.memory-archived-list {
+  margin-top: 8px;
+}
+
+.memory-share-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--fill);
+  flex: none;
+}
+
+.memory-share-bar[hidden] {
+  display: none;
+}
+
+.memory-share-badge.is-shared {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.memory-share-badge.is-git {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+
+.memory-share-badge.is-local {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+}
+
+.memory-share-note {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.memory-sleep-meta.is-error {
+  color: var(--danger-ink);
+}

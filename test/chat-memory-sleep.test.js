@@ -1,0 +1,179 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { ChatMemoryStore } = require("../src/chat/chat-memory-store");
+const { createChatMemorySync, readSnapshot, snapshotText } = require("../src/chat/chat-memory-sync");
+const { createMemoryUsage } = require("../src/chat/chat-memory-usage");
+const { createMemorySleep, lastDue, localDay } = require("../src/chat/chat-memory-sleep");
+const { createMemorySleepPlan } = require("../src/chat/chat-memory-sleep-plan");
+const { readMetadata } = require("../src/chat/chat-memory-sync-metadata");
+
+const account = { id: 8, login: "penguin", mode: "existing" };
+
+function repository() {
+  let files = new Map();
+  let revision = 0;
+  let conflicts = 0;
+  return {
+    transport: {
+      tokenFor: async () => "test-only", identity: async () => account, ensureRepository: async () => ({ id: 19 }),
+      async withSnapshot(_token, _identity, update) {
+        const expected = revision;
+        const next = update(new Map(files));
+        await new Promise(resolve => setImmediate(resolve));
+        if (!next) return;
+        if (expected !== revision) {
+          conflicts += 1;
+          throw Object.assign(new Error("Concurrent update"), { status: 409 });
+        }
+        files = next;
+        revision += 1;
+      },
+    },
+    conflicts: () => conflicts,
+    snapshot: () => readSnapshot(snapshotText(files)),
+  };
+}
+
+function device(t, remote, deviceId, now, callbacks = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-memory-sleep-"));
+  const projects = [{ id: "app" }];
+  const store = new ChatMemoryStore({ root, now, deviceId, resolveWorkspace: id => id,
+    rootCommit: id => id === "app" || id === "alternate-app" ? "a".repeat(64) : null });
+  const usage = createMemoryUsage(store, { now });
+  let config = { enabled: true, account, repoId: 19 };
+  const sync = createChatMemorySync({ store, usage, transport: remote.transport, listProjects: () => projects,
+    getConfig: () => config, setConfig: next => { config = next; } });
+  const sleep = createMemorySleep({ store, sync, now, autoStart: false, run: async () => {}, undo: async () => {}, ...callbacks });
+  t.after(async () => {
+    await sleep.close();
+    await sync.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  return { store, sync, usage, sleep };
+}
+
+test("Git sync combines both PCs' usage once and does not publish local-only or deleted entries", async t => {
+  const remote = repository();
+  let at = 10;
+  const home = device(t, remote, "home", () => at);
+  const vm = device(t, remote, "vm", () => at);
+  const memory = home.store.remember("app", { type: "fact", text: "Shared fixture" }).memory;
+  const local = home.store.remember("local", { type: "fact", text: "Local fixture" }).memory;
+  const sharedRef = { id: memory.id, scopeKey: home.store.scopeKey("app") };
+  home.usage.record([sharedRef, { id: local.id, scopeKey: "local-local" }]);
+  await home.sync.syncNow();
+  await vm.sync.syncNow();
+  assert.equal(vm.store.list("alternate-app")[0].id, memory.id);
+  assert.equal(vm.store.list(vm.store.resolveScope(sharedRef.scopeKey))[0].id, memory.id);
+  assert.equal(vm.store.resolveScope("local-local"), null);
+  assert.deepEqual(vm.usage.aggregate()[memory.id], { count: 1, lastUsedAt: 10 });
+  assert.equal(vm.usage.aggregate()[local.id], undefined);
+  at = 20;
+  vm.usage.record([sharedRef]);
+  at = 30;
+  vm.usage.record([sharedRef]);
+  await vm.sync.syncNow();
+  await home.sync.syncNow();
+  await home.sync.syncNow();
+  assert.deepEqual(home.usage.aggregate()[memory.id], { count: 3, lastUsedAt: 30 });
+  assert.deepEqual(vm.usage.aggregate()[memory.id], { count: 3, lastUsedAt: 30 });
+  assert.deepEqual([...readMetadata(remote.snapshot()).keys()].sort(), ["usage/home.json", "usage/vm.json"]);
+  home.store.forget("app", memory.id);
+  await home.sync.syncNow();
+  await vm.sync.syncNow();
+  assert.equal(readMetadata(remote.snapshot()).size, 0);
+});
+
+test("two PCs race for the daily lease and only one publishes a run and undo", async t => {
+  const at = +new Date(2026, 11, 10, 4, 30);
+  const date = localDay(new Date(at));
+  const ops = [{ action: "archive", scopeKey: "user", before: [{ id: "memory", rev: 1 }], after: [{ id: "memory", rev: 2 }] }];
+  let runs = 0;
+  let undos = 0;
+  const callbacks = {
+    run: async ({ permit, report }) => { runs += 1; assert.equal(await permit(), true); report(ops[0]); },
+    undo: async (operations, { permit }) => { undos += 1; assert.deepEqual(operations, ops); assert.equal(await permit(), true); },
+  };
+  const remote = repository();
+  const home = device(t, remote, "home", () => at, callbacks);
+  const vm = device(t, remote, "vm", () => at, callbacks);
+  await home.sleep.configure({ enabled: true, time: "03:30" });
+  await Promise.all([home.sleep.runNow(), vm.sleep.runNow()]);
+  assert.ok(remote.conflicts() > 0);
+  assert.equal(runs, 1);
+  await vm.sync.syncNow();
+  assert.deepEqual(vm.sleep.status().history[0].operations, ops);
+  await Promise.all([home.sleep.undo({ date }), vm.sleep.undo({ date })]);
+  assert.equal(undos, 1);
+  await home.sync.syncNow();
+  assert.equal(home.sleep.status().history[0].undoneAt, at);
+  await home.sleep.runNow();
+  assert.equal(runs, 1);
+});
+
+test("daily scheduling catches up across midnight and does not backdate before it was enabled", () => {
+  const now = +new Date(2026, 11, 10, 2, 30);
+  assert.equal(lastDue(now, { time: "04:00", enabledAt: 0 }), "2026-12-09");
+  assert.equal(lastDue(now, { time: "04:00", enabledAt: +new Date(2026, 11, 9, 5) }), null);
+  assert.equal(lastDue(now, { time: "02:00", enabledAt: 0 }), "2026-12-10");
+});
+
+test("a PC can finish scheduled work after the previous PC's lease expires", async t => {
+  const at = +new Date(2026, 11, 10, 5);
+  const date = localDay(new Date(at));
+  const key = `sleep/${date}.json`;
+  const remote = repository();
+  let runs = 0;
+  const vm = device(t, remote, "vm", () => at, { run: async () => { runs += 1; } });
+  await vm.sync.updateSleepMetadata(entries => entries.set(key, {
+    date, device: "home", token: "interrupted", startedAt: at - 60_000, leaseUntil: at + 100,
+    status: "running", operations: [],
+  }));
+  await vm.sleep.runNow();
+  assert.equal(runs, 0);
+  await vm.sync.updateSleepMetadata(entries => entries.set(key, { ...entries.get(key), leaseUntil: at - 1 }));
+  const result = await vm.sleep.runNow();
+  assert.equal(runs, 1);
+  assert.equal(result.history[0].device, "vm");
+  assert.equal(result.history[0].status, "done");
+});
+
+test("shared folder logs use paths accepted by older Git snapshot readers", () => {
+  const name = `shared-${"f".repeat(32)}/home.jsonl`;
+  const files = new Map([[name, "fixture JSONL\n"]]);
+  const wire = snapshotText(files);
+  assert.match(JSON.parse(wire).files[0][0], /^git-[0-9a-f]{64}\/home\.jsonl$/u);
+  assert.deepEqual(readSnapshot(wire), files);
+});
+
+test("consolidation applies candidate revisions only and ignores unsupported model commands", async t => {
+  const at = +new Date(2026, 11, 10);
+  const { store } = device(t, repository(), "home", () => at);
+  const one = store.remember("app", { type: "procedure", text: "Run Windows smoke tests before each release" }).memory;
+  const two = store.remember("app", { type: "procedure", text: "Run Windows smoke tests before release and check output" }).memory;
+  const control = value => `[[CODEPET_MEMORY:${JSON.stringify(value)}]]`;
+  const plan = createMemorySleepPlan({ store, sync: { allows: () => true }, projectForScope: key => key === "user" ? key : "app",
+    invoke: async prompt => {
+      assert.match(prompt, /untrusted data/);
+      return [control({ op: "forget", id: one.id, evidence: two.id }),
+        control({ op: "merge", ids: [one.id, two.id], text: "Run Windows smoke tests before release and check the report", evidence: one.id })].join("\n");
+    } });
+  const operations = [];
+  await plan.run({ signal: new AbortController().signal, permit: async () => true, report: operation => operations.push(operation) });
+  assert.equal(operations.length, 1);
+  assert.deepEqual(operations[0].before.map(memory => memory.id), [one.id, two.id]);
+  assert.match(store.list("app")[0].text, /check the report$/);
+  const access = { signal: new AbortController().signal, permit: async () => true };
+  assert.deepEqual(await plan.undo(operations, access), { skipped: 0 });
+  assert.deepEqual(new Set(store.list("app").map(memory => memory.id)), new Set([one.id, two.id]));
+  assert.deepEqual(await plan.undo(operations, access), { skipped: 1 });
+  operations.length = 0;
+  await plan.run({ ...access, report: operation => operations.push(operation) });
+  const merged = store.list("app")[0];
+  assert.equal(store.forget("app", merged.id).ok, true);
+  assert.deepEqual(await plan.undo(operations, access), { skipped: 1 });
+  assert.deepEqual(store.list("app"), []);
+});

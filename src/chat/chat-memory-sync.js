@@ -5,6 +5,7 @@ const { execFile, spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const { materialize, redacted } = require("./chat-memory-store");
+const { META_SCOPE, USAGE, readMetadata, writeMetadata } = require("./chat-memory-sync-metadata");
 const { resolveGitHubCli } = require("./chat-memory-github-cli");
 
 const exec = promisify(execFile);
@@ -13,7 +14,11 @@ const GITHUB_DEVICE_LOGIN_URL = "https://github.com/login/device";
 const DESCRIPTION = "CodePet managed private memory sync (v1)";
 const BRANCH = "refs/heads/main";
 const MAX_BYTES = 8 * 1024 * 1024;
-const LOG = /^(user|git-[0-9a-f]{40,64})\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})\.jsonl$/;
+const LOG = /^(user|git-[0-9a-f]{40,64}|shared-[0-9a-f]{32})\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})\.jsonl$/;
+// A v1 client accepts Git scope paths only. Reserve a prefix for folder IDs so
+// it can preserve the same files even before it supports shared folders.
+const SHARED_WIRE_PREFIX = `git-${"0".repeat(31)}1`;
+const SHARED_WIRE = new RegExp(`^${SHARED_WIRE_PREFIX}([0-9a-f]{32})/`, "u");
 const USERNAME = /^[A-Za-z\d](?:[A-Za-z\d-]{0,37}[A-Za-z\d])?$/;
 const NOTICE = "CodePet Memory Sync";
 
@@ -56,7 +61,8 @@ function readSnapshot(text) {
   }
   const files = new Map();
   for (const entry of value.files) {
-    const [name, content] = Array.isArray(entry) ? entry : [];
+    const [wireName, content] = Array.isArray(entry) ? entry : [];
+    const name = typeof wireName === "string" ? wireName.replace(SHARED_WIRE, "shared-$1/") : "";
     if (!LOG.test(name) || typeof content !== "string" || files.has(name)) throw new Error("The GitHub memory snapshot is invalid.");
     files.set(name, content);
   }
@@ -64,16 +70,18 @@ function readSnapshot(text) {
 }
 
 function snapshotText(files) {
-  const result = JSON.stringify({ format: NOTICE, version: 1, files: [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0) });
+  const wire = [...files].map(([name, content]) => [name.replace(/^shared-/u, SHARED_WIRE_PREFIX), content]);
+  const result = JSON.stringify({ format: NOTICE, version: 1, files: wire.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0) });
   if (Buffer.byteLength(result) > MAX_BYTES) throw new Error("The GitHub memory snapshot is too large.");
   return result;
 }
 
 function redactDeletedEvents(files, allowed) {
   const buckets = new Map();
+  const retained = new Set();
   for (const [name, content] of files) {
     const [, scope, device] = LOG.exec(name);
-    if (!allowed(scope)) continue;
+    if (scope === META_SCOPE || !allowed(scope)) continue;
     const parsed = content.split(/\r?\n/u).filter(Boolean).map(line => JSON.parse(line));
     if (parsed.some(event => event?.v > 2)) throw new Error("Update CodePet to sync this memory format.");
     if (parsed.some(event => event?.v !== 2 || typeof event.record?.id !== "string" || !Number.isFinite(event.record.rev) ||
@@ -84,6 +92,7 @@ function redactDeletedEvents(files, allowed) {
   for (const logs of buckets.values()) {
     logs.sort((a, b) => a.device < b.device ? -1 : a.device > b.device ? 1 : 0);
     const records = materialize(logs.flatMap(log => log.parsed.map(event => ({ ...event, device: log.device }))));
+    for (const record of records) if (record.status !== "deleted") retained.add(record.id);
     const deleted = new Map(records.filter(record => record.status === "deleted").map(record => [record.id, record]));
     for (const log of logs) {
       if (!log.parsed.some(event => deleted.has(event.record.id) && event.record.text)) continue;
@@ -91,13 +100,14 @@ function redactDeletedEvents(files, allowed) {
         ? { ...event, record: redacted(event.record, deleted.get(event.record.id)) } : event)).join("\n") + "\n");
     }
   }
+  return retained;
 }
 
 function scopeFiles(store, allow, device) {
   const files = new Map();
   for (const scope of store.syncableScopes()) {
     const name = `${scope}/${device}.jsonl`;
-    if (!allow(scope) || !LOG.test(name)) continue;
+    if (scope === META_SCOPE || !allow(scope) || !LOG.test(name)) continue;
     const file = store.logPath(scope, device);
     try {
       const stat = fs.lstatSync(file);
@@ -112,7 +122,7 @@ function importFiles(store, files, allow, device, { own = false } = {}) {
   let changed = false;
   for (const [name, text] of files) {
     const [, scope, origin] = LOG.exec(name);
-    if (!allow(scope) || ((origin === device) !== own)) continue;
+    if (scope === META_SCOPE || !allow(scope) || ((origin === device) !== own)) continue;
     const file = store.logPath(scope, origin);
     try {
       const stat = fs.lstatSync(file);
@@ -264,7 +274,7 @@ function createGitHubTransport({ fetchRequest = globalThis.fetch, ghPath = "gh",
   return { tokenFor, login, identity, ensureRepository, withSnapshot, deleteRepository };
 }
 
-function createChatMemorySync({ store, getConfig, setConfig, listProjects = () => [], onStatus = () => {}, onChanged = () => {}, transport, ghPath }) {
+function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects = () => [], onStatus = () => {}, onChanged = () => {}, transport, ghPath }) {
   let error = null;
   let loginCode = null;
   let existingAccount = null;
@@ -275,6 +285,9 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
   let pending = null;
   let closed = false;
   let rerun = false;
+  let metadata = new Map();
+  let exchangeTail = Promise.resolve();
+  let exchanges = 0;
   const config = () => getConfig() || {};
   const set = patch => setConfig({ ...config(), ...patch });
   const status = () => {
@@ -287,7 +300,7 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
       needsAccountChoice: !saved.enabled && Boolean(existingAccount) && !connecting,
       lastSyncAt: saved.lastSyncAt || null, error,
       projects: listProjects().map(project => ({ id: project.id, projectId: project.id, name: project.name,
-        sync: !(saved.excludedScopes || []).includes(store.scopeKey(project.id)), syncable: store.scopeKey(project.id)?.startsWith("git-") === true })),
+        sync: !(saved.excludedScopes || []).includes(store.scopeKey(project.id)), syncable: /^(?:git|shared)-/u.test(store.scopeKey(project.id) || "") })),
     };
   };
   const publish = () => onStatus(status());
@@ -298,7 +311,8 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
   };
   const provider = transport || createGitHubTransport({ ghPath: ghPath || resolveGh, configDir: path.join(store.root, "runtime", "memory-github"),
     onLoginCode: code => { loginCode = code; publish(); } });
-  const allows = scope => scope === "user" || !(config().excludedScopes || []).includes(scope);
+  const allows = scope => typeof scope === "string" && scope !== META_SCOPE && !SHARED_WIRE.test(`${scope}/`)
+    && (scope === "user" || !(config().excludedScopes || []).includes(scope));
 
   async function authenticate(saved, mode = saved.account?.mode, account = saved.account?.login) {
     const token = await provider.tokenFor(account, mode);
@@ -310,10 +324,10 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
     return { token, account: { id: identity.id, login: identity.login, mode } };
   }
 
-  function syncNow() {
-    if (closed || !config().enabled) return Promise.resolve(status());
-    if (work) { rerun = true; return work; }
-    work = (async () => {
+  function exchange(mutate) {
+    exchanges += 1;
+    const request = exchangeTail.then(async () => {
+      if (closed || !config().enabled) throw new Error("GitHub memory sync is off.");
       const saved = config();
       const { token, account } = await authenticate(saved);
       const repo = await provider.ensureRepository(token, account);
@@ -321,32 +335,53 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
       const device = store.deviceId();
       for (const project of listProjects()) {
         const scope = store.scopeKey(project.id);
-        if (scope?.startsWith("git-") && allows(scope)) store.load(project.id);
+        if (/^(?:git|shared)-/u.test(scope || "") && allows(scope)) store.load(project.id);
       }
       store.load("user");
-      const remoteFiles = await (async () => {
-        for (let attempt = 0; ; attempt += 1) {
-          try {
-            let imported = false;
-            await provider.withSnapshot(token, account, remote => {
-              if (closed || !config().enabled) return null;
-              const files = new Map(remote);
-              for (const [name, text] of scopeFiles(store, allows, device)) files.set(name, text);
-              redactDeletedEvents(files, allows);
-              imported = importFiles(store, files, allows, device) || imported;
-              imported = importFiles(store, files, allows, device, { own: true }) || imported;
-              return snapshotText(files) !== snapshotText(remote) ? files : null;
-            });
-            return imported;
-          } catch (failure) { if (failure.status !== 409 || attempt >= 2) throw failure; }
-        }
-      })();
-      if (!closed && config().enabled) {
-        set({ account, lastSyncAt: Date.now() });
-        error = null;
-        if (remoteFiles) onChanged();
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          let committedFiles, committedMetadata, retainedIds, result;
+          await provider.withSnapshot(token, account, remote => {
+            if (closed || !config().enabled || config().repoId !== saved.repoId) throw new Error("GitHub memory sync changed.");
+            committedFiles = new Map(remote);
+            for (const [name, text] of scopeFiles(store, allows, device)) committedFiles.set(name, text);
+            retainedIds = redactDeletedEvents(committedFiles, allows);
+            committedMetadata = readMetadata(committedFiles);
+            if (usage) {
+              const ownKey = `usage/${device}.json`;
+              const ownUsage = usage.exportOwn((scope, id) => allows(scope) && retainedIds.has(id));
+              if (Object.keys(ownUsage).length) committedMetadata.set(ownKey, ownUsage);
+              else committedMetadata.delete(ownKey);
+            }
+            result = mutate?.(committedMetadata);
+            writeMetadata(committedFiles, committedMetadata);
+            return snapshotText(committedFiles) !== snapshotText(remote) ? committedFiles : null;
+          });
+          if (closed || !config().enabled || config().repoId !== saved.repoId) throw new Error("GitHub memory sync changed.");
+          const changed = importFiles(store, committedFiles, allows, device);
+          const ownChanged = importFiles(store, committedFiles, allows, device, { own: true });
+          const usageChanged = usage?.importDevices([...committedMetadata].flatMap(([key, value]) => {
+            const match = USAGE.exec(key);
+            return match ? [[match[1], value]] : [];
+          }), id => retainedIds.has(id));
+          const sleepChanged = JSON.stringify([...metadata].filter(([id]) => !USAGE.test(id))) !==
+            JSON.stringify([...committedMetadata].filter(([id]) => !USAGE.test(id)));
+          metadata = committedMetadata;
+          set({ account, lastSyncAt: Date.now() });
+          error = null;
+          if (changed || ownChanged || usageChanged || sleepChanged) onChanged();
+          return result;
+        } catch (failure) { if (failure.status !== 409 || attempt >= 2) throw failure; }
       }
-    })().catch(failure => { if (!closed && config().enabled) error = failure.message; }).finally(() => {
+    }).finally(() => { exchanges -= 1; });
+    exchangeTail = request.catch(() => {});
+    return request;
+  }
+
+  function syncNow() {
+    if (closed || !config().enabled) return Promise.resolve(status());
+    if (work) { rerun = true; return work; }
+    work = exchange().catch(failure => { if (!closed && config().enabled) error = failure.message; }).finally(() => {
       work = null;
       publish();
       if (rerun && !closed && config().enabled) { rerun = false; schedule(); }
@@ -415,7 +450,8 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
     clearTimeout(pending); pending = null;
     const saved = config();
     if (saved.enabled) set({ enabled: false });
-    await Promise.all([work, connecting]);
+    await Promise.all([work, connecting, exchangeTail]);
+    metadata = new Map();
     if (deleteRemote) {
       if (!saved.repoId) throw new Error("No GitHub memory repository is connected.");
       const { token, account } = await authenticate(saved);
@@ -434,7 +470,7 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
   function setProjectSync(projectId, on) {
     if (!listProjects().some(project => project.id === projectId) || typeof on !== "boolean") throw new Error("Unknown project memory scope.");
     const scope = store.scopeKey(projectId);
-    if (!scope?.startsWith("git-")) throw new Error("This project does not have a shared Git identity.");
+    if (!/^(?:git|shared)-/u.test(scope || "")) throw new Error("This project does not have a shared Git identity.");
     const excludedScopes = new Set(config().excludedScopes || []);
     if (on) excludedScopes.delete(scope); else excludedScopes.add(scope);
     set({ excludedScopes: [...excludedScopes] });
@@ -449,16 +485,28 @@ function createChatMemorySync({ store, getConfig, setConfig, listProjects = () =
     const flush = (pending || rerun) && config().enabled;
     pending = null;
     authAbort?.abort();
-    if (!work && !connecting && !flush) { closed = true; return null; }
+    if (!exchanges && !work && !connecting && !flush) { closed = true; return null; }
     return (async () => {
       await work;
       if (flush) await syncNow();
+      await exchangeTail;
       closed = true;
       await Promise.all([work, connecting]);
     })();
   }
 
-  return { getStatus, status, enable, disable, setProjectSync, schedule, syncNow, close };
+  function updateSleepMetadata(update) {
+    return exchange(entries => {
+      const sleep = new Map([...entries].filter(([id]) => id.startsWith("sleep/")));
+      const result = update(sleep);
+      for (const key of entries.keys()) if (key.startsWith("sleep/")) entries.delete(key);
+      for (const [key, value] of sleep) entries.set(key, value);
+      return result;
+    });
+  }
+
+  return { getStatus, status, enable, disable, setProjectSync, schedule, syncNow, close, allows,
+    updateSleepMetadata, sleepMetadata: () => new Map([...metadata].filter(([id]) => id.startsWith("sleep/"))) };
 }
 
 module.exports = { GITHUB_DEVICE_LOGIN_URL, createChatMemorySync, createGitHubTransport, importFiles, readSnapshot, redactDeletedEvents, scopeFiles, snapshotText };

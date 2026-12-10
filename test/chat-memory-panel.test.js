@@ -4,7 +4,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { mountMemoryPanel, normalizeMemoryItem, filterMemories } = require("../src/chat-memory-panel");
+const {
+  mountMemoryPanel,
+  normalizeMemoryItem,
+  filterMemories,
+  clarityInfo,
+  scopeShareInfo,
+  normalizeSleepReport,
+} = require("../src/chat-memory-panel");
 const { ChatMemoryStore } = require("../src/chat/chat-memory-store");
 const { createChatFeature } = require("../src/chat/chat-ipc");
 
@@ -716,4 +723,303 @@ test("chat:memory:list/correct/pin IPC가 출처 제목·수정 확정·고정 �
   assert.equal(corrected.memory.source.title, "장기기억 회의");
   assert.equal(corrected.memory.history.length, 1);
   assert.ok(broadcasts.some((entry) => entry.channel === "chat:memory:changed"));
+});
+
+test("기억 선명도 단계와 수면 정리 리포트 정규화가 동작한다", () => {
+  const vivid = normalizeMemoryItem({ id: "m1", type: "decision", text: "핵심 규칙", score: 0.86, usage: { count: 4, lastUsedAt: 1700000000000 } });
+  const moderate = normalizeMemoryItem({ id: "m2", type: "fact", text: "일반 사실", score: 0.5 });
+  const fading = normalizeMemoryItem({ id: "m3", type: "error", text: "오래된 오류", score: 0.18 });
+  const archived = normalizeMemoryItem({ id: "m4", type: "fact", text: "잠든 사실", status: "archived", score: 0.08 });
+  const legacy = normalizeMemoryItem({ id: "m5", type: "fact", text: "점수 없음" });
+
+  assert.deepEqual(clarityInfo(vivid), { tier: "vivid", label: "선명함", percent: 86 });
+  assert.deepEqual(clarityInfo(moderate), { tier: "moderate", label: "보통", percent: 50 });
+  assert.deepEqual(clarityInfo(fading), { tier: "fading", label: "희미함", percent: 18 });
+  assert.deepEqual(clarityInfo(archived), { tier: "dormant", label: "잠듦", percent: 8 });
+  assert.equal(clarityInfo(legacy), null);
+  assert.equal(vivid.usageCount, 4);
+
+  const report = normalizeSleepReport({
+    date: "2026-12-10",
+    entries: [
+      { id: "e1", action: "merge", summary: "중복 릴리스 기억 2건 병합", memoryIds: ["a", "b"] },
+      { id: "e2", action: "archive", text: "오래된 임시 메모 잠듦" },
+    ],
+  });
+  assert.equal(report.date, "2026-12-10");
+  assert.equal(report.entries.length, 2);
+  assert.equal(report.entries[0].action, "merge");
+  assert.equal(report.entries[1].action, "archive");
+  assert.equal(normalizeSleepReport(null), null);
+
+  const historyReport = normalizeSleepReport({
+    date: "2026-12-10",
+    status: "done",
+    finishedAt: 1700001000000,
+    undoneAt: 1700002000000,
+    operations: [{ op: "promote", text: "공통 규칙 승격" }],
+  });
+  assert.equal(historyReport.undone, true);
+  assert.equal(historyReport.ranAt, 1700001000000);
+  assert.equal(historyReport.entries[0].action, "promote");
+});
+
+test("기억 선명도 표시, 잠든 기억 칸 분리, 검색 자동 펼침과 되살리기가 동작한다", async () => {
+  const doc = createFakeDocument();
+  const panel = doc.createElement("section");
+  const restoreCalls = [];
+  const listCalls = [];
+  let storeItems = [
+    { id: "m-vivid", type: "decision", text: "배포 전 스모크 테스트 실행", score: 0.91, usage: { count: 7 }, rev: 2 },
+    { id: "m-fading", type: "error", text: "임시 빌드 캐시 오류", score: 0.22, rev: 1 },
+    { id: "m-sleep", type: "fact", text: "예전 테스트 포트 7421 기록", status: "archived", score: 0.09, rev: 3 },
+  ];
+
+  const view = mountMemoryPanel(panel, {
+    sessionId: "s-clarity",
+    projectId: "proj-1",
+    debounceMs: 5,
+    api: {
+      memoriesList: async (input) => {
+        listCalls.push(input);
+        return { ok: true, scope: input.scope, memories: storeItems };
+      },
+      memoriesRestore: async (input) => {
+        restoreCalls.push(input);
+        storeItems = storeItems.map((entry) =>
+          entry.id === input.id ? { ...entry, status: "active", score: 0.65, rev: entry.rev + 1 } : entry
+        );
+        return { ok: true, memory: storeItems.find((entry) => entry.id === input.id) };
+      },
+    },
+  });
+  await flush();
+
+  assert.equal(listCalls[0].includeArchived, true);
+  assert.equal(panel.find((el) => el.classList.contains("memory-count")).textContent, "기억 2개 · 잠듦 1개");
+
+  const vividCard = panel.find((el) => el.dataset.memoryId === "m-vivid");
+  const fadingCard = panel.find((el) => el.dataset.memoryId === "m-fading");
+  const clarityEl = vividCard.find((el) => el.classList.contains("memory-clarity"));
+  assert.equal(clarityEl.dataset.clarityTier, "vivid");
+  assert.equal(clarityEl.dataset.clarityPercent, "91");
+  assert.match(clarityEl.title, /선명도 91% · 7회 사용/);
+  assert.ok(fadingCard.classList.contains("is-clarity-fading"));
+
+  const archivedSection = panel.find((el) => el.classList.contains("memory-archived-section"));
+  assert.ok(archivedSection);
+  assert.equal(archivedSection.open, false);
+  assert.match(archivedSection.find((el) => el.classList.contains("memory-archived-summary")).textContent, /잠든 기억 1개/);
+
+  // 잠든 기억 키워드 검색 시 잠든 기억 섹션이 자동으로 펼쳐짐
+  const searchInput = panel.find((el) => el.classList.contains("memory-search-input"));
+  searchInput.value = "7421";
+  searchInput.dispatchEvent("input");
+  const expandedSection = panel.find((el) => el.classList.contains("memory-archived-section"));
+  assert.equal(expandedSection.open, true);
+
+  // 검색 초기화 후 되살리기 클릭
+  searchInput.value = "";
+  searchInput.dispatchEvent("input");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await flush();
+
+  const restoreBtn = panel.find((el) => el.classList.contains("memory-restore-btn"));
+  assert.ok(restoreBtn);
+  restoreBtn.dispatchEvent("click");
+  await flush();
+
+  assert.equal(restoreCalls.length, 1);
+  assert.equal(restoreCalls[0].id, "m-sleep");
+  assert.equal(restoreCalls[0].rev, 3);
+  assert.equal(panel.find((el) => el.classList.contains("memory-archived-section")), null);
+  assert.equal(panel.find((el) => el.classList.contains("memory-count")).textContent, "기억 3개");
+  assert.equal(panel.find((el) => el.classList.contains("memory-status")).textContent, "잠든 기억을 되살렸어요.");
+  view.dispose();
+});
+
+test("매일 정리 시각 설정, 지금 정리 실행, 어젯밤 정리 내역 표시와 되돌리기가 동작한다", async () => {
+  const doc = createFakeDocument();
+  const panel = doc.createElement("section");
+  const configureCalls = [];
+  const runCalls = [];
+  const undoCalls = [];
+  let sleepState = {
+    enabled: true,
+    time: "04:00",
+    running: false,
+    lastReport: {
+      date: "2026-12-09",
+      runId: "sleep-2026-12-09",
+      entries: [
+        { id: "e1", action: "merge", summary: "Git 계정 규칙 2건 병합" },
+        { id: "e2", action: "archive", summary: "오래된 임시 오류 잠듦" },
+      ],
+    },
+  };
+
+  const view = mountMemoryPanel(panel, {
+    sessionId: "s-sleep",
+    projectId: "proj-1",
+    api: {
+      memoriesList: async () => ({
+        ok: true,
+        scope: "project",
+        memories: [{ id: "m1", type: "decision", text: "Git 계정은 nokryong 사용", score: 0.9 }],
+      }),
+      memoriesSleepStatus: async () => ({ ok: true, sleep: sleepState }),
+      memoriesSleepConfigure: async (input) => {
+        configureCalls.push(input);
+        sleepState = { ...sleepState, enabled: input.enabled, time: input.time };
+        return { ok: true, sleep: sleepState };
+      },
+      memoriesSleepRun: async (input) => {
+        runCalls.push(input);
+        sleepState = {
+          ...sleepState,
+          lastReport: {
+            date: "2026-12-10",
+            runId: "sleep-2026-12-10",
+            entries: [
+              { id: "e10", action: "promote", summary: "개인 기억으로 승격" },
+              { id: "e11", action: "archive", summary: "낡은 기록 잠듦" },
+            ],
+          },
+        };
+        return { ok: true, sleep: sleepState, report: sleepState.lastReport };
+      },
+      memoriesSleepUndo: async (input) => {
+        undoCalls.push(input);
+        return { ok: true };
+      },
+    },
+  });
+  await flush();
+
+  const sleepBar = panel.find((el) => el.classList.contains("memory-sleep-bar"));
+  assert.equal(sleepBar.hidden, false);
+  const timeInput = sleepBar.find((el) => el.classList.contains("memory-sleep-time"));
+  assert.equal(timeInput.value, "04:00");
+
+  // 정리 시각 변경
+  timeInput.value = "02:30";
+  timeInput.dispatchEvent("change");
+  await flush();
+  assert.deepEqual(configureCalls[0], { enabled: true, time: "02:30" });
+  assert.match(sleepBar.find((el) => el.classList.contains("memory-sleep-meta")).textContent, /매일 02:30 자동 정리/);
+
+  // 지금 정리 실행
+  const runBtn = sleepBar.find((el) => el.classList.contains("memory-sleep-run-btn"));
+  runBtn.dispatchEvent("click");
+  await flush();
+  assert.equal(runCalls.length, 1);
+  assert.equal(panel.find((el) => el.classList.contains("memory-status")).textContent, "기억 정리를 완료했어요.");
+
+  const reportCard = panel.find((el) => el.classList.contains("memory-sleep-report"));
+  assert.ok(reportCard);
+  assert.equal(reportCard.open, true);
+  assert.match(reportCard.find((el) => el.classList.contains("memory-sleep-report-title")).textContent, /2026-12-10/);
+
+  // 항목 개별 되돌리기
+  const entryUndoBtns = reportCard.findAll((el) => el.classList.contains("memory-sleep-undo-entry-btn"));
+  assert.equal(entryUndoBtns.length, 2);
+  entryUndoBtns[0].dispatchEvent("click");
+  await flush();
+  assert.deepEqual(undoCalls[0], { date: "2026-12-10", runId: "sleep-2026-12-10", entryId: "e10" });
+
+  // 전체 되돌리기
+  const undoAllBtn = panel.find((el) => el.classList.contains("memory-sleep-undo-all-btn"));
+  assert.ok(undoAllBtn);
+  undoAllBtn.dispatchEvent("click");
+  await flush();
+  assert.deepEqual(undoCalls[1], { date: "2026-12-10", runId: "sleep-2026-12-10" });
+  assert.ok(panel.find((el) => el.classList.contains("memory-sleep-report")).classList.contains("is-undone"));
+  assert.equal(panel.find((el) => el.classList.contains("memory-sleep-undo-all-btn")), null);
+  view.dispose();
+});
+
+test("프로젝트 기억 공유 방식(폴더 이름표·Git·로컬) 표시와 memorySleep preload 연동이 동작한다", async () => {
+  assert.equal(scopeShareInfo("shared-abc123").kind, "shared");
+  assert.equal(scopeShareInfo("git-0123456789abcdef").kind, "git");
+  assert.equal(scopeShareInfo("local-proj1").kind, "local");
+  assert.equal(scopeShareInfo("user"), null);
+
+  const doc = createFakeDocument();
+  const panel = doc.createElement("section");
+  const undoCalls = [];
+  let changeHandler = null;
+  let sleepStatus = {
+    ok: true,
+    enabled: true,
+    time: "04:00",
+    running: false,
+    syncEnabled: true,
+    history: [
+      {
+        date: "2026-12-10",
+        status: "done",
+        finishedAt: 1700001000000,
+        operations: [{ op: "merge", text: "공유 폴더 기억 2건 병합" }],
+      },
+    ],
+  };
+
+  const view = mountMemoryPanel(panel, {
+    sessionId: "s-shared",
+    projectId: "proj-gdrive",
+    api: {
+      memoriesList: async (input) => ({
+        ok: true,
+        scope: input.scope,
+        scopeKey: input.scope === "project" ? "shared-gdrive01" : "user",
+        memories: [{ id: "m1", type: "fact", text: "구글 드라이브 작업 폴더 규칙", score: 0.8 }],
+      }),
+      memorySleep: {
+        getStatus: async () => sleepStatus,
+        configure: async (input) => ({ ...sleepStatus, ...input }),
+        runNow: async () => sleepStatus,
+        undo: async (input) => {
+          undoCalls.push(input);
+          sleepStatus = {
+            ...sleepStatus,
+            history: [{ ...sleepStatus.history[0], undoneAt: 1700002000000 }],
+          };
+          return sleepStatus;
+        },
+        onChange: (handler) => {
+          changeHandler = handler;
+          return () => { changeHandler = null; };
+        },
+      },
+    },
+  });
+  await flush();
+
+  const shareBar = panel.find((el) => el.classList.contains("memory-share-bar"));
+  assert.equal(shareBar.hidden, false);
+  assert.equal(shareBar.dataset.shareKind, "shared");
+  assert.equal(shareBar.find((el) => el.classList.contains("memory-share-badge")).textContent, "폴더 이름표로 공유");
+  assert.match(shareBar.find((el) => el.classList.contains("memory-share-note")).textContent, /\.codepet\/project\.json/);
+
+  // memorySleep.undo는 일자 전체 되돌리기만 지원하므로 항목별 버튼은 숨기고 전체 되돌리기만 표시
+  assert.equal(panel.findAll((el) => el.classList.contains("memory-sleep-undo-entry-btn")).length, 0);
+  const undoAllBtn = panel.find((el) => el.classList.contains("memory-sleep-undo-all-btn"));
+  assert.ok(undoAllBtn);
+  undoAllBtn.dispatchEvent("click");
+  await flush();
+  assert.equal(undoCalls[0].date, "2026-12-10");
+  assert.ok(panel.find((el) => el.classList.contains("memory-sleep-report")).classList.contains("is-undone"));
+
+  // 동기화 꺼짐 이벤트 수신 시 안내 표시 및 지금 정리 비활성화
+  changeHandler({ ...sleepStatus, syncEnabled: false });
+  await flush();
+  assert.equal(panel.find((el) => el.classList.contains("memory-sleep-run-btn")).disabled, true);
+  assert.match(panel.find((el) => el.classList.contains("memory-sleep-meta")).textContent, /기억 동기화를 켜면/);
+
+  // 내 기억 탭으로 전환하면 프로젝트 공유 배지는 숨김
+  const userTab = panel.find((el) => el.classList.contains("memory-scope-btn") && el.dataset.scope === "user");
+  userTab.dispatchEvent("click");
+  await flush();
+  assert.equal(shareBar.hidden, true);
+  view.dispose();
 });

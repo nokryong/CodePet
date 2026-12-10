@@ -378,3 +378,138 @@ test("personal memory lives in the user scope, separate from projects", t => {
   assert.equal(store.snapshot(USER_SCOPE).scopeKey, "user");
   assert.deepEqual(store.syncableScopes(), ["user"]);
 });
+
+test("memory weight favours used, user-backed, recent memories and never fades pinned ones", () => {
+  const { score, shouldArchive } = require("../src/chat/chat-memory-weight");
+  const day = 24 * 60 * 60 * 1000;
+  const now = 400 * day;
+  const base = { status: "active", type: "fact", createdAt: 0, updatedAt: 0, source: { author: "claude", ts: 0 } };
+  const fresh = { ...base, createdAt: now, updatedAt: now, source: { author: "claude", ts: now } };
+  assert.ok(score(fresh, null, now) > score(base, null, now));
+  assert.ok(score(base, { count: 20, lastUsedAt: now - day }, now) > score(base, null, now));
+  assert.ok(score({ ...base, source: { author: "user", ts: 0 } }, null, now) > score(base, null, now));
+  assert.ok(score({ ...base, type: "preference" }, null, now) > score({ ...base, type: "error" }, null, now));
+  assert.equal(score({ ...base, pinned: true }, null, now), 1);
+  assert.equal(shouldArchive({ ...base, type: "error", trust: "inferred" }, null, now), true);
+  assert.equal(shouldArchive({ ...base, type: "preference", source: { author: "user", ts: 0 } }, null, now), false);
+  assert.equal(shouldArchive({ ...base, type: "error", pinned: true }, null, now), false);
+});
+
+test("faded memories sleep instead of being deleted, stay searchable, and wake when used or repeated", t => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = clock(1_000);
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now });
+  let usage = {};
+  store.setUsageSource(() => usage);
+  const old = store.remember(PROJECT, { key: "빌드 오류", type: "error", text: "예전 빌드 캐시 오류는 캐시 삭제로 해결", trust: "inferred", source: source(1_000) }).memory;
+  const kept = store.remember(PROJECT, { key: "말투", type: "preference", text: "설명은 짧게", source: source(1_000, { author: "user" }) }).memory;
+  now.advance(300 * day);
+
+  const first = store.rebalance(PROJECT);
+  assert.deepEqual(first.archived, [old.id]);
+  assert.equal(store.get(PROJECT, old.id).archived, true);
+  assert.equal(store.get(PROJECT, kept.id).archived, undefined);
+  assert.ok(!store.snapshot(PROJECT, { query: "빌드 캐시 오류" }).ids.includes(old.id));
+  assert.equal(store.search(PROJECT, "빌드 캐시 오류").results[0].id, old.id);
+  assert.equal(store.list(PROJECT, { includeArchived: false }).some(memory => memory.id === old.id), false);
+  const weighted = store.list(PROJECT, { withWeight: true }).find(memory => memory.id === old.id);
+  assert.ok(weighted.score < weighted.usage.count + 1 && weighted.usage.count === 0);
+
+  now.advance(day);
+  usage = { [old.id]: { count: 1, lastUsedAt: now() } };
+  assert.deepEqual(store.rebalance(PROJECT).restored, [old.id]);
+  assert.equal(store.get(PROJECT, old.id).archived, undefined);
+
+  usage = {};
+  now.advance(300 * day);
+  assert.deepEqual(store.rebalance(PROJECT).archived, [old.id]);
+  const again = store.remember(PROJECT, { type: "error", text: "예전 빌드 캐시 오류는 캐시 삭제로 해결", source: source(now()) });
+  assert.equal(again.restored, true);
+  assert.equal(store.get(PROJECT, old.id).archived, undefined);
+  assert.equal(store.setArchived(PROJECT, kept.id, true).ok, true);
+  assert.equal(store.setPinned(PROJECT, kept.id, true).ok, true);
+  assert.equal(store.get(PROJECT, kept.id).archived, undefined);
+});
+
+test("snapshots add well-used core memories but only count query matches as use", t => {
+  const now = clock(1_000);
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now });
+  const told = store.remember(PROJECT, { key: "말투", type: "preference", text: "설명은 짧게 한다", source: source(1_000, { author: "user" }) }).memory;
+  const agent = store.remember(PROJECT, { key: "배포", type: "decision", text: "배포는 금요일에 하지 않는다", source: source(1_000) }).memory;
+  const match = store.remember(PROJECT, { key: "원격", type: "fact", text: "원격 연결은 tsnet으로 한다", source: source(1_000) }).memory;
+
+  const plain = store.snapshot(PROJECT, { query: "원격 연결" });
+  assert.deepEqual(plain.ids, [match.id, told.id]);
+  assert.deepEqual(plain.memories.map(memory => memory.selectedBy), ["match", "core"]);
+
+  const used = store.snapshot(PROJECT, { query: "원격 연결", usage: { [agent.id]: { count: 5, lastUsedAt: now() } } });
+  assert.ok(used.ids.includes(agent.id));
+  assert.equal(used.memories.find(memory => memory.id === agent.id).selectedBy, "core");
+});
+
+test("compaction keeps one current line per memory in my own log and changes nothing else", t => {
+  const root = temporaryRoot(t);
+  const now = clock(1_000);
+  const store = new ChatMemoryStore({ root, now, deviceId: "device-a" });
+  const other = new ChatMemoryStore({ root, now, deviceId: "device-b" });
+  const first = store.remember(PROJECT, { key: "계정", type: "decision", text: "nokryong 계정으로 커밋한다", source: source(now.advance()) }).memory;
+  const second = store.correct(PROJECT, first.id, { text: "nokryong noreply 주소로 커밋한다", source: source(now.advance()) }).memory;
+  store.setPinned(PROJECT, second.id, true);
+  store.setPinned(PROJECT, second.id, false);
+  const gone = store.remember(PROJECT, { type: "fact", text: "지울 기억", source: source(now.advance()) }).memory;
+  store.forget(PROJECT, gone.id);
+  other.remember(PROJECT, { type: "fact", text: "다른 PC 기억", source: source(now.advance()) });
+  const key = store.scopeKey(PROJECT);
+  const otherLog = fs.readFileSync(other.logPath(key, "device-b"), "utf8");
+  store.reload();
+  const before = new ChatMemoryStore({ root, now, deviceId: "device-a" }).list(PROJECT, { includeHistory: true });
+
+  const result = store.compactScope(key);
+  assert.ok(result.after < result.before);
+  const lines = fs.readFileSync(store.logPath(key, "device-a"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(new Set(lines.map(line => line.record.id)).size, lines.length);
+  assert.ok(lines.some(line => line.record.id === gone.id && line.record.status === "deleted" && !line.record.text));
+  assert.equal(fs.readFileSync(other.logPath(key, "device-b"), "utf8"), otherLog);
+  assert.deepEqual(new ChatMemoryStore({ root, now, deviceId: "device-a" }).list(PROJECT, { includeHistory: true }), before);
+  assert.deepEqual(store.compactScope(key), { before: result.after, after: result.after });
+});
+
+test("non-git project folders get a synced name tag so every PC shares one project memory", t => {
+  const root = temporaryRoot(t);
+  const homeFolder = path.join(root, "drive-home", "My project");
+  const vmFolder = path.join(root, "drive-vm", "My project");
+  fs.mkdirSync(homeFolder, { recursive: true });
+  fs.mkdirSync(vmFolder, { recursive: true });
+  fs.mkdirSync(path.join(root, "repo", ".git"), { recursive: true });
+  const now = clock(1_000);
+  const home = new ChatMemoryStore({ root: path.join(root, "home"), now, deviceId: "home-pc", rootCommit: () => null,
+    resolveWorkspace: id => (id === PROJECT ? homeFolder : path.join(root, "repo")) });
+
+  // 이 PC에만 있던 기억은 이름표가 생기면 공유 범위로 옮겨집니다.
+  const before = new ChatMemoryStore({ root: path.join(root, "home"), now, deviceId: "home-pc", rootCommit: () => null,
+    resolveWorkspace: () => null });
+  const local = before.remember(PROJECT, { type: "decision", text: "원고는 드라이브 폴더에 둔다", source: source(now.advance()) }).memory;
+  assert.equal(before.scopeKey(PROJECT), `local-${PROJECT}`);
+
+  const keys = home.adoptProjects([PROJECT, OTHER]);
+  assert.match(keys[PROJECT], /^shared-[0-9a-f]{32}$/);
+  assert.equal(keys[OTHER], `local-${OTHER}`);
+  assert.equal(fs.existsSync(path.join(root, "repo", ".codepet")), false);
+  assert.equal(home.get(PROJECT, local.id).text, "원고는 드라이브 폴더에 둔다");
+  assert.ok(home.syncableScopes().includes(keys[PROJECT]));
+
+  // 구글 드라이브가 이름표를 다른 PC로 옮겨 준 상황입니다. 드라이브 문자나 경로가 달라도 같은 범위가 됩니다.
+  fs.mkdirSync(path.join(vmFolder, ".codepet"));
+  fs.copyFileSync(path.join(homeFolder, ".codepet", "project.json"), path.join(vmFolder, ".codepet", "project.json"));
+  const vm = new ChatMemoryStore({ root: path.join(root, "vm"), now, deviceId: "vm-pc", rootCommit: () => null,
+    resolveWorkspace: () => vmFolder });
+  assert.equal(vm.scopeKey(OTHER), keys[PROJECT]);
+
+  // 두 PC가 동시에 이름표를 만들어 드라이브가 한쪽으로 정리하면, 사라진 이름표의 기억도 가져옵니다.
+  const replaced = "0123456789abcdef0123456789abcdef";
+  fs.writeFileSync(path.join(homeFolder, ".codepet", "project.json"), JSON.stringify({ format: "CodePet project", version: 1, id: replaced }));
+  const later = new ChatMemoryStore({ root: path.join(root, "home"), now, deviceId: "home-pc", rootCommit: () => null,
+    resolveWorkspace: () => homeFolder });
+  assert.equal(later.scopeKey(PROJECT), `shared-${replaced}`);
+  assert.equal(later.get(PROJECT, local.id).text, "원고는 드라이브 폴더에 둔다");
+});

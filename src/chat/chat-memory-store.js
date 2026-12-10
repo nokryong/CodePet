@@ -4,6 +4,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const { readJsonlTolerant } = require("./chat-store");
 const { repairAppendBoundary } = require("./chat-history");
+const memoryWeight = require("./chat-memory-weight");
 
 // 공유 기억 저장소.
 // 기억은 범위 키(scope key)별 폴더에 기기마다 따로 쌓는 추가 전용 로그로 저장합니다.
@@ -29,9 +30,16 @@ const MAX_SOURCE_FIELD_LENGTH = 200;
 const DEFAULT_SEARCH_LIMIT = 8;
 const DEFAULT_SNAPSHOT_LIMIT = 12;
 const DEFAULT_SNAPSHOT_CHARS = 2400;
+const DEFAULT_CORE_LIMIT = 3;
 const LOCAL_KEY_RETRY_MS = 60_000;
 const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-const SCOPE_KEY = /^(?:user|git-[0-9a-f]{40,64}|local-[A-Za-z0-9][A-Za-z0-9_-]{0,127})$/;
+const SCOPE_KEY = /^(?:user|git-[0-9a-f]{40,64}|shared-[0-9a-f]{32}|local-[A-Za-z0-9][A-Za-z0-9_-]{0,127})$/;
+const SYNC_SCOPE_REF = Symbol("memory sync scope");
+// Git이 아닌 프로젝트 폴더에 두는 이름표입니다. 구글 드라이브처럼 폴더를 동기화하면
+// 다른 PC도 같은 이름표를 읽고 같은 프로젝트 기억(shared-<id>)을 씁니다.
+const FOLDER_TAG = path.join(".codepet", "project.json");
+const FOLDER_TAG_FORMAT = "CodePet project";
+const SHARED_ID = /^[0-9a-f]{32}$/;
 const DEVICE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const STATUS_RANK = Object.freeze({ active: 0, superseded: 1, deleted: 2 });
 // 검색어 끝에 붙은 한국어 조사를 떼어 "테스트는"으로도 "테스트"를 찾습니다.
@@ -83,6 +91,7 @@ function publicMemory(record) {
     status: record.status,
     trust: TRUST_LEVELS.includes(record.trust) ? record.trust : "conversation",
     pinned: record.pinned === true,
+    ...(record.archivedAt ? { archived: true, archivedAt: record.archivedAt } : {}),
     rev: record.rev,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -263,17 +272,86 @@ function gitRepositoryKey(workspace) {
   }
 }
 
+// 폴더가 Git 저장소 안에 있으면 이름표를 만들지 않습니다. origin이 생기면 저장소 기억으로 옮겨 갑니다.
+function insideGitRepository(workspace) {
+  let current = path.resolve(workspace);
+  for (;;) {
+    if (fs.existsSync(path.join(current, ".git"))) return true;
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+}
+
+function readFolderTag(workspace) {
+  try {
+    const value = JSON.parse(fs.readFileSync(path.join(workspace, FOLDER_TAG), "utf8"));
+    return value?.format === FOLDER_TAG_FORMAT && SHARED_ID.test(value.id) ? value.id : null;
+  } catch {
+    return null;
+  }
+}
+
+// Git이 아닌 프로젝트 폴더의 이름표를 읽고, 없으면 만듭니다. 만들 수 없는 폴더면 null입니다.
+function folderTag(workspace, { create = true } = {}) {
+  if (typeof workspace !== "string" || !workspace || !path.isAbsolute(workspace)) return null;
+  try {
+    if (!fs.statSync(workspace).isDirectory() || insideGitRepository(workspace)) return null;
+  } catch {
+    return null;
+  }
+  const existing = readFolderTag(workspace);
+  if (existing || !create) return existing;
+  const file = path.join(workspace, FOLDER_TAG);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const id = randomUUID().replace(/-/g, "");
+    // 다른 PC가 방금 만든 이름표가 동기화돼 들어왔으면 그것을 씁니다.
+    fs.writeFileSync(file, `${JSON.stringify({ format: FOLDER_TAG_FORMAT, version: 1, id })}\n`, { flag: "wx" });
+    return id;
+  } catch {
+    return readFolderTag(workspace);
+  }
+}
+
 class ChatMemoryStore {
-  constructor({ root, now = Date.now, readOnly = () => false, resolveWorkspace = () => null, rootCommit = gitRepositoryKey, deviceId } = {}) {
+  constructor({ root, now = Date.now, readOnly = () => false, resolveWorkspace = () => null, rootCommit = gitRepositoryKey, deviceId,
+    projectTag = folderTag } = {}) {
     if (typeof root !== "string" || !root) throw new Error("ChatMemoryStore requires a root directory");
     this.root = root;
     this.now = now;
     this.isStoreReadOnly = readOnly;
     this.resolveWorkspace = resolveWorkspace;
     this.rootCommit = rootCommit;
+    this.projectTag = projectTag;
     this.fixedDeviceId = deviceId && DEVICE_ID.test(deviceId) ? deviceId : null;
     this.scopes = new Map();
     this.keyCache = new Map();
+    this.usageSource = () => null;
+  }
+
+  // 기억별 사용 횟수(모든 PC 합계)를 { [id]: { count, lastUsedAt } }로 돌려주는 함수를 연결합니다.
+  setUsageSource(source) {
+    this.usageSource = typeof source === "function" ? source : () => null;
+  }
+
+  // 정정·병합으로 이어진 이전 기억의 사용 기록도 함께 셉니다.
+  usageFor(data, record, totals = this.usageSource() || {}) {
+    let count = 0;
+    let lastUsedAt = 0;
+    for (const entry of this.chain(data, record)) {
+      const usage = totals[entry.id];
+      if (!usage) continue;
+      count += Number.isFinite(usage.count) ? usage.count : 0;
+      lastUsedAt = Math.max(lastUsedAt, Number.isFinite(usage.lastUsedAt) ? usage.lastUsedAt : 0);
+    }
+    return { count, lastUsedAt };
+  }
+
+  // 화면에 보여 줄 기억에 선명도와 사용 기록을 붙입니다.
+  weighted(data, record, totals, now = this.now()) {
+    const usage = this.usageFor(data, record, totals);
+    return { ...publicMemory(record), score: memoryWeight.score(record, usage, now), usage };
   }
 
   static forChatStore(store) {
@@ -313,15 +391,29 @@ class ChatMemoryStore {
     return typeof projectId === "string" && PROJECT_ID.test(projectId);
   }
 
+  // The scheduler can operate on a synced project even when this PC has no workspace for it.
+  resolveScope(key) {
+    if (key === USER_SCOPE) return USER_SCOPE;
+    if (typeof key !== "string" || !SCOPE_KEY.test(key) || key.startsWith("local-")) return null;
+    try {
+      return fs.lstatSync(this.scopeDir(key)).isDirectory() ? { [SYNC_SCOPE_REF]: key } : null;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    }
+  }
+
   // 다른 PC의 클론은 공유하고, 같은 커밋에서 갈라진 별도 origin은 구분합니다.
   scopeKey(projectId) {
     if (projectId === USER_SCOPE) return USER_SCOPE;
+    if (projectId?.[SYNC_SCOPE_REF]) return projectId[SYNC_SCOPE_REF];
     if (!this.validProject(projectId)) return null;
     const workspace = this.resolveWorkspace(projectId);
     const cached = this.keyCache.get(projectId);
     if (cached?.workspace === workspace && this.now() - cached.at < LOCAL_KEY_RETRY_MS) return cached.key;
     const root = this.rootCommit(workspace);
-    const key = root ? `git-${root}` : `local-${projectId}`;
+    const tag = root ? null : this.projectTag(workspace, { create: !this.isStoreReadOnly() });
+    const key = root ? `git-${root}` : tag && SHARED_ID.test(tag) ? `shared-${tag}` : `local-${projectId}`;
     this.keyCache.set(projectId, { key, at: this.now(), workspace });
     if (cached && cached.key !== key) this.scopes.delete(cached.key);
     return key;
@@ -352,7 +444,7 @@ class ChatMemoryStore {
 
   // 예전 형식(memory/<projectId>.json)과 커밋 전 local 범위 기억을 새 범위로 옮깁니다.
   importLegacy(key, projectId, state) {
-    if (!projectId || projectId === USER_SCOPE || !this.writable(state)) return;
+    if (!this.validProject(projectId) || projectId === USER_SCOPE || !this.writable(state)) return;
     const imported = [];
     const legacyFile = path.join(this.memoryRoot(), `${projectId}.json`);
     let legacy = null;
@@ -365,16 +457,61 @@ class ChatMemoryStore {
     const localKey = `local-${projectId}`;
     const localEvents = key !== localKey ? this.readEvents(localKey) : { events: [] };
     imported.push(...localEvents.events.map(event => event.record));
+    // 폴더 이름표가 바뀌었거나(두 PC가 동시에 만든 경우) 폴더가 Git 저장소가 되면 예전 이름표의 기억을 가져옵니다.
+    // 예전 범위는 다른 PC가 아직 쓰고 있을 수 있어 지우지 않습니다. 같은 기록은 id로 합쳐집니다.
+    const tags = this.folderTagIndex();
+    const previous = tags[projectId];
+    if (previous && previous !== key && SCOPE_KEY.test(previous)) imported.push(...this.readEvents(previous).events.map(event => event.record));
     if (imported.length) this.append(key, state, imported);
     if (legacy) fs.renameSync(legacyFile, `${legacyFile}.migrated-${this.now()}`);
     if (localEvents.events.length) fs.renameSync(this.scopeDir(localKey), `${this.scopeDir(localKey)}.migrated-${this.now()}`);
+    const next = key.startsWith("shared-") ? key : null;
+    if ((previous || null) !== next) {
+      if (next) tags[projectId] = next;
+      else delete tags[projectId];
+      this.writeFolderTagIndex(tags);
+    }
+  }
+
+  // 프로젝트마다 마지막으로 쓴 폴더 이름표 범위를 이 PC에만 적어 둡니다.
+  folderTagIndex() {
+    try {
+      const value = JSON.parse(fs.readFileSync(path.join(this.memoryRoot(), "folder-tags.json"), "utf8"));
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch {
+      return {};
+    }
+  }
+
+  writeFolderTagIndex(tags) {
+    const file = path.join(this.memoryRoot(), "folder-tags.json");
+    fs.mkdirSync(this.memoryRoot(), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(tags)}\n`, "utf8");
+    fs.renameSync(tmp, file);
+  }
+
+  // 이미 등록된 프로젝트도 앱을 켤 때 한 번 열어서, Git이 아닌 폴더에는 이름표를 붙이고
+  // 이 PC에만 있던 기억을 공유 범위로 옮깁니다. 열 수 없는 프로젝트는 건너뜁니다.
+  adoptProjects(projectIds) {
+    const keys = {};
+    for (const projectId of Array.isArray(projectIds) ? projectIds : []) {
+      try { keys[projectId] = this.load(projectId)?.key || null; } catch { keys[projectId] = null; }
+    }
+    return keys;
   }
 
   load(projectId) {
     const key = this.scopeKey(projectId);
     if (!key) return null;
     const cached = this.scopes.get(key);
-    if (cached) return cached;
+    if (cached) {
+      if (cached.projectId?.[SYNC_SCOPE_REF] && this.validProject(projectId)) {
+        this.importLegacy(key, projectId, cached);
+        cached.projectId = projectId;
+      }
+      return cached;
+    }
     const { events, newer } = this.readEvents(key);
     const state = { key, projectId, events, readOnly: newer, data: null };
     state.data = { revision: events.length, memories: materialize(events) };
@@ -474,6 +611,11 @@ class ChatMemoryStore {
     if (replayedDeletion(deletionIndex(state.data.memories), { key, text, source })) return { ok: false, code: "forgotten" };
     const folded = foldText(text);
     const duplicate = state.data.memories.find((record) => record.status === "active" && foldText(record.text) === folded);
+    if (duplicate?.archivedAt) {
+      // 잠든 기억을 다시 말하면 깨웁니다.
+      this.append(state.key, state, [{ ...duplicate, archivedAt: null, rev: duplicate.rev + 1, updatedAt: now }]);
+      return { ok: true, deduped: true, restored: true, memory: publicMemory(this.find(state.data, duplicate.id)) };
+    }
     if (duplicate) return { ok: true, deduped: true, memory: publicMemory(duplicate) };
     const current = key && state.data.memories.find(record => record.status === "active" && foldText(record.key) === foldText(key));
     if (current) return { ok: false, code: "conflict", current: publicMemory(current) };
@@ -559,7 +701,7 @@ class ChatMemoryStore {
     }
     if (!this.writable(state)) return { ok: false, code: "read_only" };
     if (pinned === (target.pinned === true)) return { ok: true, unchanged: true, memory: publicMemory(target) };
-    const record = { ...target, pinned, rev: target.rev + 1, updatedAt: this.now() };
+    const record = { ...target, pinned, ...(pinned ? { archivedAt: null } : {}), rev: target.rev + 1, updatedAt: this.now() };
     this.append(state.key, state, [record]);
     return { ok: true, memory: publicMemory(record) };
   }
@@ -680,19 +822,67 @@ class ChatMemoryStore {
     return this.chain(state.data, this.head(state.data, record)).map(publicMemory);
   }
 
-  list(projectId, { includeHistory = false, type } = {}) {
+  // withWeight를 켜면 기억 탭에 보여 줄 선명도(score)와 사용 기록(usage)을 함께 돌려줍니다.
+  list(projectId, { includeHistory = false, includeArchived = true, withWeight = false, usage, type } = {}) {
     const state = this.load(projectId);
     if (!state) return [];
+    const totals = withWeight ? usage || this.usageSource() || {} : null;
+    const now = this.now();
     return state.data.memories
       .filter((record) => record.status === "active" || (includeHistory && record.status === "superseded"))
+      .filter((record) => includeArchived || !record.archivedAt)
       .filter((record) => !type || record.type === type)
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map(publicMemory);
+      .map(record => withWeight ? this.weighted(state.data, record, totals, now) : publicMemory(record));
+  }
+
+  // 잠든 기억으로 옮기거나 깨웁니다. 상태 값은 active 그대로 두고 archivedAt만 바꿔서
+  // 예전 버전 CodePet과 동기화해도 기억이 사라지지 않습니다.
+  setArchived(projectId, id, archived, { baseRev } = {}) {
+    const state = this.load(projectId);
+    if (!state) return { ok: false, code: "invalid_project" };
+    if (typeof archived !== "boolean") return { ok: false, code: "invalid_archived" };
+    const target = typeof id === "string" ? this.find(state.data, id) : null;
+    if (!target || target.status === "deleted") return { ok: false, code: "not_found" };
+    if (target.status !== "active" || (baseRev != null && baseRev !== target.rev)) {
+      const current = this.head(state.data, target);
+      return { ok: false, code: "conflict", current: current.status === "active" ? publicMemory(current) : null };
+    }
+    if (!this.writable(state)) return { ok: false, code: "read_only" };
+    if (archived === Boolean(target.archivedAt)) return { ok: true, unchanged: true, memory: publicMemory(target) };
+    if (archived && target.pinned === true) return { ok: false, code: "pinned" };
+    const now = this.now();
+    const record = { ...target, archivedAt: archived ? now : null, rev: target.rev + 1, updatedAt: now };
+    this.append(state.key, state, [record]);
+    return { ok: true, memory: publicMemory(this.find(state.data, record.id)) };
+  }
+
+  // 수면 정리용입니다. 많이 흐려진 기억은 잠재우고, 잠든 뒤 다시 쓰인 기억은 깨웁니다.
+  rebalance(projectId) {
+    const state = this.load(projectId);
+    if (!state || !this.writable(state)) return { archived: [], restored: [] };
+    const totals = this.usageSource() || {};
+    const now = this.now();
+    const archived = [];
+    const restored = [];
+    const changed = [];
+    for (const record of state.data.memories) {
+      const usage = this.usageFor(state.data, record, totals);
+      if (memoryWeight.shouldRestore(record, usage)) {
+        changed.push({ ...record, archivedAt: null, rev: record.rev + 1, updatedAt: now });
+        restored.push(record.id);
+      } else if (memoryWeight.shouldArchive(record, usage, now)) {
+        changed.push({ ...record, archivedAt: now, rev: record.rev + 1, updatedAt: now });
+        archived.push(record.id);
+      }
+    }
+    this.append(state.key, state, changed);
+    return { archived, restored };
   }
 
   // 활성 기억만 키워드로 찾습니다. 찾은 근거가 없으면 no_evidence,
   // 일부 검색어만 맞으면 partial과 빠진 검색어를 돌려줍니다.
-  search(projectId, query, { limit = DEFAULT_SEARCH_LIMIT, type, context = [], excludeKeys = [] } = {}) {
+  search(projectId, query, { limit = DEFAULT_SEARCH_LIMIT, type, context = [], excludeKeys = [], includeArchived = true, usage } = {}) {
     const direct = queryTerms(query);
     const recent = queryTerms(context.join(" "));
     const terms = direct.length ? direct : recent;
@@ -700,58 +890,118 @@ class ChatMemoryStore {
     const state = terms.length && limit > 0 ? this.load(projectId) : null;
     if (!state) return empty;
     const excluded = new Set(excludeKeys.map(foldText));
+    const totals = usage || this.usageSource() || {};
+    const now = this.now();
     const scored = [];
     for (const record of state.data.memories) {
-      if (record.status !== "active" || (type && record.type !== type) || excluded.has(foldText(record.key))) continue;
+      if (record.status !== "active" || (!includeArchived && record.archivedAt) || (type && record.type !== type) ||
+        excluded.has(foldText(record.key))) continue;
       const text = foldText(`${record.key || ""} ${record.text}`);
       const words = new Set(queryTerms(text));
       const matches = term => words.has(term) || (term.length >= 3 && text.includes(term));
       const matched = terms.filter(matches);
       const contextScore = recent.filter(matches).length;
-      if (matched.length || (contextScore && FOLLOW_UP.test(query))) scored.push({ record, matched, contextScore });
+      if (matched.length || (contextScore && FOLLOW_UP.test(query))) {
+        scored.push({ record, matched, contextScore, weight: memoryWeight.score(record, this.usageFor(state.data, record, totals), now) });
+      }
     }
     if (!scored.length) return empty;
-    scored.sort((a, b) => b.matched.length - a.matched.length || b.contextScore - a.contextScore || b.record.updatedAt - a.record.updatedAt);
+    // 같은 만큼 맞으면 더 선명한 기억이 앞섭니다.
+    scored.sort((a, b) => b.matched.length - a.matched.length || b.contextScore - a.contextScore ||
+      b.weight - a.weight || b.record.updatedAt - a.record.updatedAt);
     const top = scored.slice(0, limit);
     const covered = new Set(top.flatMap((item) => item.matched));
     const uncoveredTerms = terms.filter((term) => !covered.has(term));
     return {
       status: uncoveredTerms.length ? "partial" : "found",
-      results: top.map((item) => ({ ...publicMemory(item.record), matchedTerms: item.matched })),
+      results: top.map((item) => ({ ...publicMemory(item.record), score: item.weight, matchedTerms: item.matched })),
       uncoveredTerms,
     };
   }
 
   // 한 턴에 세 에이전트가 똑같이 받을 기억 묶음입니다.
-  // 고정한 기억과 질문 또는 최근 대화에 연결된 기억만 주입합니다.
-  snapshot(projectId, { query = "", context = [], excludeKeys = [], limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS } = {}) {
+  // 고정한 기억, 질문 또는 최근 대화에 연결된 기억, 남는 칸에는 아주 선명한 핵심 기억을 넣습니다.
+  // 잠든 기억은 넣지 않습니다. selectedBy는 사용 횟수를 셀 때 씁니다. 질문과 맞아서 들어간 match만 세야
+  // 핵심 기억이 매 턴 들어간다는 이유만으로 점점 더 선명해지는 일이 없습니다.
+  snapshot(projectId, { query = "", context = [], excludeKeys = [], limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS, usage } = {}) {
     const state = this.load(projectId);
     if (!state) return { projectId, revision: 0, ids: [], memories: [] };
     const data = state.data;
     const picked = [];
     const seen = new Set(excludeKeys.map(key => `key:${foldText(key)}`));
     let chars = 0;
-    const add = (record) => {
+    const add = (record, selectedBy) => {
       const identity = record.key ? `key:${foldText(record.key)}` : `id:${record.id}`;
       if (seen.has(identity) || picked.length >= limit) return;
       if (chars + record.text.length > maxChars) return;
       seen.add(identity);
       chars += record.text.length;
-      picked.push(record);
+      picked.push({ record, selectedBy });
     };
     const pinned = data.memories
       .filter(record => record.status === "active" && record.pinned === true)
       .sort((a, b) => b.updatedAt - a.updatedAt);
-    for (const record of pinned) add(record);
-    const matches = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length }).results;
-    for (const match of matches) add(match);
+    for (const record of pinned) add(record, "pinned");
+    const matches = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length, includeArchived: false, usage }).results;
+    for (const match of matches) add(this.find(data, match.id) || match, "match");
+    const totals = usage || this.usageSource() || {};
+    const now = this.now();
+    const core = data.memories
+      .filter(record => record.status === "active" && !record.archivedAt && record.pinned !== true)
+      .map(record => {
+        const used = this.usageFor(data, record, totals);
+        return { record, used, weight: memoryWeight.score(record, used, now) };
+      })
+      .filter(({ record, used, weight }) => memoryWeight.isCore(record, weight, used))
+      .sort((a, b) => b.weight - a.weight || b.record.updatedAt - a.record.updatedAt)
+      .slice(0, DEFAULT_CORE_LIMIT);
+    for (const { record } of core) add(record, "core");
     return {
       projectId,
       scopeKey: state.key,
       revision: data.revision,
-      ids: picked.map((record) => record.id),
-      memories: picked.map(publicMemory),
+      ids: picked.map(({ record }) => record.id),
+      memories: picked.map(({ record, selectedBy }) => ({ ...publicMemory(record), selectedBy })),
     };
+  }
+
+  // 내 로그에서 같은 기억의 옛 버전을 지우고 현재 버전 한 줄씩만 남깁니다.
+  // 모든 기기를 합친 결과는 기억마다 가장 진행된 버전으로 정해지므로, 내 로그의 옛 버전을 지워도 결과는 같습니다.
+  // 삭제 흔적(본문 없이 지문만 남은 기록)은 남기고, 다른 기기의 로그는 건드리지 않습니다.
+  compactScope(key) {
+    if (typeof key !== "string" || !SCOPE_KEY.test(key) || this.isStoreReadOnly()) return { before: 0, after: 0 };
+    const file = this.logPath(key, this.deviceId());
+    const events = [];
+    for (const event of readJsonlTolerant(file)) {
+      if (!event || typeof event !== "object") continue;
+      // 이 PC가 모르는 새 형식이 섞여 있으면 손대지 않습니다.
+      if (Number(event.v) > MEMORY_SCHEMA_VERSION) return { before: 0, after: 0, skipped: "newer" };
+      if (validRecord(event.record)) events.push(event);
+    }
+    const latest = new Map();
+    for (const event of events) {
+      const known = latest.get(event.record.id);
+      if (!known || newerVersion(known.record, event.record) !== known.record) latest.set(event.record.id, event);
+    }
+    const kept = events.filter(event => latest.get(event.record.id) === event);
+    if (kept.length === events.length) return { before: events.length, after: kept.length };
+    const tmp = `${file}.${process.pid}.compact-tmp`;
+    try {
+      fs.writeFileSync(tmp, kept.map(event => `${JSON.stringify(event)}\n`).join(""), "utf8");
+      fs.renameSync(tmp, file);
+    } finally { fs.rmSync(tmp, { force: true }); }
+    this.scopes.delete(key);
+    return { before: events.length, after: kept.length };
+  }
+
+  compactAll() {
+    let names = [];
+    try { names = fs.readdirSync(this.memoryRoot(), { withFileTypes: true }); } catch {}
+    const result = {};
+    for (const entry of names) {
+      if (entry.isDirectory() && SCOPE_KEY.test(entry.name)) result[entry.name] = this.compactScope(entry.name);
+    }
+    return result;
   }
 
   // 동기화할 수 있는 범위 키 목록입니다. local 범위는 그 PC에서만 의미가 있어 빠집니다.
@@ -781,6 +1031,7 @@ module.exports = {
   MAX_TEXT_LENGTH,
   USER_SCOPE,
   canonicalGitOrigin,
+  folderTag,
   materialize,
   queryTerms,
   redacted,

@@ -9,6 +9,9 @@ const { normalizeWebUrl } = require("../chat-web-url");
 const { ChatStore } = require("./chat-store");
 const { ChatMemoryStore } = require("./chat-memory-store");
 const { createChatMemorySync, GITHUB_DEVICE_LOGIN_URL } = require("./chat-memory-sync");
+const { createMemoryUsage } = require("./chat-memory-usage");
+const { createMemorySleep } = require("./chat-memory-sleep");
+const { createMemorySleepPlan } = require("./chat-memory-sleep-plan");
 const { createRemoteFeature } = require("../remote/remote-feature");
 const { createDesktopPcDirectory } = require("../remote/desktop-pcs");
 const { methods: desktopChatMethods } = require("../remote/desktop-chat-contract");
@@ -147,6 +150,8 @@ function createChatFeature(options) {
   const pendingWorkHandoffs = new Set();
   let memoryStore = null;
   let memorySync = null;
+  let memoryUsage = null;
+  let memorySleep = null;
   let remote = null;
   let storeError = null;
   let capabilityService = null;
@@ -281,14 +286,52 @@ function createChatFeature(options) {
       const traces = openedStore.readOnly ? null : new ChatTraceStore({ root: openedStore.root, hasSession: (id) => openedStore.hasSession(id) });
       memoryStore = ChatMemoryStore.forChatStore(openedStore);
       store = openedStore;
-      if (!store.readOnly) memorySync = createChatMemorySync({
-        store: memoryStore, listProjects: () => store.listProjects(),
-        getConfig: () => store.getConfig().memorySync,
-        setConfig: value => store.patchConfig({ memorySync: value }),
-        onStatus: status => broadcast("chat:memory-sync:status", status),
-        onChanged: () => broadcast("chat:memory:changed", {}),
-        transport: options.memorySyncTransport,
-      });
+      if (!store.readOnly) {
+        memoryUsage = createMemoryUsage(memoryStore);
+        memoryStore.setUsageSource?.(() => {
+          try { return memoryUsage.aggregate(); }
+          catch { return null; }
+        });
+        // 이미 등록된 Git이 아닌 프로젝트에도 폴더 이름표를 붙이고, 이 PC에만 있던 기억을 공유 범위로 옮깁니다.
+        // Git 확인이 프로젝트마다 걸리므로 시작을 막지 않게 하나씩 나눠 처리합니다.
+        const adopting = store.listProjects().map(project => project.id);
+        const adoptNext = (opened) => {
+          if (shuttingDown || store !== opened || !adopting.length) return;
+          try { memoryStore.adoptProjects?.([adopting.shift()]); } catch {}
+          setTimeout(adoptNext, 50, opened).unref?.();
+        };
+        setTimeout(adoptNext, 2000, store).unref?.();
+        const projectForScope = scope => memoryStore.resolveScope(scope);
+        const sleepStatusPayload = status => ({ ...status, history: status.history.map(entry => ({ ...entry,
+          operations: entry.operations.map(operation => {
+            const projectId = memorySync.allows(operation.scopeKey) ? projectForScope(operation.scopeKey) : null;
+            const label = projectId && operation.after.map(({ id }) => memoryStore.get(projectId, id))
+              .find(memory => memory?.status === "active");
+            return { ...operation, ...(label ? { text: label.key || label.text } : {}) };
+          }),
+        })) });
+        const onSleepStatus = status => broadcast("chat:memory-sleep:status", status);
+        memorySync = createChatMemorySync({
+          store: memoryStore, usage: memoryUsage, listProjects: () => store.listProjects(),
+          getConfig: () => store.getConfig().memorySync,
+          setConfig: value => store.patchConfig({ memorySync: value }),
+          onStatus: status => {
+            broadcast("chat:memory-sync:status", status);
+            if (memorySleep) onSleepStatus(memorySleep.status());
+          },
+          onChanged: () => {
+            broadcast("chat:memory:changed", {});
+            if (memorySleep) onSleepStatus(memorySleep.status());
+          },
+          transport: options.memorySyncTransport,
+        });
+        const plan = createMemorySleepPlan({ store: memoryStore, sync: memorySync,
+          invoke: options.runMemorySleepAgent || runMemorySleepAgent, projectForScope });
+        memorySleep = createMemorySleep({ ...plan, store: memoryStore, sync: memorySync,
+          onStatus: onSleepStatus, formatStatus: sleepStatusPayload,
+          idle: () => ![...rooms.values()].some(room => room.activeRuns > 0 || room.discussionActive),
+          autoStart: options.startMemorySync === true });
+      }
       if (!openedStore.readOnly && options.remote !== false) remote = createRemoteFeature({
         dir: path.join(openedStore.root, "remote"),
         api: remoteApi(),
@@ -327,8 +370,8 @@ function createChatFeature(options) {
       const excludeKeys = project ? memoryStore.list(meta.projectId).map(memory => memory.key).filter(Boolean) : [];
       const user = memoryStore.snapshot("user", { ...options, excludeKeys, limit: project ? 4 : 6, maxChars: project ? 900 : 1500 });
       const entries = [
-        ...user.memories.map(memory => ({ ...memory, scope: "user" })),
-        ...(project?.memories || []).map(memory => ({ ...memory, scope: "project" })),
+        ...user.memories.map(memory => ({ ...memory, scope: "user", scopeKey: "user" })),
+        ...(project?.memories || []).map(memory => ({ ...memory, scope: "project", scopeKey: project.scopeKey })),
       ];
       return { projectId: meta.projectId ?? null, workspace: meta.workspace, entries,
         revision: { user: user.revision, project: project?.revision ?? null },
@@ -341,6 +384,17 @@ function createChatFeature(options) {
 
   function memoryScopeMatches(meta, memory) {
     return Boolean(meta && meta.projectId === memory.projectId && meta.workspace === memory.workspace);
+  }
+
+  function recordProjectMemoryUse(sessionId, snapshot, entries) {
+    if (!memoryUsage || !memoryScopeMatches(store?.readMeta(sessionId), snapshot)) return false;
+    try {
+      if (memoryUsage.record(entries)) memorySync.schedule();
+      return true;
+    } catch {
+      console.warn("[code-pet] 기억 사용 기록 저장 실패");
+      return false;
+    }
   }
 
   function writeProjectMemory(sessionId, input) {
@@ -370,6 +424,29 @@ function createChatFeature(options) {
   function providerRecords() {
     const service = ensureCapabilityService();
     return service.defs.map((def) => service.getRecord(def.id)).filter(Boolean);
+  }
+
+  async function runMemorySleepAgent(prompt, signal) {
+    const service = ensureCapabilityService();
+    if (!service.getRecord("codex")?.commandPath) await service.discover();
+    const provider = service.getRecord("codex");
+    if (signal.aborted) throw new Error("Memory consolidation stopped.");
+    if (!provider?.commandPath) throw new Error("Codex CLI is required for memory consolidation.");
+    const selection = inheritedModelSelection(provider, options.getModelDefaults?.()?.codex);
+    const invocation = buildAgentInvocation({ provider, permissionMode: "chat", chatCwd: store.runtimeChatDir(), ...selection });
+    if (!invocation.ok) throw new Error(invocation.error);
+    const run = runAgentProcess({ commandPath: provider.commandPath, needsShell: provider.needsShell,
+      argv: [...invocation.argv, "--ephemeral", "--ignore-user-config", "--ignore-rules", "-c", 'approval_policy="never"',
+        "--disable", "shell_tool", "--disable", "apps", "--disable", "hooks", "--disable", "memories"],
+      env: options.env || process.env, cwd: invocation.cwd, prompt, promptTransport: invocation.promptTransport,
+      provider: "codex", parseLine: createLineParser("codex"), timeoutMs: 180_000, maxOutputBytes: 256_000 });
+    const cancel = () => run.cancel();
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const result = await run.promise;
+      if (!result.ok) throw new Error("Codex could not consolidate memories.");
+      return result.text;
+    } finally { signal.removeEventListener("abort", cancel); }
   }
 
   function sessionDiagnostics(sessionId = getActiveSessionId()) {
@@ -949,6 +1026,7 @@ function createChatFeature(options) {
       }).messages,
       runAgent: makeRunAgent(sessionId),
       readMemory: (query) => readProjectMemory(sessionId, query),
+      recordMemoryUse: (snapshot, entries) => recordProjectMemoryUse(sessionId, snapshot, entries),
       validateMemory: (memory) => memoryScopeMatches(store.readMeta(sessionId), memory),
       writeMemory: (input) => writeProjectMemory(sessionId, input),
       busyMessageMode: id => generalSettings().busyMessageMode[room.findAgent(id)?.providerId || id] || "queue",
@@ -1762,6 +1840,15 @@ function createChatFeature(options) {
     for (const action of ["getStatus", "enable", "disable", "setProjectSync", "syncNow"]) {
       ipcMain.handle(`chat:memory-sync:${action}`, syncHandler(action));
     }
+    for (const action of ["getStatus", "configure", "runNow", "undo"]) {
+      ipcMain.handle(`chat:memory-sleep:${action}`, wrap((input, event) => {
+        requireLocalLinkWindow(event);
+        ensureStore();
+        if (action === "getStatus") return memorySleep?.status() || { enabled: false, time: "04:00", running: false, syncEnabled: false, history: [] };
+        requireWritableStore();
+        return memorySleep[action](input);
+      }));
+    }
     function remoteHandler(action) {
       return wrap(async (input = {}, event) => {
         requireLocalLinkWindow(event);
@@ -1905,6 +1992,8 @@ function createChatFeature(options) {
       };
       return {
         ...withTitle(memory),
+        // 잠든 기억도 저장소에서는 active지만, 기억 탭에서는 잠든 칸에 따로 보여 줍니다.
+        ...(memory.archived ? { status: "archived" } : {}),
         history: memoryStore.history(projectId, memory.id).slice(0, -1).map(withTitle),
       };
     };
@@ -1912,9 +2001,24 @@ function createChatFeature(options) {
       const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope, context);
       const projectId = scope === "user" ? "user" : meta.projectId;
       const text = typeof query === "string" ? query.trim().slice(0, 300) : "";
-      const results = text ? memoryStore.search(projectId, text, { limit: 100 }).results : memoryStore.list(projectId);
+      const results = text ? memoryStore.search(projectId, text, { limit: 100, includeArchived: true }).results
+        : memoryStore.list(projectId, { withWeight: true });
       const memories = results.map(memory => memoryEntryPayload(projectId, memory));
-      return { projectId: meta.projectId ?? null, scope: scope === "user" ? "user" : "project", memories, readOnly: Boolean(meta.readOnly || !memoryStore.canWrite(projectId)) };
+      return { projectId: meta.projectId ?? null, scopeKey: memoryStore.scopeKey(projectId), scope: scope === "user" ? "user" : "project",
+        memories, readOnly: Boolean(meta.readOnly || !memoryStore.canWrite(projectId)) };
+    }));
+    ipcMain.handle("chat:memory:restore", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope }, event) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+      requireWritableStore();
+      if (meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
+      const projectId = scope === "user" ? "user" : meta.projectId;
+      const result = memoryStore.setArchived(projectId, id, false, { baseRev: rev });
+      if (!result.ok) throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
+      if (!result.unchanged) {
+        broadcast("chat:memory:changed", {});
+        memorySync?.schedule();
+      }
+      return { memory: memoryEntryPayload(projectId, result.memory) };
     }));
     register("chat:memory:correct", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope, text, type }, event, context) => {
       const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope, context);
@@ -2885,7 +2989,9 @@ function createChatFeature(options) {
       } catch {}
     }
     const release = () => { if (!options.store) store?.close(); };
-    const closing = [memorySync?.close(), remote?.close()].filter(Boolean);
+    const sleepDone = memorySleep?.close();
+    const syncDone = sleepDone ? Promise.resolve(sleepDone).finally(() => memorySync?.close()) : memorySync?.close();
+    const closing = [syncDone, remote?.close()].filter(Boolean);
     if (!pendingProcesses.size && !closing.length) { release(); return Promise.resolve(); }
     return Promise.allSettled([...pendingProcesses, ...closing]).then(release);
   }

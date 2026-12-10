@@ -81,6 +81,8 @@ class ChatRoom extends EventEmitter {
     this.maxPromptMessages = options.maxPromptMessages;
     this.loadPromptMessages = options.loadPromptMessages;
     this.readMemory = options.readMemory;
+    this.recordMemoryUse = options.recordMemoryUse;
+    this.usedMemories = new Map();
     this.validateMemory = options.validateMemory;
     this.writeMemory = options.writeMemory;
     this.maxStoredMessages = options.maxStoredMessages || Infinity;
@@ -441,7 +443,10 @@ class ChatRoom extends EventEmitter {
         }
         if (accepted && !active.retiring && item.generation === this.generation) {
           active.promptContext.steeredMessageIds.add(messageId);
-          if (item.context.memorySnapshot) active.promptContext.steeredMemory = item.context.memorySnapshot;
+          if (item.context.memorySnapshot) {
+            active.promptContext.steeredMemory = item.context.memorySnapshot;
+            this.noteMemoryUse(messageId, item.context.memorySnapshot);
+          }
           if (!this.steeredMessages.has(item.agent.id)) this.steeredMessages.set(item.agent.id, new Map());
           this.steeredMessages.get(item.agent.id).set(messageId, item.context.userMessage);
           this.removeQueuedTurn(item.turnId, true);
@@ -612,6 +617,17 @@ class ChatRoom extends EventEmitter {
     if (nextCount === 0) this.typingCounts.delete(agentId);
     else this.typingCounts.set(agentId, nextCount);
     this.emit("typing", { agentId, busy: nextCount > 0 });
+  }
+
+  noteMemoryUse(turnId, snapshot) {
+    if (!this.recordMemoryUse || !turnId || !snapshot?.entries.length) return;
+    const seen = this.usedMemories.get(turnId) || new Set();
+    const fresh = snapshot.entries.filter(({ id, selectedBy }) => !seen.has(id) && (!selectedBy || selectedBy === "match"));
+    if (!fresh.length) return;
+    if (this.recordMemoryUse(snapshot, fresh) === false) return;
+    for (const { id } of fresh) seen.add(id);
+    this.usedMemories.set(turnId, seen);
+    if (this.usedMemories.size > 128) this.usedMemories.delete(this.usedMemories.keys().next().value);
   }
 
   trackRunStart() {
@@ -856,6 +872,7 @@ class ChatRoom extends EventEmitter {
           autoApprove: agent.autoApprove || approvedRetry,
           onCommandApproval: (approval, signal) => this.requestApproval(agent, approval, signal),
         });
+        this.noteMemoryUse(promptContext.workTaskMessageId, promptContext.memorySnapshot);
         this.cancels.add(run.cancel);
         const activeSteer = { run, runId, promptContext };
         this.steerRuns.set(agent.id, activeSteer);

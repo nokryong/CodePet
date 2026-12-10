@@ -17,6 +17,7 @@ test("project memory flows to every participant in a new room and accepts a conv
   let store = new ChatMemoryStore({ root });
   const prompts = [];
   const invocations = [];
+  const usage = [];
   function roomFor(sessionId, projectId, answer) {
     const room = new ChatRoom({
       sessionId,
@@ -27,6 +28,7 @@ test("project memory flows to every participant in a new room and accepts a conv
         return { ...snapshot, entries: snapshot.memories, writable: true };
       },
       writeMemory: input => applyMemoryUpdates(store, sessionId, input),
+      recordMemoryUse: (_snapshot, entries) => usage.push(...entries.map(entry => entry.id)),
       runAgent: ({ agent, prompt }) => {
         prompts.push({ id: agent.id, prompt });
         return { promise: Promise.resolve({ ok: true, text: answer(agent) }), cancel() {} };
@@ -59,6 +61,7 @@ test("project memory flows to every participant in a new room and accepts a conv
   assert.deepEqual(prompts.map(run => run.id).sort(), ["agy", "claude", "codex"]);
   assert.ok(prompts.every(run => run.prompt.includes(original)));
   assert.deepEqual(invocations, Array(3).fill({ revision: 1, ids: [initialMemory.id] }));
+  assert.deepEqual(usage, [initialMemory.id]);
 
   prompts.length = 0;
   const third = roomFor("room-c", "project-a", () => "확인했어요.");
