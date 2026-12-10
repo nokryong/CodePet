@@ -73,7 +73,7 @@
 
   back.addEventListener("click", close);
   document.getElementById("btn-workspace-usage").addEventListener("click", () => {
-    if (!window.chatApi?.pcTarget?.remote) window.chatApi?.openUsage?.();
+    window.chatApi?.openUsage?.();
   });
   window.chatApi?.onOpenPage?.(open);
   window.workspacePages = { close, isOpen: () => !page.hidden };

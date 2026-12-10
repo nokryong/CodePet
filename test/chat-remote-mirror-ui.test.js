@@ -44,6 +44,9 @@ class FakeNode {
   getAttribute(name) {
     return this.attrs.get(name) ?? null;
   }
+  removeAttribute(name) {
+    this.attrs.delete(name);
+  }
   closest(selector) {
     if (selector === '[data-remote-unsupported="true"]' && this.dataset.remoteUnsupported === "true") {
       return this;
@@ -117,7 +120,7 @@ test("로컬 pcTarget({ remote: false })에서는 원격 배너와 비활성화�
   ui.dispose();
 });
 
-test("원격 미러 모드에서는 작업 중 배너를 띄우고 창 버튼·설정을 숨기며 미지원 버튼에 툴팁을 단다", () => {
+test("원격 미러에서 하단 메뉴를 유지하고 대상 PC 기능에 따라 작업 탭을 갱신한다", () => {
   const banner = new FakeNode("div", { id: "remote-mirror-banner" });
   banner.hidden = true;
   const bannerText = new FakeNode("span", { id: "remote-mirror-banner-text" });
@@ -126,6 +129,7 @@ test("원격 미러 모드에서는 작업 중 배너를 띄우고 창 버튼·�
   const btnClose = new FakeNode("button", { id: "btn-close" });
   const btnSettings = new FakeNode("button", { id: "btn-settings" });
   const btnAccounts = new FakeNode("button", { id: "btn-sidebar-accounts" });
+  const btnUsage = new FakeNode("button", { id: "btn-workspace-usage" });
   const btnWorkspace = new FakeNode("button", { id: "btn-workspace" });
   const btnExport = new FakeNode("button", { id: "btn-export-session" });
   const btnAddAgent = new FakeNode("button", { id: "btn-add-agent" });
@@ -134,14 +138,15 @@ test("원격 미러 모드에서는 작업 중 배너를 띄우고 창 버튼·�
   const tabBrowser = new FakeNode("button", { classes: ["side-panel-tab"], attrs: { "data-tab": "browser" } });
   const tabChanges = new FakeNode("button", { classes: ["side-panel-tab"], attrs: { "data-tab": "changes" } });
   const doc = createFakeDoc([
-    banner, bannerText, titlebar, btnMin, btnClose, btnSettings, btnAccounts,
+    banner, bannerText, titlebar, btnMin, btnClose, btnSettings, btnAccounts, btnUsage,
     btnWorkspace, btnExport, btnAddAgent, btnNewProject, tabTerminal, tabBrowser, tabChanges,
   ]);
 
   const blockedMessages = [];
+  let unsupported = desktopContract.unsupported;
   const ui = applyRemoteMirrorUi({
     doc,
-    pcTarget: { remote: true, pcName: "집 PC", unsupported: desktopContract.unsupported },
+    getPcTarget: () => ({ remote: true, pcName: "집 PC", unsupported }),
     onBlocked: (msg) => blockedMessages.push(msg),
   });
 
@@ -150,12 +155,14 @@ test("원격 미러 모드에서는 작업 중 배너를 띄우고 창 버튼·�
   assert.equal(banner.hidden, false);
   assert.equal(bannerText.textContent, "집 PC에서 작업 중");
 
-  // 창 컨트롤·설정은 숨기고 비활성화
+  // 바깥 창의 컨트롤을 사용하고 하단 메뉴는 그대로 둔다.
   assert.equal(titlebar.hidden, true);
   assert.equal(btnMin.hidden, true);
   assert.equal(btnClose.hidden, true);
-  assert.equal(btnSettings.hidden, true);
-  assert.equal(btnAccounts.hidden, true);
+  for (const button of [btnSettings, btnAccounts, btnUsage]) {
+    assert.equal(button.hidden, false);
+    assert.equal(button.disabled, false);
+  }
 
   // unsupported 항목은 회색 비활성 + 툴팁
   for (const el of [btnWorkspace, btnExport, btnAddAgent, btnNewProject, tabTerminal, tabBrowser]) {
@@ -177,6 +184,14 @@ test("원격 미러 모드에서는 작업 중 배너를 띄우고 창 버튼·�
   btnWorkspace.disabled = false;
   ui.reapply();
   assert.equal(btnWorkspace.disabled, true);
+
+  unsupported = [...desktopContract.unsupported, "workspaceChanges"];
+  ui.reapply();
+  assert.equal(tabChanges.disabled, true);
+  unsupported = desktopContract.unsupported;
+  ui.reapply();
+  assert.equal(tabChanges.disabled, false);
+  assert.equal(tabChanges.getAttribute("aria-disabled"), null);
 
   ui.dispose();
 });

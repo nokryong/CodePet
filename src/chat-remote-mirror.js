@@ -36,6 +36,14 @@
       selectors: ['.side-panel-tab[data-tab="browser"]'],
     },
     {
+      tokens: ["workspaceChanges", "workspaceDiff"],
+      selectors: ['.side-panel-tab[data-tab="changes"]'],
+    },
+    {
+      tokens: ["workspaceFiles", "workspaceFilePreview"],
+      selectors: ['.side-panel-tab[data-tab="files"]'],
+    },
+    {
       tokens: ["setThreadWorkspace", "worktreeAvailability", "chat:worktree:set"],
       selectors: ["#empty-thread-workspace"],
     },
@@ -63,10 +71,6 @@
     "#btn-maximize",
     "#btn-close",
     "#sidebar-pc-switcher",
-    "#btn-settings",
-    "#btn-sidebar-accounts",
-    "#btn-workspace-usage",
-    ".sidebar-nav-row",
   ];
 
   function normalizePcTarget(raw) {
@@ -110,11 +114,13 @@
       bannerEl = doc?.getElementById?.("remote-mirror-banner") || null,
       bannerTextEl = doc?.getElementById?.("remote-mirror-banner-text") || null,
       pcTarget = globalThis.chatApi?.pcTarget,
+      getPcTarget = () => pcTarget,
       MutationObserverCtor = globalThis.MutationObserver,
       onBlocked = () => {},
     } = options;
 
-    const target = normalizePcTarget(pcTarget);
+    let target = normalizePcTarget(getPcTarget());
+    const disabledControls = new Map();
     const tooltipText = () => uiText("원격에서는 아직 지원하지 않아요");
 
     if (!target.remote) {
@@ -130,7 +136,8 @@
     }
 
     if (doc?.body?.classList) doc.body.classList.add("is-remote-mirror");
-    if (bannerEl) {
+    function updateBanner() {
+      if (!bannerEl) return;
       bannerEl.hidden = false;
       const label = target.pcName ? uiText`${target.pcName}에서 작업 중` : uiText("원격 PC에서 작업 중");
       if (bannerTextEl) bannerTextEl.textContent = label;
@@ -139,11 +146,24 @@
 
     function markUnsupported(el) {
       if (!el) return;
+      if (!disabledControls.has(el)) {
+        disabledControls.set(el, { disabled: el.disabled, title: el.title, ariaDisabled: el.getAttribute?.("aria-disabled") });
+      }
       el.classList?.add("is-remote-unsupported");
       if (el.dataset) el.dataset.remoteUnsupported = "true";
       el.disabled = true;
       el.setAttribute?.("aria-disabled", "true");
       el.title = tooltipText();
+    }
+
+    function restoreControl(el, original) {
+      el.classList?.remove("is-remote-unsupported");
+      if (el.dataset) delete el.dataset.remoteUnsupported;
+      el.disabled = original.disabled;
+      el.title = original.title;
+      if (original.ariaDisabled == null) el.removeAttribute?.("aria-disabled");
+      else el.setAttribute?.("aria-disabled", original.ariaDisabled);
+      disabledControls.delete(el);
     }
 
     function hideChromeElement(el) {
@@ -156,15 +176,22 @@
     }
 
     function reapply() {
+      target = normalizePcTarget(getPcTarget());
+      updateBanner();
       for (const selector of REMOTE_HIDDEN_SELECTORS) {
         for (const el of queryElements(doc, selector)) hideChromeElement(el);
       }
+      const unsupportedControls = new Set();
       for (const rule of UNSUPPORTED_RULES) {
         if (!isFeatureUnsupported(target, rule.tokens)) continue;
         for (const selector of rule.selectors) {
-          for (const el of queryElements(doc, selector)) markUnsupported(el);
+          for (const el of queryElements(doc, selector)) unsupportedControls.add(el);
         }
       }
+      for (const [el, original] of disabledControls) {
+        if (!unsupportedControls.has(el)) restoreControl(el, original);
+      }
+      for (const el of unsupportedControls) markUnsupported(el);
     }
 
     const handleBlockedClick = (event) => {
@@ -207,10 +234,11 @@
 
     return {
       active: true,
-      target,
+      get target() { return target; },
       isUnsupported: (tokens) => isFeatureUnsupported(target, tokens),
       reapply,
       dispose: () => {
+        for (const [el, original] of disabledControls) restoreControl(el, original);
         if (observer && typeof observer.disconnect === "function") observer.disconnect();
         if (doc && typeof doc.removeEventListener === "function") {
           doc.removeEventListener("click", handleBlockedClick, true);

@@ -34,9 +34,9 @@ function createDesktopPcView(win, { WebContentsView, getRemoteSession, onCrash =
 
   function updateBounds() {
     if (!view || win.isDestroyed()) return;
-    const bounds = shown && loaded ? boundsInWindow(win, rect) : null;
+    const bounds = shown ? boundsInWindow(win, rect) : null;
     if (bounds) view.setBounds(bounds);
-    view.setVisible(Boolean(bounds));
+    view.setVisible(Boolean(bounds && loaded));
   }
 
   function releaseView() {
@@ -101,6 +101,11 @@ function createDesktopPcView(win, { WebContentsView, getRemoteSession, onCrash =
       shown = false;
       updateBounds();
       if (focused && !win.isDestroyed()) win.webContents.focus();
+    },
+    ownsVisibleFrame(event) {
+      const contents = view?.webContents;
+      return Boolean(shown && loaded && contents && !contents.isDestroyed() && event?.sender === contents
+        && event.senderFrame === contents.mainFrame && contents.getURL().startsWith("codepet-remote://desktop/chat/?"));
     },
     setBounds(value) {
       rect = normalizeRemoteBounds(value);

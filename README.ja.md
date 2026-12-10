@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.10](https://github.com/nokryong/CodePet/releases/tag/v1.8.10) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.11](https://github.com/nokryong/CodePet/releases/tag/v1.8.11) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -47,7 +47,7 @@ Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデ�
 
 ## 最近の更新
 
-- **1.8.10** では PC を切り替えても同じデスクトップチャット画面を使い、リモートのファイルや差分を確認できます。
+- **1.8.11** では旧バージョンの PC に切り替えても、ウィンドウ全体の配置が変わりません。
 - **1.8.9** ではデスクトップチャットのサイドバーで PC を切り替え、保存済みのペアリングを使って接続できます。
 - **1.8.8** では、デスクトップアプリから別の PC の CodePet チャットを開き、メッセージの送信や承認リクエストへの対応ができます。
 - **1.8.7** で再起動や異常終了の後に残ったデータ保存先のロックを自動で復旧します。

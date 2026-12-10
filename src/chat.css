@@ -73,39 +73,19 @@ summary:focus-visible {
 
 /* --- 원격 데스크톱 미러 모드 (chatApi.pcTarget.remote) --- */
 .remote-mirror-banner {
-  flex: none;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 12px;
-  background: var(--fill);
-  border-bottom: 1px solid var(--line-strong);
-  color: var(--ink);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .remote-mirror-banner[hidden] {
   display: none;
 }
 
-.remote-mirror-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--ok);
-}
-
 body.is-remote-mirror .titlebar,
-body.is-remote-mirror #sidebar-pc-switcher,
-body.is-remote-mirror .sidebar-nav-row,
-body.is-remote-mirror #btn-settings,
-body.is-remote-mirror #btn-sidebar-accounts,
-body.is-remote-mirror #btn-workspace-usage {
+body.is-remote-mirror #sidebar-pc-switcher {
   display: none !important;
 }
 

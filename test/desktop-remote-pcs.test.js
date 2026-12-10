@@ -76,6 +76,7 @@ test("embedded remote view keeps bounds and host on return, and restores local o
   win.getContentBounds = () => ({ width: 900, height: 700 });
   let child;
   const requests = [];
+  const frame = {};
   win.contentView = {
     addChildView: view => { child = view; },
     removeChildView: view => { assert.equal(child, view); child = null; },
@@ -86,6 +87,8 @@ test("embedded remote view keeps bounds and host on return, and restores local o
       assert.equal(webPreferences.nodeIntegration, false);
       this.webContents = Object.assign(new EventEmitter(), {
         setWindowOpenHandler() {},
+        mainFrame: frame,
+        getURL: () => "codepet-remote://desktop/chat/?embed=1&pc=" + office,
         loadURL: url => new Promise((resolve, reject) => requests.push({ url: new URL(url), resolve, reject })),
         isDestroyed: () => Boolean(this.closed),
         close: () => { this.closed = true; },
@@ -111,8 +114,13 @@ test("embedded remote view keeps bounds and host on return, and restores local o
   await switched;
   assert.deepEqual(child.bounds, { x: 0, y: 100, width: 900, height: 600 });
   assert.equal(child.visible, true);
+  const sender = child.webContents;
+  assert.equal(view.ownsVisibleFrame({ sender, senderFrame: frame }), true);
+  assert.equal(view.ownsVisibleFrame({ sender, senderFrame: {} }), false);
+  assert.equal(view.ownsVisibleFrame({ sender: {}, senderFrame: frame }), false);
   view.showLocal();
   assert.equal(child.visible, false);
+  assert.equal(view.ownsVisibleFrame({ sender, senderFrame: frame }), false);
   await view.show({}, office);
   assert.equal(requests.length, 2);
   assert.equal(child.visible, true);

@@ -24,7 +24,7 @@ const CHAT_SCRIPTS = [
   "chat-remote-pcs", "chat-remote-mirror", "chat",
 ];
 const MIRROR_BOOTSTRAP = [
-  "../state.js", "../protocol-client.js", "desktop-chat-contract.js", "remote-chat-api.js",
+  "../state.js", "../protocol-client.js", "desktop-chat-contract.js", "desktop-chat-legacy.js", "remote-chat-api.js",
 ].map(src => `<script src="${src}"></script>`).join("\n");
 const ASSETS = new Map([
   ["/", ["remote-web/index.html", "text/html; charset=utf-8"]],
@@ -32,7 +32,7 @@ const ASSETS = new Map([
   ["/chat/", ["chat.html", "text/html; charset=utf-8"]],
   ...CHAT_STYLES.map(name => [`/chat/${name}.css`, [`${name}.css`, "text/css; charset=utf-8"]]),
   ...CHAT_SCRIPTS.map(name => [`/chat/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
-  ...["desktop-chat-contract", "remote-chat-api"].map(name => [`/chat/${name}.js`, [`remote/${name}.js`, SCRIPT_TYPE]]),
+  ...["desktop-chat-contract", "desktop-chat-legacy", "remote-chat-api"].map(name => [`/chat/${name}.js`, [`remote/${name}.js`, SCRIPT_TYPE]]),
   ...["app", "app-update", "protocol-client", "state", "markdown-lite"].map(name =>
     [`/${name}.js`, [`remote-web/${name}.js`, SCRIPT_TYPE]]),
   ...["ui-messages", "ui-i18n"].map(name => [`/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),

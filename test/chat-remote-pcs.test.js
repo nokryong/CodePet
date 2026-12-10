@@ -284,18 +284,15 @@ test("chat.html·CSS·chat.js·remote-web/styles.css에 PC 전환기와 embed �
   const root = path.join(__dirname, "..");
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
   const sidebarCss = fs.readFileSync(path.join(root, "src", "chat-sidebar.css"), "utf8");
-  const responsiveCss = fs.readFileSync(path.join(root, "src", "chat-responsive.css"), "utf8");
   const chatJs = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
   const remoteCss = fs.readFileSync(path.join(root, "src", "remote-web", "styles.css"), "utf8");
 
-  assert.match(html, /id="sidebar-pc-switcher"/);
+  assert.match(html, /id="sidebar-pc-switcher"[\s\S]*?<div class="app" id="chat-workspace">\s*<aside class="sidebar"/);
   assert.match(html, /id="pc-remote-badge"/);
   assert.match(html, /id="remote-pc-stage"/);
   assert.match(html, /src="\.\/chat-remote-pcs\.js"/);
   assert.match(sidebarCss, /\.sidebar-pc-switcher\s*\{/);
-  assert.match(sidebarCss, /\.app\.is-remote-pc\s*\{/);
-  assert.match(responsiveCss, /\.app\.is-remote-pc\.is-narrow\s+\.sidebar[\s\S]*?position:\s*static;[\s\S]*?box-shadow:\s*none;/);
-  assert.match(responsiveCss, /\.app\.is-remote-pc:has\(#side-panel:not\(\[hidden\]\)\)\s+\.sidebar[\s\S]*?max-width:\s*none;/);
+  assert.match(sidebarCss, /\.app\.is-remote-pc > :not\(\.remote-pc-stage\)\s*\{\s*display:\s*none/);
   assert.match(chatJs, /window\.chatRemotePcs\?\.mountRemotePcSwitcher/);
   assert.match(remoteCss, /body\.remote-embedded\b/);
   assert.match(remoteCss, /\.pc-switcher-bar/);

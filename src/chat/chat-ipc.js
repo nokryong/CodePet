@@ -1800,6 +1800,12 @@ function createChatFeature(options) {
       requireLocalLinkWindow(event);
       desktopPcView?.showLocal();
     }));
+    ipcMain.handle("chat:remote:pcs:openLocalSettings", wrap((section, event) => {
+      if (!desktopPcView?.ownsVisibleFrame?.(event) || !["general", "accounts", "usage"].includes(section)) {
+        throw new Error(uiText("채팅창에서만 이 기능을 사용할 수 있습니다."));
+      }
+      openSettings?.(section === "general" ? undefined : section);
+    }));
     ipcMain.handle("chat:remote:pcs:setBounds", wrap((rect, event) => {
       desktopView(requireLocalLinkWindow(event)).setBounds(rect);
     }));

@@ -161,6 +161,7 @@ function setSidebarCollapsed(collapsed, persist = true) {
 }
 
 applySidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY), false);
+window.addEventListener("resize", () => applySidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY), false));
 
 // Work panel resizer: drag freely from a narrow strip all the way to full window width.
 const sidePanelResizer = document.getElementById("side-panel-resizer");
@@ -1716,7 +1717,9 @@ function setSidePanelOpen(open) {
       applySidePanelWidth(parseFloat(appEl.style.getPropertyValue("--side-panel-width")), false);
     }
     updateSidePanelExpandButton();
-    void selectSideTab(sideTab);
+    const selected = sideTabs.find(button => button.dataset.tab === sideTab && !button.disabled);
+    const fallback = sideTabs.find(button => !button.disabled);
+    void selectSideTab((selected || fallback)?.dataset.tab || sideTab);
   } else {
     appEl.classList.remove("is-side-panel-full", "is-side-panel-wide");
     sidePanel.classList.remove("is-full-width");
@@ -1812,11 +1815,13 @@ for (const button of sideTabs) {
     if (sideTab !== button.dataset.tab) void selectSideTab(button.dataset.tab, event.detail > 0);
   });
   button.addEventListener("keydown", (event) => {
-    const index = sideTabs.indexOf(button);
-    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: sideTabs.length - 1 }[event.key];
+    const available = sideTabs.filter(tab => !tab.disabled);
+    const index = available.indexOf(button);
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: available.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    const target = sideTabs[(next + sideTabs.length) % sideTabs.length];
+    const target = available[(next + available.length) % available.length];
+    if (!target) return;
     target.focus();
     if (sideTab !== target.dataset.tab) void selectSideTab(target.dataset.tab);
   });
@@ -4625,8 +4630,8 @@ sessionTitleEl.addEventListener("dblclick", () => {
 // --- 타이틀바 ---
 const isRemoteMirror = Boolean(window.chatApi?.pcTarget?.remote);
 let remoteMirrorUi = null;
-document.getElementById("btn-settings").addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.openSettings?.(); });
-document.getElementById("btn-sidebar-accounts")?.addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.openAccountSettings?.(); });
+document.getElementById("btn-settings").addEventListener("click", () => window.chatApi.openSettings?.());
+document.getElementById("btn-sidebar-accounts")?.addEventListener("click", () => window.chatApi.openAccountSettings?.());
 document.getElementById("btn-minimize").addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.minimize?.(); });
 document.getElementById("btn-maximize").addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.maximize?.(); });
 document.getElementById("btn-close").addEventListener("click", () => { if (!isRemoteMirror) window.chatApi.close?.(); });
@@ -4829,9 +4834,10 @@ window.chatApi.onRemoteResync?.(async () => {
 
 // --- 초기화 ---
 remoteMirrorUi = window.chatRemoteMirror?.applyRemoteMirrorUi?.({
-  pcTarget: window.chatApi?.pcTarget,
+  getPcTarget: () => window.chatApi?.pcTarget,
   onBlocked: (message) => flashNotice(message),
 }) || null;
+if (isRemoteMirror) window.addEventListener("codepet-remote-capabilities", () => remoteMirrorUi?.reapply());
 
 const remotePcSwitcher = !isRemoteMirror
   ? (window.chatRemotePcs?.mountRemotePcSwitcher?.({

@@ -132,10 +132,11 @@
 .sidebar-pc-switcher {
   flex: none;
   display: flex;
+  min-height: 38px;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 8px 10px 6px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -260,30 +261,9 @@
   font-size: var(--text-sm);
 }
 
-/* 원격 PC 활성 시: 상단 전환 줄은 유지하고 아래 전체를 원격 WebContentsView 영역으로 사용 */
-.app.is-remote-pc {
-  flex-direction: column;
-}
-
-.app.is-remote-pc .sidebar {
-  width: 100% !important;
-  height: auto;
-  flex: none;
-  border-right: none;
-  border-bottom: 1px solid var(--line);
-}
-
-.app.is-remote-pc .sidebar > :not(.sidebar-pc-switcher),
-.app.is-remote-pc .sidebar-resizer,
-.app.is-remote-pc .chat-main,
-.app.is-remote-pc .side-panel {
+/* The native remote view fills the workspace below the shared PC switcher. */
+.app.is-remote-pc > :not(.remote-pc-stage) {
   display: none !important;
-}
-
-.app.is-remote-pc .sidebar-pc-switcher {
-  padding: 6px 12px;
-  border-bottom: none;
-  min-height: 38px;
 }
 
 .sidebar-primary-btn {

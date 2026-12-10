@@ -1,18 +1,26 @@
 (() => {
   const { methods, events, unsupported } = globalThis.codepetDesktopChat;
-  const { loadPcRegistry } = globalThis.codepetRemoteState;
-  const { parseSseBuffer } = globalThis.codepetRemoteClient;
+  const { loadPcRegistry, savePcRegistry, upsertPcRecord, getPairingKey } = globalThis.codepetRemoteState;
+  const { parseSseBuffer, createRemoteClient, parsePairingQr } = globalThis.codepetRemoteClient;
+  const { createLegacyDesktopChat } = globalThis.codepetDesktopChatLegacy;
   const host = new URLSearchParams(location.search).get("pc");
   const validHost = /^codepet-[a-f0-9]{8}(?:-[0-9]+)?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net$/u.test(host || "") && host.length <= 253;
-  const record = validHost && loadPcRegistry(localStorage).pcs.find(pc => pc.host === host);
+  let record = validHost && loadPcRegistry(localStorage).pcs.find(pc => pc.host === host);
   const prefix = validHost ? `/pc/${host}` : "";
+  const baseUrl = validHost ? "codepet-remote://desktop" + prefix : "";
   const abort = new AbortController();
   const listeners = new Map();
   let reconnectTimer = null;
   let retry = 800;
   let connected = false;
   let needsResync = false;
-  let leaving = false;
+  let mode = null;
+  let pairing = null;
+  let pcName = record?.pcName || host || "CodePet";
+  const localSettings = globalThis.codepetMirrorWindow?.openSettings;
+  const localMethods = new Set(localSettings ? ["openSettings", "openAccountSettings", "openUsage"] : []);
+  const baseUnsupported = unsupported.filter(method => !localMethods.has(method));
+  let reportedUnsupported = Object.freeze(baseUnsupported);
   const deliveredApprovals = new Map();
   const text = (value, ...args) => globalThis.uiText?.(value, ...args) || value;
   const unavailable = () => ({ ok: false, error: text("원격에서는 아직 지원하지 않아요.") });
@@ -30,27 +38,122 @@
     return () => handlers.delete(handler);
   }
 
-  function pairingView() {
-    if (!validHost || leaving) return;
-    leaving = true;
-    location.replace(`/?embed=1&pc=${host}`);
+  function setMode(next) {
+    if (mode === next) return;
+    mode = next;
+    reportedUnsupported = Object.freeze(next === "legacy"
+      ? [...baseUnsupported, ...Object.keys(methods).filter(method => !legacy.methods.has(method))]
+      : baseUnsupported);
+    dispatchEvent(new Event("codepet-remote-capabilities"));
   }
 
-  async function verifiedHost() {
-    if (leaving || abort.signal.aborted) return false;
-    if (!record?.pcId || !record.token) {
-      pairingView();
-      return false;
-    }
-    const response = await fetch(prefix + "/v1/health", {
-      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]),
+  function requiredPairing() {
+    if (!validHost || abort.signal.aborted || pairing) return;
+    setMode(null);
+    legacy.close();
+    client.setToken("");
+    const panel = document.createElement("div");
+    panel.className = "approval-backdrop";
+    const form = document.createElement("form");
+    form.className = "approval-dialog";
+    form.setAttribute("role", "dialog");
+    form.setAttribute("aria-modal", "true");
+    const title = document.createElement("h2");
+    title.textContent = text("PC에 연결");
+    form.setAttribute("aria-label", title.textContent);
+    const description = document.createElement("p");
+    description.textContent = text("대상 PC의 설정에서 ‘새 기기 연결’을 눌러 8자리 코드를 확인하세요.");
+    const code = document.createElement("input");
+    code.type = "text";
+    code.maxLength = 512;
+    code.required = true;
+    code.autocomplete = "off";
+    code.setAttribute("aria-label", text("연결 코드 또는 QR 데이터"));
+    const submit = document.createElement("button");
+    submit.type = "submit";
+    submit.textContent = text("PC에 연결");
+    const error = document.createElement("p");
+    error.setAttribute("role", "alert");
+    form.append(title, description, code, submit, error);
+    panel.append(form);
+    document.body.append(panel);
+    code.focus();
+    pairing = panel;
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      error.textContent = "";
+      submit.disabled = true;
+      try {
+        const parsed = parsePairingQr(code.value);
+        if (!parsed?.code || (parsed.host && parsed.host !== host) || (parsed.port && parsed.port !== 7420)) throw new Error("invalid_pairing");
+        const status = await client.health(AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]));
+        if (!status?.pcId || (parsed.fp && parsed.fp !== status.pcId)) throw new Error("invalid_pc");
+        if (record?.pcId === status.pcId) client.setToken(record.token);
+        const paired = await client.pair({
+          code: parsed.code,
+          deviceName: "CodePet Desktop",
+          pairingKey: getPairingKey(localStorage, status.pcId),
+        }, AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]));
+        if (status.pcId !== paired.pcId || !paired.token) throw new Error("invalid_peer");
+        record = { ...paired, host, port: 7420 };
+        const registry = loadPcRegistry(localStorage);
+        const next = upsertPcRecord(registry, record);
+        if (registry.activeKey && next.pcs.some(pc => pc.key === registry.activeKey)) next.activeKey = registry.activeKey;
+        savePcRegistry(localStorage, next);
+        panel.remove();
+        pairing = null;
+        pcName = record.pcName || pcName;
+        setMode(status.desktopMirror === 4 ? "v4" : "legacy");
+        client.setToken(record.token);
+        firstVerification = Promise.resolve(true);
+        needsResync = true;
+        void listen();
+      } catch {
+        client.setToken("");
+        error.textContent = text("PC에 연결하지 못했어요. 코드를 확인해 주세요.");
+      } finally {
+        submit.disabled = false;
+      }
     });
-    if (!response.ok) return false;
-    const status = await response.json();
-    if (status.pcId !== record.pcId || status.desktopMirror !== 4) {
-      pairingView();
+  }
+
+  const client = createRemoteClient({
+    baseUrl,
+    token: record?.token,
+    onUnauthorized: requiredPairing,
+  });
+  const legacy = createLegacyDesktopChat(client, {
+    emit: (channel, payload) => {
+      if (channel === "chat:approval-request") return approvalRequested(payload);
+      if (channel === "chat:approval-resolved") {
+        const pending = deliveredApprovals.get(payload.approvalId);
+        deliveredApprovals.delete(payload.approvalId);
+        if (pending) emit(channel, { ...payload, sessionId: pending.sessionId });
+        return;
+      }
+      emit(channel, payload);
+    },
+    connectionRestored: () => emit("mirror:resync"),
+    requestImage,
+    unavailable,
+    localize: text,
+  });
+
+  async function verifiedHost() {
+    if (pairing || abort.signal.aborted || !validHost) return false;
+    if (!record?.pcId || !record.token) {
+      requiredPairing();
       return false;
     }
+    const status = await client.health(AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]));
+    if (status.pcId !== record.pcId) {
+      requiredPairing();
+      return false;
+    }
+    pcName = status.pcName || pcName;
+    setMode(status.desktopMirror === 4 ? "v4" : "legacy");
+    client.setToken(record.token);
     return true;
   }
 
@@ -62,19 +165,25 @@
   let firstVerification = verify();
 
   async function invoke(method, args = {}) {
-    if (!(await firstVerification) || leaving || abort.signal.aborted) return offline();
+    if (!(await firstVerification) || !mode || abort.signal.aborted) return offline();
     try {
+      if (mode === "legacy") return await legacy.invoke(method, args);
       const response = await fetch(prefix + "/v4/invoke" + (method === "attachmentsAddPasted" ? "?upload=1" : ""), {
         method: "POST",
         headers: { Authorization: `Bearer ${record.token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ method, args }),
         signal: AbortSignal.any([abort.signal, AbortSignal.timeout(45_000)]),
       });
-      if (response.status === 401 || response.status === 404) pairingView();
+      if (response.status === 401) requiredPairing();
+      if (response.status === 404) {
+        setMode("legacy");
+        legacy.listen();
+        return await legacy.invoke(method, args);
+      }
       const value = await response.json();
       return response.ok ? value : { ok: false, error: value.message || offline().error };
-    } catch {
-      return offline();
+    } catch (error) {
+      return error.status === 401 ? offline() : { ok: false, error: error.message || offline().error };
     }
   }
 
@@ -84,17 +193,21 @@
     emit("chat:approval-request", payload);
   }
 
+  function clearApprovals(keep = new Set()) {
+    for (const [id, approval] of deliveredApprovals) {
+      if (!keep.has(id)) {
+        deliveredApprovals.delete(id);
+        emit("chat:approval-resolved", approval);
+      }
+    }
+  }
+
   function eventReceived({ data }) {
     const { channel, payload } = data || {};
     if (channel === "snapshot") {
       const approvals = Array.isArray(payload?.approvals) ? payload.approvals : [];
       const pending = new Set(approvals.map(approval => approval.approvalId));
-      for (const [id, approval] of deliveredApprovals) {
-        if (!pending.has(id)) {
-          deliveredApprovals.delete(id);
-          emit("chat:approval-resolved", approval);
-        }
-      }
+      clearApprovals(pending);
       if (connected || needsResync) emit("mirror:resync");
       needsResync = false;
       connected = true;
@@ -107,7 +220,7 @@
   }
 
   function reconnect() {
-    if (leaving || abort.signal.aborted || reconnectTimer !== null) return;
+    if (pairing || abort.signal.aborted || reconnectTimer !== null) return;
     needsResync = true;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
@@ -119,12 +232,25 @@
 
   async function listen() {
     if (!(await firstVerification)) return reconnect();
+    if (!mode) return;
+    if (mode === "legacy") {
+      legacy.listen();
+      if (needsResync) emit("mirror:resync");
+      needsResync = false;
+      return;
+    }
     try {
       const response = await fetch(prefix + "/v4/events", {
         headers: { Accept: "text/event-stream", Authorization: `Bearer ${record.token}` },
         signal: abort.signal,
       });
-      if (response.status === 401 || response.status === 404) return pairingView();
+      if (response.status === 401) return requiredPairing();
+      if (response.status === 404) {
+        setMode("legacy");
+        legacy.listen();
+        emit("mirror:resync");
+        return;
+      }
       if (!response.ok || !response.body) return reconnect();
       retry = 800;
       const reader = response.body.getReader();
@@ -153,6 +279,17 @@
     return btoa(textBytes);
   }
 
+  async function requestImage(sessionId, attachmentId, image) {
+    if (!image) return { ok: false, missing: true };
+    const response = await fetch(`${prefix}/v1/rooms/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+      headers: { Authorization: `Bearer ${record.token}` },
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]),
+    });
+    if (response.status === 401) requiredPairing();
+    if (!response.ok) return { ...offline(), missing: response.status === 404 };
+    return { mime: response.headers.get("Content-Type"), base64: encodeBytes(await response.arrayBuffer()) };
+  }
+
   async function upload(sessionId, records, files = false) {
     if (!sessionId) return { ok: true, canceled: true };
     const result = { ok: true, attachments: [], errors: [] };
@@ -165,7 +302,7 @@
         }
         const data = item.data || await item.arrayBuffer();
         const key = files ? "files" : "images";
-        const reply = await invoke("attachmentsAddPasted", { sessionId, [key]: [{ name, base64: encodeBytes(data) }] });
+        const reply = await invoke("attachmentsAddPasted", { sessionId, [key]: [{ name, mime: item.mime || item.type, base64: encodeBytes(data) }] });
         if (!reply?.ok) result.errors.push({ name, error: reply.error });
         else {
           result.attachments.push(...(reply.attachments || []));
@@ -179,12 +316,19 @@
     return result;
   }
 
-  const api = { pcTarget: Object.freeze({ remote: true, pcName: record?.pcName || host || "CodePet", unsupported: Object.freeze([...unsupported]) }) };
+  const api = {
+    get pcTarget() { return Object.freeze({ remote: true, pcName, unsupported: reportedUnsupported }); },
+  };
   for (const [method, [, ...keys]] of Object.entries(methods)) {
     api[method] = (...args) => invoke(method, keys[0] === "*" ? args[0] : Object.fromEntries(keys.map((key, i) => [key, args[i]])));
   }
   for (const [method, channel] of Object.entries(events)) api[method] = handler => subscribe(channel, handler);
   for (const method of unsupported) api[method] = async () => unavailable();
+  if (localSettings) {
+    api.openSettings = () => localSettings("general");
+    api.openAccountSettings = () => localSettings("accounts");
+    api.openUsage = () => localSettings("usage");
+  }
   for (const method of ["onLocalLinkError", "onWorkspaceTerminal", "onWorkspaceBrowser", "onOpenSession", "onOpenPage",
     "onAppearance", "onMaximizedState"]) api[method] = () => () => {};
   api.onRemoteResync = handler => subscribe("mirror:resync", handler);
@@ -208,6 +352,7 @@
   globalThis.chatApi = Object.freeze(api);
   addEventListener("pagehide", () => {
     abort.abort();
+    legacy.close();
     clearTimeout(reconnectTimer);
   }, { once: true });
   addEventListener("DOMContentLoaded", listen, { once: true });

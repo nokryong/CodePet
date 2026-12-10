@@ -222,7 +222,7 @@ All additions are backward compatible.
 
 v4 lets a desktop CodePet show another PC with its own desktop chat screen (`chat.html`). It does not rebuild each feature as a REST route. Instead, it forwards the same `chatApi` calls the desktop renderer already makes and runs them through the host's existing chat IPC handlers. The mobile app keeps using v1–v3.
 
-`GET /v1/health` adds `"desktopMirror": 4` when the host supports v4. Clients fall back to the v1 screen (`remote-web`) when the field is missing.
+`GET /v1/health` adds `"desktopMirror": 4` when the host supports v4. The desktop PC switcher uses the same desktop layout for every peer. For older peers it loads data through the v1 API and disables actions that need v4, such as diff and file previews. Pairing opens in the desktop layout. Its Settings, Accounts, and Usage buttons open the window on the current PC.
 
 ### Transport
 

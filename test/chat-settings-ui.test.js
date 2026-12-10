@@ -13,6 +13,7 @@ test("채팅의 설정, 계정, 한도 버튼이 안전한 preload API에 연결
   const html = source("src/chat.html");
   const preload = source("src/chat-preload.js");
   const renderer = source("src/chat.js");
+  const mirror = source("src/remote/remote-chat-api.js");
 
   assert.match(html, /id="btn-settings"[^>]*aria-label="설정 열기"[^>]*title="설정"/);
   assert.match(preload, /openSettings: \(\) => ipcRenderer\.send\("chat:open-settings"\)/);
@@ -20,8 +21,11 @@ test("채팅의 설정, 계정, 한도 버튼이 안전한 preload API에 연결
   assert.match(preload, /openUsage: \(\) => ipcRenderer\.send\("chat:open-settings", "usage"\)/);
   assert.match(
     renderer,
-    /getElementById\("btn-settings"\)\.addEventListener\("click", \(\) => \{ if \(!isRemoteMirror\) window\.chatApi\.openSettings\?\.\(\); \}\)/
+    /getElementById\("btn-settings"\)\.addEventListener\("click", \(\) => window\.chatApi\.openSettings\?\.\(\)\)/
   );
+  assert.match(mirror, /api\.openSettings = \(\) => localSettings\("general"\)/);
+  assert.match(mirror, /api\.openAccountSettings = \(\) => localSettings\("accounts"\)/);
+  assert.match(mirror, /api\.openUsage = \(\) => localSettings\("usage"\)/);
 });
 
 test("채팅의 설정 IPC는 메인 창의 설정, 계정, 한도 경로만 전달한다", () => {

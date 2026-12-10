@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.11 — 2026-12-10
+
+### 한국어
+
+- PC를 전환해도 상단 전환 줄, 왼쪽 대화 목록과 하단 메뉴, 가운데 대화, 오른쪽 작업 패널의 구성이 같습니다.
+- 구버전 PC에도 데스크톱 화면으로 연결합니다. 연결한 PC가 제공하는 기능만 활성화됩니다.
+- 설정과 계정 메뉴는 현재 사용 중인 PC에서 열립니다.
+
+### English
+
+- Switching PCs keeps the same layout, including the PC switcher, sidebar and its footer, chat, and work panel.
+- Older PCs connect in the desktop layout. Available actions depend on the connected PC.
+- Settings and Accounts open on the PC you are using.
+
+### 日本語
+
+- PC を切り替えても、上部の切り替え欄、サイドバーと下部メニュー、チャット、作業パネルの配置が変わりません。
+- 旧バージョンの PC にもデスクトップ画面で接続します。使える操作は接続先の PC によって異なります。
+- 設定とアカウントのメニューは操作中の PC で開きます。
+
+### 简体中文
+
+- 切换电脑时，顶部切换栏、侧栏与底部菜单、聊天区和工作面板保持相同布局。
+- 连接旧版本电脑时也使用桌面布局。可用操作取决于连接的电脑。
+- 设置和账户菜单在当前操作的电脑上打开。
+
+### 繁體中文
+
+- 切換電腦時，頂端切換列、側欄與底部選單、聊天區及工作面板維持相同版面。
+- 連線至舊版電腦時也會使用桌面版面。可用操作取決於連線的電腦。
+- 設定和帳號選單會在目前操作的電腦上開啟。
+
 ## 1.8.10 — 2026-12-10
 
 ### 한국어
