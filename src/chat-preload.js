@@ -67,7 +67,25 @@ function subscribe(channel, handler) {
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
+function setRemotePcBounds(rect) {
+  // The native view sits above the page. Keep the PC switcher clickable even
+  // when the narrow layout floats its sidebar instead of reserving space.
+  const switcherBottom = document.getElementById("sidebar-pc-switcher")?.getBoundingClientRect().bottom;
+  if (!rect || !Number.isFinite(rect.y) || !Number.isFinite(rect.height) || !Number.isFinite(switcherBottom)) {
+    return ipcRenderer.invoke("chat:remote:pcs:setBounds", rect);
+  }
+  const y = Math.max(rect.y, switcherBottom);
+  return ipcRenderer.invoke("chat:remote:pcs:setBounds", { ...rect, y, height: rect.y + rect.height - y });
+}
+
 contextBridge.exposeInMainWorld("chatApi", {
+  remotePcs: {
+    list: () => ipcRenderer.invoke("chat:remote:pcs:list"),
+    show: ({ host }) => ipcRenderer.invoke("chat:remote:pcs:show", { host }),
+    showLocal: () => ipcRenderer.invoke("chat:remote:pcs:showLocal"),
+    setBounds: setRemotePcBounds,
+    onChange: (handler) => subscribe("chat:remote:pcs:changed", handler),
+  },
   state: (input) => ipcRenderer.invoke(INVOKE.STATE, input),
   invocations: (input) => ipcRenderer.invoke("chat:invocations", input),
   messagesHistory: (sessionId, before) => ipcRenderer.invoke(INVOKE.MESSAGES_HISTORY, { sessionId, before }),

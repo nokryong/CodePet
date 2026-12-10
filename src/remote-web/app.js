@@ -23,6 +23,8 @@
     : String(strings ?? ""));
   const androidBridge = globalThis.CodePetAndroid || null;
   const isDesktop = location.protocol === "codepet-remote:" && location.host === "desktop";
+  const query = new URLSearchParams(location.search);
+  const embedHost = isDesktop && query.get("embed") === "1" ? parseTailnetAddress(query.get("pc"))?.host : null;
   const { selectAndroidUpdate } = globalThis.codepetRemoteAppUpdate;
 
   const THEME_STORAGE_KEY = "codepet.remote.theme.v1";
@@ -224,10 +226,15 @@
 
   function syncRegistryStore() {
     savePcRegistry(globalThis.localStorage, registry);
-    store.setPcs(registry.pcs, registry.activeKey);
+    store.setPcs(registry.pcs, embedHost ? getActivePc()?.key : registry.activeKey);
+  }
+
+  function latestRegistry() {
+    return isDesktop ? loadPcRegistry(globalThis.localStorage) : registry;
   }
 
   function getActivePc() {
+    if (embedHost) return registry.pcs.find(pc => pc.host?.toLowerCase() === embedHost) || null;
     if (!registry.pcs.length) return null;
     return registry.pcs.find((pc) => pc.key === registry.activeKey) || registry.pcs[0];
   }
@@ -808,7 +815,7 @@
   }
 
   function renderPcSwitcher(state) {
-    if (!pcSwitcherBar) return;
+    if (!pcSwitcherBar || embedHost) return;
     const pills = state.pcs.map((pc) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -844,7 +851,7 @@
   }
 
   function renderSettingsPcList(state) {
-    if (!settingsPcList) return;
+    if (!settingsPcList || embedHost) return;
     const rows = state.pcs.map((pc) => {
       const li = document.createElement("li");
       li.className = "settings-pc-row";
@@ -2291,7 +2298,8 @@
       const response = await fetch("/peers", { signal: AbortSignal.timeout(6000) });
       if (!response.ok) throw new Error();
       const { peers } = await response.json();
-      const candidates = await Promise.all((peers || []).map(async ({ host, online }) => {
+      const allowedPeers = (peers || []).filter(peer => !embedHost || peer.host === embedHost);
+      const candidates = await Promise.all(allowedPeers.map(async ({ host, online }) => {
         let health;
         if (online) {
           try {
@@ -2307,7 +2315,8 @@
         const label = peer.name === peer.host ? peer.name : `${peer.name} (${peer.host})`;
         desktopPeerSelect.add(new Option(peer.online ? label : `${label} · ${uiText("오프라인")}`, peer.host));
       }
-      desktopPeerSelect.value = desktopPeerIds.has(selected) ? selected : "";
+      const desiredHost = embedHost || selected;
+      desktopPeerSelect.value = desktopPeerIds.has(desiredHost) ? desiredHost : "";
       desktopPeerStatus.textContent = candidates.length
         ? uiText("대상 PC의 설정에서 ‘새 기기 연결’을 눌러 8자리 코드를 확인하세요.")
         : uiText("같은 계정에 연결된 다른 CodePet PC가 없어요.");
@@ -2323,7 +2332,7 @@
     clearOfflineRetry();
     streamHandle?.close();
     streamHandle = null;
-    addingNewPc = Boolean(canCancel);
+    addingNewPc = Boolean(canCancel && (!embedHost || getActivePc()));
     if (pairNav) pairNav.hidden = !addingNewPc;
     showPairError("");
     pairInput.value = "";
@@ -2337,10 +2346,12 @@
   }
 
   async function switchToPc(pcKey) {
-    const target = registry.pcs.find((entry) => entry.key === pcKey);
-    if (!target) return;
-    registry = { ...registry, activeKey: target.key };
-    syncRegistryStore();
+    const target = embedHost ? getActivePc() : registry.pcs.find((entry) => entry.key === pcKey);
+    if (!target || target.key !== pcKey) return;
+    if (!embedHost) {
+      registry = { ...latestRegistry(), activeKey: target.key };
+      syncRegistryStore();
+    }
     await connectToPc(target);
   }
 
@@ -2408,8 +2419,12 @@
       }
       client.setToken(saved.token);
       if (health?.pcName && health.pcName !== saved.pcName) {
-        registry = upsertPcRecord(registry, { ...saved, baseUrl, pcName: health.pcName });
-        syncRegistryStore();
+        const latest = latestRegistry();
+        if (latest.pcs.some(pc => pc.key === saved.key && pc.token === saved.token)) {
+          registry = { ...latest, pcs: latest.pcs.map(pc =>
+            pc.key === saved.key ? { ...pc, baseUrl, pcName: health.pcName } : pc) };
+          syncRegistryStore();
+        }
         store.setIdentity({ pcName: health.pcName });
       }
       await Promise.all([refreshRooms(), refreshProjects(), refreshUsage()]);
@@ -2436,7 +2451,13 @@
     }
 
     let target = parsed;
-    if ((isDesktop || androidBridge?.connectTailnet) && !target.host) {
+    if (embedHost) {
+      if ((parsed.host && parsed.host.toLowerCase() !== embedHost) || parsed.port !== 7420) {
+        showPairError(uiText("대상 PC의 정보가 바뀌었어요. 연결 정보를 다시 확인해 주세요."));
+        return;
+      }
+      target = { host: embedHost, port: 7420 };
+    } else if ((isDesktop || androidBridge?.connectTailnet) && !target.host) {
       target = parseTailnetAddress((isDesktop && desktopPeerSelect.value) || pairBaseUrl.value);
       if (!target) {
         if (isDesktop) {
@@ -2464,7 +2485,7 @@
         throw new Error(isDesktop ? uiText("대상 PC의 정보가 바뀌었어요. 연결 정보를 다시 확인해 주세요.")
           : uiText("PC가 일치하지 않아요. 해당 PC의 QR 코드를 다시 스캔해 주세요."));
       }
-      const previous = registry.pcs.find(pc => pc.pcId && pc.pcId === health?.pcId);
+      const previous = latestRegistry().pcs.find(pc => pc.pcId && pc.pcId === health?.pcId);
       const sameAddress = previous && (target.host
         ? target.host.toLowerCase() === previous.host?.toLowerCase() && target.port === previous.port
         : !previous.host && normalizeBaseUrl(previous.baseUrl) === baseUrl);
@@ -2484,7 +2505,9 @@
         host: target.host,
         port: target.port,
       };
-      registry = upsertPcRecord(registry, session);
+      const latest = latestRegistry();
+      registry = upsertPcRecord(latest, session);
+      if (embedHost && registry.pcs.some(pc => pc.key === latest.activeKey)) registry.activeKey = latest.activeKey;
       syncRegistryStore();
       pairInput.value = "";
       const activePc = getActivePc();
@@ -2648,7 +2671,9 @@
     streamHandle = null;
     client.revokeBlobUrls();
     if (activePc) {
-      registry = removePcRecord(registry, activePc.key);
+      const latest = latestRegistry();
+      registry = latest.pcs.some(pc => pc.key === activePc.key && pc.token === activePc.token)
+        ? removePcRecord(latest, activePc.key) : latest;
       syncRegistryStore();
     }
     const nextPc = getActivePc();
@@ -2981,6 +3006,14 @@
   // Bootstrap
   applyThemeMode(loadThemeMode());
   pairDeviceName.value = isDesktop ? "CodePet PC" : defaultDeviceName();
+  if (embedHost) {
+    document.documentElement.dataset.embed = "1";
+    if (pcSwitcherBar) pcSwitcherBar.hidden = true;
+    if (settingsPcList) settingsPcList.hidden = true;
+    if (settingsAddPcBtn) settingsAddPcBtn.hidden = true;
+    desktopPeerSelect.closest("label").hidden = true;
+    document.getElementById("pair-advanced").hidden = true;
+  }
   if (isDesktop) {
     scanQrBtn.hidden = true;
     document.getElementById("pair-desktop").hidden = false;
@@ -2996,8 +3029,8 @@
   if (typeof androidBridge?.getTailnetStatus === "function") {
     try { renderTailnetStatus(androidBridge.getTailnetStatus()); } catch {}
   }
-  store.setPcs(registry.pcs, registry.activeKey);
   const initialPc = getActivePc();
+  store.setPcs(registry.pcs, embedHost ? initialPc?.key : registry.activeKey);
   if (initialPc?.token) {
     void connectToPc(initialPc);
   } else {

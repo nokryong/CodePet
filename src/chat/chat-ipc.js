@@ -10,6 +10,7 @@ const { ChatStore } = require("./chat-store");
 const { ChatMemoryStore } = require("./chat-memory-store");
 const { createChatMemorySync, GITHUB_DEVICE_LOGIN_URL } = require("./chat-memory-sync");
 const { createRemoteFeature } = require("../remote/remote-feature");
+const { createDesktopPcDirectory } = require("../remote/desktop-pcs");
 const { applyMemoryUpdates } = require("./chat-memory-protocol");
 const {
   createCapabilityService,
@@ -258,6 +259,8 @@ function createChatFeature(options) {
   }
 
   let chatWindow = null;
+  let desktopPcView = null;
+  let desktopPcDirectory = null;
   let changeListing = null;
   let changeListingRequest = 0;
   let shuttingDown = false;
@@ -291,7 +294,10 @@ function createChatFeature(options) {
         readOnly: () => Boolean(store?.readOnly),
         version: options.appVersion || require("../../package.json").version,
         createSidecar: options.createRemoteSidecar || null,
-        onStatus: status => broadcast("chat:remote:status", status),
+        onStatus: status => {
+          broadcast("chat:remote:status", status);
+          void desktopPcDirectory?.refresh().catch(() => {});
+        },
         log: (...args) => console.warn("[code-pet]", ...args),
       });
       codexRuntime = runtime;
@@ -1642,6 +1648,20 @@ function createChatFeature(options) {
     current?.browser?.close();
   }
 
+  function closeDesktopPcs() {
+    desktopPcView?.close();
+    desktopPcDirectory?.close();
+    desktopPcView = null;
+    desktopPcDirectory = null;
+  }
+
+  function desktopView(win) {
+    if (typeof options.createDesktopPcView !== "function") throw new Error(uiText("원격 접속 기능을 준비하는 중이에요."));
+    return desktopPcView ||= options.createDesktopPcView(win, () => {
+      if (getWindow() === win) broadcast("chat:remote:pcs:changed", { activeHost: null, crashed: true });
+    });
+  }
+
   function activateWorkspaceTool({ sessionId, tab }, event) {
     const win = requireLocalLinkWindow(event);
     if (tab === null) {
@@ -1728,6 +1748,27 @@ function createChatFeature(options) {
       requireLocalLinkWindow(event);
       if (!ensureStore() || !remote || !options.openRemoteDesktop) throw new Error(uiText("원격 접속 기능을 준비하는 중이에요."));
       await options.openRemoteDesktop(remote);
+    }));
+    ipcMain.handle("chat:remote:pcs:list", wrap((_input, event) => {
+      requireLocalLinkWindow(event);
+      ensureStore();
+      desktopPcDirectory ||= createDesktopPcDirectory({
+        getRemote: () => remote,
+        onChange: summary => broadcast("chat:remote:pcs:changed", summary),
+      });
+      return desktopPcDirectory.list();
+    }));
+    ipcMain.handle("chat:remote:pcs:show", wrap(async ({ host }, event) => {
+      const win = requireLocalLinkWindow(event);
+      if (!ensureStore() || !remote) throw new Error(uiText("원격 접속 기능을 준비하는 중이에요."));
+      await desktopView(win).show(remote, host);
+    }));
+    ipcMain.handle("chat:remote:pcs:showLocal", wrap((_input, event) => {
+      requireLocalLinkWindow(event);
+      desktopPcView?.showLocal();
+    }));
+    ipcMain.handle("chat:remote:pcs:setBounds", wrap((rect, event) => {
+      desktopView(requireLocalLinkWindow(event)).setBounds(rect);
     }));
     ipcMain.handle("chat:remote:openLogin", wrap(async (_input, event) => {
       requireLocalLinkWindow(event);
@@ -2720,6 +2761,7 @@ function createChatFeature(options) {
       },
       onClosed: () => {
         closeWorkspaceTools();
+        closeDesktopPcs();
         chatWindow = null;
       },
     });
@@ -2730,9 +2772,15 @@ function createChatFeature(options) {
     });
     chatWindow.on("minimize", closeWorkspaceTools);
     chatWindow.on("close", (event) => options.onWindowClose?.(event, chatWindow));
-    chatWindow.webContents.on?.("render-process-gone", closeWorkspaceTools);
+    chatWindow.webContents.on?.("render-process-gone", () => {
+      closeWorkspaceTools();
+      closeDesktopPcs();
+    });
     chatWindow.webContents.on?.("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
-      if (isMainFrame && !isSameDocument) closeWorkspaceTools();
+      if (isMainFrame && !isSameDocument) {
+        closeWorkspaceTools();
+        closeDesktopPcs();
+      }
     });
     return chatWindow;
   }
@@ -2745,6 +2793,7 @@ function createChatFeature(options) {
   function shutdown() {
     shuttingDown = true;
     closeWorkspaceTools();
+    closeDesktopPcs();
     activity.clear();
     legacyGeneratedImages.clear();
     for (const [sessionId, room] of rooms) {

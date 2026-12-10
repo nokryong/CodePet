@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.9 — 2026-12-10
+
+### 한국어
+
+- 채팅 사이드바 상단에서 **이 PC**와 원격 PC를 오갈 수 있습니다. 저장된 페어링을 재사용하며, 좁은 창에서도 PC 전환 줄을 사용할 수 있습니다.
+- 원격 화면이 비정상 종료되면 이 PC의 채팅으로 돌아옵니다. 같은 원격 PC를 선택해 다시 열 수 있습니다.
+
+### English
+
+- Switch between **This PC** and a remote PC from the top of the chat sidebar. Saved pairings work there too, and the switcher stays accessible in narrow windows.
+- If the embedded remote view crashes, chat returns to this PC. Select the same remote PC to reopen it.
+
+### 日本語
+
+- チャットのサイドバー上部で、**この PC**とリモート PC を切り替えられます。保存済みのペアリングを使って接続でき、ウィンドウ幅が狭くても切り替えられます。
+- リモート画面が異常終了すると、この PC のチャットに戻ります。同じリモート PC を選び直すと再び開けます。
+
+### 简体中文
+
+- 在聊天侧边栏顶部切换**这台电脑**和远程电脑。可以使用已保存的配对进行连接，窗口较窄时也能使用切换栏。
+- 远程视图意外退出时会返回本机聊天。重新选择同一台远程电脑即可再次打开。
+
+### 繁體中文
+
+- 在聊天側邊欄頂部切換**這台電腦**和遠端電腦。可以使用已儲存的配對進行連線，視窗較窄時也能使用切換列。
+- 遠端畫面意外結束時會回到本機聊天。重新選擇同一台遠端電腦即可再次開啟。
+
 ## 1.8.8 — 2026-12-10
 
 ### 한국어

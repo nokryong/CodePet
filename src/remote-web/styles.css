@@ -2368,3 +2368,150 @@ body {
   max-height: 180px;
   overflow-y: auto;
 }
+
+/* --- Desktop Embed Mode (?embed=1&pc=<host>) — unified with desktop CodePet chat UI --- */
+body.remote-embedded,
+:root[data-embed="1"],
+body[data-embed="1"],
+body.is-embed,
+.remote-app.is-embed {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+body.remote-embedded .pc-switcher-bar,
+body.remote-embedded #settings-pc-list,
+body.remote-embedded [data-app-update],
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .pc-switcher-bar,
+.remote-app.is-embed .pc-switcher-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) [data-app-update],
+.remote-app.is-embed [data-app-update] {
+  display: none !important;
+}
+
+body.remote-embedded .top-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .top-bar,
+.remote-app.is-embed .top-bar {
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--page);
+}
+
+body.remote-embedded .rooms-top-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .rooms-top-bar,
+.remote-app.is-embed .rooms-top-bar {
+  background: var(--sidebar);
+}
+
+body.remote-embedded .view-rooms,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .view-rooms,
+.remote-app.is-embed .view-rooms {
+  background: var(--sidebar);
+}
+
+body.remote-embedded .view-chat,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .view-chat,
+.remote-app.is-embed .view-chat {
+  background: var(--page);
+}
+
+body.remote-embedded .chat-scroll,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .chat-scroll,
+.remote-app.is-embed .chat-scroll {
+  padding: 18px 24px 12px;
+}
+
+body.remote-embedded .message-list,
+body.remote-embedded .live-steps-host,
+body.remote-embedded .turn-status-bar,
+body.remote-embedded .room-approvals,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .message-list,
+.remote-app.is-embed .message-list,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .live-steps-host,
+.remote-app.is-embed .live-steps-host,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .turn-status-bar,
+.remote-app.is-embed .turn-status-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .room-approvals,
+.remote-app.is-embed .room-approvals {
+  width: 100%;
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+body.remote-embedded .composer,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .composer,
+.remote-app.is-embed .composer {
+  padding: 8px 24px 16px;
+  background: var(--page);
+  border-top: none;
+}
+
+body.remote-embedded .composer-box,
+body.remote-embedded .turn-queue-bar,
+body.remote-embedded .composer-error,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .composer-box,
+.remote-app.is-embed .composer-box,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .turn-queue-bar,
+.remote-app.is-embed .turn-queue-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .composer-error,
+.remote-app.is-embed .composer-error {
+  width: 100%;
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+body.remote-embedded .pair-shell,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .pair-shell,
+.remote-app.is-embed .pair-shell {
+  padding-top: 32px;
+  padding-bottom: 32px;
+}
+
+/* Split 2-pane desktop layout whenever rooms and chat views are both visible */
+@media (min-width: 760px) {
+  body.remote-embedded .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])),
+  :is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])),
+  .remote-app.is-embed:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) {
+    flex-direction: row;
+  }
+
+  body.remote-embedded .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) > #view-rooms,
+  :is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) > #view-rooms,
+  .remote-app.is-embed:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) > #view-rooms {
+    width: 248px;
+    flex: none;
+    border-right: 1px solid var(--line);
+  }
+
+  body.remote-embedded .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) #btn-chat-back,
+  :is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) #btn-chat-back,
+  .remote-app.is-embed:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) #btn-chat-back {
+    display: none;
+  }
+}
+
+/* Desktop slim scrollbars matching chat.css */
+body.remote-embedded ::-webkit-scrollbar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) ::-webkit-scrollbar,
+.remote-app.is-embed ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+body.remote-embedded ::-webkit-scrollbar-track,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) ::-webkit-scrollbar-track,
+.remote-app.is-embed ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+body.remote-embedded ::-webkit-scrollbar-thumb,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) ::-webkit-scrollbar-thumb,
+.remote-app.is-embed ::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}

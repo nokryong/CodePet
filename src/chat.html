@@ -38,6 +38,13 @@
 
     <div class="app" id="chat-workspace">
       <aside class="sidebar" id="sidebar">
+        <div class="sidebar-pc-switcher" id="sidebar-pc-switcher" hidden>
+          <div class="pc-switch-list" id="pc-switch-list" role="tablist" aria-label="PC 전환"></div>
+          <div class="pc-remote-badge" id="pc-remote-badge" hidden>
+            <span class="pc-status-dot is-online" aria-hidden="true"></span>
+            <span class="pc-remote-badge-text" id="pc-remote-badge-text"></span>
+          </div>
+        </div>
         <div class="sidebar-head">
           <button class="sidebar-primary-btn" id="btn-new-session" type="button" title="프로젝트 없이 새 스레드">
             <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -119,6 +126,12 @@
 
         </div>
       </aside>
+
+      <div class="remote-pc-stage" id="remote-pc-stage" aria-label="원격 PC 화면" hidden>
+        <div class="remote-pc-stage-placeholder" id="remote-pc-stage-placeholder">
+          <span class="remote-pc-stage-label" id="remote-pc-stage-label"></span>
+        </div>
+      </div>
 
       <div class="sidebar-resizer">
         <div
@@ -511,6 +524,7 @@
     <script src="./qr-svg.js"></script>
     <script src="./settings-memory-sync.js"></script>
     <script src="./settings-remote-access.js"></script>
+    <script src="./chat-remote-pcs.js"></script>
     <script src="./chat.js"></script>
   </body>
 </html>

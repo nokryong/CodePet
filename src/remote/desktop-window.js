@@ -5,7 +5,9 @@ const { t: uiText, rendererArguments } = require("../ui-i18n");
 const SCHEME = "codepet-remote";
 const ORIGIN = `${SCHEME}://desktop`;
 const PARTITION = "persist:codepet-desktop-remote";
-const PEER_ROUTE = /^\/pc\/codepet-[a-f0-9]{8}(?:-[0-9]+)?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net\/v1\//;
+const PEER_HOST = String.raw`codepet-[a-f0-9]{8}(?:-[0-9]+)?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net`;
+const PEER_ROUTE = new RegExp(`^/pc/${PEER_HOST}/v1/`);
+const PEER_HOST_PATTERN = new RegExp(`^${PEER_HOST}$`);
 const API_METHODS = new Set(["GET", "POST", "PATCH", "DELETE"]);
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const SCRIPT_TYPE = "application/javascript; charset=utf-8";
@@ -27,6 +29,18 @@ function registerDesktopRemoteScheme(protocol) {
     scheme: SCHEME,
     privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
   }]);
+}
+
+function isDesktopPeerHost(host) {
+  return typeof host === "string" && host.length <= 253 && PEER_HOST_PATTERN.test(host) && !/\s/.test(host);
+}
+
+function desktopRemoteUrl(host) {
+  if (!isDesktopPeerHost(host)) throw new Error(uiText("연결할 PC를 선택해 주세요."));
+  const url = new URL(ORIGIN + "/");
+  url.searchParams.set("embed", "1");
+  url.searchParams.set("pc", host);
+  return url.href;
 }
 
 function createDesktopRemoteHandler(remote, { readFile = fs.readFile } = {}) {
@@ -81,7 +95,43 @@ function createDesktopRemoteHandler(remote, { readFile = fs.readFile } = {}) {
   };
 }
 
-function createDesktopRemoteWindow({ BrowserWindow, session }) {
+function createDesktopRemoteSession(session) {
+  let remoteSession;
+  let activeRemote;
+  let handle;
+  return (remote) => {
+    if (activeRemote !== remote) {
+      handle = createDesktopRemoteHandler(remote);
+      activeRemote = remote;
+    }
+    if (!remoteSession) {
+      const next = session.fromPartition(PARTITION);
+      next.setPermissionRequestHandler((_, _permission, callback) => callback(false));
+      next.setPermissionCheckHandler(() => false);
+      next.protocol.handle(SCHEME, (request) => handle(request));
+      remoteSession = next;
+    }
+    return remoteSession;
+  };
+}
+
+function desktopRemotePreferences(remoteSession) {
+  return {
+    session: remoteSession, contextIsolation: true, sandbox: true, nodeIntegration: false,
+    navigateOnDragDrop: false, preload: path.join(__dirname, "desktop-preload.js"),
+    additionalArguments: rendererArguments(),
+  };
+}
+
+function guardDesktopRemoteContents(contents) {
+  const prevent = (event) => event.preventDefault();
+  contents.on("will-frame-navigate", prevent);
+  contents.on("will-redirect", prevent);
+  contents.on("will-attach-webview", prevent);
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+}
+
+function createDesktopRemoteWindow({ BrowserWindow, session, getRemoteSession = createDesktopRemoteSession(session) }) {
   let window = null;
   return async (remote) => {
     if (window && !window.isDestroyed()) {
@@ -89,24 +139,14 @@ function createDesktopRemoteWindow({ BrowserWindow, session }) {
       window.focus();
       return;
     }
-    const remoteSession = session.fromPartition(PARTITION);
-    remoteSession.setPermissionRequestHandler((_, _permission, callback) => callback(false));
-    remoteSession.setPermissionCheckHandler(() => false);
-    remoteSession.protocol.handle(SCHEME, createDesktopRemoteHandler(remote));
     const next = new BrowserWindow({
       title: uiText("CodePet 원격"), width: 840, height: 760, minWidth: 360, minHeight: 480, show: false,
-      webPreferences: {
-        session: remoteSession, contextIsolation: true, sandbox: true, nodeIntegration: false,
-        preload: path.join(__dirname, "desktop-preload.js"),
-        additionalArguments: rendererArguments(),
-      },
+      webPreferences: desktopRemotePreferences(getRemoteSession(remote)),
     });
     window = next;
     next.removeMenu();
-    next.webContents.on("will-navigate", (event) => event.preventDefault());
-    next.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    guardDesktopRemoteContents(next.webContents);
     next.once("closed", () => {
-      remoteSession.protocol.unhandle(SCHEME);
       window = null;
     });
     try {
@@ -119,4 +159,7 @@ function createDesktopRemoteWindow({ BrowserWindow, session }) {
   };
 }
 
-module.exports = { registerDesktopRemoteScheme, createDesktopRemoteHandler, createDesktopRemoteWindow };
+module.exports = {
+  registerDesktopRemoteScheme, createDesktopRemoteHandler, createDesktopRemoteWindow,
+  createDesktopRemoteSession, desktopRemotePreferences, guardDesktopRemoteContents, desktopRemoteUrl, isDesktopPeerHost,
+};

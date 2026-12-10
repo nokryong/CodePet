@@ -108,6 +108,13 @@
     box-shadow: var(--shadow-pop);
   }
 
+  .app.is-remote-pc.is-narrow .sidebar,
+  .app.is-remote-pc.is-narrow:not(.is-sidebar-collapsed) .sidebar {
+    position: static;
+    inset: auto;
+    box-shadow: none;
+  }
+
   .app.is-narrow .sidebar-resizer {
     position: absolute;
     inset: 0 auto 0 var(--sidebar-width);
@@ -387,6 +394,21 @@ button.message-invocation { cursor: pointer; text-decoration: underline; text-un
 .invocation-list li > span { font-size: var(--text-xs); color: var(--ink-soft); }
 .invocation-list li > button { align-self: flex-start; padding: 4px 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: left; cursor: pointer; }
 .invocation-list li > button:disabled { color: var(--ink-soft); cursor: default; }
+
+/* 원격 PC 활성 시 어떤 반응형·패널 상태에서도 상단 PC 전환 줄 유지 */
+.app.is-remote-pc .sidebar,
+.app.is-remote-pc.is-side-panel-wide .sidebar,
+.app.is-remote-pc.is-side-panel-full .sidebar,
+.app.is-remote-pc:has(#side-panel:not([hidden])) .sidebar,
+.app.is-remote-pc:not(.is-narrow):has(#side-panel:not([hidden])) .sidebar {
+  display: flex;
+  position: static;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  box-shadow: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,

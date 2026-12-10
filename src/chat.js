@@ -4818,6 +4818,18 @@ window.chatApi.onAppearance(applyAppearance);
 window.chatApi.onLocalLinkError((error) => flashNotice(error));
 
 // --- 초기화 ---
+const remotePcSwitcher = window.chatRemotePcs?.mountRemotePcSwitcher?.({
+  switcherEl: document.getElementById("sidebar-pc-switcher"),
+  listEl: document.getElementById("pc-switch-list"),
+  badgeEl: document.getElementById("pc-remote-badge"),
+  badgeTextEl: document.getElementById("pc-remote-badge-text"),
+  workspaceEl: document.getElementById("chat-workspace"),
+  stageEl: document.getElementById("remote-pc-stage"),
+  stageLabelEl: document.getElementById("remote-pc-stage-label"),
+  api: window.chatApi?.remotePcs,
+  onError: (message) => flashNotice(message),
+}) || null;
+
 (async () => {
   const full = await call(window.chatApi.state({ backgroundProviders: true }));
   if (full) {

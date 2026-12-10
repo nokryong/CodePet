@@ -8,10 +8,13 @@ host PC. The agents and workspaces stay on the host.
 1. Enable remote access in CodePet on both PCs and sign both into the same
    Tailscale account using the connection built into CodePet.
 2. On the host, choose **Pair new device** in **Settings → Remote access**.
-3. On the connecting PC, choose **Open remote window**, select the host, and
-   enter its one-time 8-character code. CodePet keeps this pairing in that
-   desktop window, including when it is reopened. The host can revoke it in
-   the same device list it uses for phones.
+3. On the connecting PC, select the host at the top of the chat sidebar and
+   enter its one-time 8-character code. **Open remote window** in Settings
+   provides the same connection in a separate window. Both views share saved
+   pairings. The host can revoke them in its device list.
+4. Select **This PC** to return to the local chat. Returning to the same
+   remote PC reopens its active view. If that view crashes, chat returns to
+   **This PC** and the remote PC can be selected again.
 
 Desktop discovery and outbound requests use the same embedded node as
 incoming connections. A loopback-only, authenticated sidecar endpoint exposes
