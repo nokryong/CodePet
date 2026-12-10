@@ -8,7 +8,8 @@ const { acquireWriter } = require('../src/chat/chat-writer-lock');
 const { ChatStore } = require('../src/chat/chat-store');
 
 function root(t) {
-  const value = fs.mkdtempSync(path.join(os.tmpdir(), 'codepet-writer-'));
+  // macOS maps the temp folder through a symlink; the lock uses the real path.
+  const value = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codepet-writer-')));
   t.after(() => fs.rmSync(value, { recursive: true, force: true }));
   return value;
 }
