@@ -3,6 +3,15 @@
   else root.codepetUiMessages = messages;
 })(globalThis, {
   // Translation columns: English, Japanese, Simplified Chinese, Traditional Chinese.
+  "표시 기간 전환": ["Switch displayed period","表示期間を切り替え","切换显示周期","切換顯示週期"],
+  "선택한 기간의 정보가 없어 제공된 기간을 표시합니다.": ["The selected period is unavailable; showing the available period.","選択した期間の情報がないため、利用可能な期間を表示しています。","所选周期暂无数据，显示可用周期。","所選週期暫無資料，顯示可用週期。"],
+  "기간 미확인": ["Unknown period","期間不明","周期未知","週期未知"],
+  "클릭하여 {0}으로 전환": ["Click to switch to {0}","クリックして{0}に切り替え","点击切换至{0}","點擊切換至{0}"],
+  "{0} · {1} 한도 정보 없음": ["No {1} quota information for {0}","{0}の{1}上限情報がありません","没有{0}的{1}额度信息","沒有{0}的{1}額度資訊"],
+  "{0} · {1} · {2}% 남음{3}": ["{0} · {1} · {2}% left{3}","{0} · {1} · 残り {2}%{3}","{0} · {1} · 剩余 {2}%{3}","{0} · {1} · 剩餘 {2}%{3}"],
+  "한도 부족: {0}": ["Low quota: {0}","残り上限が少なくなっています: {0}","剩余额度不足：{0}","剩餘額度不足：{0}"],
+  "Claude·GPT (Sonnet·Opus 공유)": ["Claude·GPT (shared by Sonnet and Opus)","Claude・GPT（Sonnet・Opus 共有）","Claude·GPT（Sonnet 与 Opus 共享）","Claude·GPT（Sonnet 與 Opus 共用）"],
+  "주간": ["Weekly","週間","每周","每週"],
   "이 스킬의 지침을 함께 전달했습니다.": ["This skill's instructions were sent with the message.", "このスキルの指示を一緒に渡しました。", "已随消息传递此技能的说明。", "已隨訊息傳遞此技能的說明。"],
   "중지하고 이어 맡기기": ["Stop and hand off", "停止して引き継ぐ", "停止并交接", "停止並交接"],
   "이 실행을 바로 중지할 수 없습니다. 종료 뒤 이어서 맡길 수 있습니다.": ["This run cannot be stopped now. You can hand it off when it ends.", "この実行はすぐに停止できません。終了後に引き継げます。", "现在无法停止此运行，可以在结束后交接。", "現在無法停止此執行，可以在結束後交接。"],

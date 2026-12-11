@@ -92,10 +92,11 @@
           <section class="sidebar-usage" id="sidebar-usage-mini" aria-label="서비스 한도 요약">
             <div class="sidebar-usage-head">
               <span class="sidebar-usage-title">한도</span>
+              <button class="sidebar-usage-note usage-period-toggle" id="usage-mini-period" type="button" aria-label="표시 기간 전환">주간</button>
               <button class="sidebar-usage-note" id="btn-call-history" type="button">호출 기록</button>
               <button class="sidebar-usage-note" id="btn-workspace-usage" type="button">자세히</button>
             </div>
-            <div class="sidebar-usage-bars"></div>
+            <div class="sidebar-usage-bars" role="button" tabindex="0" aria-label="표시 기간 전환"></div>
           </section>
 
           <nav class="sidebar-nav-row" aria-label="앱 메뉴">
@@ -533,6 +534,7 @@
     <script src="./chat-remote-pcs.js"></script>
     <script src="./chat-remote-mirror.js"></script>
     <script src="./chat-run-steps-ui.js"></script>
+    <script src="./quota-display.js"></script>
     <script src="./chat.js"></script>
   </body>
 </html>
