@@ -37,6 +37,86 @@ function projectIpc(t, storeRoot, dialog, getGeneralSettings) {
   return (channel, data) => handlers.get(`chat:${channel}`)({}, data);
 }
 
+test('folder IPC persists collapse states, validates creation before side effects, and archives without changing recency', async t => {
+  const { workspace, storeRoot } = fixture(t);
+  const invoke = projectIpc(t, storeRoot, { async showOpenDialog() { return { filePaths: [workspace] }; } });
+  const { project } = await invoke('projects:create');
+  const { folder: a } = await invoke('folders:create', { projectId: project.id, name: 'A' });
+  const { folder: b } = await invoke('folders:create', { projectId: project.id, name: 'B' });
+  await invoke('folders:set-collapsed', { projectId: project.id, folderId: a.id, collapsed: true });
+  await invoke('folders:set-collapsed', { projectId: project.id, folderId: b.id, collapsed: false });
+  await invoke('folders:rename', { projectId: project.id, folderId: b.id, name: 'Renamed' });
+  const saved = JSON.parse(fs.readFileSync(path.join(storeRoot, 'config.json'), 'utf8')).projects[0].folders;
+  assert.deepEqual(saved.map(f => f.collapsed), [true, false]);
+  assert.equal((await invoke('folders:set-collapsed', { projectId: project.id, folderId: a.id, collapsed: 'false' })).ok, false);
+  const before = (await invoke('state')).sessions.length;
+  assert.equal((await invoke('sessions:create', { projectId: project.id, folderId: 'missing' })).ok, false);
+  assert.equal((await invoke('state')).sessions.length, before, 'invalid folder creates no orphan thread');
+  const created = await invoke('sessions:create', { projectId: project.id, folderId: a.id });
+  const id = created.activeSessionId;
+  assert.equal(created.session.meta.folderId, a.id);
+  await invoke('sidebar:update', { type: 'pin', id, pinned: true });
+  const updatedAt = created.sessions.find(s => s.id === id).updatedAt;
+  await invoke('sessions:set-archived', { sessionId: id, archived: true });
+  const selected = await invoke('sessions:select', { sessionId: id });
+  assert.equal(selected.session.meta.archived, true);
+  assert.equal(selected.sessions.find(s => s.id === id).updatedAt, updatedAt);
+  assert.deepEqual(selected.sidebarLayout.pinned, []);
+  assert.equal(selected.projects[0].folders[0].collapsed, true, 'selecting a thread never opens its folder');
+  await invoke('sessions:set-folder', { sessionId: id, folderId: b.id });
+  await invoke('folders:delete', { projectId: project.id, folderId: b.id });
+  const final = (await invoke('state')).sessions.find(s => s.id === id);
+  assert.equal(final.folderId, null); assert.equal(final.archived, true);
+});
+
+test("folder deletion IPC returns committed state and a warning when index persistence fails", async t => {
+  const { workspace, storeRoot } = fixture(t);
+  const invoke = projectIpc(t, storeRoot, { async showOpenDialog() { return { filePaths: [workspace] }; } });
+  const { project } = await invoke("projects:create");
+  const { folder } = await invoke("folders:create", { projectId: project.id, name: "Delete" });
+  const created = await invoke("sessions:create", { projectId: project.id, folderId: folder.id });
+  const id = created.activeSessionId;
+  const updatedAt = created.sessions.find(entry => entry.id === id).updatedAt;
+  const indexPath = path.join(storeRoot, "index.json");
+  const index = fs.readFileSync(indexPath, "utf8");
+  const rename = fs.renameSync;
+  const mock = t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === indexPath) throw new Error("fixture index write failure");
+    return rename(from, to);
+  });
+  const result = await invoke("folders:delete", { projectId: project.id, folderId: folder.id });
+  assert.equal(result.ok, true);
+  assert.equal(result.indexWarning, "폴더를 삭제했지만 인덱스 저장에 실패했습니다. 앱을 다시 열면 자동으로 복구됩니다.");
+  assert.equal(Object.hasOwn(result, "error"), false);
+  assert.deepEqual(result.projects.find(entry => entry.id === project.id).folders, []);
+  assert.equal(result.sessions.find(entry => entry.id === id).folderId, null);
+  assert.equal(result.sessions.find(entry => entry.id === id).updatedAt, updatedAt);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(storeRoot, "config.json"), "utf8")).projects[0].folders, []);
+  assert.equal(fs.readFileSync(indexPath, "utf8"), index);
+  mock.mock.restore();
+});
+
+test("folder deletion IPC still returns failure and unchanged state when catalog persistence fails", async t => {
+  const { workspace, storeRoot } = fixture(t);
+  const invoke = projectIpc(t, storeRoot, { async showOpenDialog() { return { filePaths: [workspace] }; } });
+  const { project } = await invoke("projects:create");
+  const { folder } = await invoke("folders:create", { projectId: project.id, name: "Keep" });
+  const configPath = path.join(storeRoot, "config.json");
+  const config = fs.readFileSync(configPath, "utf8");
+  const rename = fs.renameSync;
+  const mock = t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === configPath) throw new Error("fixture catalog write failure");
+    return rename(from, to);
+  });
+  const result = await invoke("folders:delete", { projectId: project.id, folderId: folder.id });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /fixture catalog write failure/);
+  assert.equal(Object.hasOwn(result, "indexWarning"), false);
+  assert.equal(fs.readFileSync(configPath, "utf8"), config);
+  mock.mock.restore();
+  assert.equal((await invoke("state")).projects[0].folders[0].id, folder.id);
+});
+
 test("new threads use live permission and Worktree defaults when a Git project is selected", async (t) => {
   const { workspace, storeRoot } = fixture(t);
   const git = (...args) => execFileSync("git", args, { cwd: workspace, stdio: "pipe" });

@@ -78,6 +78,8 @@ function publicMeta(meta) {
     title: meta.title,
     workspace: meta.workspace || null,
     projectId: meta.projectId ?? null,
+    folderId: meta.folderId ?? null,
+    archived: meta.archived === true,
     ...(meta.worktree ? { worktree: { branch: meta.worktree.branch } } : {}),
     permissionMode: meta.permissionMode || "chat",
     agents: meta.agents || {},
@@ -2328,12 +2330,14 @@ function createChatFeature(options) {
 
     register(
       "chat:sessions:create",
-      wrap(async ({ projectId = null, inheritProject = false }, _event, context) => {
+      wrap(async ({ projectId = null, inheritProject = false, folderId = null }, _event, context) => {
         requireWritableStore();
         const activeId = inheritProject === true ? getActiveSessionId(context) : null;
         const targetProject = inheritProject === true ? (activeId && store.readMeta(activeId)?.projectId) || null : projectId;
+        if (folderId != null) store.requireFolder(targetProject, folderId);
         if (targetProject != null) store.updateProject(targetProject, { collapsed: false });
         const meta = store.createSession({ projectId: targetProject });
+        if (folderId != null && targetProject != null) store.setSessionFolder(meta.id, folderId);
         const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject) : null;
         setActiveSessionId(meta.id, context);
         refreshProvidersInBackground();
@@ -2482,6 +2486,49 @@ function createChatFeature(options) {
         if (store.readMeta(id)?.projectId === projectId) requireStableWorkspace(id);
       }
       store.deleteProject(projectId);
+      return sessionsPayload();
+    }));
+
+    register("chat:folders:create", wrap(({ projectId, name }) => {
+      requireWritableStore();
+      requireProject(projectId);
+      store.updateProject(projectId, { collapsed: false });
+      const folder = store.createFolder(projectId, name);
+      return { ...sessionsPayload(), folder };
+    }));
+
+    register("chat:folders:rename", wrap(({ projectId, folderId, name }) => {
+      requireWritableStore();
+      store.renameFolder(projectId, folderId, name);
+      return sessionsPayload();
+    }));
+
+    register("chat:folders:set-collapsed", wrap(({ projectId, folderId, collapsed }) => {
+      requireWritableStore();
+      if (typeof collapsed !== "boolean") throw new Error(uiText("폴더 접기 상태가 올바르지 않습니다."));
+      store.setFolderCollapsed(projectId, folderId, collapsed);
+      return sessionsPayload();
+    }));
+
+    register("chat:folders:delete", wrap(({ projectId, folderId }) => {
+      requireWritableStore();
+      const { indexWarning } = store.deleteFolder(projectId, folderId);
+      const payload = sessionsPayload();
+      return indexWarning ? { ...payload, indexWarning } : payload;
+    }));
+
+    register("chat:sessions:set-folder", wrap(({ sessionId, folderId = null }) => {
+      requireWritableStore();
+      requireSession(sessionId);
+      const meta = store.setSessionFolder(sessionId, folderId);
+      if (meta.projectId && folderId) store.updateProject(meta.projectId, { collapsed: false });
+      return sessionsPayload();
+    }));
+
+    register("chat:sessions:set-archived", wrap(({ sessionId, archived }) => {
+      requireWritableStore();
+      requireSession(sessionId);
+      store.setSessionArchived(sessionId, archived);
       return sessionsPayload();
     }));
 

@@ -732,9 +732,12 @@ function flashNotice(text, isError = true) {
   }, 5000);
 }
 
-async function call(promise) {
+async function call(promise, { preserveFolderState = true } = {}) {
+  // 선택 응답을 기다리는 동안 바뀐 폴더 접기 상태를 이전 값으로 덮어쓰지 않습니다.
+  const folderRevision = folderCollapseRevision;
   try {
     const result = await promise;
+    if (preserveFolderState && result?.projects) result.projects = mergeFolderChangesSince(result.projects, folderRevision);
     if (result && result.ok === false) {
       if (result.error) flashNotice(result.error);
       return null;
@@ -867,11 +870,28 @@ function renderSessions() {
   const { STANDALONE, orderEntries, threadGroup } = sidebarOrdering;
   const projectById = new Map(projects.map((project) => [project.id, project]));
   const threadsByGroup = new Map([[STANDALONE, []], ...projects.map(({ id }) => [id, []])]);
+  const archivedByProject = new Map([[STANDALONE, []], ...projects.map(({ id }) => [id, []])]);
+  const archivedByFolder = new Map();
   const pinnedIds = new Set(sidebarLayout.pinned);
   const pinnedThreads = [];
   for (const entry of sessions) {
-    if (pinnedIds.has(entry.id)) pinnedThreads.push(entry);
-    else threadsByGroup.get(threadGroup(entry, projectById)).push(entry);
+    if (entry.archived) {
+      const project = projectById.get(entry.projectId);
+      const hasFolder = Boolean(project && entry.folderId && (project.folders || []).some((folder) => folder.id === entry.folderId));
+      if (hasFolder) {
+        const folderKey = `${project.id}:${entry.folderId}`;
+        if (!archivedByFolder.has(folderKey)) archivedByFolder.set(folderKey, []);
+        archivedByFolder.get(folderKey).push(entry);
+      } else {
+        archivedByProject.get(project ? project.id : STANDALONE).push(entry);
+      }
+    } else if (pinnedIds.has(entry.id)) {
+      pinnedThreads.push(entry);
+    } else {
+      const group = threadGroup(entry, projectById);
+      if (!threadsByGroup.has(group)) threadsByGroup.set(group, []);
+      threadsByGroup.get(group).push(entry);
+    }
   }
   const fragment = document.createDocumentFragment();
   if (pinnedThreads.length) {
@@ -882,12 +902,25 @@ function renderSessions() {
   }
   fragment.append(makeSidebarSection(uiText("프로젝트")));
   for (const project of orderEntries(projects, sidebarLayout.projects)) {
-    fragment.append(makeProjectGroup(project, orderEntries(threadsByGroup.get(project.id), sidebarLayout.threads[project.id])));
+    const ordered = (group) => orderEntries(threadsByGroup.get(group) || [], sidebarLayout.threads[group]);
+    const folders = (project.folders || []).map((folder) => ({ folder, group: `${project.id}:${folder.id}` }));
+    fragment.append(makeProjectGroup(project, {
+      root: ordered(project.id),
+      folders: folders.map(({ folder, group }) => ({
+        folder,
+        group,
+        threads: ordered(group),
+        archived: archivedByFolder.get(group) || [],
+      })),
+      archived: archivedByProject.get(project.id),
+    }));
   }
   fragment.append(makeSidebarSection(uiText("채팅")));
   for (const entry of orderEntries(threadsByGroup.get(STANDALONE), sidebarLayout.threads[STANDALONE])) {
     fragment.append(makeSessionItem(entry, STANDALONE));
   }
+  const standaloneArchive = makeArchiveSection(STANDALONE, archivedByProject.get(STANDALONE));
+  if (standaloneArchive) fragment.append(standaloneArchive);
   sessionListEl.append(fragment);
 }
 
@@ -1104,7 +1137,351 @@ function makeSidebarSection(title) {
   return item;
 }
 
-function makeProjectGroup(project, threads) {
+// 폴더 접기 저장을 순서대로 처리하고 응답이 올 때까지 화면의 최신 선택을 유지합니다.
+function canOrganizeFolders() {
+  return !storeReadOnly && !Boolean(window.chatApi?.pcTarget?.remote);
+}
+
+let folderCollapseQueue = Promise.resolve();
+const pendingFolderCollapses = new Map();
+let folderCollapseRevision = 0;
+const recentFolderCollapses = new Map();
+
+function mergeFolderChangesSince(entries, revision) {
+  return entries.map(project => ({ ...project, folders: (project.folders || []).map(folder => {
+    const change = recentFolderCollapses.get(`${project.id}:${folder.id}`);
+    return change && change.revision > revision ? { ...folder, collapsed: change.collapsed } : folder;
+  }) }));
+}
+
+function mergePendingFolderCollapses(entries) {
+  return entries.map(project => ({ ...project, folders: (project.folders || []).map(folder => {
+    const pending = pendingFolderCollapses.get(`${project.id}:${folder.id}`);
+    return pending ? { ...folder, collapsed: pending.collapsed } : folder;
+  }) }));
+}
+
+function persistFolderCollapsed(projectId, folderId, collapsed) {
+  if (!canOrganizeFolders()) return Promise.resolve(null);
+  const key = `${projectId}:${folderId}`;
+  const existing = pendingFolderCollapses.get(key);
+  const saved = projects.find(project => project.id === projectId)?.folders?.find(folder => folder.id === folderId);
+  const intent = { collapsed, baseline: existing ? existing.baseline : saved?.collapsed === true };
+  pendingFolderCollapses.set(key, intent);
+  recentFolderCollapses.set(key, { collapsed, revision: ++folderCollapseRevision });
+  projects = mergePendingFolderCollapses(projects);
+  renderSessions();
+  const write = async () => {
+    const result = await call(window.chatApi.foldersSetCollapsed(projectId, folderId, collapsed), { preserveFolderState: false });
+    const pending = pendingFolderCollapses.get(key);
+    const confirmed = result?.projects?.find(project => project.id === projectId)?.folders?.find(folder => folder.id === folderId);
+    if (pending && confirmed) pending.baseline = confirmed.collapsed === true;
+    if (pending === intent) pendingFolderCollapses.delete(key);
+    if (result) applyProjectState(result);
+    else {
+      if (pending === intent) recentFolderCollapses.set(key, { collapsed: intent.baseline, revision: ++folderCollapseRevision });
+      if (pending === intent) projects = projects.map(project => project.id !== projectId ? project : {
+        ...project, folders: (project.folders || []).map(folder => folder.id !== folderId ? folder : { ...folder, collapsed: intent.baseline }),
+      });
+      renderSessions();
+    }
+  };
+  folderCollapseQueue = folderCollapseQueue.then(write, write);
+  return folderCollapseQueue;
+}
+
+const ARCHIVE_OPEN_KEY = "codepet.chat.archiveOpen";
+
+function archiveOpenGroups() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ARCHIVE_OPEN_KEY) || "[]");
+    return new Set(Array.isArray(saved) ? saved : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function setArchiveOpen(group, open) {
+  try {
+    const groups = archiveOpenGroups();
+    if (open) groups.add(group);
+    else groups.delete(group);
+    localStorage.setItem(ARCHIVE_OPEN_KEY, JSON.stringify([...groups]));
+  } catch {}
+}
+
+// 보관한 스레드는 기본으로 접혀 있는 '보관됨' 영역에서만 보입니다.
+function makeArchiveSection(group, threads) {
+  if (!threads.length) return null;
+  const item = document.createElement("li");
+  item.className = "archive-group";
+  const hasActive = threads.some((entry) => entry.id === activeSessionId);
+  let open = hasActive || archiveOpenGroups().has(group);
+  const head = document.createElement("button");
+  head.type = "button";
+  head.className = "archive-head";
+  const label = document.createElement("span");
+  label.className = "archive-label";
+  label.textContent = uiText`보관됨 ${threads.length}`;
+  const list = document.createElement("ul");
+  list.className = "archive-threads";
+  const sync = () => {
+    head.setAttribute("aria-expanded", String(open));
+    head.replaceChildren(Object.assign(document.createElement("span"), { className: "archive-caret", textContent: open ? "▾" : "▸" }), label);
+    list.hidden = !open;
+    list.replaceChildren();
+    if (open) for (const entry of threads) list.append(makeSessionItem(entry, `archived:${group}`, null, true));
+  };
+  head.addEventListener("click", () => {
+    open = !open;
+    setArchiveOpen(group, open);
+    sync();
+  });
+  sync();
+  item.append(head, list);
+  return item;
+}
+
+function makeFolderGroup(project, { folder, group, threads, archived = [] }) {
+  const item = document.createElement("li");
+  item.className = "project-folder";
+  item.classList.toggle("is-active", [...threads, ...archived].some((entry) => entry.id === activeSessionId));
+  const head = document.createElement("div");
+  head.className = "folder-head";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "project-toggle folder-toggle";
+  toggle.disabled = !canOrganizeFolders();
+  toggle.setAttribute("aria-label", folder.name);
+  const name = document.createElement("span");
+  name.className = "project-name folder-name";
+  name.textContent = `📁 ${folder.name}`;
+  name.title = folder.name;
+  name.addEventListener("click", () => toggle.click());
+  const count = document.createElement("span");
+  count.className = "folder-count";
+  count.textContent = String(threads.length);
+  const list = document.createElement("ul");
+  list.className = "project-threads folder-threads";
+  const setCollapsed = (collapsed) => {
+    item.classList.toggle("is-collapsed", collapsed);
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.textContent = collapsed ? "▸" : "▾";
+    list.hidden = collapsed;
+    list.replaceChildren();
+    if (!collapsed) {
+      for (const entry of threads) list.append(makeSessionItem(entry, group));
+      const archive = makeArchiveSection(group, archived);
+      if (archive) list.append(archive);
+    }
+  };
+  setCollapsed(folder.collapsed === true);
+  toggle.addEventListener("click", () => {
+    const current = projects.find(entry => entry.id === project.id)?.folders?.find(entry => entry.id === folder.id);
+    if (canOrganizeFolders() && current) void persistFolderCollapsed(project.id, folder.id, current.collapsed !== true);
+  });
+  const newThread = document.createElement("button");
+  newThread.type = "button";
+  newThread.className = "project-new-thread";
+  newThread.textContent = "+";
+  newThread.title = uiText`${folder.name} 폴더에 새 스레드`;
+  newThread.setAttribute("aria-label", newThread.title);
+  newThread.disabled = !canOrganizeFolders();
+  newThread.addEventListener("click", () => createThread(project.id, newThread, false, folder.id));
+  const menu = document.createElement("button");
+  menu.type = "button";
+  menu.className = "project-action";
+  menu.textContent = "⋯";
+  menu.title = uiText`${folder.name} 폴더 관리`;
+  menu.setAttribute("aria-label", menu.title);
+  menu.disabled = !canOrganizeFolders();
+  menu.addEventListener("click", () => openFolderMenu(menu, project, folder));
+  const actions = document.createElement("span");
+  actions.className = "project-actions";
+  actions.append(newThread, menu);
+  head.append(toggle, name, count, actions);
+  item.append(head, list);
+  return item;
+}
+
+function openFolderMenu(anchor, project, folder) {
+  if (!canOrganizeFolders()) return;
+  let input;
+  openPopover(anchor, (root) => {
+    root.classList.add("project-popover");
+    const head = document.createElement("div");
+    head.className = "popover-head";
+    const heading = document.createElement("strong");
+    heading.textContent = uiText("폴더 관리");
+    head.append(heading);
+    const form = document.createElement("form");
+    form.className = "project-menu-form";
+    input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 80;
+    input.required = true;
+    input.value = folder.name;
+    const nameField = makeField(uiText("폴더 이름"), input);
+    nameField.classList.add("is-stacked");
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "button button-primary popover-submit";
+    save.textContent = uiText("이름 저장");
+    form.append(nameField, save);
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.isComposing) event.preventDefault();
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      save.disabled = true;
+      const result = await call(window.chatApi.foldersRename(project.id, folder.id, input.value));
+      save.disabled = false;
+      if (!result) return;
+      if (popover.contains(form)) closePopover();
+      applyProjectState(result);
+    });
+    const divider = document.createElement("hr");
+    divider.className = "popover-divider";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "button button-danger popover-submit";
+    remove.textContent = uiText("폴더 삭제");
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(uiText`‘${folder.name}’ 폴더를 삭제할까요? 안에 있던 스레드는 프로젝트 루트로 이동합니다.`)) return;
+      remove.disabled = true;
+      const result = await call(window.chatApi.foldersDelete(project.id, folder.id));
+      remove.disabled = false;
+      if (!result) return;
+      if (popover.contains(form)) closePopover();
+      applyProjectState(result);
+      if (result.indexWarning) flashNotice(result.indexWarning);
+    });
+    root.append(head, form, divider, remove);
+  });
+  input.focus();
+  input.select();
+}
+
+function openNewFolderMenu(anchor, project) {
+  if (!canOrganizeFolders()) return;
+  let input;
+  openPopover(anchor, (root) => {
+    root.classList.add("project-popover");
+    const head = document.createElement("div");
+    head.className = "popover-head";
+    const heading = document.createElement("strong");
+    heading.textContent = uiText("폴더 추가");
+    head.append(heading);
+    const form = document.createElement("form");
+    form.className = "project-menu-form";
+    input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 80;
+    input.required = true;
+    const nameField = makeField(uiText("새 폴더 이름"), input);
+    nameField.classList.add("is-stacked");
+    const create = document.createElement("button");
+    create.type = "submit";
+    create.className = "button button-primary popover-submit";
+    create.textContent = uiText("폴더 추가");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "button popover-submit";
+    cancel.textContent = uiText("취소");
+    cancel.addEventListener("click", closePopover);
+    form.append(nameField, create, cancel);
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.isComposing) event.preventDefault();
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!canOrganizeFolders() || create.disabled) return;
+      const name = input.value.trim();
+      if (!name) {
+        flashNotice(uiText("폴더 이름을 입력해 주세요."));
+        input.focus();
+        return;
+      }
+      create.disabled = true;
+      try {
+        const result = await call(window.chatApi.foldersCreate(project.id, name));
+        if (!result) return;
+        if (popover.contains(form)) closePopover();
+        applyProjectState(result);
+      } finally {
+        create.disabled = false;
+      }
+    });
+    root.append(head, form);
+  });
+  input.focus();
+}
+
+function openSessionMenu(anchor, entry) {
+  if (!canOrganizeFolders()) return;
+  openPopover(anchor, (root) => {
+    root.classList.add("project-popover", "session-menu-popover");
+    const head = document.createElement("div");
+    head.className = "popover-head";
+    const heading = document.createElement("strong");
+    heading.textContent = entry.title;
+    head.append(heading);
+    root.append(head);
+    const addItem = (text, handler, current = false) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button popover-submit session-menu-item";
+      button.textContent = current ? `✓ ${text}` : text;
+      button.disabled = current;
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        const result = await call(handler());
+        if (popover.contains(button)) closePopover();
+        if (result) applyProjectState(result);
+      });
+      root.append(button);
+    };
+    const project = projects.find(({ id }) => id === entry.projectId);
+    if (project) {
+      const label = document.createElement("span");
+      label.className = "project-section-label";
+      label.textContent = uiText("폴더로 이동");
+      root.append(label);
+      addItem(uiText("프로젝트 루트"), async () => {
+        const result = await window.chatApi.sessionsSetFolder(entry.id, null);
+        if (result?.ok !== false && entry.archived) setArchiveOpen(project.id, true);
+        return result;
+      }, !entry.folderId);
+      for (const folder of project.folders || []) {
+        addItem(folder.name, async () => {
+          const result = await window.chatApi.sessionsSetFolder(entry.id, folder.id);
+          if (result?.ok !== false && entry.archived) setArchiveOpen(`${project.id}:${folder.id}`, true);
+          return result;
+        }, entry.folderId === folder.id);
+      }
+      const divider = document.createElement("hr");
+      divider.className = "popover-divider";
+      root.append(divider);
+    }
+    addItem(entry.archived ? uiText("보관 해제") : uiText("보관"), async () => {
+      const nextArchived = !entry.archived;
+      const result = await window.chatApi.sessionsSetArchived(entry.id, nextArchived);
+      if (result?.ok !== false && nextArchived) {
+        const hasFolder = Boolean(project && entry.folderId && (project.folders || []).some((folder) => folder.id === entry.folderId));
+        const archiveGroup = hasFolder ? `${project.id}:${entry.folderId}` : project ? project.id : sidebarOrdering.STANDALONE;
+        setArchiveOpen(archiveGroup, true);
+      }
+      return result;
+    });
+  });
+}
+
+function makeProjectGroup(project, { root: rootThreads, folders, archived }) {
+  const threads = [
+    ...rootThreads,
+    ...folders.flatMap(({ threads: inFolder, archived: archivedInFolder = [] }) => [...inFolder, ...archivedInFolder]),
+    ...archived,
+  ];
   const item = document.createElement("li");
   item.className = "project-group";
   item.classList.toggle("is-active", threads.some((entry) => entry.id === activeSessionId));
@@ -1132,7 +1509,10 @@ function makeProjectGroup(project, threads) {
     if (collapsed) {
       list.replaceChildren();
     } else {
-      for (const entry of threads) list.append(makeSessionItem(entry, project.id));
+      for (const folder of folders) list.append(makeFolderGroup(project, folder));
+      for (const entry of rootThreads) list.append(makeSessionItem(entry, project.id));
+      const archive = makeArchiveSection(project.id, archived);
+      if (archive) list.append(archive);
     }
   };
   setCollapsed(project.collapsed);
@@ -1182,7 +1562,7 @@ function makeProjectGroup(project, threads) {
 }
 
 function applyProjectState(result) {
-  projects = result.projects || projects;
+  projects = mergePendingFolderCollapses(result.projects || projects);
   sessions = result.sessions || sessions;
   if (result.sidebarLayout) sidebarLayout = result.sidebarLayout;
   const prevWorkspace = sessionMeta?.workspace || null;
@@ -1241,6 +1621,13 @@ function openProjectMenu(anchor, project) {
       applyProjectState(result);
     });
 
+    const addFolder = document.createElement("button");
+    addFolder.type = "button";
+    addFolder.className = "button popover-submit";
+    addFolder.textContent = uiText("폴더 추가");
+    addFolder.disabled = !canOrganizeFolders();
+    addFolder.addEventListener("click", () => openNewFolderMenu(anchor, project));
+
     const folderDivider = document.createElement("hr");
     folderDivider.className = "popover-divider";
 
@@ -1287,7 +1674,7 @@ function openProjectMenu(anchor, project) {
       if (popover.contains(form)) closePopover();
       applyProjectState(result);
     });
-    root.append(head, form, folderDivider, folderSection, removeDivider, remove);
+    root.append(head, form, addFolder, folderDivider, folderSection, removeDivider, remove);
   });
   input.focus();
   input.select();
@@ -1305,7 +1692,7 @@ function sessionRowState(entry) {
   return null;
 }
 
-function makeSessionItem(entry, group, project = null) {
+function makeSessionItem(entry, group, project = null, archived = false) {
   const item = document.createElement("li");
   item.className = "session-item";
   const pinned = group === "pinned";
@@ -1369,7 +1756,7 @@ function makeSessionItem(entry, group, project = null) {
   pinBtn.setAttribute("aria-label", uiText("대화 고정"));
   pinBtn.setAttribute("aria-pressed", String(pinned));
   pinBtn.append(document.getElementById("session-pin-icon").content.cloneNode(true));
-  pinBtn.disabled = storeReadOnly;
+  pinBtn.disabled = storeReadOnly || archived;
   pinBtn.addEventListener("click", (event) => {
     event.stopPropagation();
     updateSidebar({ type: "pin", id: entry.id, pinned: !pinned });
@@ -1403,9 +1790,22 @@ function makeSessionItem(entry, group, project = null) {
       if (result.worktreeNotice) flashNotice(result.worktreeNotice, false);
     }
   });
-  actions.append(pinBtn, renameBtn, deleteBtn);
+  const moreBtn = document.createElement("button");
+  moreBtn.type = "button";
+  moreBtn.className = "session-action session-more-action";
+  moreBtn.textContent = "⋯";
+  moreBtn.title = entry.archived ? uiText("보관 해제 / 폴더 이동") : uiText("폴더로 이동 / 보관");
+  moreBtn.setAttribute("aria-label", moreBtn.title);
+  moreBtn.disabled = !canOrganizeFolders();
+  moreBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openSessionMenu(moreBtn, entry);
+  });
+  // 보관된 스레드는 고정할 수 없습니다.
+  if (archived) actions.append(moreBtn, deleteBtn);
+  else actions.append(pinBtn, renameBtn, moreBtn, deleteBtn);
 
-  if (!storeReadOnly) bindSidebarReorder(item, item, pinned ? "pinned" : "threads", group, entry.id);
+  if (!storeReadOnly && !archived) bindSidebarReorder(item, item, pinned ? "pinned" : "threads", group, entry.id);
   item.append(main, actions);
   return item;
 }
@@ -4458,12 +4858,12 @@ clearTurnsButton.addEventListener("click", async () => {
 });
 
 let creatingThread = false;
-async function createThread(projectId, button, inheritProject = false) {
+async function createThread(projectId, button, inheritProject = false, folderId = null) {
   if (creatingThread || storeReadOnly) return;
   creatingThread = true;
   button.disabled = true;
   try {
-    const result = await call(window.chatApi.sessionsCreate(projectId, inheritProject));
+    const result = await call(window.chatApi.sessionsCreate(projectId, inheritProject, folderId));
     if (result) {
       applyFullState(result);
       if (narrowLayout.matches) setSidebarCollapsed(true, false);
@@ -4670,7 +5070,7 @@ function applyFullState(full) {
   if (full.providers) providers = full.providers;
   if (full.diagnostics) diagnostics = full.diagnostics;
   if (full.sessions) sessions = full.sessions;
-  if (full.projects) projects = full.projects;
+  if (full.projects) projects = mergePendingFolderCollapses(full.projects);
   if (full.sidebarLayout) sidebarLayout = full.sidebarLayout;
   if (Object.hasOwn(full, "readOnly")) {
     storeReadOnly = full.readOnly;
