@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { ChatRoom } = require("../src/chat/chat-room");
 const { ChatMemoryStore } = require("../src/chat/chat-memory-store");
-const { applyMemoryUpdates, extractMemoryUpdates, memoryContext, memoryEventFilter } = require("../src/chat/chat-memory-protocol");
+const { applyMemoryUpdates, extractMemoryUpdates, memoryContext, memoryEventFilter, memoryInstructions } = require("../src/chat/chat-memory-protocol");
 const { findMergeCandidates } = require("../src/chat/chat-memory-consolidate");
 
 const agents = ["claude", "codex", "agy"].map(id => ({ id, name: id, available: true, enabled: true }));
@@ -40,12 +40,13 @@ test("project memory flows to every participant in a new room and accepts a conv
 
   const original = "배포 전에 Windows 스모크 테스트를 돌려";
   const first = roomFor("room-a", "project-a", () => `알겠어요.\n${control({
-    op: "remember", type: "procedure", key: "배포 검증", text: original, evidence: original,
+    op: "remember", type: "procedure", key: "배포 검증", text: original, importance: 5, evidence: original,
   })}`);
   const origin = first.sendUserMessage(`@claude ${original}`);
   await first.waitForIdle();
   const initialMemory = store.list("project-a")[0];
   assert.equal(initialMemory.key, "배포 검증");
+  assert.equal(initialMemory.importance, 5);
   assert.deepEqual(initialMemory.source, { sessionId: "room-a", messageId: origin.id, author: "user", ts: origin.ts });
   assert.equal(first.messages.at(-1).text, "알겠어요.");
 
@@ -60,6 +61,7 @@ test("project memory flows to every participant in a new room and accepts a conv
   await second.waitForIdle();
   assert.deepEqual(prompts.map(run => run.id).sort(), ["agy", "claude", "codex"]);
   assert.ok(prompts.every(run => run.prompt.includes(original)));
+  assert.ok(prompts.every(run => run.prompt.includes('"importance":5')));
   assert.deepEqual(invocations, Array(3).fill({ revision: 1, ids: [initialMemory.id] }));
   assert.deepEqual(usage, [initialMemory.id]);
 
@@ -70,6 +72,7 @@ test("project memory flows to every participant in a new room and accepts a conv
   assert.equal(prompts.length, 3);
   assert.ok(prompts.every(run => run.prompt.includes(corrected) && !run.prompt.includes(original)));
   const saved = store.list("project-a")[0];
+  assert.equal(saved.importance, 5);
   assert.deepEqual(store.history("project-a", saved.id).map(entry => entry.text), [original, corrected]);
 
   prompts.length = 0;
@@ -115,6 +118,41 @@ test("memory control lines are hidden from streaming output and unsupported entr
   assert.deepEqual(delta, ["테스트 완료\n", "테스트 완료"]);
   assert.equal(extractMemoryUpdates(`${row}\n본문`).updates.length, 0);
   assert.deepEqual(extractMemoryUpdates("본문\n[[CODEPET_MEMORY:{bad}]]"), { text: "본문", updates: [] });
+});
+
+test("remembers a user's unfinished project idea and everyday preferences with low importance", t => {
+  const { store, projectId, snapshot, user, reply } = memoryHarness(t);
+  const instructions = memoryInstructions(true).join("\n");
+  assert.match(instructions, /설계가 확정되지 않은 아이디어는 본문에 '구상 중'/);
+  assert.match(instructions, /에이전트별 바람에는 "scope":"user"/);
+  assert.match(instructions, /지나가는 아이디어나 일상은 1~2, 중요한 지시는 4~5/);
+
+  const idea = "지침도 PC끼리 동기화하면 좋지 않을까";
+  const preference = "쉬는 날엔 도서관 가는 걸 좋아해";
+  const rows = [
+    { op: "remember", scope: "project", key: "지침 동기화", type: "decision", text: "PC 간 지침 동기화 구상 중", evidence: idea, importance: 1 },
+    { op: "remember", scope: "user", key: "쉬는 날", type: "preference", text: preference, evidence: preference, importance: 2 },
+  ];
+  const responseMessage = reply("이어서 얘기해요.");
+  const { updates } = extractMemoryUpdates(rows.map(control).join("\n"));
+  applyMemoryUpdates(store, "room", { memory: snapshot(), updates, userMessages: [user(idea, 1), user(preference, 2)], responseMessage });
+  const [savedIdea] = store.list(projectId, { withWeight: true });
+  assert.equal(savedIdea.importance, 1);
+  assert.ok(savedIdea.score < 0.2);
+  assert.match(savedIdea.text, /구상 중/);
+  assert.equal(store.list("user")[0].importance, 2);
+
+  const escalation = user("그 구상은 중요하니까 꼭 챙겨", 3);
+  const reweighted = extractMemoryUpdates(control({ ...rows[0], importance: 4, evidence: escalation.text })).updates;
+  assert.equal(applyMemoryUpdates(store, "room", {
+    memory: snapshot(), updates: reweighted, userMessages: [escalation], responseMessage,
+  }), true);
+  assert.equal(store.list(projectId)[0].importance, 4);
+
+  for (const importance of [0, 6, 2.5, "5", null, true]) {
+    assert.deepEqual(extractMemoryUpdates(control({ ...rows[0], importance })).updates, []);
+  }
+  assert.equal(Object.hasOwn(extractMemoryUpdates(control({ ...rows[0], importance: undefined })).updates[0], "importance"), false);
 });
 
 function memoryHarness(t) {

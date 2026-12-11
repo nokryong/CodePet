@@ -861,6 +861,18 @@
               </div>
               <button class="text-button" id="refresh-instructions" type="button">다시 불러오기</button>
             </div>
+            <div class="instructions-sync-panel" id="instructions-sync-panel">
+              <label class="settings-row switch-row" for="instructions-sync-toggle">
+                <span>
+                  <strong>에이전트 지침 동기화</strong>
+                  <small id="instructions-sync-summary">꺼짐 · 지침은 이 PC에만 저장됩니다.</small>
+                </span>
+                <input id="instructions-sync-toggle" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+              <div class="instructions-sync-details" id="instructions-sync-details" hidden></div>
+              <div class="instructions-sync-conflicts" id="instructions-sync-conflicts" hidden></div>
+            </div>
             <div class="instruction-list" id="instruction-list"></div>
           </section>
         </section>
@@ -930,6 +942,7 @@
     <script src="./appearance-settings.js"></script>
     <script src="./qr-svg.js"></script>
     <script src="./settings-memory-sync.js"></script>
+    <script src="./settings-instructions-sync.js"></script>
     <script src="./settings-remote-access.js"></script>
     <script src="./settings.js"></script>
   </body>

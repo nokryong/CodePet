@@ -82,11 +82,16 @@ function queryTerms(query) {
   return [...terms];
 }
 
+function isMemoryImportance(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 5;
+}
+
 function publicMemory(record) {
   return {
     id: record.id,
     ...(record.key ? { key: record.key } : {}),
     type: record.type,
+    ...(isMemoryImportance(record.importance) ? { importance: record.importance } : {}),
     text: record.text,
     status: record.status,
     trust: TRUST_LEVELS.includes(record.trust) ? record.trust : "conversation",
@@ -604,6 +609,8 @@ class ChatMemoryStore {
     const text = cleanText(input.text, MAX_TEXT_LENGTH);
     if (!type) return { ok: false, code: "invalid_type" };
     if (!text) return { ok: false, code: "empty_text" };
+    const importance = input.importance;
+    if (importance !== undefined && !isMemoryImportance(importance)) return { ok: false, code: "invalid_importance" };
     if (!this.writable(state)) return { ok: false, code: "read_only" };
     const now = this.now();
     const key = cleanText(input.key, 100);
@@ -623,6 +630,7 @@ class ChatMemoryStore {
       id: randomUUID(),
       ...(key ? { key } : {}),
       type,
+      ...(importance !== undefined ? { importance } : {}),
       text,
       status: "active",
       trust: TRUST_LEVELS.includes(input.trust) ? input.trust : "conversation",
@@ -656,13 +664,15 @@ class ChatMemoryStore {
     const text = cleanText(input.text, MAX_TEXT_LENGTH);
     if (!text) return { ok: false, code: "empty_text" };
     if (input.type != null && !MEMORY_TYPES.includes(input.type)) return { ok: false, code: "invalid_type" };
+    if (input.importance !== undefined && !isMemoryImportance(input.importance)) return { ok: false, code: "invalid_importance" };
     if (!this.writable(state)) return { ok: false, code: "read_only" };
     const now = this.now();
     const source = cleanSource(input.source, now);
     if (source.ts < sourceTs(target)) return { ok: false, code: "stale", current: publicMemory(target) };
     const type = input.type || target.type;
     const trust = TRUST_LEVELS.includes(input.trust) ? input.trust : "conversation";
-    if (foldText(text) === foldText(target.text) && type === target.type && trust === target.trust) {
+    const importance = input.importance ?? target.importance;
+    if (foldText(text) === foldText(target.text) && type === target.type && trust === target.trust && importance === target.importance) {
       return { ok: true, unchanged: true, memory: publicMemory(target) };
     }
     if (replayedDeletion(deletionIndex(state.data.memories), { key: target.key, text, source })) {
@@ -672,6 +682,7 @@ class ChatMemoryStore {
       id: randomUUID(),
       ...(target.key ? { key: target.key } : {}),
       type,
+      ...(isMemoryImportance(importance) ? { importance } : {}),
       text,
       status: "active",
       trust,
@@ -738,10 +749,13 @@ class ChatMemoryStore {
     const source = cleanSource(input.source ?? latest.source, sourceTs(latest));
     if (source.ts < sourceTs(latest)) return { ok: false, code: "stale", current: publicMemory(latest) };
     if (replayedDeletion(deletionIndex(state.data.memories), { key, text, source })) return { ok: false, code: "forgotten" };
+    const importance = targets.reduce((highest, target) =>
+      isMemoryImportance(target.importance) ? Math.max(highest, target.importance) : highest, 0);
     const record = {
       id: randomUUID(),
       ...(key ? { key } : {}),
       type,
+      ...(isMemoryImportance(importance) ? { importance } : {}),
       text,
       status: "active",
       trust: TRUST_LEVELS.includes(input.trust) ? input.trust : first.trust,
@@ -1032,6 +1046,7 @@ module.exports = {
   USER_SCOPE,
   canonicalGitOrigin,
   folderTag,
+  isMemoryImportance,
   materialize,
   queryTerms,
   redacted,

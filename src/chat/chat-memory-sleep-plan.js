@@ -56,7 +56,8 @@ function processUpdate(store, plan, update, projectForScope) {
     for (const [scope, original] of group) {
       if (store.get(projectForScope(scope), original.id)?.rev !== original.rev) return null;
     }
-    const result = store.remember("user", { key: proof.key, text: proof.text, type: proof.type, source: proof.source, trust: proof.trust });
+    const result = store.remember("user", { key: proof.key, text: proof.text, type: proof.type, source: proof.source, trust: proof.trust,
+      ...(proof.importance !== undefined ? { importance: proof.importance } : {}) });
     return result.ok && !result.deduped ? { action: "promote", scopeKey: "user", before: [], after: [ref(result.memory)] } : null;
   }
   if (update.op !== "merge" && (update.op !== "remember" || !update.id)) return null;

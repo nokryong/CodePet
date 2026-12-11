@@ -49,6 +49,19 @@ contextBridge.exposeInMainWorld("settingsApi", {
       return () => ipcRenderer.removeListener("chat:memory-sync:status", listener);
     },
   },
+  instructionsSync: {
+    getStatus: () => ipcRenderer.invoke("chat:instructions-sync:getStatus"),
+    setEnabled: (enabled) => ipcRenderer.invoke("chat:instructions-sync:setEnabled", { enabled: enabled === true }),
+    upload: (options) => ipcRenderer.invoke("chat:instructions-sync:upload", options || {}),
+    resolveConflict: (input) => ipcRenderer.invoke("chat:instructions-sync:resolveConflict", input || {}),
+    syncNow: () => ipcRenderer.invoke("chat:instructions-sync:syncNow"),
+    onStatus: (handler) => {
+      if (typeof handler !== "function") return () => {};
+      const listener = (_event, value) => handler(value);
+      ipcRenderer.on("chat:instructions-sync:status", listener);
+      return () => ipcRenderer.removeListener("chat:instructions-sync:status", listener);
+    },
+  },
   remote: {
     openDesktop: () => ipcRenderer.invoke("chat:remote:openDesktop"),
     getStatus: () => ipcRenderer.invoke("chat:remote:getStatus"),

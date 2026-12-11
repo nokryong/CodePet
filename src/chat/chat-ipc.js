@@ -12,6 +12,7 @@ const { createChatMemorySync, GITHUB_DEVICE_LOGIN_URL } = require("./chat-memory
 const { createMemoryUsage } = require("./chat-memory-usage");
 const { createMemorySleep } = require("./chat-memory-sleep");
 const { createMemorySleepPlan } = require("./chat-memory-sleep-plan");
+const { createAgentInstructionsSync } = require("../agent-instructions-sync");
 const { createRemoteFeature } = require("../remote/remote-feature");
 const { createDesktopPcDirectory } = require("../remote/desktop-pcs");
 const { methods: desktopChatMethods } = require("../remote/desktop-chat-contract");
@@ -152,6 +153,7 @@ function createChatFeature(options) {
   let memorySync = null;
   let memoryUsage = null;
   let memorySleep = null;
+  let instructionsSync = null;
   let remote = null;
   let storeError = null;
   let capabilityService = null;
@@ -318,12 +320,25 @@ function createChatFeature(options) {
           onStatus: status => {
             broadcast("chat:memory-sync:status", status);
             if (memorySleep) onSleepStatus(memorySleep.status());
+            if (instructionsSync) broadcast("chat:instructions-sync:status", instructionsSync.status());
           },
           onChanged: () => {
             broadcast("chat:memory:changed", {});
             if (memorySleep) onSleepStatus(memorySleep.status());
           },
+          onInstructionsChanged: entries => {
+            instructionsSync?.reconcileRemote(entries);
+          },
           transport: options.memorySyncTransport,
+        });
+        instructionsSync = createAgentInstructionsSync({
+          sync: memorySync,
+          getConfig: () => store.getConfig().instructionsSync,
+          setConfig: value => store.patchConfig({ instructionsSync: value }),
+          backupDir: path.join(openedStore.root, "instruction-backups"),
+          deviceId: () => memoryStore.deviceId(),
+          instructionOptions: options.instructionOptions,
+          onStatus: status => broadcast("chat:instructions-sync:status", status),
         });
         const plan = createMemorySleepPlan({ store: memoryStore, sync: memorySync,
           invoke: options.runMemorySleepAgent || runMemorySleepAgent, projectForScope });
@@ -1849,6 +1864,20 @@ function createChatFeature(options) {
         return memorySleep[action](input);
       }));
     }
+    for (const action of ["getStatus", "setEnabled", "upload", "resolveConflict", "syncNow"]) {
+      ipcMain.handle(`chat:instructions-sync:${action}`, wrap(async (input = {}, event) => {
+        requireLocalLinkWindow(event);
+        if (action === "getStatus") {
+          ensureStore();
+          return instructionsSync ? instructionsSync.status() : { enabled: false, memorySyncEnabled: false, readOnly: true, items: [], conflicts: [] };
+        }
+        requireWritableStore();
+        if (action === "setEnabled") return instructionsSync.setEnabled(input.enabled === true);
+        if (action === "upload") return instructionsSync.upload({ id: typeof input.id === "string" ? input.id : undefined });
+        if (action === "resolveConflict") return instructionsSync.resolveConflict({ id: input.id, choice: input.choice });
+        return instructionsSync.syncNow();
+      }));
+    }
     function remoteHandler(action) {
       return wrap(async (input = {}, event) => {
         requireLocalLinkWindow(event);
@@ -2990,8 +3019,9 @@ function createChatFeature(options) {
     }
     const release = () => { if (!options.store) store?.close(); };
     const sleepDone = memorySleep?.close();
+    const instructionsDone = instructionsSync?.close();
     const syncDone = sleepDone ? Promise.resolve(sleepDone).finally(() => memorySync?.close()) : memorySync?.close();
-    const closing = [syncDone, remote?.close()].filter(Boolean);
+    const closing = [syncDone, instructionsDone, remote?.close()].filter(Boolean);
     if (!pendingProcesses.size && !closing.length) { release(); return Promise.resolve(); }
     return Promise.allSettled([...pendingProcesses, ...closing]).then(release);
   }

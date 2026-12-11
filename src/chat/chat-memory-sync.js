@@ -5,7 +5,15 @@ const { execFile, spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { promisify } = require("node:util");
 const { materialize, redacted } = require("./chat-memory-store");
-const { META_SCOPE, USAGE, readMetadata, writeMetadata } = require("./chat-memory-sync-metadata");
+const {
+  META_SCOPE,
+  INSTRUCTIONS_SCOPE,
+  USAGE,
+  readMetadata,
+  writeMetadata,
+  readInstructionsEntries,
+  writeInstructionsEntries,
+} = require("./chat-memory-sync-metadata");
 const { resolveGitHubCli } = require("./chat-memory-github-cli");
 
 const exec = promisify(execFile);
@@ -81,7 +89,7 @@ function redactDeletedEvents(files, allowed) {
   const retained = new Set();
   for (const [name, content] of files) {
     const [, scope, device] = LOG.exec(name);
-    if (scope === META_SCOPE || !allowed(scope)) continue;
+    if (scope === META_SCOPE || scope === INSTRUCTIONS_SCOPE || !allowed(scope)) continue;
     const parsed = content.split(/\r?\n/u).filter(Boolean).map(line => JSON.parse(line));
     if (parsed.some(event => event?.v > 2)) throw new Error("Update CodePet to sync this memory format.");
     if (parsed.some(event => event?.v !== 2 || typeof event.record?.id !== "string" || !Number.isFinite(event.record.rev) ||
@@ -107,7 +115,7 @@ function scopeFiles(store, allow, device) {
   const files = new Map();
   for (const scope of store.syncableScopes()) {
     const name = `${scope}/${device}.jsonl`;
-    if (scope === META_SCOPE || !allow(scope) || !LOG.test(name)) continue;
+    if (scope === META_SCOPE || scope === INSTRUCTIONS_SCOPE || !allow(scope) || !LOG.test(name)) continue;
     const file = store.logPath(scope, device);
     try {
       const stat = fs.lstatSync(file);
@@ -122,7 +130,7 @@ function importFiles(store, files, allow, device, { own = false } = {}) {
   let changed = false;
   for (const [name, text] of files) {
     const [, scope, origin] = LOG.exec(name);
-    if (scope === META_SCOPE || !allow(scope) || ((origin === device) !== own)) continue;
+    if (scope === META_SCOPE || scope === INSTRUCTIONS_SCOPE || !allow(scope) || ((origin === device) !== own)) continue;
     const file = store.logPath(scope, origin);
     try {
       const stat = fs.lstatSync(file);
@@ -274,7 +282,7 @@ function createGitHubTransport({ fetchRequest = globalThis.fetch, ghPath = "gh",
   return { tokenFor, login, identity, ensureRepository, withSnapshot, deleteRepository };
 }
 
-function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects = () => [], onStatus = () => {}, onChanged = () => {}, transport, ghPath }) {
+function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects = () => [], onStatus = () => {}, onChanged = () => {}, onInstructionsChanged = () => {}, transport, ghPath }) {
   let error = null;
   let loginCode = null;
   let existingAccount = null;
@@ -286,6 +294,7 @@ function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects
   let closed = false;
   let rerun = false;
   let metadata = new Map();
+  let instructions = new Map();
   let exchangeTail = Promise.resolve();
   let exchanges = 0;
   const config = () => getConfig() || {};
@@ -311,7 +320,7 @@ function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects
   };
   const provider = transport || createGitHubTransport({ ghPath: ghPath || resolveGh, configDir: path.join(store.root, "runtime", "memory-github"),
     onLoginCode: code => { loginCode = code; publish(); } });
-  const allows = scope => typeof scope === "string" && scope !== META_SCOPE && !SHARED_WIRE.test(`${scope}/`)
+  const allows = scope => typeof scope === "string" && scope !== META_SCOPE && scope !== INSTRUCTIONS_SCOPE && !SHARED_WIRE.test(`${scope}/`)
     && (scope === "user" || !(config().excludedScopes || []).includes(scope));
 
   async function authenticate(saved, mode = saved.account?.mode, account = saved.account?.login) {
@@ -324,7 +333,7 @@ function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects
     return { token, account: { id: identity.id, login: identity.login, mode } };
   }
 
-  function exchange(mutate) {
+  function exchange(mutate, { mutateInstructions } = {}) {
     exchanges += 1;
     const request = exchangeTail.then(async () => {
       if (closed || !config().enabled) throw new Error("GitHub memory sync is off.");
@@ -340,21 +349,24 @@ function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects
       store.load("user");
       for (let attempt = 0; ; attempt += 1) {
         try {
-          let committedFiles, committedMetadata, retainedIds, result;
+          let committedFiles, committedMetadata, committedInstructions, retainedIds, result;
           await provider.withSnapshot(token, account, remote => {
             if (closed || !config().enabled || config().repoId !== saved.repoId) throw new Error("GitHub memory sync changed.");
             committedFiles = new Map(remote);
             for (const [name, text] of scopeFiles(store, allows, device)) committedFiles.set(name, text);
             retainedIds = redactDeletedEvents(committedFiles, allows);
             committedMetadata = readMetadata(committedFiles);
+            committedInstructions = readInstructionsEntries(committedFiles);
             if (usage) {
               const ownKey = `usage/${device}.json`;
               const ownUsage = usage.exportOwn((scope, id) => allows(scope) && retainedIds.has(id));
               if (Object.keys(ownUsage).length) committedMetadata.set(ownKey, ownUsage);
               else committedMetadata.delete(ownKey);
             }
-            result = mutate?.(committedMetadata);
+            if (mutate) result = mutate(committedMetadata);
+            if (mutateInstructions) result = mutateInstructions(committedInstructions);
             writeMetadata(committedFiles, committedMetadata);
+            writeInstructionsEntries(committedFiles, committedInstructions);
             return snapshotText(committedFiles) !== snapshotText(remote) ? committedFiles : null;
           });
           if (closed || !config().enabled || config().repoId !== saved.repoId) throw new Error("GitHub memory sync changed.");
@@ -366,10 +378,13 @@ function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects
           }), id => retainedIds.has(id));
           const sleepChanged = JSON.stringify([...metadata].filter(([id]) => !USAGE.test(id))) !==
             JSON.stringify([...committedMetadata].filter(([id]) => !USAGE.test(id)));
+          const instructionsChanged = JSON.stringify([...instructions]) !== JSON.stringify([...committedInstructions]);
           metadata = committedMetadata;
+          instructions = committedInstructions;
           set({ account, lastSyncAt: Date.now() });
           error = null;
           if (changed || ownChanged || usageChanged || sleepChanged) onChanged();
+          if (instructionsChanged) onInstructionsChanged(new Map(instructions));
           return result;
         } catch (failure) { if (failure.status !== 409 || attempt >= 2) throw failure; }
       }
@@ -452,6 +467,7 @@ function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects
     if (saved.enabled) set({ enabled: false });
     await Promise.all([work, connecting, exchangeTail]);
     metadata = new Map();
+    instructions = new Map();
     if (deleteRemote) {
       if (!saved.repoId) throw new Error("No GitHub memory repository is connected.");
       const { token, account } = await authenticate(saved);
@@ -505,8 +521,13 @@ function createChatMemorySync({ store, usage, getConfig, setConfig, listProjects
     });
   }
 
+  function updateInstructionsMetadata(update) {
+    return exchange(null, { mutateInstructions: update });
+  }
+
   return { getStatus, status, enable, disable, setProjectSync, schedule, syncNow, close, allows,
-    updateSleepMetadata, sleepMetadata: () => new Map([...metadata].filter(([id]) => id.startsWith("sleep/"))) };
+    updateSleepMetadata, sleepMetadata: () => new Map([...metadata].filter(([id]) => id.startsWith("sleep/"))),
+    updateInstructionsMetadata, instructionsMetadata: () => new Map(instructions) };
 }
 
 module.exports = { GITHUB_DEVICE_LOGIN_URL, createChatMemorySync, createGitHubTransport, importFiles, readSnapshot, redactDeletedEvents, scopeFiles, snapshotText };

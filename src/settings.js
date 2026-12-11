@@ -37,6 +37,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   let pendingSavePatch = null;
   let toastTimer = null;
   let instructionsLoaded = false;
+  let instructionsSyncController = null;
   const chatModelCatalog = new Map();
   const THEME_PATCH_KEYS = new Set([
     "colorMode",
@@ -1761,6 +1762,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     editor.placeholder = item.exists ? "" : uiText("아직 파일이 없어요. 내용을 적고 저장하면 새로 만들어요.");
     const foot = createElement("div", "instruction-foot");
     const status = createElement("span", "instruction-status", item.error || (item.exists ? "" : uiText("파일 없음")));
+    const actions = createElement("div", "instruction-foot-actions");
+    const insertLocal = createElement("button", "button button-compact", uiText("로컬 전용 구역 넣기"));
+    insertLocal.type = "button";
+    insertLocal.disabled = Boolean(item.error);
     const save = createElement("button", "button button-primary", uiText("저장"));
     save.type = "button";
     save.disabled = Boolean(item.error);
@@ -1772,6 +1777,17 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       if (dirty) status.textContent = uiText("저장하지 않은 변경 사항");
     };
     editor.addEventListener("input", sync);
+    insertLocal.addEventListener("click", () => {
+      const startMarker = "<!-- codepet:local-only:start -->";
+      const endMarker = "<!-- codepet:local-only:end -->";
+      const base = editor.value.replace(/\s+$/, "");
+      const snippet = `${startMarker}\n\n${endMarker}\n`;
+      editor.value = base ? `${base}\n\n${snippet}` : snippet;
+      const cursor = editor.value.length - (`\n${endMarker}\n`).length;
+      editor.focus();
+      editor.setSelectionRange?.(cursor, cursor);
+      sync();
+    });
     save.addEventListener("click", async () => {
       setButtonBusy(save, true, uiText("저장 중…"));
       try {
@@ -1781,15 +1797,34 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
         saved = editor.value = response.data.text;
         card.classList.remove("is-dirty");
         status.textContent = uiText("저장했어요");
+        void instructionsSyncController?.reload?.();
       } catch (error) {
         showError(error.message || String(error));
       } finally {
         setButtonBusy(save, false);
       }
     });
-    foot.append(status, save);
+    actions.append(insertLocal, save);
+    foot.append(status, actions);
     card.append(head, editor, foot);
     return card;
+  }
+
+  async function reloadCleanInstructions(appliedIds = []) {
+    if (!instructionsLoaded) return;
+    const list = $("#instruction-list");
+    if (!list) return;
+    try {
+      const response = await api.instructions();
+      if (!response?.ok) return;
+      const byId = new Map(response.data.map((entry) => [entry.id, entry]));
+      for (const id of appliedIds) {
+        const existing = list.querySelector(`.instruction-card[data-agent="${id}"]`);
+        const fresh = byId.get(id);
+        if (!existing || !fresh || existing.classList.contains("is-dirty")) continue;
+        existing.replaceWith(renderInstruction(fresh));
+      }
+    } catch {}
   }
 
   async function loadInstructions() {
@@ -1825,6 +1860,12 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       api: window.settingsApi?.memorySync || window.chatApi?.memorySync || null,
       showError,
     });
+    instructionsSyncController = globalThis.settingsInstructionsSync?.mountInstructionsSyncSettings?.($("#instructions-sync-panel"), {
+      api: window.settingsApi?.instructionsSync || null,
+      hasDirtyInstructions: () => Boolean($("#instruction-list")?.querySelector(".instruction-card.is-dirty")),
+      onRemoteApplied: (ids) => void reloadCleanInstructions(ids),
+      showError,
+    }) || null;
     globalThis.settingsRemoteAccess?.mountRemoteAccessSettings?.($("#remote-access-section"), {
       api: window.settingsApi?.remote || window.chatApi?.remote || null,
       showError,

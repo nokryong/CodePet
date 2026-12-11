@@ -56,7 +56,7 @@ test("consent gates uploads, computers share project and personal logs, and dele
   };
   const home = makeDevice(t, provider, "home");
   home.store.remember("user", { type: "preference", text: "짧게 답하기" });
-  const original = home.store.remember("app", { key: "build tool", type: "decision", text: "Build with npm" }).memory;
+  const original = home.store.remember("app", { key: "build tool", type: "decision", text: "Build with npm", importance: 2 }).memory;
   home.store.remember("laptop-only", { type: "fact", text: "keep private fixture" });
   home.store.remember("local", { type: "fact", text: "keep outside Git fixture" });
   home.sync.setProjectSync("laptop-only", false);
@@ -72,18 +72,22 @@ test("consent gates uploads, computers share project and personal logs, and dele
   await laptop.sync.enable({ consent: true, useExisting: true });
   await untilReady(laptop.sync);
   assert.equal(laptop.store.list("user")[0].text, "짧게 답하기");
+  assert.equal(Object.hasOwn(laptop.store.list("user")[0], "importance"), false);
   assert.equal(laptop.store.list("app")[0].text, "Build with npm");
   const previous = laptop.store.list("app")[0];
-  laptop.store.correct("app", previous.id, { text: "Build with pnpm" });
+  assert.equal(previous.importance, 2);
+  laptop.store.correct("app", previous.id, { text: "Build with pnpm", importance: 5 });
   await laptop.sync.syncNow();
   await home.sync.syncNow();
   assert.equal(home.store.list("app")[0].text, "Build with pnpm");
+  assert.equal(home.store.list("app")[0].importance, 5);
   const other = laptop.store.remember("app", { type: "fact", text: "Requires Node on Windows", pinned: true }).memory;
   const offline = laptop.store.merge("app", [laptop.store.list("app").find(memory => memory.key === "build tool").id, other.id], {
     text: "Build with pnpm on Windows", trust: "inferred",
   });
   assert.equal(offline.ok, true);
   assert.equal(offline.memory.pinned, true);
+  assert.equal(offline.memory.importance, 5);
   assert.equal(laptop.store.remember("app", { key: "old script", type: "procedure", text: original.text, source: original.source }).ok, true);
   home.store.forget("app", home.store.list("app")[0].id);
   await home.sync.syncNow();
