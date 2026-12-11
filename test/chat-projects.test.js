@@ -37,6 +37,38 @@ function projectIpc(t, storeRoot, dialog, getGeneralSettings) {
   return (channel, data) => handlers.get(`chat:${channel}`)({}, data);
 }
 
+test('folder IPC persists collapse states, validates creation before side effects, and archives without changing recency', async t => {
+  const { workspace, storeRoot } = fixture(t);
+  const invoke = projectIpc(t, storeRoot, { async showOpenDialog() { return { filePaths: [workspace] }; } });
+  const { project } = await invoke('projects:create');
+  const { folder: a } = await invoke('folders:create', { projectId: project.id, name: 'A' });
+  const { folder: b } = await invoke('folders:create', { projectId: project.id, name: 'B' });
+  await invoke('folders:set-collapsed', { projectId: project.id, folderId: a.id, collapsed: true });
+  await invoke('folders:set-collapsed', { projectId: project.id, folderId: b.id, collapsed: false });
+  await invoke('folders:rename', { projectId: project.id, folderId: b.id, name: 'Renamed' });
+  const saved = JSON.parse(fs.readFileSync(path.join(storeRoot, 'config.json'), 'utf8')).projects[0].folders;
+  assert.deepEqual(saved.map(f => f.collapsed), [true, false]);
+  assert.equal((await invoke('folders:set-collapsed', { projectId: project.id, folderId: a.id, collapsed: 'false' })).ok, false);
+  const before = (await invoke('state')).sessions.length;
+  assert.equal((await invoke('sessions:create', { projectId: project.id, folderId: 'missing' })).ok, false);
+  assert.equal((await invoke('state')).sessions.length, before, 'invalid folder creates no orphan thread');
+  const created = await invoke('sessions:create', { projectId: project.id, folderId: a.id });
+  const id = created.activeSessionId;
+  assert.equal(created.session.meta.folderId, a.id);
+  await invoke('sidebar:update', { type: 'pin', id, pinned: true });
+  const updatedAt = created.sessions.find(s => s.id === id).updatedAt;
+  await invoke('sessions:set-archived', { sessionId: id, archived: true });
+  const selected = await invoke('sessions:select', { sessionId: id });
+  assert.equal(selected.session.meta.archived, true);
+  assert.equal(selected.sessions.find(s => s.id === id).updatedAt, updatedAt);
+  assert.deepEqual(selected.sidebarLayout.pinned, []);
+  assert.equal(selected.projects[0].folders[0].collapsed, true, 'selecting a thread never opens its folder');
+  await invoke('sessions:set-folder', { sessionId: id, folderId: b.id });
+  await invoke('folders:delete', { projectId: project.id, folderId: b.id });
+  const final = (await invoke('state')).sessions.find(s => s.id === id);
+  assert.equal(final.folderId, null); assert.equal(final.archived, true);
+});
+
 test("new threads use live permission and Worktree defaults when a Git project is selected", async (t) => {
   const { workspace, storeRoot } = fixture(t);
   const git = (...args) => execFileSync("git", args, { cwd: workspace, stdio: "pipe" });

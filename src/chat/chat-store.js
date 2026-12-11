@@ -280,7 +280,8 @@ class ChatStore {
         next = { ...meta, projectId: project.id };
       }
       const resolved = this.withProject(next);
-      if (writable && (resolved.projectId !== meta.projectId || resolved.workspace !== meta.workspace)) {
+      if (writable && (resolved.projectId !== meta.projectId || resolved.workspace !== meta.workspace
+        || resolved.folderId !== meta.folderId)) {
         migrationEdits.push(resolved);
       }
       sessions.push(this.indexEntryFrom(resolved));
@@ -311,7 +312,11 @@ class ChatStore {
     const project = this.projectsById.get(meta.projectId);
     const projectId = project?.id ?? null;
     const workspace = meta.worktree?.path ?? project?.path ?? meta.workspace ?? null;
-    return projectId === meta.projectId && workspace === meta.workspace ? meta : { ...meta, projectId, workspace };
+    // 프로젝트가 바뀌거나 폴더가 사라졌다면 폴더 소속은 프로젝트 루트로 되돌립니다.
+    const folderId = project?.folders?.some((folder) => folder.id === meta.folderId) ? meta.folderId : null;
+    return projectId === meta.projectId && workspace === meta.workspace && folderId === (meta.folderId ?? null)
+      ? meta
+      : { ...meta, projectId, workspace, folderId };
   }
 
   listProjects() {
@@ -373,9 +378,109 @@ class ChatStore {
     // Clearing membership through the catalog detaches every thread in one write.
     // Keep its workspace and transcript, including when a thread returns from the trash.
     this.index.sessions = this.index.sessions.map((entry) => (
-      entry.projectId === id ? { ...entry, projectId: null } : entry
+      entry.projectId === id ? { ...entry, projectId: null, folderId: null } : entry
     ));
     this.persistIndex();
+  }
+
+  updateProjectFolders(projectId, mutate) {
+    if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
+    const project = this.projectsById.get(projectId);
+    if (!project) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
+    const next = { ...project, folders: mutate(Array.isArray(project.folders) ? project.folders : []) };
+    this.setProjects(this.index.projects.map((entry) => entry.id === projectId ? next : entry), true);
+    this.persistIndex();
+    return next;
+  }
+
+  requireFolderName(project, name, exceptId = null) {
+    const clean = typeof name === "string" ? sanitizeTitle(name) : "";
+    if (!clean) throw new Error(uiText("폴더 이름을 입력해 주세요."));
+    const key = clean.toLowerCase();
+    if ((project.folders || []).some((folder) => folder.id !== exceptId && folder.name.toLowerCase() === key)) {
+      throw new Error(uiText("같은 이름의 폴더가 이미 있습니다."));
+    }
+    return clean;
+  }
+
+  createFolder(projectId, name) {
+    const project = this.projectsById.get(projectId);
+    if (!project) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
+    const clean = this.requireFolderName(project, name);
+    const folder = { id: randomUUID(), name: clean, collapsed: false, createdAt: this.now() };
+    this.updateProjectFolders(projectId, (folders) => [...folders, folder]);
+    return folder;
+  }
+
+  requireFolder(projectId, folderId) {
+    const project = this.projectsById.get(projectId);
+    if (!project) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
+    const folder = (project.folders || []).find((entry) => entry.id === folderId);
+    if (!folder) throw new Error(uiText("폴더를 찾을 수 없습니다."));
+    return { project, folder };
+  }
+
+  renameFolder(projectId, folderId, name) {
+    const { project } = this.requireFolder(projectId, folderId);
+    const clean = this.requireFolderName(project, name, folderId);
+    this.updateProjectFolders(projectId, (folders) => folders.map((folder) => (
+      folder.id === folderId ? { ...folder, name: clean } : folder
+    )));
+  }
+
+  setFolderCollapsed(projectId, folderId, collapsed) {
+    if (typeof collapsed !== "boolean") throw new Error(uiText("폴더 접기 상태가 올바르지 않습니다."));
+    this.requireFolder(projectId, folderId);
+    this.updateProjectFolders(projectId, (folders) => folders.map((folder) => (
+      folder.id === folderId ? { ...folder, collapsed } : folder
+    )));
+  }
+
+  // 폴더만 지웁니다. 안에 있던 스레드는 프로젝트 루트로 옮겨집니다.
+  deleteFolder(projectId, folderId) {
+    this.requireFolder(projectId, folderId);
+    const members = this.index.sessions.filter(entry => entry.projectId === projectId && entry.folderId === folderId);
+    // Validate every member before committing the catalog change.
+    for (const entry of members) {
+      if (this.readMeta(entry.id)?.readOnly) throw new Error(uiText("읽기 전용 스레드는 바꿀 수 없습니다."));
+    }
+    this.updateProjectFolders(projectId, (folders) => folders.filter((folder) => folder.id !== folderId));
+    for (const entry of members) this.patchSessionOrganization(entry.id, { folderId: null });
+  }
+
+  // 정리용 메타(폴더/보관)만 바꿉니다. 정렬 기준인 updatedAt은 건드리지 않습니다.
+  patchSessionOrganization(id, patch) {
+    if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
+    const meta = this.readMeta(id);
+    if (!meta) throw new Error(uiText("스레드를 찾을 수 없습니다."));
+    if (meta.readOnly) throw new Error(uiText("읽기 전용 스레드는 바꿀 수 없습니다."));
+    const { readOnly, ...stored } = meta;
+    const next = this.withProject({ ...stored, ...patch });
+    writeJsonAtomic(this.metaPath(id), next);
+    const entryIndex = this.index.sessions.findIndex((entry) => entry.id === id);
+    if (entryIndex >= 0) this.index.sessions[entryIndex] = this.indexEntryFrom(next);
+    else this.index.sessions.push(this.indexEntryFrom(next));
+    this.persistIndex();
+    return next;
+  }
+
+  setSessionFolder(id, folderId) {
+    const meta = this.readMeta(id);
+    if (!meta) throw new Error(uiText("스레드를 찾을 수 없습니다."));
+    if (folderId == null) return this.patchSessionOrganization(id, { folderId: null });
+    if (!meta.projectId) throw new Error(uiText("프로젝트에 속한 스레드만 폴더로 옮길 수 있습니다."));
+    this.requireFolder(meta.projectId, folderId);
+    return this.patchSessionOrganization(id, { folderId });
+  }
+
+  // 보관한 스레드는 사이드바 기본 목록에서 빠지고 '보관됨' 영역에서만 보입니다. 고정은 함께 풀립니다.
+  setSessionArchived(id, archived) {
+    if (typeof archived !== "boolean") throw new Error(uiText("보관 상태가 올바르지 않습니다."));
+    const meta = this.patchSessionOrganization(id, archived ? { archived: true } : { archived: false });
+    if (archived && this.getSidebarLayout().pinned.includes(id)) {
+      this.updateSidebarLayout({ type: "pin", id, pinned: false });
+    }
+    return meta;
   }
 
   indexEntryFrom(meta) {
@@ -387,6 +492,8 @@ class ChatStore {
       preview: meta.preview || "",
       workspace: meta.workspace || null,
       projectId: meta.projectId ?? null,
+      folderId: meta.folderId ?? null,
+      archived: meta.archived === true,
       permissionMode: meta.permissionMode || "chat",
       status: meta.status || "idle",
       ...(ATTENTION_KINDS.has(meta.attention) ? { attention: meta.attention } : {}),

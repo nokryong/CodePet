@@ -33,6 +33,12 @@ const INVOKE = Object.freeze({
   PROJECTS_CHOOSE_FOLDER: "chat:projects:choose-folder",
   PROJECTS_SET_COLLAPSED: "chat:projects:set-collapsed",
   PROJECTS_DELETE: "chat:projects:delete",
+  FOLDERS_CREATE: "chat:folders:create",
+  FOLDERS_RENAME: "chat:folders:rename",
+  FOLDERS_SET_COLLAPSED: "chat:folders:set-collapsed",
+  FOLDERS_DELETE: "chat:folders:delete",
+  SESSIONS_SET_FOLDER: "chat:sessions:set-folder",
+  SESSIONS_SET_ARCHIVED: "chat:sessions:set-archived",
   SIDEBAR_UPDATE: "chat:sidebar:update",
   SESSION_EXPORT: "chat:session:export",
   SEND: "chat:send",
@@ -111,8 +117,8 @@ contextBridge.exposeInMainWorld("chatApi", {
   showLocalLinkMenu: (path) => ipcRenderer.invoke(INVOKE.LOCAL_LINK_MENU, { path }),
   onLocalLinkError: (handler) => subscribe("chat:local-link:error", handler),
 
-  sessionsCreate: (projectId = null, inheritProject = false) =>
-    ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId, inheritProject }),
+  sessionsCreate: (projectId = null, inheritProject = false, folderId = null) =>
+    ipcRenderer.invoke(INVOKE.SESSIONS_CREATE, { projectId, inheritProject, folderId }),
   sessionsFork: (sessionId, untilMessageId = null) =>
     ipcRenderer.invoke(INVOKE.SESSIONS_FORK, { sessionId, untilMessageId }),
   sessionSetProject: (sessionId, projectId) => ipcRenderer.invoke(INVOKE.SESSIONS_SET_PROJECT, { sessionId, projectId }),
@@ -129,6 +135,12 @@ contextBridge.exposeInMainWorld("chatApi", {
   projectsChooseFolder: (projectId) => ipcRenderer.invoke(INVOKE.PROJECTS_CHOOSE_FOLDER, { projectId }),
   projectsSetCollapsed: (projectId, collapsed) => ipcRenderer.invoke(INVOKE.PROJECTS_SET_COLLAPSED, { projectId, collapsed }),
   projectsDelete: (projectId) => ipcRenderer.invoke(INVOKE.PROJECTS_DELETE, { projectId }),
+  foldersCreate: (projectId, name) => ipcRenderer.invoke(INVOKE.FOLDERS_CREATE, { projectId, name }),
+  foldersRename: (projectId, folderId, name) => ipcRenderer.invoke(INVOKE.FOLDERS_RENAME, { projectId, folderId, name }),
+  foldersSetCollapsed: (projectId, folderId, collapsed) => ipcRenderer.invoke(INVOKE.FOLDERS_SET_COLLAPSED, { projectId, folderId, collapsed }),
+  foldersDelete: (projectId, folderId) => ipcRenderer.invoke(INVOKE.FOLDERS_DELETE, { projectId, folderId }),
+  sessionsSetFolder: (sessionId, folderId) => ipcRenderer.invoke(INVOKE.SESSIONS_SET_FOLDER, { sessionId, folderId }),
+  sessionsSetArchived: (sessionId, archived) => ipcRenderer.invoke(INVOKE.SESSIONS_SET_ARCHIVED, { sessionId, archived }),
   updateSidebar: (action) => ipcRenderer.invoke(INVOKE.SIDEBAR_UPDATE, action),
   sessionExport: (sessionId) => ipcRenderer.invoke(INVOKE.SESSION_EXPORT, { sessionId }),
 
