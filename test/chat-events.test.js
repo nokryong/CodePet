@@ -1,7 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const path = require("node:path");
 
 const { parseClaudeLine, parseCodexLine, parseAgyLine, createLineParser } = require("../src/chat/chat-events");
+const { createAgyInputSession } = require("../src/chat/agy-input-session");
 
 test("native CLI session IDs are recorded without turning them into chat output", () => {
   const id = "11111111-2222-4333-8444-555555555555";
@@ -113,4 +115,111 @@ test("failed native session linking does not stop CLI output", () => {
   const parser = createLineParser("codex", null, () => { throw new Error("disk unavailable"); });
   assert.doesNotThrow(() => parser(JSON.stringify({ type: "thread.started", thread_id: "11111111-2222-4333-8444-555555555555" })));
   assert.deepEqual(parser(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "done" } })), { kind: "final", text: "done" });
+});
+
+// Captured Windows CLI read events with private paths and IDs replaced.
+function workSteps(parser, frame) {
+  return [parser(JSON.stringify(frame))].flat().filter(event => event?.kind === "step").map(event => event.step);
+}
+
+test("Claude stream-json sends steps for every tool block and updates the same IDs", () => {
+  const workspace = path.resolve("test-workspace");
+  const parser = createLineParser("claude", null, null, { workspace });
+  const read = { type: "tool_use", id: "toolu_sample", name: "Read", input: { file_path: path.join(workspace, "sample.txt") } };
+  const status = { kind: "status", label: "도구: Read" };
+  assert.deepEqual(parser(JSON.stringify({ type: "stream_event", event: { type: "content_block_start", content_block: read } })), status);
+  const started = parser(JSON.stringify({ type: "assistant", message: { content: [
+    read, { type: "tool_use", id: "toolu_other", name: "Bash", input: { command: "echo GH_TOKEN=private-value" } },
+  ] } }));
+  assert.deepEqual(started[0], status);
+  assert.deepEqual(started.slice(1).map(({ step }) => [step.type, step.target, step.status]), [
+    ["read", "sample.txt", "running"], ["command", "echo GH_TOKEN=[REDACTED]", "running"],
+  ]);
+  const finished = workSteps(parser, { type: "user", message: { content: [
+    { type: "tool_result", tool_use_id: "toolu_sample", content: "orchid" },
+    { type: "tool_result", tool_use_id: "toolu_other", is_error: true, content: "private output" },
+  ] } });
+  assert.deepEqual(finished, started.slice(1).map(({ step }, index) => ({ ...step, status: index ? "failed" : "done" })));
+});
+
+test("Codex exec item events report commands, file paths and verified outcomes", () => {
+  const workspace = path.resolve("test-workspace");
+  const parser = createLineParser("codex", null, null, { workspace });
+  const command = { id: "item_3", type: "command_execution", command: "pwsh.exe -Command 'Get-Content -LiteralPath sample.txt'" };
+  const [start] = workSteps(parser, { type: "item.started", item: { ...command, status: "in_progress", exit_code: null } });
+  const [done] = workSteps(parser, { type: "item.completed", item: { ...command, status: "completed", exit_code: 0, aggregated_output: "orchid" } });
+  assert.equal(start.target, command.command);
+  assert.deepEqual(done, { ...start, status: "done", detail: "exit code 0" });
+  const [failed] = workSteps(parser, { type: "item.completed", item: { ...command, id: "item_4", exit_code: 2 } });
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.detail, "exit code 2");
+
+  const patch = { id: "item_5", type: "file_change", changes: [
+    { path: path.join(workspace, "edited.txt"), kind: "update" },
+    { path: path.join(workspace, "written.txt"), kind: "add" },
+    { path: path.join(workspace, "deleted.txt"), kind: "delete" },
+  ] };
+  const files = workSteps(parser, { type: "item.started", item: patch });
+  assert.deepEqual(files.map(step => [step.type, step.target]), [
+    ["edit", "edited.txt"], ["write", "written.txt"], ["delete", "deleted.txt"],
+  ]);
+  const changes = workSteps(parser, { type: "item.completed", item: { ...patch, changes: [...patch.changes].reverse() } });
+  assert.deepEqual(changes, files.toReversed().map(step => ({ ...step, status: "done" })));
+  const [web] = workSteps(parser, { type: "item.completed", item: { id: "item_6", type: "web_search", query: "orchids" } });
+  assert.equal(web.target, "orchids");
+  const [mcp] = workSteps(parser, { type: "item.completed", item: { id: "item_7", type: "mcp_tool_call", server: "docs", tool: "read", status: "failed" } });
+  assert.equal(mcp.tool, "docs/read");
+  assert.equal(mcp.status, "failed");
+});
+
+test("AGY ACP emits the observed path and kind through its input adapter", async () => {
+  const workspace = path.resolve("test-workspace");
+  const filename = path.join(workspace, "sample.txt");
+  const parser = createLineParser("agy", null, null, { workspace });
+  const requests = [];
+  const observed = [];
+  const session = createAgyInputSession({
+    write: request => requests.push(request),
+    emit: event => observed.push(...workSteps(parser, event)),
+  }, { cwd: workspace });
+  const started = session.start("read sample.txt");
+  for (const [method, result] of [["initialize", {}], ["session/new", { sessionId: "room" }], ["session/set_mode", {}]]) {
+    await Promise.resolve();
+    const request = requests.shift();
+    assert.equal(request.method, method);
+    session.receive({ jsonrpc: "2.0", id: request.id, result });
+  }
+  await started;
+  const update = payload => session.receive({
+    jsonrpc: "2.0", method: "session/update", params: { sessionId: "room", update: payload },
+  });
+  update({
+    sessionUpdate: "tool_call", toolCallId: "sample-tool", title: "File sample.txt", kind: "read",
+    locations: [{ path: filename }], status: "in_progress", rawInput: { Path: filename },
+  });
+  const completedPath = process.platform === "win32" ? `/${filename.replaceAll("\\", "/")}` : filename;
+  update({
+    sessionUpdate: "tool_call_update", toolCallId: "sample-tool", title: `File ${completedPath}`, kind: "read",
+    locations: [{ path: completedPath }], status: "completed", rawInput: { Path: filename },
+  });
+  assert.deepEqual(observed.map(step => [step.id, step.type, step.target, step.status]), [
+    ["sample-tool", "read", "sample.txt", "running"],
+    ["sample-tool", "read", "sample.txt", "done"],
+  ]);
+  assert.equal(observed[0].at, observed[1].at);
+  session.close();
+});
+
+test("AGY stream-json uses its step index and the read tool's Path parameter", () => {
+  const workspace = path.resolve("test-workspace");
+  const parser = createLineParser("agy", null, null, { workspace });
+  const tool = {
+    step_index: 2, step_type: "tool", tool_name: "read_file",
+    tool_info: { name: "read_file", parameters: { Path: path.join(workspace, "sample.txt") } },
+  };
+  const stepFrame = state => ({ event: "step_update", step_update: { ...tool, state } });
+  const [running] = workSteps(parser, stepFrame("ACTIVE"));
+  const [done] = workSteps(parser, stepFrame("DONE"));
+  assert.deepEqual([running.id, running.type, running.target, running.status], ["legacy-2", "read", "sample.txt", "running"]);
+  assert.deepEqual(done, { ...running, status: "done" });
 });

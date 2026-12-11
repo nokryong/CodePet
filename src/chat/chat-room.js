@@ -8,6 +8,7 @@ const { buildAgentPrompt, DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
 const { repeatFailureNotice } = require("./chat-repeat-failure");
 const { extractMemoryUpdates, memoryEventFilter } = require("./chat-memory-protocol");
+const { MAX_STEPS_PER_RUN } = require("./chat-run-steps");
 const { localCharacter } = require("../chat-artwork");
 
 // 채팅방 오케스트레이션.
@@ -792,6 +793,7 @@ class ChatRoom extends EventEmitter {
     let result;
     let runId;
     let invocationId;
+    let steps;
     let approvedRetry = false;
     // 승인 대기 시간은 빼고, 실제로 실행한 시간만 더합니다.
     let durationMs = 0;
@@ -803,6 +805,8 @@ class ChatRoom extends EventEmitter {
       this.runSeq += 1;
       runId = `r${this.sessionId || "s"}-${this.runSeq}`;
       invocationId = randomUUID();
+      const runSteps = new Map();
+      steps = runSteps;
       const account = this.invocationAccount?.(agent);
       const invocation = {
         id: invocationId, runId, ts: Date.now(), agentId: agent.id, name: agent.name,
@@ -836,6 +840,11 @@ class ChatRoom extends EventEmitter {
         }
         if (event.kind === "delta") partial = (partial + String(event.text || "")).slice(-4000);
         if (event.kind === "status") lastStatus = String(event.label || "").slice(0, 200);
+        if (event.kind === "step") {
+          if (!event.step?.id) return;
+          runSteps.set(event.step.id, event.step);
+          if (runSteps.size > MAX_STEPS_PER_RUN) runSteps.delete(runSteps.keys().next().value);
+        }
         this.emit("run-event", { runId, agentId: agent.id, ...event });
       };
       this.setTyping(agent.id, true);
@@ -908,7 +917,11 @@ class ChatRoom extends EventEmitter {
       if (generation !== this.generation) return;
       if (pendingHandoff && result?.cancelled) {
         emitEvent({ kind: "run-end", ok: false });
-        if (partial.trim()) this.appendMessage({ authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId, durationMs, invocation: { ...source, id: invocationId } });
+        if (partial.trim()) this.appendMessage({
+          authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId, durationMs,
+          invocation: { ...source, id: invocationId },
+          ...(steps.size ? { steps: [...steps.values()] } : {}),
+        });
         if (result.terminationFailed) {
           this.appendSystem(uiText("기존 실행의 종료를 확인하지 못해 자동 위임을 중단했어요."));
           return { ok: false };
@@ -957,6 +970,7 @@ class ChatRoom extends EventEmitter {
         error: true,
         runId,
         durationMs,
+        ...(steps.size ? { steps: [...steps.values()] } : {}),
         invocation: { ...source, id: invocationId },
         ...(result?.attachments?.length ? { attachments: result.attachments } : {}),
         ...(result?.skippedImages ? { skippedImages: result.skippedImages } : {}),
@@ -1002,6 +1016,7 @@ class ChatRoom extends EventEmitter {
       text,
       runId,
       durationMs,
+      ...(steps.size ? { steps: [...steps.values()] } : {}),
       invocation: { ...source, id: invocationId },
       agentMeta: {
         providerId: agent.providerId || agent.id,

@@ -900,7 +900,7 @@ function createChatFeature(options) {
                 cwd: continuedInvocation.cwd,
                 home,
               });
-            }),
+            }, { workspace: continuedInvocation.cwd }),
             onEvent: (event) => {
               if (!cancelled && ["delta", "final"].includes(event?.kind)) delivery?.confirm();
               onEvent(event);

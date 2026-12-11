@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { ChatRoom } = require("../src/chat/chat-room");
+const { MAX_STEPS_PER_RUN, makeStep } = require("../src/chat/chat-run-steps");
 
 function makeAgents() {
   return [
@@ -1180,6 +1181,32 @@ test("run-event가 시작/진행/종료 순으로 전달된다", async () => {
   assert.deepEqual(kinds, ["run-start", "status", "delta", "run-end"]);
   assert.equal(events[0].agentId, "claude");
   assert.ok(events[0].runId);
+});
+
+test("a reply retains the latest status per step ID and limits retained steps to the run budget", async () => {
+  const events = [];
+  const room = new ChatRoom({
+    agents: makeAgents(),
+    runAgent: ({ emitEvent }) => {
+      for (let i = 0; i <= MAX_STEPS_PER_RUN; i++) {
+        emitEvent({ kind: "step", step: makeStep({ id: `tool-${i}`, tool: "Read", target: `${i}.txt` }) });
+      }
+      emitEvent({ kind: "step", step: makeStep({ id: "tool-1", tool: "Read", target: "1.txt", status: "done" }) });
+      return { promise: Promise.resolve({ ok: true, text: "done" }), cancel: () => {} };
+    },
+  });
+  room.on("run-event", event => events.push(event));
+  room.sendUserMessage("@claude show steps");
+  await settle(room);
+  const reply = room.messages.find(message => message.authorType === "agent");
+  assert.equal(reply.steps.length, MAX_STEPS_PER_RUN);
+  assert.equal(reply.steps[0].id, "tool-1");
+  assert.equal(reply.steps[0].status, "done");
+  assert.equal(reply.steps.at(-1).id, `tool-${MAX_STEPS_PER_RUN}`);
+  const live = events.filter(event => event.kind === "step");
+  assert.equal(live.length, MAX_STEPS_PER_RUN + 2);
+  assert.equal(live.at(-1).runId, reply.runId);
+  assert.deepEqual(live.at(-1).step, reply.steps[0]);
 });
 
 test("첨부가 있는 사용자 메시지는 첨부 메타와 함께 저장되고 러너로 전달된다", async () => {

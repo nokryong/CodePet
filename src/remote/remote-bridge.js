@@ -29,6 +29,7 @@ const DESKTOP_RUN_FIELDS = new Map([
   ["run-start", ["startedAt"]],
   ["status", ["label"]],
   ["delta", ["text"]],
+  ["step", ["step"]],
   ["context-usage", ["used", "limit"]],
   ["run-end", ["ok"]],
 ]);
@@ -601,6 +602,7 @@ class RemoteBridge {
         result.emoticons = extracted.emoticons.map(decorate);
       } catch {}
     }
+    if (authorType === "agent" && message.steps?.length) result.steps = message.steps;
     if (message.replyTo && typeof message.replyTo === "object") {
       const { messageId, author: replyAuthor, authorType: replyType, excerpt } = message.replyTo;
       result.replyTo = { messageId, author: replyAuthor, authorType: replyType, excerpt };
@@ -850,6 +852,9 @@ class RemoteBridge {
           this.streams.delete(`${sessionId}:${payload.agentId}`);
           return this.publish("turn.status", { sessionId, agent: payload.agentId, state: "running" });
         }
+        if (payload.kind === "step" && payload.runId && payload.step?.id) {
+          return this.publish("run.step", { sessionId, agent: payload.agentId, runId: payload.runId, step: payload.step });
+        }
         if (payload.kind === "tool-call" || payload.kind === "tool-result") {
           const id = String(payload.id || payload.callId || "").slice(0, 120);
           if (!id) return;
@@ -860,7 +865,7 @@ class RemoteBridge {
           });
         }
         if (payload.kind === "status" && payload.label) {
-          return this.publish("turn.status", { sessionId, agent: payload.agentId, state: "running", label: String(payload.label).slice(0, 200) });
+          return this.publish("turn.status", { sessionId, agent: payload.agentId, state: "running", label: redactSensitiveText(String(payload.label)).slice(0, 200) });
         }
         if (payload.kind !== "delta" || !payload.text) return;
         const key = `${sessionId}:${payload.agentId}`;

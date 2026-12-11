@@ -128,19 +128,21 @@ function createAgyInputSession(io, options = {}) {
   function emitTool(update) {
     const previous = tools.get(update.toolCallId) || {};
     update = { ...previous, ...update };
-    if (["completed", "failed"].includes(update.status)) tools.delete(update.toolCallId);
-    else tools.set(update.toolCallId, { title: update.title, kind: update.kind, rawInput: update.rawInput, locations: update.locations });
+    if (["completed", "failed", "cancelled"].includes(update.status)) tools.delete(update.toolCallId);
+    else tools.set(update.toolCallId, { title: update.title, kind: update.kind, rawInput: update.rawInput, locations: update.locations, status: update.status });
     io.emit({
       event: "step_update",
       step_update: {
         id: update.toolCallId,
         tool_name: update.title || update.kind || uiText("도구"),
-        state: update.status === "failed" ? "ERROR" : update.status === "completed" ? "DONE" : "ACTIVE",
+        kind: update.kind,
+        title: update.title,
+        locations: update.locations,
+        state: update.status === "failed" ? "ERROR" : update.status === "completed" ? "DONE" : update.status === "cancelled" ? "CANCELLED" : "ACTIVE",
         tool_info: { name: update.title || update.kind || uiText("도구"), arguments: update.rawInput,
           output: update.rawOutput || update.content?.flatMap(item => item?.content?.type === "text" ? [item.content.text] : []).join("\n") },
       },
     });
-    if (["completed", "failed", "cancelled"].includes(update.status)) tools.delete(update.toolCallId);
   }
 
   function respondToPermission(id, option) {

@@ -1,7 +1,11 @@
+const { createHash } = require("node:crypto");
 const { t: uiText } = require("../ui-i18n");
+const { MAX_STEPS_PER_RUN, finishStep, makeStep, stepType } = require("./chat-run-steps");
+const { redactSensitiveText } = require("./chat-run-diagnostics");
 // 프로바이더 CLI의 구조화 출력(JSONL)을 공통 이벤트로 정규화합니다.
 //   { kind: "delta", text }   — 실시간 본문 조각 (claude stream-json)
 //   { kind: "status", label } — 도구 실행/사고 등 상태 표시
+//   { kind: "step", step }    — 대상과 상태가 포함된 작업 단계
 //   { kind: "final", text }   — 신뢰 가능한 최종 답변
 //   { kind: "error", message }
 // 알 수 없는 줄은 null(무시)로 처리해, CLI 버전이 바뀌어도 조용히 동작합니다.
@@ -21,6 +25,9 @@ function truncateLabel(text, limit = 80) {
   return compact.length > limit ? `${compact.slice(0, limit)}…` : compact;
 }
 
+function statusTarget(value) {
+  return truncateLabel(redactSensitiveText(String(value || "")));
+}
 
 // claude -p --output-format stream-json --include-partial-messages --verbose
 function parseClaudeLine(line, event = parseJsonLine(line)) {
@@ -37,7 +44,7 @@ function parseClaudeLine(line, event = parseJsonLine(line)) {
       return { kind: "delta", text: String(inner.delta.text || "") };
     }
     if (inner.type === "content_block_start" && inner.content_block?.type === "tool_use") {
-      return { kind: "status", label: uiText`도구: ${truncateLabel(inner.content_block.name)}` };
+      return { kind: "status", label: uiText`도구: ${statusTarget(inner.content_block.name)}` };
     }
     return null;
   }
@@ -45,7 +52,7 @@ function parseClaudeLine(line, event = parseJsonLine(line)) {
   if (event.type === "assistant" && Array.isArray(event.message?.content)) {
     for (const block of event.message.content) {
       if (block?.type === "tool_use" && block.name) {
-        return { kind: "status", label: uiText`도구: ${truncateLabel(block.name)}` };
+        return { kind: "status", label: uiText`도구: ${statusTarget(block.name)}` };
       }
     }
     return null;
@@ -76,7 +83,7 @@ function parseCodexLine(line, event = parseJsonLine(line)) {
     }
     if (item.type === "command_execution" && item.command) {
       return event.type === "item.started"
-        ? { kind: "status", label: uiText`실행: ${truncateLabel(item.command)}` }
+        ? { kind: "status", label: uiText`실행: ${statusTarget(item.command)}` }
         : null;
     }
     if (item.type === "reasoning") {
@@ -108,7 +115,7 @@ function parseCodexLine(line, event = parseJsonLine(line)) {
     }
     if (msg.type === "agent_reasoning") return { kind: "status", label: uiText("생각 중") };
     if (msg.type === "exec_command_begin" && Array.isArray(msg.command)) {
-      return { kind: "status", label: uiText`실행: ${truncateLabel(msg.command.join(" "))}` };
+      return { kind: "status", label: uiText`실행: ${statusTarget(msg.command.join(" "))}` };
     }
     if (msg.type === "error" && msg.message) {
       return { kind: "error", message: truncateLabel(msg.message, 200) };
@@ -135,7 +142,7 @@ function parseAgyLine(line, event = parseJsonLine(line)) {
         detail: String(error),
       };
     }
-    if (tool) return { kind: "status", label: uiText`도구: ${truncateLabel(tool)}` };
+    if (tool) return { kind: "status", label: uiText`도구: ${statusTarget(tool)}` };
   }
   if (event.event === "result") {
     const result = event.result || {};
@@ -154,12 +161,101 @@ function nativeSessionId(providerId, event) {
   return typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
 }
 
-function createLineParser(providerId, onTrace = null, onNativeSession = null) {
+function claudeSteps(event) {
+  const blocks = event.message?.content;
+  if (!Array.isArray(blocks)) return [];
+  return blocks.flatMap(block => {
+    if (event.type === "assistant" && block?.type === "tool_use" && block.name) {
+      const type = stepType(block.name);
+      const input = type === "agent" ? { description: block.input?.description } : block.input;
+      return [{ id: block.id, tool: block.name, type, input }];
+    }
+    if (event.type === "user" && block?.type === "tool_result") {
+      return [{ id: block.tool_use_id, done: true, ok: block.is_error !== true }];
+    }
+    return [];
+  });
+}
+
+function codexSteps(event) {
+  const { item } = event;
+  if (!item || !["item.started", "item.completed"].includes(event.type)) return [];
+  const supported = ["command_execution", "file_change", "web_search", "mcp_tool_call", "reasoning", "todo_list"];
+  if (!supported.includes(item.type)) return [];
+  const exitCode = Number.isInteger(item.exit_code) ? item.exit_code : null;
+  const step = {
+    id: item.id,
+    tool: item.type,
+    done: event.type === "item.completed",
+    ok: !["failed", "declined", "interrupted"].includes(item.status) && !item.error && (exitCode === null || exitCode === 0),
+    detail: exitCode === null ? null : `exit code ${exitCode}`,
+  };
+  if (item.type === "file_change") {
+    if (!Array.isArray(item.changes) || typeof item.id !== "string") return [];
+    return item.changes.flatMap(change => {
+      if (typeof change?.path !== "string" || !change.path) return [];
+      const { path, kind } = change;
+      const key = createHash("sha256").update(path).digest("hex").slice(0, 16);
+      return [{ ...step, id: `${item.id}:${key}`, target: path, type: kind === "add" ? "write" : kind === "delete" ? "delete" : "edit" }];
+    });
+  }
+  if (item.type === "mcp_tool_call" && typeof item.tool === "string") {
+    return [{ ...step, tool: item.server ? `${item.server}/${item.tool}` : item.tool, type: "tool" }];
+  }
+  return [{ ...step, input: { command: item.command, query: item.query } }];
+}
+
+function agySteps(event) {
+  const step = event.event === "step_update" && event.step_update;
+  if (!step) return [];
+  const { kind, title, locations, state, tool_info: info } = step;
+  const legacy = step.step_type === "tool" && Number.isSafeInteger(step.step_index) && step.step_index >= 0;
+  const id = step.id || (legacy ? `legacy-${step.step_index}` : null);
+  if (!id) return [];
+  const tool = title || info?.name || step.tool_name;
+  const type = kind ? stepType(kind) : legacy && tool === "read_file" ? "read" : undefined;
+  const location = Array.isArray(locations) ? locations.find(value => typeof value?.path === "string")?.path : undefined;
+  const filePath = location || (legacy && typeof info?.parameters?.Path === "string" ? info.parameters.Path : "");
+  const input = info?.arguments;
+  const target = filePath && ["read", "edit", "write", "delete"].includes(type)
+    ? filePath.replace(/^\/(?=[a-z]:[\\/])/i, "") : undefined;
+  return [{
+    id, tool, type, input, target,
+    fallbackTarget: title,
+    done: ["DONE", "ERROR", "CANCELLED"].includes(state),
+    ok: state === "DONE",
+  }];
+}
+
+function createLineParser(providerId, onTrace = null, onNativeSession = null, stepOptions = null) {
   const parser = { claude: parseClaudeLine, codex: parseCodexLine, agy: parseAgyLine }[providerId];
   if (!parser) return null;
-  if (typeof onTrace !== "function" && typeof onNativeSession !== "function") return parser;
+  if (!stepOptions && typeof onTrace !== "function" && typeof onNativeSession !== "function") return parser;
   const { traceEvents } = require("./chat-trace-events");
   const pending = new Set();
+  const activeSteps = new Map();
+  const readSteps = { claude: claudeSteps, codex: codexSteps, agy: agySteps }[providerId];
+  function normalizeStep(update) {
+    const { id, done, ok, fallbackTarget } = update;
+    if (typeof id !== "string" || !id.trim()) return null;
+    const previous = activeSteps.get(id);
+    if (!previous && !update.tool) return null;
+    const next = makeStep({ ...update, at: previous?.at }, stepOptions);
+    if (!next) return null;
+    if (previous) {
+      next.tool ||= previous.tool;
+      next.target ||= previous.target;
+      if (!update.tool && !update.type) next.type = previous.type;
+    }
+    if (!next.target && fallbackTarget) next.target = makeStep({ ...update, target: fallbackTarget }, stepOptions).target;
+    if (done) {
+      activeSteps.delete(id);
+      return finishStep(next, { ok });
+    }
+    activeSteps.set(id, next);
+    if (activeSteps.size > MAX_STEPS_PER_RUN) activeSteps.delete(activeSteps.keys().next().value);
+    return next;
+  }
   const tracedParser = (line) => {
     const parsed = parseJsonLine(line);
     const sessionId = nativeSessionId(providerId, parsed);
@@ -172,7 +268,10 @@ function createLineParser(providerId, onTrace = null, onNativeSession = null) {
         if (write?.then) pending.add(write);
       }
     } catch { /* Trace recording must never interrupt an agent run. */ }
-    return parser(line, parsed);
+    const event = parser(line, parsed);
+    if (!stepOptions || !parsed) return event;
+    const steps = readSteps(parsed).map(normalizeStep).filter(Boolean);
+    return steps.length ? [...(event ? [event] : []), ...steps.map(step => ({ kind: "step", step }))] : event;
   };
   tracedParser.flushTraces = () => {
     if (!pending.size) return null;

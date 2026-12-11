@@ -95,7 +95,9 @@ function runCodexLive(options) {
       if (event.item?.type === "agent_message" && event.type === "item.completed") emit({ kind: "final", text: event.item.text });
       return;
     }
-    emit(parseLine(JSON.stringify(event)));
+    const parsed = parseLine(JSON.stringify(event));
+    if (Array.isArray(parsed)) parsed.forEach(emit);
+    else emit(parsed);
   }
   function rejectPending() {
     for (const request of pending.values()) {

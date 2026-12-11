@@ -204,7 +204,7 @@ function runCliProcess({
   onCancel = null,
   cancelGraceMs = 500,
 }) {
-  if (promptTransport === "protocol" && !parseLine) parseLine = createLineParser(provider);
+  if (promptTransport === "protocol" && !parseLine) parseLine = createLineParser(provider, null, null, { workspace: cwd });
   let child = null;
   let settled = false;
   let cancelled = false;
@@ -375,6 +375,11 @@ function runCliProcess({
         } catch {}
       }
     };
+    const emitParsed = line => {
+      const parsed = parseLine?.(line);
+      if (Array.isArray(parsed)) parsed.forEach(emit);
+      else emit(parsed);
+    };
 
     const handleLines = (chunk, flush = false) => {
       if ((!parseLine && !inputSession) || settled) return;
@@ -398,7 +403,7 @@ function runCliProcess({
           if (inputSession) {
             if (line.trimStart().startsWith("{")) inputSession.receive(JSON.parse(line));
           } else {
-            emit(parseLine(line));
+            emitParsed(line);
           }
         } catch (error) {
           cancelled = true;
@@ -551,7 +556,7 @@ function runCliProcess({
             child.stdin.write(JSON.stringify(value) + "\n", "utf8");
           },
           end: () => { if (!child.stdin.writableEnded) child.stdin.end(); },
-          emit: value => emit(parseLine?.(JSON.stringify(value))),
+          emit: value => emitParsed(JSON.stringify(value)),
           fail: failInput,
           onCommandApproval: typeof onCommandApproval === "function" ? async (approval, signal) => {
             const approved = await onCommandApproval(approval, signal);

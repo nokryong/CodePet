@@ -108,6 +108,14 @@ Errors: `{"error":"<code>","message":"<human text>"}` with 4xx/5xx.
  "authorName":"클","text":"markdown","ts":1796600000000,"status":"done|streaming|error"}
 ```
 
+Agent replies can include `steps: Step[]` containing up to 400 steps from the run. A
+`Step` is `{id, type, tool, target, detail, status, at}`. Its `status` is
+`running`, `done` or `failed`, and `at` is the first observed time in epoch
+milliseconds. The `type` is one of `read`, `edit`, `write`, `delete`, `command`,
+`search`, `web`, `plan`, `agent`, `think` or `tool`. The `tool` and `detail`
+fields can be null and the `target` can be empty. Display text is redacted and
+length-limited.
+
 ## Event stream (Server-Sent Events)
 
 `GET /v1/events` keeps one stream open. Each event:
@@ -123,6 +131,7 @@ data: <json>
 | `room.updated` | `{room}` (same shape as `/v1/rooms` items) |
 | `message.added` | `{message}` |
 | `message.delta` | `{sessionId, messageId, author, authorName, text}` appended streaming text. `messageId` is a temporary stream id |
+| `run.step` | `{sessionId, agent, runId, step:Step}`. Within a run, replace a previous step with the same `step.id`. |
 | `message.done` | `{message, streamId?}` final text and status. Replace the streaming bubble `streamId` with `message` |
 | `turn.status` | `{sessionId, agent, state:"thinking\|running\|done\|error"}` |
 | `approval.requested` | `{approvalId, sessionId, agent, agentName, summary, detail}`. Sent again for pending requests when a stream opens without `since` |
@@ -244,6 +253,7 @@ The allowlist lives in `src/remote/desktop-chat-contract.js` and is shared by th
 
 - `methods` maps a `chatApi` name to an IPC channel and its argument names. Only these channels are callable.
 - `events` lists the broadcast channels forwarded on `/v4/events`.
+- `chat:run-event` forwards live steps as `{sessionId, agentId, runId, kind:"step", step:Step}`. When the reply is saved, `chat:message` and message history include its `steps` array.
 - `unsupported` is exposed to the screen as `chatApi.pcTarget.unsupported`. The screen greys these controls out with "원격에서는 아직 지원하지 않아요".
 
 | Group | Remote status |

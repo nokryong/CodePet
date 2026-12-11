@@ -148,6 +148,12 @@ test("desktop mirror checks pairing, filters methods and streams, and isolates d
   buffer = "";
   while (!buffer.includes("\n\n")) buffer += decoder.decode((await reader.read()).value);
   assert.equal(JSON.parse(buffer.trim().slice(6)).channel, "chat:message");
+  const step = { id: "tool-1", type: "read", tool: "Read", target: "sample.txt", detail: null, status: "running", at: 5 };
+  const payload = { sessionId: "s1", agentId: "claude", runId: "r1", kind: "step", step };
+  bridge.handleChatEvent("chat:run-event", { ...payload, extra: "excluded" });
+  buffer = "";
+  while (!buffer.includes("\n\n")) buffer += decoder.decode((await reader.read()).value);
+  assert.deepEqual(JSON.parse(buffer.trim().slice(6)), { channel: "chat:run-event", payload });
   auth.revoke(firstDevice.id);
   bridge.disconnectDevice(firstDevice.id);
   assert.equal((await reader.read()).done, true);
@@ -244,6 +250,30 @@ test("chat events stream as protocol events with replay and resync", async t => 
 
   const resync = await readEvents(await call("/v1/events?since=999999", { token }), 1);
   assert.equal(resync[0].event, "resync");
+});
+
+test("mobile SSE streams step updates and completed steps are available in message history", { timeout: 5000 }, async t => {
+  const { api, bridge, call, pairDevice } = await startBridge(t);
+  const token = await pairDevice();
+  const stream = await call("/v1/events?turnSnapshot=1", { token });
+  const pending = readEvents(stream, 4);
+  const step = { id: "tool-1", type: "read", tool: "Read", target: "sample.txt", detail: null, status: "running", at: 5 };
+  const event = { sessionId: "s1", agentId: "claude", runId: "r1", kind: "step" };
+  const done = { ...step, status: "done" };
+  bridge.handleChatEvent("chat:run-event", { ...event, step });
+  bridge.handleChatEvent("chat:run-event", { ...event, step: done });
+  const message = { id: "m9", runId: "r1", author: "claude", authorType: "agent", text: "done", ts: 9, steps: [done] };
+  bridge.handleChatEvent("chat:message", { sessionId: "s1", message });
+  api.readMessages = () => ({ messages: [message], before: null, hasMore: false });
+  const [, start, finish, reply] = await pending;
+  assert.equal(start.event, "run.step");
+  assert.deepEqual(start.data, { sessionId: "s1", agent: "claude", runId: "r1", step });
+  assert.equal(finish.event, "run.step");
+  assert.deepEqual(finish.data.step, done);
+  assert.equal(reply.data.streamId, "stream-r1");
+  assert.deepEqual(reply.data.message.steps, [done]);
+  const history = await (await call("/v1/rooms/s1/messages", { token })).json();
+  assert.deepEqual(history.messages[0].steps, [done]);
 });
 
 test("resync repairs missed finishes and preserves agents whose new turns are active", { timeout: 5000 }, async t => {
