@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.15](https://github.com/nokryong/CodePet/releases/tag/v1.8.15) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.16](https://github.com/nokryong/CodePet/releases/tag/v1.8.16) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 

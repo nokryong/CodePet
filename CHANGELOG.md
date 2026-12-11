@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.16 — 2026-12-12
+
+### 한국어
+
+- 공유 기억에 결정과 지시 외에도 사용자가 꺼낸 아이디어, 일상, 취향, 에이전트별 바람을 남길 수 있습니다. 기억 중요도는 1~5로 지정할 수 있으며 다른 PC에도 함께 전달됩니다.
+- Claude, Codex, Antigravity의 전역 지침을 기존 비공개 기억 저장소로 공유할 수 있습니다. 설정에서 기능을 켜면 지침은 수동으로 올리고 자동으로 받습니다. 양쪽에서 수정했을 때는 차이를 보고 고를 수 있습니다. PC 전용 구역은 공유에서 제외되며, 원격 지침을 적용하기 전에 로컬 파일을 백업합니다.
+
+### English
+
+- Shared memory can capture ideas, everyday details, preferences, and requests for individual agents alongside decisions and instructions. A memory can carry an importance rating from 1 to 5 across PCs.
+- Global instructions for Claude, Codex, and Antigravity can sync through the existing private memory repository. Enable the feature in Settings to upload manually and receive updates automatically. If both sides changed, review the differences and choose a version. PC-only sections stay local, and local files are backed up before incoming instructions are applied.
+
+### 日本語
+
+- 共有メモリに、決定や指示に加えて、ユーザーのアイデア、日常の話題、好み、エージェントごとの要望を残せます。重要度は 1〜5 で指定でき、PC 間で共有されます。
+- Claude、Codex、Antigravity のグローバル指示を既存の非公開メモリリポジトリで同期できます。設定で有効にすると、手動でアップロードし、更新を自動で受信します。両方で編集した場合は差分を確認して選択できます。PC 固有のセクションはローカルに残り、受信した指示を適用する前にローカルファイルをバックアップします。
+
+### 简体中文
+
+- 除决定和指示外，共享记忆还可以记录用户的想法、日常话题、偏好和对特定智能体的要求。记忆的重要性可设为 1–5，并在电脑之间同步。
+- Claude、Codex 和 Antigravity 的全局指引可以通过现有的私有记忆仓库同步。在设置中启用后，手动上传、自动接收更新。两端都修改时，可以查看差异并选择版本。电脑专用段落保留在本地，应用收到的指引前会备份本地文件。
+
+### 繁體中文
+
+- 除了決定與指示，共享記憶也能記錄使用者的點子、日常話題、偏好，以及對個別代理程式的要求。記憶的重要性可設為 1–5，並在電腦之間同步。
+- Claude、Codex 和 Antigravity 的全域指引可以透過現有的私人記憶儲存庫同步。在設定中啟用後，手動上傳、自動接收更新。兩端都修改時，可以檢視差異並選擇版本。電腦專用段落保留在本機，套用收到的指引前會備份本機檔案。
+
 ## 1.8.15 — 2026-12-11
 
 ### 한국어
