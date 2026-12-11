@@ -131,7 +131,7 @@ data: <json>
 | `room.updated` | `{room}` (same shape as `/v1/rooms` items) |
 | `message.added` | `{message}` |
 | `message.delta` | `{sessionId, messageId, author, authorName, text}` appended streaming text. `messageId` is a temporary stream id |
-| `run.step` | `{sessionId, agent, runId, step:Step}`. Within a run, replace a previous step with the same `step.id`. |
+| `run.step` | `{sessionId, agent, runId, step:Step}`. Within a run, replace a previous step with the same `step.id`. Sent without an `id:` line and not kept for replay. After a reconnect, read the steps from the finished message's `steps` instead. |
 | `message.done` | `{message, streamId?}` final text and status. Replace the streaming bubble `streamId` with `message` |
 | `turn.status` | `{sessionId, agent, state:"thinking\|running\|done\|error"}` |
 | `approval.requested` | `{approvalId, sessionId, agent, agentName, summary, detail}`. Sent again for pending requests when a stream opens without `since` |

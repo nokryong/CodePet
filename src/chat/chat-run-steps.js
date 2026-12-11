@@ -97,4 +97,10 @@ function finishStep(step, { ok = true, detail = null } = {}) {
   return { ...step, status: ok ? "done" : "failed", detail: detail == null ? step.detail : clip(detail, MAX_DETAIL) || null };
 }
 
-module.exports = { MAX_STEPS_PER_RUN, STEP_STATUS, STEP_TYPES, finishStep, makeStep, stepType };
+// 실행이 끝났는데 완료 신호를 못 받은 단계(취소, 시간 초과, CLI가 끝 신호를 생략한 경우)를 정리합니다.
+// 저장된 답변에 도는 표시가 영영 남지 않도록, 성공한 실행이면 done, 아니면 failed로 닫습니다.
+function settleSteps(steps, ok) {
+  return [...steps].map(step => step?.status === "running" ? { ...step, status: ok ? "done" : "failed" } : step);
+}
+
+module.exports = { MAX_STEPS_PER_RUN, STEP_STATUS, STEP_TYPES, finishStep, makeStep, settleSteps, stepType };

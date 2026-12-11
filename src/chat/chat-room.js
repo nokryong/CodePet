@@ -8,7 +8,7 @@ const { buildAgentPrompt, DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
 const { repeatFailureNotice } = require("./chat-repeat-failure");
 const { extractMemoryUpdates, memoryEventFilter } = require("./chat-memory-protocol");
-const { MAX_STEPS_PER_RUN } = require("./chat-run-steps");
+const { MAX_STEPS_PER_RUN, settleSteps } = require("./chat-run-steps");
 const { localCharacter } = require("../chat-artwork");
 
 // 채팅방 오케스트레이션.
@@ -920,7 +920,7 @@ class ChatRoom extends EventEmitter {
         if (partial.trim()) this.appendMessage({
           authorType: "agent", author: agent.id, text: partial.trim(), status: "partial", error: true, runId, durationMs,
           invocation: { ...source, id: invocationId },
-          ...(steps.size ? { steps: [...steps.values()] } : {}),
+          ...(steps.size ? { steps: settleSteps(steps.values(), false) } : {}),
         });
         if (result.terminationFailed) {
           this.appendSystem(uiText("기존 실행의 종료를 확인하지 못해 자동 위임을 중단했어요."));
@@ -970,7 +970,7 @@ class ChatRoom extends EventEmitter {
         error: true,
         runId,
         durationMs,
-        ...(steps.size ? { steps: [...steps.values()] } : {}),
+        ...(steps.size ? { steps: settleSteps(steps.values(), false) } : {}),
         invocation: { ...source, id: invocationId },
         ...(result?.attachments?.length ? { attachments: result.attachments } : {}),
         ...(result?.skippedImages ? { skippedImages: result.skippedImages } : {}),
@@ -1016,7 +1016,7 @@ class ChatRoom extends EventEmitter {
       text,
       runId,
       durationMs,
-      ...(steps.size ? { steps: [...steps.values()] } : {}),
+      ...(steps.size ? { steps: settleSteps(steps.values(), true) } : {}),
       invocation: { ...source, id: invocationId },
       agentMeta: {
         providerId: agent.providerId || agent.id,

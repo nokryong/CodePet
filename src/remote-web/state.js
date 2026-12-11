@@ -245,16 +245,25 @@
             ? { ...data.message, steps: liveSteps }
             : data.message;
         upsertMessage(finalMessage);
-      } else if (event === "step.updated" && data?.sessionId && data?.agent && data?.step?.id) {
+      } else if ((event === "run.step" || event === "step.updated") && data?.sessionId && (data?.agent || data?.agentId) && data?.step?.id) {
+        const agentKey = data.agent || data.agentId;
         const roomSteps = { ...(state.stepsByRoom[data.sessionId] || {}) };
-        const agentSteps = [...(roomSteps[data.agent] || [])];
+        const agentSteps = [...(roomSteps[agentKey] || [])];
         const idx = agentSteps.findIndex((item) => item.id === data.step.id);
         if (idx !== -1) {
-          agentSteps[idx] = { ...agentSteps[idx], ...data.step };
+          const prev = agentSteps[idx];
+          agentSteps[idx] = {
+            ...prev,
+            ...data.step,
+            target: data.step.target || prev.target,
+            tool: data.step.tool || prev.tool,
+            at: prev.at ?? data.step.at,
+          };
         } else {
           agentSteps.push({ ...data.step });
+          if (agentSteps.length > 400) agentSteps.splice(0, agentSteps.length - 400);
         }
-        roomSteps[data.agent] = agentSteps;
+        roomSteps[agentKey] = agentSteps;
         state = {
           ...state,
           stepsByRoom: { ...state.stepsByRoom, [data.sessionId]: roomSteps },

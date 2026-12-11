@@ -33,3 +33,10 @@ test("finishing a step keeps its target and records the outcome", () => {
   assert.deepEqual(finishStep(step, { ok: false, detail: "종료 코드 1" }), { ...step, status: "failed", detail: "종료 코드 1" });
   assert.equal(finishStep(step).status, "done");
 });
+
+test("unfinished steps are closed when a run is saved", () => {
+  const { settleSteps } = require("../src/chat/chat-run-steps");
+  const steps = [makeStep({ id: "a", tool: "Read", input: { file_path: "a.js" } }), finishStep(makeStep({ id: "b", tool: "Bash", input: { command: "x" } }), { ok: false })];
+  assert.deepEqual(settleSteps(steps, true).map(step => step.status), ["done", "failed"]);
+  assert.deepEqual(settleSteps(steps, false).map(step => step.status), ["failed", "failed"]);
+});

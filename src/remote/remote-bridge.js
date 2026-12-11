@@ -853,7 +853,11 @@ class RemoteBridge {
           return this.publish("turn.status", { sessionId, agent: payload.agentId, state: "running" });
         }
         if (payload.kind === "step" && payload.runId && payload.step?.id) {
-          return this.publish("run.step", { sessionId, agent: payload.agentId, runId: payload.runId, step: payload.step });
+          // 단계는 많이 오고 최종 답변에 함께 저장되므로 재연결용 기록(최근 500개)에 넣지 않습니다.
+          // 넣으면 긴 작업 하나가 메시지 이벤트를 밀어내 폰이 다시 연결할 때마다 전체를 새로 불러옵니다.
+          const event = { type: "run.step", data: { sessionId, agent: payload.agentId, runId: payload.runId, step: payload.step } };
+          for (const client of this.clients) if (!client.desktop) this.write(client, event);
+          return;
         }
         if (payload.kind === "tool-call" || payload.kind === "tool-result") {
           const id = String(payload.id || payload.callId || "").slice(0, 120);

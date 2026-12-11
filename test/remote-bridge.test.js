@@ -270,6 +270,9 @@ test("mobile SSE streams step updates and completed steps are available in messa
   assert.deepEqual(start.data, { sessionId: "s1", agent: "claude", runId: "r1", step });
   assert.equal(finish.event, "run.step");
   assert.deepEqual(finish.data.step, done);
+  // 단계는 재연결용 기록에 쌓지 않아 메시지 이벤트가 밀려나지 않습니다.
+  assert.equal(bridge.events.some(entry => entry.type === "run.step"), false);
+  assert.equal(start.id, undefined);
   assert.equal(reply.data.streamId, "stream-r1");
   assert.deepEqual(reply.data.message.steps, [done]);
   const history = await (await call("/v1/rooms/s1/messages", { token })).json();

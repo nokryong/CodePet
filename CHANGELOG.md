@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.14 — 2026-12-11
+
+### 한국어
+
+- Claude, Codex, Antigravity가 작업하는 동안 읽는 파일, 실행하는 명령 등의 단계를 채팅에서 실시간으로 볼 수 있습니다. 최근 3개 단계가 기본으로 표시되며 전체 목록을 펼칠 수 있습니다.
+- 답변이 끝나면 단계 목록이 접힙니다. 답변 아래에서 완료되거나 실패한 단계를 다시 확인할 수 있습니다. 데스크톱, PC 원격 미러, 모바일 원격 화면에서 지원합니다.
+
+### English
+
+- See Claude, Codex, and Antigravity work as it happens, including the files they read and the commands they run. The chat shows the latest three steps and lets you expand the full list.
+- After a reply, the step list collapses below the message. Expand it to review completed and failed steps on desktop, the PC mirror, or the mobile remote view.
+
+### 日本語
+
+- Claude、Codex、Antigravity が読み取ったファイルや実行したコマンドなど、作業の進捗をチャットでリアルタイムに確認できます。直近の 3 項目が表示され、一覧を展開できます。
+- 返信後は作業一覧が折りたたまれます。デスクトップ、PC のリモートミラー、モバイルのリモート画面で、完了や失敗の詳細を確認できます。
+
+### 简体中文
+
+- 在聊天中实时查看 Claude、Codex 和 Antigravity 读取的文件、执行的命令等工作步骤。默认显示最近三项，也可展开完整列表。
+- 回复结束后，步骤列表会折叠在消息下方。可在桌面端、电脑远程镜像和移动远程界面展开，查看已完成和失败的步骤。
+
+### 繁體中文
+
+- 在聊天中即時查看 Claude、Codex 和 Antigravity 讀取的檔案、執行的指令等工作步驟。預設顯示最近三項，也可展開完整清單。
+- 回覆結束後，步驟清單會收合在訊息下方。可在桌面版、電腦遠端鏡像和行動遠端介面展開，查看已完成和失敗的步驟。
+
 ## 1.8.13 — 2026-12-10
 
 ### 한국어

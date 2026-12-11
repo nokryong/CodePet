@@ -1326,6 +1326,18 @@ body {
   overflow: hidden;
 }
 
+.steps-card.has-failed,
+.msg-steps.has-failed {
+  border-color: var(--danger);
+}
+
+.steps-card-head {
+  padding: 7px 11px 4px;
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .steps-card summary,
 .msg-steps summary {
   cursor: pointer;
@@ -1335,57 +1347,198 @@ body {
   list-style: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+}
+
+.steps-card summary::-webkit-details-marker,
+.msg-steps summary::-webkit-details-marker {
+  display: none;
+}
+
+.steps-card summary:focus-visible,
+.msg-steps summary:focus-visible,
+.steps-toggle-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.steps-fail-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.steps-chevron {
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 140ms ease;
+}
+
+.msg-steps[open] .steps-chevron {
+  transform: rotate(90deg);
 }
 
 .steps-list {
   list-style: none;
   margin: 0;
-  padding: 5px 11px 9px;
+  padding: 5px 10px 8px;
   border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
+}
+
+.steps-card .steps-list {
+  border-top: none;
+  padding-top: 3px;
 }
 
 .step-item {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
+  padding: 2px 5px;
+  border-radius: var(--radius-s);
   color: var(--ink-soft);
-  font-family: var(--font-mono);
   font-size: 11.5px;
+  min-width: 0;
 }
 
-.step-state {
+.step-item.is-failed {
+  color: var(--danger-ink);
+  background: var(--danger-soft);
+}
+
+.step-state,
+.step-type-icon {
   flex: none;
-  font-weight: 700;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
+.step-state svg,
+.step-type-icon svg,
+.steps-chevron svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.step-state.is-running,
 .step-state.is-active {
-  color: var(--warn);
+  color: var(--accent);
 }
 
 .step-state.is-done {
   color: var(--ok);
 }
 
+.step-state.is-failed,
 .step-state.is-error {
-  color: var(--danger);
+  color: var(--danger-ink);
+}
+
+.step-spinner {
+  animation: remote-step-spin 0.85s linear infinite;
+}
+
+@keyframes remote-step-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.step-verb {
+  flex: none;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.step-item.is-failed .step-verb {
+  color: var(--danger-ink);
 }
 
 .step-summary {
+  min-width: 0;
+  flex: 1 1 auto;
   color: var(--muted);
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.step-item.is-failed .step-summary {
+  color: var(--danger-ink);
+}
+
+.step-detail {
+  flex: none;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--faint);
+  font-size: 10.5px;
+}
+
+.step-item.is-failed .step-detail {
+  background: transparent;
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.steps-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 10px 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.steps-toggle-btn[hidden] {
+  display: none;
 }
 
 .live-steps-host {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-spinner {
+    animation: none;
+  }
+  .steps-chevron {
+    transition: none;
+  }
 }
 
 /* --- Markdown content (CodePet desktop chat-content.css) --- */

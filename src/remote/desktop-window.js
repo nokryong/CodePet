@@ -21,7 +21,7 @@ const CHAT_SCRIPTS = [
   "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork", "appearance-settings",
   "workspace-pages", "chat-terminal", "chat-images", "chat-invocations-ui", "chat-work-review",
   "chat-sidebar-layout", "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-remote-access",
-  "chat-remote-pcs", "chat-remote-mirror", "chat",
+  "chat-remote-pcs", "chat-remote-mirror", "chat-run-steps-ui", "chat",
 ];
 const MIRROR_BOOTSTRAP = [
   "../state.js", "../protocol-client.js", "desktop-chat-contract.js", "desktop-chat-legacy.js", "remote-chat-api.js",

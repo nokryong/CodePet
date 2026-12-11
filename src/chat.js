@@ -3567,6 +3567,10 @@ function renderMessage(message) {
   }
 
   body.append(meta, bubble);
+  if (!isUser && Array.isArray(message.steps) && message.steps.length > 0 && window.chatRunStepsUi?.createCompletedStepsView) {
+    const stepsEl = window.chatRunStepsUi.createCompletedStepsView(document, message.steps);
+    if (stepsEl) body.append(stepsEl);
+  }
   if (isUser) renderQueuedMessageAction(item, body);
 
   if (!isUser) {
@@ -3584,13 +3588,18 @@ function renderMessage(message) {
 function appendMessage(message) {
   if (message.id && displayedMessageIds.has(message.id)) return;
   const stick = isNearBottom();
+  let finalMessage = message;
   // 같은 runId의 라이브 초안이 있으면 정식 메시지로 대체합니다.
   if (message.runId && liveRuns.has(message.runId)) {
     const live = liveRuns.get(message.runId);
+    const liveSteps = live.stepsView?.getSteps?.() || [];
+    if (!Array.isArray(message.steps) && liveSteps.length > 0) {
+      finalMessage = { ...message, steps: liveSteps };
+    }
     live.item.remove();
     liveRuns.delete(message.runId);
   }
-  messageList.append(renderMessage(message));
+  messageList.append(renderMessage(finalMessage));
   if (!emptyThreadHome?.hidden) renderEmptyThread();
   if (message.id) displayedMessageIds.add(message.id);
   scrollToBottom(stick || message.authorType === "user");
@@ -3758,15 +3767,21 @@ function handleRunEvent(payload) {
     const statusEl = document.createElement("div");
     statusEl.className = "live-status";
     statusEl.textContent = "…";
+    const stepsView = window.chatRunStepsUi?.createLiveStepsView?.(document, {
+      onUpdate: () => {
+        if (isNearBottom()) scrollToBottom(true);
+      },
+    }) || null;
     const textEl = document.createElement("div");
     textEl.className = "live-text";
     const textNode = document.createTextNode("");
     textEl.append(textNode);
-    bubble.append(statusEl, textEl);
+    if (stepsView) bubble.append(statusEl, stepsView.el, textEl);
+    else bubble.append(statusEl, textEl);
     body.append(meta, bubble);
     item.append(avatar, body);
     messageList.append(item);
-    liveRuns.set(runId, { item, statusEl, textEl, textNode, text: "", renderedLength: 0 });
+    liveRuns.set(runId, { item, statusEl, stepsView, textEl, textNode, text: "", renderedLength: 0 });
     updateWorkTimes();
     if (stick) scrollToBottom(true);
     return;
@@ -3774,7 +3789,11 @@ function handleRunEvent(payload) {
 
   const live = liveRuns.get(runId);
   if (!live) return;
-  if (kind === "status") {
+  if (kind === "step" && payload.step) {
+    if (live.stepsView?.push(payload.step)) {
+      live.statusEl.hidden = true;
+    }
+  } else if (kind === "status") {
     live.statusEl.textContent = payload.label || "";
   } else if (kind === "delta") {
     live.text += payload.text || "";
