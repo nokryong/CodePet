@@ -438,14 +438,20 @@ class ChatStore {
 
   // 폴더만 지웁니다. 안에 있던 스레드는 프로젝트 루트로 옮겨집니다.
   deleteFolder(projectId, folderId) {
-    this.requireFolder(projectId, folderId);
+    if (this.readOnly) throw new Error(uiText("저장소가 읽기 전용 상태입니다."));
+    const { project } = this.requireFolder(projectId, folderId);
     const members = this.index.sessions.filter(entry => entry.projectId === projectId && entry.folderId === folderId);
     // Validate every member before committing the catalog change.
     for (const entry of members) {
       if (this.readMeta(entry.id)?.readOnly) throw new Error(uiText("읽기 전용 스레드는 바꿀 수 없습니다."));
     }
-    this.updateProjectFolders(projectId, (folders) => folders.filter((folder) => folder.id !== folderId));
-    for (const entry of members) this.patchSessionOrganization(entry.id, { folderId: null });
+    const next = { ...project, folders: project.folders.filter(folder => folder.id !== folderId) };
+    this.setProjects(this.index.projects.map(entry => entry.id === projectId ? next : entry), true);
+    // 카탈로그에서 소속을 해제합니다. 인덱스 저장이 실패해도 재열기 시 같은 상태로 복구됩니다.
+    this.index.sessions = this.index.sessions.map(entry => (
+      entry.projectId === projectId && entry.folderId === folderId ? { ...entry, folderId: null } : entry
+    ));
+    this.persistIndex();
   }
 
   // 정리용 메타(폴더/보관)만 바꿉니다. 정렬 기준인 updatedAt은 건드리지 않습니다.

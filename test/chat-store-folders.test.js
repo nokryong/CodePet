@@ -161,3 +161,95 @@ test('folder deletion validates read-only future-schema members before changing 
   assert.equal(fs.readFileSync(store.metaPath(thread.id), 'utf8'), meta);
   assert.equal(store.listProjects()[0].folders[0].id, f.id);
 });
+
+function folderDeletionFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-folder-delete-failure-"));
+  let store = makeStore({ root });
+  t.after(() => {
+    store.close();
+    assert.ok(fs.realpathSync(root).startsWith(fs.realpathSync(os.tmpdir()) + path.sep));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const project = store.createProject(path.join(root, "project"));
+  const folder = store.createFolder(project.id, "Delete");
+  const otherFolder = store.createFolder(project.id, "Keep");
+  const members = [false, true].map(archived => {
+    const { id } = store.createSession({ projectId: project.id });
+    store.setSessionFolder(id, folder.id);
+    store.setSessionArchived(id, archived);
+    store.appendEvent(id, { kind: "message", message: { id: "m1", authorType: "user", text: "keep this message" } });
+    return { id, archived, updatedAt: store.readMeta(id).updatedAt,
+      rawMeta: fs.readFileSync(store.metaPath(id), "utf8"),
+      transcript: fs.readFileSync(store.transcriptPath(id), "utf8") };
+  });
+  const other = store.createSession({ projectId: project.id });
+  store.setSessionFolder(other.id, otherFolder.id);
+  return { store, project, folder, otherFolder, other, members,
+    reopen() { store.close(); store = makeStore({ root }); return store; } };
+}
+
+test("failed folder catalog deletion leaves memory, files and reopened membership unchanged", t => {
+  const { store, project, folder, otherFolder, members, reopen } = folderDeletionFixture(t);
+  const config = fs.readFileSync(store.configPath(), "utf8");
+  const index = fs.readFileSync(store.indexPath(), "utf8");
+  const memory = JSON.stringify({ config: store.config, index: store.index });
+  const rename = fs.renameSync;
+  const mock = t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === store.configPath()) throw new Error("fixture catalog write failure");
+    return rename(from, to);
+  });
+  assert.throws(() => store.deleteFolder(project.id, folder.id), /fixture catalog write failure/);
+  assert.equal(JSON.stringify({ config: store.config, index: store.index }), memory);
+  assert.equal(fs.readFileSync(store.configPath(), "utf8"), config);
+  assert.equal(fs.readFileSync(store.indexPath(), "utf8"), index);
+  for (const member of members) {
+    assert.equal(fs.readFileSync(store.metaPath(member.id), "utf8"), member.rawMeta);
+    assert.equal(fs.readFileSync(store.transcriptPath(member.id), "utf8"), member.transcript);
+  }
+  mock.mock.restore();
+  const reopened = reopen();
+  assert.deepEqual(reopened.listProjects()[0].folders.map(entry => entry.id), [folder.id, otherFolder.id]);
+  for (const member of members) {
+    assert.equal(reopened.readMeta(member.id).folderId, folder.id);
+    assert.equal(reopened.listSessions().find(entry => entry.id === member.id).folderId, folder.id);
+    assert.equal(reopened.readMeta(member.id).updatedAt, member.updatedAt);
+    assert.equal(reopened.readMeta(member.id).archived, member.archived);
+    assert.equal(fs.readFileSync(reopened.transcriptPath(member.id), "utf8"), member.transcript);
+  }
+});
+
+test("folder catalog deletion detaches memory before an index failure and recovers on reopening", t => {
+  const { store, project, folder, otherFolder, other, members, reopen } = folderDeletionFixture(t);
+  const oldIndex = fs.readFileSync(store.indexPath(), "utf8");
+  const rename = fs.renameSync;
+  const writes = [];
+  const mock = t.mock.method(fs, "renameSync", (from, to) => {
+    writes.push(to);
+    if (to === store.indexPath()) throw new Error("fixture index write failure");
+    return rename(from, to);
+  });
+  assert.throws(() => store.deleteFolder(project.id, folder.id), /fixture index write failure/);
+  assert.deepEqual(writes, [store.configPath(), store.indexPath()]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(store.configPath(), "utf8")).projects[0].folders.map(entry => entry.id), [otherFolder.id]);
+  assert.equal(fs.readFileSync(store.indexPath(), "utf8"), oldIndex, "the index may lag the authoritative catalog");
+  for (const member of members) {
+    assert.equal(store.listSessions().find(entry => entry.id === member.id).folderId, null);
+    assert.equal(store.readMeta(member.id).folderId, null);
+    assert.equal(fs.readFileSync(store.metaPath(member.id), "utf8"), member.rawMeta, "deletion does not rewrite member metadata");
+    assert.equal(fs.readFileSync(store.transcriptPath(member.id), "utf8"), member.transcript);
+  }
+  mock.mock.restore();
+  const reopened = reopen();
+  assert.deepEqual(reopened.listProjects()[0].folders.map(entry => entry.id), [otherFolder.id]);
+  assert.equal(reopened.readMeta(other.id).folderId, otherFolder.id);
+  for (const member of members) {
+    const meta = reopened.readMeta(member.id);
+    assert.equal(meta.folderId, null);
+    assert.equal(reopened.listSessions().find(entry => entry.id === member.id).folderId, null);
+    assert.equal(meta.updatedAt, member.updatedAt);
+    assert.equal(meta.archived, member.archived);
+    assert.equal(fs.readFileSync(reopened.transcriptPath(member.id), "utf8"), member.transcript);
+  }
+  assert.ok(JSON.parse(fs.readFileSync(reopened.indexPath(), "utf8")).sessions
+    .filter(entry => members.some(member => member.id === entry.id)).every(entry => entry.folderId === null));
+});
