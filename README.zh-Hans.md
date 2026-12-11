@@ -131,7 +131,7 @@ Claude 在写入工作区模式下可使用已配置的 MCP 服务器；仅聊�
 
 ## Android 远程访问
 
-在 Android 8.0 或更高版本上安装 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.5/CodePet-Remote-1.8.5.apk)。智能体和工作区都在电脑上，使用手机连接时请保持电脑开机并运行 CodePet。两端均内置 Tailscale，可以通过互联网连接，无需另外安装 Tailscale 应用。
+在 Android 8.0 或更高版本上安装 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.14/CodePet-Remote-1.8.14.apk)。智能体和工作区都在电脑上，使用手机连接时请保持电脑开机并运行 CodePet。两端均内置 Tailscale，可以通过互联网连接，无需另外安装 Tailscale 应用。
 
 1. 在电脑上打开 **设置 → 常规 → 远程访问 → 允许从手机远程访问**。
 2. 在电脑和 Android 应用上使用同一个 GitHub 账号登录 Tailscale。

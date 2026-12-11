@@ -131,7 +131,7 @@ Claude はワークスペースへの書き込みモードで設定済みの MCP
 
 ## Android からのリモートアクセス
 
-Android 8.0 以降に [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.5/CodePet-Remote-1.8.5.apk) をインストールします。エージェントと作業フォルダーは PC 側にあるため、接続中は PC と CodePet を起動しておいてください。両方のアプリに Tailscale を内蔵しているため、別途 Tailscale アプリをインストールせずにインターネット経由で接続できます。
+Android 8.0 以降に [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.14/CodePet-Remote-1.8.14.apk) をインストールします。エージェントと作業フォルダーは PC 側にあるため、接続中は PC と CodePet を起動しておいてください。両方のアプリに Tailscale を内蔵しているため、別途 Tailscale アプリをインストールせずにインターネット経由で接続できます。
 
 1. PC の **設定 → 一般 → リモートアクセス → スマホからのリモートアクセスを許可** を有効にします。
 2. PC と Android アプリで同じ GitHub アカウントを使って Tailscale にサインインします。

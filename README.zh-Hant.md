@@ -131,7 +131,7 @@ Claude 在**寫入工作區**模式下可使用已設定的 MCP 伺服器。**�
 
 ## Android 遠端存取
 
-在 Android 8.0 或更新版本上安裝 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.5/CodePet-Remote-1.8.5.apk)。代理程式與工作區都在電腦上，從手機連線時請讓電腦維持開機並執行 CodePet。兩端皆內建 Tailscale，可以透過網際網路連線，無需另外安裝 Tailscale 應用程式。
+在 Android 8.0 或更新版本上安裝 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.14/CodePet-Remote-1.8.14.apk)。代理程式與工作區都在電腦上，從手機連線時請讓電腦維持開機並執行 CodePet。兩端皆內建 Tailscale，可以透過網際網路連線，無需另外安裝 Tailscale 應用程式。
 
 1. 在電腦上開啟 **設定 → 一般 → 遠端存取 → 允許從手機遠端存取**。
 2. 在電腦與 Android 應用程式上使用同一個 GitHub 帳號登入 Tailscale。
