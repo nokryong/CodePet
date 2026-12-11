@@ -451,7 +451,13 @@ class ChatStore {
     this.index.sessions = this.index.sessions.map(entry => (
       entry.projectId === projectId && entry.folderId === folderId ? { ...entry, folderId: null } : entry
     ));
-    this.persistIndex();
+    let indexWarning = null;
+    try {
+      this.persistIndex();
+    } catch {
+      indexWarning = uiText("폴더를 삭제했지만 인덱스 저장에 실패했습니다. 앱을 다시 열면 자동으로 복구됩니다.");
+    }
+    return { deleted: true, indexWarning };
   }
 
   // 정리용 메타(폴더/보관)만 바꿉니다. 정렬 기준인 updatedAt은 건드리지 않습니다.

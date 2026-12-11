@@ -2512,8 +2512,9 @@ function createChatFeature(options) {
 
     register("chat:folders:delete", wrap(({ projectId, folderId }) => {
       requireWritableStore();
-      store.deleteFolder(projectId, folderId);
-      return sessionsPayload();
+      const { indexWarning } = store.deleteFolder(projectId, folderId);
+      const payload = sessionsPayload();
+      return indexWarning ? { ...payload, indexWarning } : payload;
     }));
 
     register("chat:sessions:set-folder", wrap(({ sessionId, folderId = null }) => {

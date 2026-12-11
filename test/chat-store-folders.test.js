@@ -140,7 +140,7 @@ test('deleting a folder moves active and archived threads to the root without ch
     store.setSessionFolder(thread.id, f.id); store.setSessionArchived(thread.id, archived);
     return { id: thread.id, archived, updatedAt: store.readMeta(thread.id).updatedAt };
   });
-  store.deleteFolder(p.id, f.id);
+  assert.deepEqual(store.deleteFolder(p.id, f.id), { deleted: true, indexWarning: null });
   for (const { id, archived, updatedAt } of ids) {
     const meta = store.readMeta(id);
     assert.equal(meta.folderId, null); assert.equal(meta.archived, archived); assert.equal(meta.updatedAt, updatedAt);
@@ -228,7 +228,8 @@ test("folder catalog deletion detaches memory before an index failure and recove
     if (to === store.indexPath()) throw new Error("fixture index write failure");
     return rename(from, to);
   });
-  assert.throws(() => store.deleteFolder(project.id, folder.id), /fixture index write failure/);
+  assert.deepEqual(store.deleteFolder(project.id, folder.id), { deleted: true,
+    indexWarning: "폴더를 삭제했지만 인덱스 저장에 실패했습니다. 앱을 다시 열면 자동으로 복구됩니다." });
   assert.deepEqual(writes, [store.configPath(), store.indexPath()]);
   assert.deepEqual(JSON.parse(fs.readFileSync(store.configPath(), "utf8")).projects[0].folders.map(entry => entry.id), [otherFolder.id]);
   assert.equal(fs.readFileSync(store.indexPath(), "utf8"), oldIndex, "the index may lag the authoritative catalog");

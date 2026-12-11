@@ -1354,6 +1354,7 @@ function openFolderMenu(anchor, project, folder) {
       if (!result) return;
       if (popover.contains(form)) closePopover();
       applyProjectState(result);
+      if (result.indexWarning) flashNotice(result.indexWarning);
     });
     root.append(head, form, divider, remove);
   });

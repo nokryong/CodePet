@@ -303,6 +303,56 @@ function withFolders(ui) {
 }
 const settleUi = () => new Promise(resolve => setImmediate(resolve));
 
+test("committed folder deletion refreshes the sidebar and closes its menu before an index warning", async () => {
+  const warning = "폴더를 삭제했지만 인덱스 저장에 실패했습니다. 앱을 다시 열면 자동으로 복구됩니다.";
+  for (const indexWarning of [null, warning]) {
+    const ui = createFixture();
+    withFolders(ui);
+    ui.win.confirm = () => true;
+    const calls = [];
+    ui.win.chatApi.foldersDelete = async (projectId, folderId) => {
+      calls.push([projectId, folderId]);
+      return { ok: true,
+        projects: ui.context.projects.map(project => project.id === projectId
+          ? { ...project, folders: project.folders.filter(folder => folder.id !== folderId) } : project),
+        sessions: ui.context.sessions.map(entry => entry.folderId === folderId ? { ...entry, folderId: null } : entry),
+        ...(indexWarning ? { indexWarning } : {}) };
+    };
+    ui.context.flashNotice = message => {
+      assert.equal(ui.popover.hidden, true);
+      assert.equal(ui.context.sessions.find(entry => entry.id === "s1").folderId, null);
+      assert.equal(ui.sessionListEl.querySelector(".folder-name").textContent, "📁 B");
+      ui.notices.push(message);
+    };
+    ui.sessionListEl.querySelector(".project-folder").querySelector(".project-action").dispatch("click");
+    const remove = ui.popover.querySelectorAll("button").find(button => button.textContent === "폴더 삭제");
+    assert.ok(remove);
+    remove.dispatch("click");
+    await settleUi();
+    assert.deepEqual(calls, [["p1", "a"]]);
+    assert.equal(ui.popover.hidden, true);
+    assert.equal(ui.popoverBackdrop.hidden, true);
+    assert.equal(ui.context.projects[0].folders.length, 1);
+    assert.equal(ui.context.sessions.find(entry => entry.id === "s1").folderId, null);
+    assert.ok(ui.sessionListEl.querySelectorAll(".session-name").some(node => node.textContent === "첫 번째 스레드"));
+    assert.deepEqual(ui.notices, indexWarning ? [warning] : []);
+  }
+});
+
+test("failed folder catalog deletion keeps its menu and folder visible with an error notice", async () => {
+  const ui = createFixture();
+  withFolders(ui);
+  ui.win.confirm = () => true;
+  ui.win.chatApi.foldersDelete = async () => ({ ok: false, error: "fixture catalog write failure" });
+  ui.sessionListEl.querySelector(".project-folder").querySelector(".project-action").dispatch("click");
+  ui.popover.querySelectorAll("button").find(button => button.textContent === "폴더 삭제").dispatch("click");
+  await settleUi();
+  assert.equal(ui.popover.hidden, false);
+  assert.equal(ui.context.projects[0].folders.length, 2);
+  assert.equal(ui.context.sessions.find(entry => entry.id === "s1").folderId, "a");
+  assert.deepEqual(ui.notices, ["fixture catalog write failure"]);
+});
+
 test('saved collapsed and expanded folders survive rerender and selecting a thread inside a collapsed folder', async () => {
   const ui = createFixture(); withFolders(ui);
   const isCollapsed = () => ui.sessionListEl.querySelectorAll('.folder-toggle').map(el => el.attributes['aria-expanded']);

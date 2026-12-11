@@ -3,6 +3,7 @@
   else root.codepetUiMessages = messages;
 })(globalThis, {
   // Translation columns: English, Japanese, Simplified Chinese, Traditional Chinese.
+  "폴더를 삭제했지만 인덱스 저장에 실패했습니다. 앱을 다시 열면 자동으로 복구됩니다.": ["The folder was deleted, but the index could not be saved. Reopening the app will repair the index automatically.", "フォルダーは削除されましたが、インデックスの保存に失敗しました。アプリを開き直すとインデックスが自動的に修復されます。", "文件夹已删除，但索引保存失败。重新打开应用后将自动修复索引。", "資料夾已刪除，但索引儲存失敗。重新開啟應用程式後會自動修復索引。"],
   "폴더 이름을 입력해 주세요.": ["Enter a folder name.","フォルダー名を入力してください。","请输入文件夹名称。","請輸入資料夾名稱。"],
   "같은 이름의 폴더가 이미 있습니다.": ["A folder with this name already exists.","同じ名前のフォルダーが既にあります。","已存在同名文件夹。","已存在同名資料夾。"],
   "폴더를 찾을 수 없습니다.": ["Folder not found.","フォルダーが見つかりません。","找不到文件夹。","找不到資料夾。"],
