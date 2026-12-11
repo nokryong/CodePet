@@ -23,7 +23,62 @@ const {
   fetchClaudeUsage,
   normalizeClaudeUsage,
   parseAgyUsage,
+  parseAgyUsageJson,
 } = require("../src/provider-usage");
+
+const { remainingQuotaPercent } = require("../src/usage-monitor");
+const invalidQuotaTypes = [false, true, "   ", "\t\n", "", null, undefined, {}, [], NaN, Infinity, -Infinity, "NaN", "Infinity", "invalid"];
+const fractionKeys = ["remaining_fraction", "remainingFraction"];
+const percentKeys = ["remaining_percent", "remainingPercent"];
+const quotaPayload = bucket => ({ groups: [{ name: "Gemini Models", buckets: [{ window: "weekly", ...bucket }] }] });
+
+test("AGY JSON rejects coerced, blank and out-of-range quota fields as unknown", () => {
+  for (const [keys, invalid] of [
+    [fractionKeys, [...invalidQuotaTypes, -0.1, 1.5, 101, "-0.1", "1.5"]],
+    [percentKeys, [...invalidQuotaTypes, -0.1, 100.1, 101, "-0.1", "101"]],
+  ]) {
+    for (const key of keys) for (const value of invalid) {
+      const payload = quotaPayload({ [key]: value });
+      const gauges = parseAgyUsageJson(payload);
+      assert.deepEqual(gauges, [], `${key}: ${String(value)}`);
+      assert.equal(remainingQuotaPercent(gauges), null);
+      assert.equal(remainingQuotaPercent(gauges, { includeOptional: true }), null);
+      assert.deepEqual(parseAgyUsage(JSON.stringify(payload)), []);
+    }
+  }
+});
+
+test("AGY JSON falls back to a valid percentage when the fraction is invalid", () => {
+  for (const fractionKey of fractionKeys) for (const percentKey of percentKeys) {
+    for (const invalid of [...invalidQuotaTypes, -0.1, 1.5, 101]) {
+      for (const percent of [0, "0", 63.5, " 63.5 ", 100, "100"]) {
+        const payload = quotaPayload({ [fractionKey]: invalid, [percentKey]: percent });
+        const gauges = parseAgyUsageJson(payload);
+        assert.equal(gauges.length, 1, `${fractionKey}: ${String(invalid)}`);
+        assert.equal(gauges[0].usedPercent, Math.round(100 - Number(percent)));
+        assert.equal(remainingQuotaPercent(gauges), 100 - Math.round(100 - Number(percent)));
+        assert.deepEqual(parseAgyUsage(JSON.stringify(payload)), gauges);
+      }
+    }
+  }
+});
+
+test("AGY JSON accepts bounded numeric strings and gives a valid fraction priority", () => {
+  for (const fractionKey of fractionKeys) for (const percentKey of percentKeys) {
+    for (const fraction of [0, "0", 0.25, " 0.25 ", "1e-1", 1, "1"]) {
+      const gauges = parseAgyUsageJson(quotaPayload({ [fractionKey]: fraction, [percentKey]: false }));
+      assert.equal(gauges.length, 1);
+      assert.equal(gauges[0].usedPercent, Math.round(100 - Number(fraction) * 100));
+    }
+    const gauges = parseAgyUsageJson(quotaPayload({ [fractionKey]: 0.75, [percentKey]: 5 }));
+    assert.equal(remainingQuotaPercent(gauges), 75);
+  }
+  const optional = { groups: [{ name: "Claude and GPT models", buckets: [{ window: "weekly", remaining_fraction: false, remaining_percent: "40" }] }] };
+  const gauges = parseAgyUsageJson(optional);
+  assert.equal(gauges[0].optional, true);
+  assert.equal(remainingQuotaPercent(gauges), null);
+  assert.equal(remainingQuotaPercent(gauges, { includeOptional: true }), 40);
+});
 
 function jsonResponse(value, status = 200) {
   return {

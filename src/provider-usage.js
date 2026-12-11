@@ -91,6 +91,12 @@ function sortAgyUsageEntries(entries) {
   return entries.slice(0, 16).map(({ gauge }) => gauge);
 }
 
+function agyQuotaNumber(value, maximum) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return Number.NaN;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= maximum ? number : Number.NaN;
+}
+
 function parseAgyUsageJson(data) {
   const parsed = typeof data === "string" ? (() => { try { return JSON.parse(data); } catch { return null; } })() : data;
   const groups = parsed?.command?.data?.groups || parsed?.data?.groups || parsed?.groups;
@@ -100,15 +106,9 @@ function parseAgyUsageJson(data) {
     const groupName = String(group?.name || group?.label || group?.title || group?.id || "").trim();
     const buckets = Array.isArray(group?.buckets) ? group.buckets : [];
     for (const bucket of buckets) {
-      const fraction = bucket?.remaining_fraction ?? bucket?.remainingFraction;
-      const percent = bucket?.remaining_percent ?? bucket?.remainingPercent;
-      let remaining = Number.NaN;
-      if (fraction != null && fraction !== "" && Number.isFinite(Number(fraction))) {
-        const numeric = Number(fraction);
-        remaining = numeric <= 1 ? numeric * 100 : numeric;
-      } else if (percent != null && percent !== "" && Number.isFinite(Number(percent))) {
-        remaining = Number(percent);
-      }
+      const fraction = agyQuotaNumber(bucket?.remaining_fraction ?? bucket?.remainingFraction, 1);
+      const percent = agyQuotaNumber(bucket?.remaining_percent ?? bucket?.remainingPercent, 100);
+      const remaining = Number.isFinite(fraction) ? fraction * 100 : percent;
       const windowName = bucket?.window || bucket?.label || bucket?.name || bucket?.id || "";
       const resetText = bucket?.reset_time || bucket?.resetTime || bucket?.resets_at || "";
       const entry = buildAgyUsageEntry(groupName, windowName, remaining, resetText);
