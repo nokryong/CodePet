@@ -826,6 +826,13 @@ class ChatRoom extends EventEmitter {
       const sourceQuotaIdentity = this.quotaIdentity(agent);
       const emitEvent = (event) => {
         if (generation !== this.generation || !event) return;
+        if (event.kind === "commentary") {
+          const text = extractMemoryUpdates(event.text).text.trim();
+          if (text) this.appendMessage({
+            authorType: "agent", author: agent.id, text, runId, phase: "commentary",
+          });
+          return;
+        }
         if (event.kind === "context-usage") {
           contextUsage = { used: event.used, limit: event.limit };
           this.contextUsage.set(agent.id, contextUsage);

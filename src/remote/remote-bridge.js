@@ -837,7 +837,9 @@ class RemoteBridge {
         const message = payload.message;
         if (!sessionId || !message) return;
         const data = { message: this.publicMessage(sessionId, message) };
-        if (message.authorType === "user" || message.author === "user") return this.publish("message.added", data);
+        if (message.authorType === "user" || message.author === "user" || message.phase === "commentary") {
+          return this.publish("message.added", data);
+        }
         const key = `${sessionId}:${message.author}`;
         const activeStreamId = this.streams.get(key);
         // ChatRoom can clear typing before it appends the reply.

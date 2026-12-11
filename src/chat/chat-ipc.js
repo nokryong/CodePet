@@ -902,7 +902,7 @@ function createChatFeature(options) {
               });
             }, { workspace: continuedInvocation.cwd }),
             onEvent: (event) => {
-              if (!cancelled && ["delta", "final"].includes(event?.kind)) delivery?.confirm();
+              if (!cancelled && ["delta", "commentary", "final"].includes(event?.kind)) delivery?.confirm();
               onEvent(event);
             },
             timeoutMs: options.timeoutMs,
@@ -1098,7 +1098,7 @@ function createChatFeature(options) {
         : message;
       broadcast("chat:message", { sessionId, message: outbound });
       broadcast("chat:sessions-changed", sessionsPayload());
-      if (message.authorType === "agent") {
+      if (message.authorType === "agent" && message.phase !== "commentary") {
         notifyChat(sessionId, message.author, message.error ? "failed" : "completed", message.text);
         turnOutcome = { agentId: message.author, failed: Boolean(turnOutcome?.failed || message.error), text: message.text };
         settleTurn();

@@ -1209,6 +1209,37 @@ test("a reply retains the latest status per step ID and limits retained steps to
   assert.deepEqual(live.at(-1).step, reply.steps[0]);
 });
 
+test("progress is stored immediately and is not interpreted as a final reply or mention", async () => {
+  let finish;
+  const emitted = [];
+  const calls = [];
+  const room = new ChatRoom({
+    agents: makeAgents(),
+    runAgent: ({ agent, emitEvent }) => {
+      calls.push(agent.id);
+      return { promise: new Promise(resolve => {
+        finish = resolve;
+        emitEvent({ kind: "commentary", text: "Reading the file, @claude." });
+        emitEvent({ kind: "step", step: makeStep({ id: "reader", tool: "Read", target: "sample.txt" }) });
+      }), cancel: () => {} };
+    },
+  });
+  room.on("message", message => emitted.push(message));
+  room.sendUserMessage("@codex show progress");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["codex"]);
+  const progress = emitted.at(-1);
+  assert.equal(progress.phase, "commentary");
+  assert.equal(progress.text, "Reading the file, @claude.");
+  assert.equal(room.messages.at(-1), progress);
+  finish({ ok: true, text: "orchid" });
+  await settle(room);
+  assert.deepEqual(calls, ["codex"]);
+  assert.deepEqual(emitted.filter(message => message.author === "codex").map(message => message.text), ["Reading the file, @claude.", "orchid"]);
+  assert.equal(emitted.at(-1).steps[0].id, "reader");
+  assert.equal(emitted.at(-1).runId, progress.runId);
+});
+
 test("첨부가 있는 사용자 메시지는 첨부 메타와 함께 저장되고 러너로 전달된다", async () => {
   const received = [];
   const room = new ChatRoom({

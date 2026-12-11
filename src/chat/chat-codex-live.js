@@ -3,6 +3,7 @@ const { spawn } = require("node:child_process");
 const { StringDecoder } = require("node:string_decoder");
 const { killTree, quoteForShell, quoteArgForShell, matchApprovalHint } = require("./chat-agent-runner");
 const { buildRunDiagnostics, redactSensitiveText } = require("./chat-run-diagnostics");
+const { createLineParser } = require("./chat-events");
 
 // Keep accepting the validated exec invocation so account/runtime configuration
 // has a single owner. Only the transport changes to the native app-server API.
@@ -40,7 +41,7 @@ function execItem(item) {
   if (!item) return null;
   const common = { id: item.id, status: item.status };
   switch (item.type) {
-    case "agentMessage": return { ...common, type: "agent_message", text: item.text };
+    case "agentMessage": return { ...common, type: "agent_message", text: item.text, phase: item.phase };
     case "reasoning": return { ...common, type: "reasoning" };
     case "commandExecution": return { ...common, type: "command_execution", command: item.command,
       aggregated_output: item.aggregatedOutput, exit_code: item.exitCode };
@@ -55,7 +56,8 @@ function execItem(item) {
 }
 
 function runCodexLive(options) {
-  const { commandPath, needsShell = false, argv = [], cwd, env, prompt = "", parseLine,
+  const { commandPath, needsShell = false, argv = [], cwd, env, prompt = "",
+    parseLine = createLineParser("codex", null, null, { workspace: cwd }),
     onEvent, platform = process.platform, timeoutMs, runId = "", onCancel,
     onCommandApproval, spawnProcess = spawn, requestTimeoutMs = 30000 } = options;
   let child;
@@ -67,6 +69,7 @@ function runCodexLive(options) {
   let stderr = "";
   let finalText = "";
   let deltaText = "";
+  let activeMessage = null;
   let lastError = "";
   let timer;
   let finishing = null;
@@ -91,10 +94,6 @@ function runCodexLive(options) {
     try { onEvent?.(event); } catch {}
   }
   function synthetic(event) {
-    if (!parseLine) {
-      if (event.item?.type === "agent_message" && event.type === "item.completed") emit({ kind: "final", text: event.item.text });
-      return;
-    }
     const parsed = parseLine(JSON.stringify(event));
     if (Array.isArray(parsed)) parsed.forEach(emit);
     else emit(parsed);
@@ -168,6 +167,7 @@ function runCodexLive(options) {
     return finishing;
   }
   function failure(error) {
+    emit(parseLine.finishOutput?.());
     const message = redactSensitiveText(String(error?.message || error || lastError || uiText("Codex 실행 실패")));
     const hint = invocation?.thread.sandbox !== "workspace-write"
       && matchApprovalHint(`${message}\n${stderr.slice(-4000)}`);
@@ -197,9 +197,27 @@ function runCodexLive(options) {
     }
     if (message.method === "item/started" || message.method === "item/completed") {
       const item = execItem(params.item);
+      if (item?.type === "agent_message") {
+        if (message.method === "item/started") {
+          activeMessage = { id: item.id, phase: item.phase };
+          deltaText = "";
+        } else if (activeMessage && activeMessage.id === item.id) {
+          item.phase ??= activeMessage.phase;
+          item.text ||= deltaText;
+          activeMessage = null;
+        }
+        if (message.method === "item/completed" && (item.text || item.phase === "commentary")) deltaText = "";
+      }
       if (item) synthetic({ type: message.method.replace("/", "."), item });
     }
-    if (message.method === "item/agentMessage/delta") emit({ kind: "delta", text: String(params.delta || "") });
+    if (message.method === "item/agentMessage/delta") {
+      const text = String(params.delta || "");
+      if (activeMessage?.phase === "final_answer" && activeMessage.id === params.itemId) {
+        emit({ kind: "delta", text });
+      } else if (!activeMessage || (activeMessage.id === params.itemId && activeMessage.phase !== "commentary")) {
+        deltaText = (deltaText + text).slice(-2 * 1024 * 1024);
+      }
+    }
     if (message.method === "error") {
       lastError = params.error?.message || params.message || uiText("Codex 실행 오류");
       synthetic({ type: "error", message: lastError });
@@ -208,6 +226,7 @@ function runCodexLive(options) {
       turnId = null;
       const turn = params.turn;
       if (turn?.status === "completed") {
+        emit(parseLine.finishOutput?.());
         finish({ ok: true, exitCode: 0, text: finalText || deltaText });
       } else failure(turn?.error?.message || (turn?.status === "interrupted" ? uiText("중지됨") : lastError || uiText("Codex 실행 실패")));
     }

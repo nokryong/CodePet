@@ -461,6 +461,7 @@ function runCliProcess({
       if (stderrTail) stderr = textTail(stderr, stderrTail, MAX_STDERR_BYTES);
       if (lineParts.length) handleLines("", true);
       if (settled) return;
+      emit(parseLine?.finishOutput?.());
 
       let text = "";
       if (outputFile) {

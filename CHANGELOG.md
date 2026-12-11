@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.15 — 2026-12-11
+
+### 한국어
+
+- Codex의 중간 안내가 작업 도중 별도 채팅 메시지로 표시됩니다. 최종 답변은 한 번만 표시되며 그 아래에서 작업 단계를 다시 확인할 수 있습니다.
+
+### English
+
+- Codex progress updates appear as chat messages while it works. The final reply appears once and retains its work steps.
+
+### 日本語
+
+- Codex の途中経過が作業中にチャットメッセージとして表示されます。最終返信は一度だけ表示され、その下で作業手順を確認できます。
+
+### 简体中文
+
+- Codex 工作时会在聊天中显示进度消息。最终回复只显示一次，并可在其下方查看工作步骤。
+
+### 繁體中文
+
+- Codex 工作時會在聊天中顯示進度訊息。最終回覆只顯示一次，並可在其下方查看工作步驟。
+
 ## 1.8.14 — 2026-12-11
 
 ### 한국어

@@ -279,6 +279,25 @@ test("mobile SSE streams step updates and completed steps are available in messa
   assert.deepEqual(history.messages[0].steps, [done]);
 });
 
+test("mobile receives a Codex notice before the final reply and keeps the live steps", { timeout: 5000 }, async t => {
+  const { bridge, call, pairDevice } = await startBridge(t);
+  const token = await pairDevice();
+  const pending = readEvents(await call("/v1/events?turnSnapshot=1", { token }), 4);
+  const step = { id: "reader", type: "read", tool: "Read", target: "sample.txt", detail: null, status: "running", at: 5 };
+  bridge.handleChatEvent("chat:run-event", { sessionId: "s1", agentId: "codex", runId: "r1", kind: "step", step });
+  const message = { id: "notice", runId: "r1", author: "codex", authorType: "agent", text: "Reading", ts: 6 };
+  bridge.handleChatEvent("chat:message", { sessionId: "s1", message: { ...message, phase: "commentary" } });
+  bridge.handleChatEvent("chat:message", { sessionId: "s1", message: { ...message, id: "answer", text: "orchid", ts: 7 } });
+  const [snapshot, progress, notice, answer] = await pending;
+  assert.equal(notice.event, "message.added");
+  assert.equal(notice.data.streamId, undefined);
+  const store = createRemoteState();
+  for (const event of [snapshot, progress, notice]) store.applyEvent(event);
+  assert.equal(store.getState().stepsByRoom.s1.codex[0].id, "reader");
+  store.applyEvent(answer);
+  assert.deepEqual(store.getState().messagesByRoom.s1.map(item => item.id), ["notice", "answer"]);
+});
+
 test("resync repairs missed finishes and preserves agents whose new turns are active", { timeout: 5000 }, async t => {
   const { api, bridge, call, pairDevice } = await startBridge(t);
   const token = await pairDevice();

@@ -129,7 +129,7 @@ data: <json>
 | type | data |
 |-|-|
 | `room.updated` | `{room}` (same shape as `/v1/rooms` items) |
-| `message.added` | `{message}` |
+| `message.added` | `{message}` for a user message or an agent update sent during a run. Keeps the active stream and steps in place. |
 | `message.delta` | `{sessionId, messageId, author, authorName, text}` appended streaming text. `messageId` is a temporary stream id |
 | `run.step` | `{sessionId, agent, runId, step:Step}`. Within a run, replace a previous step with the same `step.id`. Sent without an `id:` line and not kept for replay. After a reconnect, read the steps from the finished message's `steps` instead. |
 | `message.done` | `{message, streamId?}` final text and status. Replace the streaming bubble `streamId` with `message` |

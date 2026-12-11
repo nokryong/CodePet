@@ -6,6 +6,7 @@ const { redactSensitiveText } = require("./chat-run-diagnostics");
 //   { kind: "delta", text }   — 실시간 본문 조각 (claude stream-json)
 //   { kind: "status", label } — 도구 실행/사고 등 상태 표시
 //   { kind: "step", step }    — 대상과 상태가 포함된 작업 단계
+//   { kind: "commentary", text } — Codex가 작업 중 보낸 메시지
 //   { kind: "final", text }   — 신뢰 가능한 최종 답변
 //   { kind: "error", message }
 // 알 수 없는 줄은 null(무시)로 처리해, CLI 버전이 바뀌어도 조용히 동작합니다.
@@ -79,7 +80,9 @@ function parseCodexLine(line, event = parseJsonLine(line)) {
   const item = event.item;
   if (typeof event.type === "string" && item && typeof item === "object") {
     if (event.type.startsWith("item.") && item.type === "agent_message" && item.text) {
-      return event.type === "item.completed" ? { kind: "final", text: String(item.text) } : null;
+      return event.type === "item.completed"
+        ? { kind: item.phase === "commentary" ? "commentary" : "final", text: String(item.text) }
+        : null;
     }
     if (item.type === "command_execution" && item.command) {
       return event.type === "item.started"
@@ -235,6 +238,7 @@ function createLineParser(providerId, onTrace = null, onNativeSession = null, st
   const pending = new Set();
   const activeSteps = new Map();
   const readSteps = { claude: claudeSteps, codex: codexSteps, agy: agySteps }[providerId];
+  let pendingCodexMessage = null;
   function normalizeStep(update) {
     const { id, done, ok, fallbackTarget } = update;
     if (typeof id !== "string" || !id.trim()) return null;
@@ -268,10 +272,31 @@ function createLineParser(providerId, onTrace = null, onNativeSession = null, st
         if (write?.then) pending.add(write);
       }
     } catch { /* Trace recording must never interrupt an agent run. */ }
-    const event = parser(line, parsed);
+    let event = parser(line, parsed);
     if (!stepOptions || !parsed) return event;
     const steps = readSteps(parsed).map(normalizeStep).filter(Boolean);
-    return steps.length ? [...(event ? [event] : []), ...steps.map(step => ({ kind: "step", step }))] : event;
+    const preceding = [];
+    if (providerId === "codex") {
+      // Older servers omit the phase. A following tool or message establishes
+      // that the previous message preceded the end of the turn.
+      if (pendingCodexMessage && (
+        steps.some(step => step.type !== "think") || event?.kind === "commentary" || event?.kind === "final"
+      )) {
+        preceding.push({ kind: "commentary", text: pendingCodexMessage.text });
+        pendingCodexMessage = null;
+      }
+      if (event?.kind === "final" && parsed.item?.type === "agent_message" && parsed.item.phase == null) {
+        pendingCodexMessage = event;
+        event = null;
+      }
+    }
+    if (!steps.length && !preceding.length) return event;
+    return [...preceding, ...(event ? [event] : []), ...steps.map(step => ({ kind: "step", step }))];
+  };
+  tracedParser.finishOutput = () => {
+    const event = pendingCodexMessage;
+    pendingCodexMessage = null;
+    return event;
   };
   tracedParser.flushTraces = () => {
     if (!pending.size) return null;

@@ -3589,9 +3589,9 @@ function appendMessage(message) {
   if (message.id && displayedMessageIds.has(message.id)) return;
   const stick = isNearBottom();
   let finalMessage = message;
+  const live = liveRuns.get(message.runId);
   // 같은 runId의 라이브 초안이 있으면 정식 메시지로 대체합니다.
-  if (message.runId && liveRuns.has(message.runId)) {
-    const live = liveRuns.get(message.runId);
+  if (live && message.phase !== "commentary") {
     const liveSteps = live.stepsView?.getSteps?.() || [];
     if (!Array.isArray(message.steps) && liveSteps.length > 0) {
       finalMessage = { ...message, steps: liveSteps };
@@ -3599,7 +3599,9 @@ function appendMessage(message) {
     live.item.remove();
     liveRuns.delete(message.runId);
   }
-  messageList.append(renderMessage(finalMessage));
+  const item = renderMessage(finalMessage);
+  if (live && message.phase === "commentary") messageList.append(item, live.item);
+  else messageList.append(item);
   if (!emptyThreadHome?.hidden) renderEmptyThread();
   if (message.id) displayedMessageIds.add(message.id);
   scrollToBottom(stick || message.authorType === "user");

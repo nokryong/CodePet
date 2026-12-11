@@ -312,3 +312,27 @@ test("successful completion closes stdin and allows rollout flushing before exit
     assert.equal(fs.readFileSync(marker, "utf8"), "flushed");
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("Codex commentary arrives once before the tool and is distinct from the final answer", async () => {
+  const fake = startServer();
+  const events = [];
+  const run = runCodexLive({ commandPath: "codex", argv: ["exec", "--sandbox", "read-only"],
+    spawnProcess: () => fake.child, onEvent: event => events.push(event),
+    parseLine: createLineParser("codex", null, null, { workspace: "/project" }) });
+  await ready(run);
+  const message = (method, id, phase, text) => fake.send({
+    method: `item/${method}`, params: { item: { type: "agentMessage", id, phase, text } },
+  });
+  const delta = (itemId, text) => fake.send({ method: "item/agentMessage/delta", params: { itemId, delta: text } });
+  message("started", "notice", "commentary", "");
+  delta("notice", "I’ll read the file.");
+  message("completed", "notice", "commentary", "I’ll read the file.");
+  assert.deepEqual(events, [{ kind: "commentary", text: "I’ll read the file." }]);
+  fake.send({ method: "item/started", params: { item: { type: "commandExecution", id: "tool", command: "cat sample.txt" } } });
+  message("started", "result", "final_answer", "");
+  delta("result", "orchid");
+  message("completed", "result", "final_answer", "orchid");
+  fake.send({ method: "turn/completed", params: { turn: { status: "completed" } } });
+  assert.equal((await run.promise).text, "orchid");
+  assert.deepEqual(events.map(event => event.kind), ["commentary", "status", "step", "delta", "final"]);
+});

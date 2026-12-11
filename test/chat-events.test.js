@@ -59,6 +59,21 @@ test("codex: 신형 item.completed agent_message는 final", () => {
   assert.deepEqual(parseCodexLine(line), { kind: "final", text: "코덱스 답변" });
 });
 
+test("Codex CLI labels explicit commentary and only promotes older messages after later work", () => {
+  const parse = createLineParser("codex", null, null, {});
+  const message = (text, phase) => JSON.stringify({ type: "item.completed", item: { type: "agent_message", text, phase } });
+  assert.deepEqual(parse(message("Starting now", "commentary")), { kind: "commentary", text: "Starting now" });
+  assert.equal(parse(message("Reading the file")), null);
+  const next = parse(JSON.stringify({ type: "item.started", item: {
+    type: "command_execution", id: "command", command: "cat sample.txt",
+  } }));
+  assert.deepEqual(next.map(event => event.kind), ["commentary", "status", "step"]);
+  assert.equal(next[0].text, "Reading the file");
+  assert.equal(parse(message("orchid")), null);
+  assert.deepEqual(parse.finishOutput(), { kind: "final", text: "orchid" });
+  assert.equal(parse.finishOutput(), null);
+});
+
 test("codex: 명령 실행 시작은 status", () => {
   const line = JSON.stringify({
     type: "item.started",
