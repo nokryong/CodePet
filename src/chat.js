@@ -1591,12 +1591,73 @@ function renderHeader() {
 }
 
 const USAGE_MINI_COLORS = { codex: "#10a37f", agy: "#3b82f6", claude: "#d97757" };
-function renderUsageMini(rows) {
+const USAGE_MINI_PERIOD_KEY = "codepet.chat.usagePeriod.v1";
+const usageMiniPeriodButton = document.getElementById?.("usage-mini-period");
+let usageMiniRows = [];
+let usageWarningThreshold = 10;
+let receivedUsageWarningUpdate = false;
+function applyUsageWarningThreshold(value, fromEvent = false) {
+  // A live settings update must not be overwritten by an older initial-state response.
+  if (!fromEvent && receivedUsageWarningUpdate) return;
+  if (fromEvent) receivedUsageWarningUpdate = true;
+  const threshold = Math.round(Number(value));
+  usageWarningThreshold = Number.isFinite(threshold) ? Math.max(1, Math.min(50, threshold)) : 10;
+  renderUsageMini(usageMiniRows);
+}
+let usageMiniPeriod = (() => {
+  try { return globalThis.localStorage?.getItem(USAGE_MINI_PERIOD_KEY) === "five-hour" ? "five-hour" : "weekly"; }
+  catch { return "weekly"; }
+})();
+function toggleUsageMiniPeriod() {
+  usageMiniPeriod = usageMiniPeriod === "weekly" ? "five-hour" : "weekly";
+  try { globalThis.localStorage?.setItem(USAGE_MINI_PERIOD_KEY, usageMiniPeriod); } catch {}
+  renderUsageMini(usageMiniRows);
+}
+usageMiniPeriodButton?.addEventListener("click", toggleUsageMiniPeriod);
+usageMiniBars?.addEventListener?.("click", toggleUsageMiniPeriod);
+usageMiniBars?.addEventListener?.("keydown", (event) => {
+  if (event.target !== usageMiniBars || !["Enter", " "].includes(event.key)) return;
+  event.preventDefault();
+  toggleUsageMiniPeriod();
+});
+function formatMiniReset(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return text;
+  const formatted = date.toLocaleString(globalThis.codepetI18n?.locale, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return uiText`${formatted} 초기화`;
+}
+function renderUsageMini(rows, { live = false } = {}) {
   if (!usageMiniBars) return;
+  usageMiniRows = Array.isArray(rows) ? rows : [];
+  const deliveredThreshold = usageMiniRows.find(row => Number.isFinite(row.warningThreshold))?.warningThreshold;
+  if (deliveredThreshold !== undefined && (live || !receivedUsageWarningUpdate)) {
+    usageWarningThreshold = Math.max(1, Math.min(50, Math.round(deliveredThreshold)));
+    if (live) receivedUsageWarningUpdate = true;
+  }
+  const periodName = uiText(usageMiniPeriod === "weekly" ? "주간" : "5시간");
+  if (usageMiniPeriodButton) {
+    usageMiniPeriodButton.textContent = periodName;
+    const nextPeriod = uiText(usageMiniPeriod === "weekly" ? "5시간" : "주간");
+    usageMiniPeriodButton.title = uiText`클릭하여 ${nextPeriod}으로 전환`;
+    usageMiniPeriodButton.setAttribute("aria-label", `${uiText("표시 기간 전환")}: ${periodName}. ${usageMiniPeriodButton.title}`);
+  }
   const fragment = document.createDocumentFragment();
-  for (const { id, label, remaining, stale } of rows) {
+  for (const source of usageMiniRows) {
+    const { id, label, stale, windows, updatedAt } = source;
+    const selected = source.remaining === null ? null : globalThis.codepetQuotaDisplay.selectedWindow(source, usageMiniPeriod);
+    const remaining = selected ? Math.round(Math.max(0, Math.min(100, selected.remaining))) : null;
+    const windowLabel = selected ? globalThis.codepetQuotaDisplay.displayLabel(selected.label, uiText) : "";
     const row = document.createElement("div");
     row.className = "usage-mini-row";
+    const critical = globalThis.codepetQuotaDisplay.criticalWindows(source, usageWarningThreshold);
+    if (critical.length) row.className += " is-critical";
     row.dataset.provider = id;
     const dot = document.createElement("span");
     dot.className = "usage-mini-dot";
@@ -1611,14 +1672,45 @@ function renderUsageMini(rows) {
     const fill = document.createElement("i");
     fill.style.width = `${remaining ?? 0}%`;
     track.append(fill);
+    const period = document.createElement("span");
+    period.className = "usage-mini-window";
+    period.textContent = remaining === null ? "" : (windowLabel || "");
     const value = document.createElement("span");
     value.className = "usage-mini-val";
     value.textContent = remaining === null ? "—" : `${remaining}%`;
-    row.title = remaining === null ? uiText`${label} 한도 정보 없음` : uiText`${label} ${remaining}% 남음${stale ? uiText(" · 이전 조회값") : ""}`;
-    row.append(dot, name, track, value);
+    const tooltipLabel = label;
+    const updatedText = Number.isFinite(updatedAt)
+      ? ` · ${uiText`${new Date(updatedAt).toLocaleTimeString(globalThis.codepetI18n?.locale, { hour: "2-digit", minute: "2-digit" })} 기준${""}`}`
+      : "";
+    const staleSuffix = `${updatedText}${stale ? uiText(" · 이전 조회값") : ""}`;
+    const detailText = Array.isArray(windows) && windows.length
+      ? windows.map((item) => {
+        const reset = formatMiniReset(item.resetText);
+        const displayLabel = globalThis.codepetQuotaDisplay.displayLabel(item.label, uiText);
+        return reset ? `${displayLabel} ${item.remaining}% (${reset})` : `${displayLabel} ${item.remaining}%`;
+      }).join(" · ")
+      : "";
+    if (remaining === null) {
+      row.title = uiText`${tooltipLabel} · ${periodName} 한도 정보 없음` + staleSuffix;
+    } else if (windowLabel && detailText) {
+      row.title = uiText`${tooltipLabel} · ${windowLabel} · ${remaining}% 남음${staleSuffix}` + ` (${detailText})`;
+    } else if (windowLabel) {
+      row.title = uiText`${tooltipLabel} · ${windowLabel} · ${remaining}% 남음${staleSuffix}`;
+    } else {
+      row.title = uiText`${tooltipLabel} ${remaining}% 남음${staleSuffix}`;
+    }
+    if (selected && globalThis.codepetQuotaDisplay.periodKey(selected.label) !== usageMiniPeriod) {
+      row.title += ` · ${uiText("선택한 기간의 정보가 없어 제공된 기간을 표시합니다.")}`;
+    }
+    if (critical.length) {
+      const reason = critical.map(item => `${globalThis.codepetQuotaDisplay.displayLabel(item.label, uiText) || uiText("기간 미확인")} ${Math.round(Math.max(0, item.remaining))}%`).join(" · ");
+      row.title += ` · ${uiText`한도 부족: ${reason}`}`;
+    }
+    row.append(dot, name, track, period, value);
     fragment.append(row);
   }
   usageMiniBars.replaceChildren(fragment);
+  usageMiniBars.setAttribute("aria-description", [...usageMiniBars.children].map(row => row.title).join("; "));
 }
 
 let projectPickerKey = "";
@@ -4665,6 +4757,7 @@ window.chatApi.onMaximizedState?.((isMaximized) => {
 function applyFullState(full) {
   if (Object.hasOwn(full, "providersLoading")) providersLoading = full.providersLoading;
   if (full.appearance) applyAppearance(full.appearance);
+  applyUsageWarningThreshold(full.usageWarningThreshold);
   if (full.usageMini && !receivedUsageUpdate) renderUsageMini(full.usageMini);
   const previousSessionId = activeSessionId;
   if (full.providers) providers = full.providers;
@@ -4743,7 +4836,7 @@ window.chatApi.onWorkspaceBrowser?.((event) => {
 });
 window.chatApi.onUsageMini((rows) => {
   receivedUsageUpdate = true;
-  renderUsageMini(rows);
+  renderUsageMini(rows, { live: true });
 });
 window.chatApi.onMessage(({ sessionId, message }) => {
   if (sessionId !== activeSessionId) return;

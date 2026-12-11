@@ -3,6 +3,20 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+test('AGY JSON percentages and fractions preserve distinct primary and optional groups', () => {
+  const { parseAgyUsageJson, parseAgyUsage } = require('../src/provider-usage');
+  const payload = { groups: [
+    { name: 'Claude and GPT models', buckets: [{ window: 'weekly', remaining_fraction: 0.2 }] },
+    { name: 'Gemini Models', buckets: [{ window: 'weekly', remaining_fraction: 0.6 }, { window: '5 hours', remaining_percent: 80 }] },
+  ] };
+  const gauges = parseAgyUsageJson(payload);
+  assert.deepEqual(gauges.map(({ usedPercent, optional, groupLabel }) => ({ usedPercent, optional, groupLabel })), [
+    { usedPercent: 20, optional: false, groupLabel: '' }, { usedPercent: 40, optional: false, groupLabel: '' },
+    { usedPercent: 80, optional: true, groupLabel: 'Claude and GPT models' },
+  ]);
+  assert.deepEqual(parseAgyUsage(JSON.stringify(payload)), gauges);
+  assert.deepEqual(parseAgyUsageJson('{broken'), []);
+});
 const {
   clearUsageCache,
   fetchAntigravityUsage,

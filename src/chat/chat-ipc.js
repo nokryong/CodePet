@@ -61,7 +61,7 @@ const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git")
 const parseDiffLines = require("../chat-diff-lines");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
 const { normalizeGeneralSettings } = require("../appearance-settings");
-const { remainingQuotaPercent } = require("../usage-monitor");
+const { remainingQuotaPercent, limitingQuotaSummary } = require("../usage-monitor");
 const { createLocalLinkActions } = require("./chat-local-links");
 const { discoverSkills, publicSkill, resolveMessageSkills, skillPromptLines } = require("./chat-skills");
 
@@ -511,8 +511,9 @@ function createChatFeature(options) {
     const rows = snapshot.providers.map(({ id, label, gauges, stale, accountKey }) => {
       if (accountKey) activeQuotaAccounts.set(id, accountKey);
       if (!stale) activeQuotaBalances.set(id, remainingQuotaPercent(gauges, { includeOptional: true }));
-      const remaining = remainingQuotaPercent(gauges);
-      return { id, label: id === "agy" ? "Antigravity" : label, remaining, stale: Boolean(stale) };
+      const summary = limitingQuotaSummary(gauges);
+      return { id, label: id === "agy" ? "Antigravity" : label, remaining: summary.remaining, stale: Boolean(stale),
+        window: summary.window, windows: summary.windows, warningThreshold: getUsageWarningThreshold() };
     });
     const key = JSON.stringify(rows);
     usageMini = rows;
@@ -527,6 +528,20 @@ function createChatFeature(options) {
       usageMiniKey = key;
       broadcast("chat:usage-mini", rows);
     }
+  }
+
+  function getUsageWarningThreshold() {
+    const threshold = Math.round(Number(options.getAutoDelegate?.()?.threshold));
+    return Number.isFinite(threshold) ? Math.max(1, Math.min(50, threshold)) : 10;
+  }
+
+  function updateUsageWarningThreshold() {
+    const threshold = getUsageWarningThreshold();
+    usageMini = usageMini.map(row => ({ ...row, warningThreshold: threshold }));
+    usageMiniKey = JSON.stringify(usageMini);
+    // Reuse the existing desktop/remote event; no new preload API is required.
+    broadcast("chat:usage-mini", usageMini);
+    return threshold;
   }
 
   let publishedAttentionCount = null;
@@ -1320,6 +1335,7 @@ function createChatFeature(options) {
       error: storeError || null,
       appearance: options.getChatAppearance?.() ?? options.getAppearance?.(),
       usageMini,
+      usageWarningThreshold: getUsageWarningThreshold(),
       providers: toPublicProviders(records),
       providersLoading: Boolean(providerRefresh),
       diagnostics: sessionDiagnostics(activeSessionId),
@@ -3026,7 +3042,7 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses, ...closing]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, updateUsageWarningThreshold, shutdown };
 }
 
 module.exports = {
