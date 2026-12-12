@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.17 — 2026-12-13
+
+### 한국어
+
+- 채팅 오른쪽 작업 패널에 에이전트룸을 추가했습니다. 클, 짚, 젬이 현재 스레드에서 작업할 때는 책상에 앉고, 쉴 때는 산책하거나 낮잠을 잡니다. 작업 단계와 새 답변의 첫 줄이 말풍선에 나타납니다.
+- 캐릭터를 누르면 인사하고, 달을 누르면 셋이 함께 인사합니다. 방 아래 이름을 누르면 입력창에 멘션이 들어갑니다. 움직임을 일시 정지할 수 있고, 방을 닫거나 다른 탭을 열면 애니메이션이 멈춥니다.
+
+### English
+
+- Open Agent room in the right-hand chat panel to see Claude, Codex, and Gemini work at their desks, take a walk, or nap. Speech bubbles show the current task and a preview of each new reply in the active thread.
+- Click a character for a greeting or the moon for a group hello. Click a name below the room to insert a mention into the message box. You can pause the animation at any time. It stops automatically when you close the room or switch tabs.
+
+### 日本語
+
+- チャット右側の作業パネルにエージェントルームを追加しました。Claude、Codex、Gemini が作業中は机に向かい、休憩中は散歩や昼寝をします。吹き出しには、開いているスレッドの作業状況や新しい返信の冒頭が表示されます。
+- キャラクターをクリックするとその子が、月をクリックすると全員が挨拶します。部屋の下の名前をクリックすると入力欄にメンションが入ります。アニメーションはいつでも一時停止でき、部屋を閉じたりタブを切り替えたりすると自動で止まります。
+
+### 简体中文
+
+- 聊天右侧的工作面板新增了智能体房间。Claude、Codex 和 Gemini 工作时坐在桌前，休息时会散步或小睡。气泡会显示当前对话的工作进度和新回复的开头。
+- 点击角色可以让它打招呼，点击月亮则会让大家一起打招呼。点击房间下方的名字即可在输入框中提及该角色。动画可以随时暂停，关闭房间或切换标签页时会自动停止。
+
+### 繁體中文
+
+- 聊天右側的工作面板新增了代理程式房間。Claude、Codex 和 Gemini 工作時坐在桌前，休息時會散步或小睡。對話泡泡會顯示目前討論串的工作進度和新回覆的開頭。
+- 點選角色可以讓它打招呼，點選月亮則會讓大家一起打招呼。點選房間下方的名字即可在輸入框中提及該角色。動畫可以隨時暫停，關閉房間或切換分頁時會自動停止。
+
 ## 1.8.16 — 2026-12-12
 
 ### 한국어
