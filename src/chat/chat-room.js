@@ -858,7 +858,10 @@ class ChatRoom extends EventEmitter {
       this.trackRunStart();
       const startedAt = Date.now();
       this.activeRunTimes.set(runId, { agentId: agent.id, startedAt, generation });
-      emitEvent({ kind: "run-start", startedAt });
+      emitEvent({
+        kind: "run-start", startedAt,
+        ...(["peer", "delegation"].includes(source.kind) ? { calledBy: source.author } : {}),
+      });
       this.emitTurnState();
       let run;
       const checkQuota = () => {

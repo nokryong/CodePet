@@ -1781,12 +1781,12 @@ function createChatFeature(options) {
       closeWorkspaceTools();
       return {};
     }
-    if (!["changes", "files", "terminal", "browser", "memory"].includes(tab)) throw new Error(uiText("알 수 없는 작업 탭입니다."));
+    if (!["changes", "files", "terminal", "browser", "memory", "room"].includes(tab)) throw new Error(uiText("알 수 없는 작업 탭입니다."));
     const workspace = activeWorkspace(sessionId);
     if (workspaceTools && (workspaceTools.sessionId !== sessionId || workspaceTools.workspace !== workspace)) {
       closeWorkspaceTools();
     }
-    if (tab === "changes" && !workspaceTools) return {};
+    if ((tab === "changes" || tab === "room") && !workspaceTools) return {};
     const tools = workspaceTools ||= { sessionId, workspace };
     tools.tab = tab;
     if (tab !== "browser") tools.browser?.bounds(null);
@@ -2187,7 +2187,7 @@ function createChatFeature(options) {
 
     register("chat:tools:activate", wrap(({ sessionId, tab }, event, context) => {
       if (!context) return activateWorkspaceTool({ sessionId, tab }, event);
-      if (![null, "changes", "files", "memory"].includes(tab)) throw new Error(uiText("원격에서는 아직 지원하지 않아요."));
+      if (![null, "changes", "files", "memory", "room"].includes(tab)) throw new Error(uiText("원격에서는 아직 지원하지 않아요."));
       if (tab !== "files") {
         context.workspaceFiles = null;
         return {};

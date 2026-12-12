@@ -43,6 +43,8 @@ test("custom mentions route handoffs by stable ID even if a participant is renam
     return { promise: agent.id === "codex" ? new Promise((resolve) => { finish = resolve; })
       : Promise.resolve({ ok: true, text: "검토 완료" }), cancel() {} };
   } });
+  const starts = [];
+  room.on("run-event", event => { if (event.kind === "run-start") starts.push(event); });
   room.sendUserMessage("@작업 확인해");
   assert.deepEqual(calls.map((call) => call.id), ["codex"]);
   assert.match(calls[0].prompt, /참가자 "@작업"\(작업 담당\)/);
@@ -53,6 +55,7 @@ test("custom mentions route handoffs by stable ID even if a participant is renam
   finish({ ok: true, text: "@검토 검토해줘" });
   await settle(room);
   assert.deepEqual(calls.map((call) => call.id), ["codex", "claude"]);
+  assert.deepEqual(starts.map(event => event.calledBy), [undefined, "codex"]);
   assert.match(calls[1].prompt, /참가자 "@리뷰"\(새 검토 담당\)/);
   assert.match(calls[1].prompt, /\[@작업\] @검토 검토해줘/);
   assert.equal(room.messages.at(-1).author, "claude");

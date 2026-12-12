@@ -492,6 +492,7 @@ function applyAppearance(appearance) {
     for (const image of messageList.querySelectorAll(".message-emoticon")) updateMessageEmoticon(image);
   }
   terminalView?.applyTheme?.(currentAppearance);
+  if (characterChanged) syncAgentRoom();
   syncWidgetThemes();
 }
 
@@ -1592,6 +1593,7 @@ function renderHeader() {
 
 const USAGE_MINI_COLORS = { codex: "#10a37f", agy: "#3b82f6", claude: "#d97757" };
 function renderUsageMini(rows) {
+  roomState.usage(rows);
   if (!usageMiniBars) return;
   const fragment = document.createDocumentFragment();
   for (const { id, label, remaining, stale } of rows) {
@@ -1695,6 +1697,26 @@ let sideTabRequest = 0;
 let terminalView;
 let browserView;
 let memoryView;
+let roomView;
+function roomCharacter(agentId, providerId) {
+  return chatArtwork.characterFor(providerId || agentById(agentId)?.providerId || agentId, currentAppearance?.localCharacter);
+}
+const roomState = window.chatAgentRoom.createState({ characterFor: roomCharacter, text: uiText });
+
+function syncAgentRoom() {
+  const active = turnState.currentAgents?.length ? turnState.currentAgents : [turnState.current].filter(Boolean);
+  roomState.sync([...typingAgents, ...active]);
+}
+
+function roomMention(character) {
+  const agent = agents.find(item => item.available && item.enabled && roomCharacter(item.id) === character);
+  return agent && !storeReadOnly && !sessionMeta?.readOnly ? agentMention(agent) : "";
+}
+
+function closeAgentRoom() {
+  roomView?.dispose();
+  roomView = null;
+}
 
 function changesNotice(text) {
   const item = document.createElement("p");
@@ -1726,6 +1748,7 @@ function setSidePanelOpen(open) {
     sideTabRequest++;
     changesRequest++;
     diffRequest++;
+    closeAgentRoom();
     terminalView?.dispose?.();
     for (const button of sideTabs) document.getElementById(button.getAttribute("aria-controls"))?.replaceChildren();
     if (!sideTabs.length) sidePanelBody.replaceChildren();
@@ -1740,6 +1763,7 @@ function setSidePanelOpen(open) {
 
 async function selectSideTab(tab, focusTerminal = false) {
   if (!sidePanel || sidePanel.hidden) return;
+  if (tab !== "room") closeAgentRoom();
   sideTab = tab;
   const request = ++sideTabRequest;
   const sessionId = activeSessionId;
@@ -1772,6 +1796,12 @@ async function selectSideTab(tab, focusTerminal = false) {
   }
   if (tab === "changes") {
     void refreshWorkspaceChanges();
+    return;
+  }
+  if (tab === "room") {
+    roomView ||= window.chatAgentRoom.mount(panel, roomState, {
+      text: uiText, mention: insertAgentMention, mentionFor: roomMention,
+    });
     return;
   }
   if (tab === "memory") {
@@ -3587,6 +3617,7 @@ function renderMessage(message) {
 
 function appendMessage(message) {
   if (message.id && displayedMessageIds.has(message.id)) return;
+  roomState.message(message);
   const stick = isNearBottom();
   let finalMessage = message;
   const live = liveRuns.get(message.runId);
@@ -3736,6 +3767,7 @@ function scheduleLiveUpdate() {
 function handleRunEvent(payload) {
   if (payload.sessionId !== activeSessionId) return;
   const { runId, agentId, kind } = payload;
+  if (kind === "run-start" || kind === "step" || kind === "status" || kind === "run-end") roomState.run(payload);
   if (kind === "context-usage") {
     contextUsage[agentId] = { used: payload.used, limit: payload.limit };
     const chip = [...agentChipList.children].find(item => item.dataset.agentId === agentId);
@@ -3818,6 +3850,7 @@ function handleRunEvent(payload) {
 
 // --- 타이핑 표시 ---
 function renderTyping() {
+  syncAgentRoom();
   typingRow.textContent = "";
   const active = [...typingAgents].map(agentById).filter(Boolean);
   typingRow.hidden = active.length === 0;
@@ -4680,6 +4713,7 @@ function applyFullState(full) {
   if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
   if (previousSessionId !== activeSessionId) workReview.close();
   if (previousSessionId !== activeSessionId) {
+    roomState.reset();
     closeMentionPopup();
     pickedSkills.clear();
   }
@@ -4760,6 +4794,7 @@ window.chatApi.onTurnState(({ sessionId, ...nextTurnState }) => {
   const wasRunning = Boolean(turnState.current);
   turnState = normalizeTurnState(nextTurnState);
   renderTurnQueue();
+  syncAgentRoom();
   if (!turnState.current) {
     cancelLiveUpdate();
     for (const live of liveRuns.values()) live.item.remove();
@@ -4769,6 +4804,7 @@ window.chatApi.onTurnState(({ sessionId, ...nextTurnState }) => {
 });
 window.chatApi.onReset(({ sessionId }) => {
   if (sessionId !== activeSessionId) return;
+  roomState.reset();
   renderAllMessages([]);
   clearPendingReply();
   typingAgents.clear();

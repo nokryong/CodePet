@@ -26,7 +26,7 @@ const CLIENT_ID_TTL_MS = 10 * 60 * 1000;
 const DESKTOP_EVENT_CHANNELS = new Set(Object.values(desktopEvents));
 const DESKTOP_MAX_STREAMS_PER_DEVICE = 4;
 const DESKTOP_RUN_FIELDS = new Map([
-  ["run-start", ["startedAt"]],
+  ["run-start", ["startedAt", "calledBy"]],
   ["status", ["label"]],
   ["delta", ["text"]],
   ["step", ["step"]],

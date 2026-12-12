@@ -171,6 +171,7 @@ body.is-remote-mirror #sidebar-pc-switcher {
 }
 
 .side-panel-tabs {
+  container: panel-tabs / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -240,6 +241,23 @@ body.is-remote-mirror #sidebar-pc-switcher {
   font-size: var(--text-xs);
   font-weight: 550;
   white-space: nowrap;
+}
+
+/* Leave space for the sixth tab beside the expand and close buttons. */
+@container panel-tabs (max-width: 325px) {
+  .side-panel-tab { padding-inline: 3px; }
+}
+
+@container panel-tabs (max-width: 247px) {
+  .side-panel-tab {
+    flex: 0 0 calc((100% - 4px) / 3);
+    min-width: 0;
+    padding-inline: 1px;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .side-panel-tab:nth-child(3n+2) { flex-basis: calc((100% - 4px) * 0.25); }
+  .side-panel-tab:nth-child(3n) { flex-basis: calc((100% - 4px) * 5 / 12); }
 }
 
 .side-panel-tab:hover {

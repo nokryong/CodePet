@@ -63,6 +63,17 @@ test("desktop mirror serves only packaged renderer assets and forwards the two v
   const document = await (await call("/chat/")).text();
   assert.match(document, /remote-chat-api\.js[\s\S]*?chat\.js/u);
   assert.equal((await call("/chat/chat-remote-mirror.js")).status, 200);
+  for (const file of ["chat-agent-room.js", "chat-agent-room-scene.js", "chat-agent-room.css"]) {
+    assert.ok(document.includes(file));
+    assert.equal((await call("/chat/" + file)).status, 200);
+  }
+  const roomPath = "/chat/chat-assets/agent-room/";
+  for (const name of require("../src/chat-agent-room-scene").assets) {
+    const image = await call(roomPath + name + ".webp");
+    assert.equal(image.headers.get("Content-Type"), "image/webp");
+    assert.equal(Buffer.from(await image.arrayBuffer()).toString("ascii", 8, 12), "WEBP");
+  }
+  assert.equal((await call(roomPath + "unknown.webp")).status, 404);
   for (const path of ["/chat/chat-preload.js", "/chat/settings.html", "/chat/chat-icon/emoticons/new/gpt/%2e%2e%2f..%2fmain.js", `${peer}/v4/other`]) {
     assert.equal((await call(path)).status, 404);
   }

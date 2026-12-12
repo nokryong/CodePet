@@ -3,6 +3,21 @@
   else root.codepetUiMessages = messages;
 })(globalThis, {
   // Translation columns: English, Japanese, Simplified Chinese, Traditional Chinese.
+  "에이전트룸": ["Agent room", "エージェントルーム", "智能体房间", "代理程式房間"],
+  "한도 소진": ["Limit reached", "上限到達", "额度已用完", "額度已用完"],
+  "계획 중": ["Planning", "計画中", "正在规划", "正在規劃"],
+  "협업 중": ["Teaming up", "連携中", "协作中", "協作中"],
+  "방 그림을 열 수 없어요": ["Couldn’t load the room", "部屋を読み込めません", "无法加载房间", "無法載入房間"],
+  "왔어요?": ["You’re back?", "おかえり！", "回来啦？", "回來啦？"],
+  "주인님!": ["Hi, boss!", "ご主人様！", "主人！", "主人！"],
+  "여기예요!": ["Over here!", "こっちです！", "在这里！", "在這裡！"],
+  "달을 누르면 다 같이 인사해요": ["Tap the moon for a group hello", "月を押すとみんなで挨拶します", "点月亮让大家一起打招呼", "點月亮讓大家一起打招呼"],
+  "다 같이 인사하기": ["Say hello together", "みんなで挨拶", "一起打招呼", "一起打招呼"],
+  "움직임 멈춤": ["Pause motion", "動きを止める", "暂停动画", "暫停動畫"],
+  "움직임 재생": ["Resume motion", "動きを再開", "继续动画", "繼續動畫"],
+  "산책 중": ["Walking", "散歩中", "散步中", "散步中"],
+  "쉬는 중": ["Resting", "休憩中", "休息中", "休息中"],
+  "낮잠 중": ["Napping", "お昼寝中", "午睡中", "午睡中"],
   "이 스킬의 지침을 함께 전달했습니다.": ["This skill's instructions were sent with the message.", "このスキルの指示を一緒に渡しました。", "已随消息传递此技能的说明。", "已隨訊息傳遞此技能的說明。"],
   "중지하고 이어 맡기기": ["Stop and hand off", "停止して引き継ぐ", "停止并交接", "停止並交接"],
   "이 실행을 바로 중지할 수 없습니다. 종료 뒤 이어서 맡길 수 있습니다.": ["This run cannot be stopped now. You can hand it off when it ends.", "この実行はすぐに停止できません。終了後に引き継げます。", "现在无法停止此运行，可以在结束后交接。", "現在無法停止此執行，可以在結束後交接。"],

@@ -14,14 +14,14 @@ const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'u
 const SCRIPT_TYPE = "application/javascript; charset=utf-8";
 const CHAT_STYLES = [
   "chat", "chat-side-panel", "chat-sidebar", "chat-thread", "chat-work-review", "chat-composer",
-  "chat-content", "chat-overlays", "chat-responsive", "app-theme", "workspace-pages",
+  "chat-content", "chat-overlays", "chat-responsive", "app-theme", "workspace-pages", "chat-agent-room",
 ];
 const CHAT_SCRIPTS = [
   "ui-messages", "ui-i18n", "chat-local-path", "chat-web-url", "chat-markdown", "chat-diff-lines",
   "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork", "appearance-settings",
   "workspace-pages", "chat-terminal", "chat-images", "chat-invocations-ui", "chat-work-review",
   "chat-sidebar-layout", "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-remote-access",
-  "chat-remote-pcs", "chat-remote-mirror", "chat-run-steps-ui", "chat",
+  "chat-remote-pcs", "chat-remote-mirror", "chat-run-steps-ui", "chat-agent-room-scene", "chat-agent-room", "chat",
 ];
 const MIRROR_BOOTSTRAP = [
   "../state.js", "../protocol-client.js", "desktop-chat-contract.js", "desktop-chat-legacy.js", "remote-chat-api.js",
@@ -32,6 +32,8 @@ const ASSETS = new Map([
   ["/chat/", ["chat.html", "text/html; charset=utf-8"]],
   ...CHAT_STYLES.map(name => [`/chat/${name}.css`, [`${name}.css`, "text/css; charset=utf-8"]]),
   ...CHAT_SCRIPTS.map(name => [`/chat/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
+  ...require("../chat-agent-room-scene").assets.map(name =>
+    [`/chat/chat-assets/agent-room/${name}.webp`, [`chat-assets/agent-room/${name}.webp`, "image/webp"]]),
   ...["desktop-chat-contract", "desktop-chat-legacy", "remote-chat-api"].map(name => [`/chat/${name}.js`, [`remote/${name}.js`, SCRIPT_TYPE]]),
   ...["app", "app-update", "protocol-client", "state", "markdown-lite"].map(name =>
     [`/${name}.js`, [`remote-web/${name}.js`, SCRIPT_TYPE]]),

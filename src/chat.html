@@ -6,6 +6,7 @@
     <title>CodePet</title>
     <link rel="stylesheet" href="./chat.css" />
     <link rel="stylesheet" href="./chat-side-panel.css" />
+    <link rel="stylesheet" href="./chat-agent-room.css" />
     <link rel="stylesheet" href="./chat-sidebar.css" />
     <link rel="stylesheet" href="./chat-thread.css" />
     <link rel="stylesheet" href="./chat-work-review.css" />
@@ -404,6 +405,14 @@
               aria-selected="false"
               aria-controls="side-tab-memory"
             >기억</button>
+            <button
+              class="side-panel-tab"
+              type="button"
+              role="tab"
+              data-tab="room"
+              aria-selected="false"
+              aria-controls="side-tab-room"
+            >에이전트룸</button>
           </div>
           <div class="side-panel-head-actions">
             <button
@@ -440,6 +449,7 @@
           <section class="side-tab-panel" id="side-tab-terminal" role="tabpanel" data-tab-panel="terminal" hidden></section>
           <section class="side-tab-panel" id="side-tab-browser" role="tabpanel" data-tab-panel="browser" hidden></section>
           <section class="side-tab-panel" id="side-tab-memory" role="tabpanel" data-tab-panel="memory" hidden></section>
+          <section class="side-tab-panel" id="side-tab-room" role="tabpanel" data-tab-panel="room" hidden></section>
         </div>
       </aside>
     </div>
@@ -533,6 +543,8 @@
     <script src="./chat-remote-pcs.js"></script>
     <script src="./chat-remote-mirror.js"></script>
     <script src="./chat-run-steps-ui.js"></script>
+    <script src="./chat-agent-room-scene.js"></script>
+    <script src="./chat-agent-room.js"></script>
     <script src="./chat.js"></script>
   </body>
 </html>

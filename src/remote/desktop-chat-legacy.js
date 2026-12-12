@@ -214,7 +214,7 @@
         const { room } = await client.updateRoom(sessionId, { agentId, enabled, model, effort });
         return { meta: { ...asSession(room, projects), agents: Object.fromEntries((room.agents || []).map(agent => [agent.id, agent])) } };
       },
-      activateWorkspaceTool: ({ tab }) => tab === null || tab === "memory" ? {} : unavailable(),
+      activateWorkspaceTool: ({ tab }) => tab === null || tab === "memory" || tab === "room" ? {} : unavailable(),
       memoriesList: ({ scope, projectId, query }) => client.listMemories({ scope, projectId, query }),
       memoriesDelete: ({ id, scope, projectId, rev }) => client.deleteMemory(id, { scope, projectId, rev }),
       attachmentsAddPasted: async ({ sessionId, images, files }) => {

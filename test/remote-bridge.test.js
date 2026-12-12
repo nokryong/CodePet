@@ -154,6 +154,11 @@ test("desktop mirror checks pairing, filters methods and streams, and isolates d
   buffer = "";
   while (!buffer.includes("\n\n")) buffer += decoder.decode((await reader.read()).value);
   assert.deepEqual(JSON.parse(buffer.trim().slice(6)), { channel: "chat:run-event", payload });
+  const start = { sessionId: "s1", agentId: "codex", runId: "r2", kind: "run-start", calledBy: "claude", startedAt: 10 };
+  bridge.handleChatEvent("chat:run-event", { ...start, extra: "excluded" });
+  buffer = "";
+  while (!buffer.includes("\n\n")) buffer += decoder.decode((await reader.read()).value);
+  assert.deepEqual(JSON.parse(buffer.trim().slice(6)), { channel: "chat:run-event", payload: start });
   auth.revoke(firstDevice.id);
   bridge.disconnectDevice(firstDevice.id);
   assert.equal((await reader.read()).done, true);
