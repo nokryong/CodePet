@@ -2405,16 +2405,58 @@ body {
   background: var(--surface-muted);
 }
 
-.agent-toggle-head {
+#sheet-room-settings .sheet-body > * { flex: none; }
+
+.room-setting-switch {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  font-size: 14px;
+  font-weight: 650;
 }
+
+.room-setting-switch > div:not(.avatar) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.room-setting-switch small, .room-settings-note, .agent-config-row small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.room-setting-switch .switch-btn { min-height: 38px; flex-shrink: 0; }
+.room-setting-switch button:disabled, .agent-config-field select:disabled { opacity: .58; }
+.agent-toggle-card summary {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.approval-badge {
+  display: inline-block;
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  padding: 3px 7px;
+  margin-inline-start: 6px;
+  font-size: 11px;
+  border-radius: 99px;
+}
+.agent-approval { margin-top: 10px; }
+.agent-approval .is-on { background: var(--danger-ink); color: var(--surface); }
+#room-settings-error { position: sticky; bottom: 0; background: var(--danger-soft); padding: 8px; }
 
 .agent-config-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -2432,13 +2474,14 @@ body {
 
 .agent-config-field select {
   width: 100%;
+  min-height: 42px;
   padding: 6px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .search-result-list,

@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.17](https://github.com/nokryong/CodePet/releases/tag/v1.8.17) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.18](https://github.com/nokryong/CodePet/releases/tag/v1.8.18) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -132,6 +132,8 @@ Claude はワークスペースへの書き込みモードで設定済みの MCP
 ## Android からのリモートアクセス
 
 Android 8.0 以降に [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.14/CodePet-Remote-1.8.14.apk) をインストールします。エージェントと作業フォルダーは PC 側にあるため、接続中は PC と CodePet を起動しておいてください。両方のアプリに Tailscale を内蔵しているため、別途 Tailscale アプリをインストールせずにインターネット経由で接続できます。
+
+接続先の PC を 1.8.18 以降に更新し、Android のチャットに `/remote-settings` と入力すると、モデル、推論の強度、高速モード、ツールの自動承認を確認・変更できます。自動承認は、接続先の PC の**設定 → リモートアクセス**で端末を許可してから、ワークスペースへの書き込みが可能なスレッドでエージェントごとに確認してください。
 
 1. PC の **設定 → 一般 → リモートアクセス → スマホからのリモートアクセスを許可** を有効にします。
 2. PC と Android アプリで同じ GitHub アカウントを使って Tailscale にサインインします。

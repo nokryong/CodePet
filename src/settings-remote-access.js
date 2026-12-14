@@ -351,11 +351,27 @@
         copy.append(el("small", "", lastSeen
           ? uiText`최근 접속: ${formatDateTime(lastSeen)}`
           : uiText("접속 기록 없음")));
+        if (typeof api?.setAutoApproveAccess === "function") {
+          const label = el("label", "remote-device-access");
+          const allow = el("input", "remote-device-approval");
+          allow.type = "checkbox";
+          allow.checked = device.canEnableAutoApprove === true;
+          allow.disabled = busy || status.readOnly || revokingIds.has(device.id);
+          allow.addEventListener("change", () => {
+            if (allow.checked && !globalThis.confirm(uiText`${device.name}에서 도구 자동 승인을 켤 수 있도록 허용할까요?\n이 기기에서 수정 권한이 있는 방의 에이전트가 명령 실행과 파일 변경을 개별 확인 없이 진행하도록 설정할 수 있습니다.`)) {
+              allow.checked = false;
+              return;
+            }
+            void runDeviceAction(device.id, () => api.setAutoApproveAccess(device.id, allow.checked));
+          });
+          label.append(allow, el("span", "", uiText("이 기기에서 자동 승인 켜기 허용")));
+          copy.append(label);
+        }
         const revokeBtn = el("button", "button button-compact button-danger remote-revoke-btn", uiText("연결 해제"));
         revokeBtn.type = "button";
         revokeBtn.dataset.deviceId = device.id;
         revokeBtn.disabled = busy || status.readOnly || revokingIds.has(device.id) || typeof api?.revoke !== "function";
-        revokeBtn.addEventListener("click", () => void runRevoke(device.id));
+        revokeBtn.addEventListener("click", () => void runDeviceAction(device.id, () => api.revoke(device.id)));
         row.append(copy, revokeBtn);
         list.append(row);
       }
@@ -462,19 +478,19 @@
       }
     }
 
-    async function runRevoke(deviceId) {
-      if (disposed || revokingIds.has(deviceId) || typeof api?.revoke !== "function") return;
+    async function runDeviceAction(deviceId, action) {
+      if (disposed || revokingIds.has(deviceId)) return;
       revokingIds.add(deviceId);
       localError = "";
       render();
       try {
-        const res = await api.revoke(deviceId);
+        const res = await action();
         if (disposed) return;
         applyPayload(res);
         if (res?.ok === false) showError(localError);
       } catch (error) {
         if (disposed) return;
-        localError = error?.message || uiText("기기 연결을 해제하지 못했어요.");
+        localError = error?.message || uiText("설정을 변경하지 못했어요.");
         showError(localError);
       } finally {
         revokingIds.delete(deviceId);

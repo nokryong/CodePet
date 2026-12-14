@@ -2399,6 +2399,15 @@ input[type="text"]::placeholder {
   padding: 10px 12px;
 }
 
+.remote-device-access {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion="off"]) *,
   :root:not([data-reduced-motion="off"]) *::before,

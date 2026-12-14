@@ -19,6 +19,7 @@
   function asSession(room, projects) {
     return {
       ...room,
+      agents: Object.fromEntries((room.agents || []).map(agent => [agent.id, agent])),
       workspace: projects.find(project => project.id === room.projectId)?.path || null,
       status: room.busy ? "running" : "idle",
       attention: room.unread ? "done" : null,
@@ -94,7 +95,14 @@
       return { ok: true, ...sidebar(), session: {
         meta: asSession(room, projects),
         agents: room.agents || [],
-        providers: room.providers || [],
+        providers: (room.providers || []).map(provider => ({
+          ...provider,
+          available: provider.available ?? Boolean(provider.modelOptions?.length),
+          modelOptions: (provider.modelOptions || []).map(option => ({
+            efforts: provider.efforts || [],
+            ...(typeof option === "string" ? { id: option } : option),
+          })),
+        })),
         messages: page.messages,
         history: { before: page.before, hasMore: page.hasMore },
         turnState: turns.turns,
@@ -209,10 +217,11 @@
         return { meta: asSession(room, projects) };
       },
       agentConfigure: async ({ sessionId, agentId, patch = {} }) => {
+        if (patch.autoApprove !== undefined) return unavailable();
         const { enabled, model, effort } = patch;
         if ([enabled, model, effort].every(item => item === undefined)) return unavailable();
         const { room } = await client.updateRoom(sessionId, { agentId, enabled, model, effort });
-        return { meta: { ...asSession(room, projects), agents: Object.fromEntries((room.agents || []).map(agent => [agent.id, agent])) } };
+        return { meta: asSession(room, projects) };
       },
       activateWorkspaceTool: ({ tab }) => tab === null || tab === "memory" || tab === "room" ? {} : unavailable(),
       memoriesList: ({ scope, projectId, query }) => client.listMemories({ scope, projectId, query }),

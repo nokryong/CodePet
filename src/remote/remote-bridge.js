@@ -1,11 +1,13 @@
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
-const { timingSafeEqual } = require("node:crypto");
+const { timingSafeEqual, randomUUID } = require("node:crypto");
 const { sniffImageMime } = require("../chat/chat-attachments");
 const { extractEmoticons } = require("../chat/chat-emoticons");
 const { redactSensitiveText } = require("../chat/chat-run-diagnostics");
 const { methods: desktopMethods, events: desktopEvents } = require("./desktop-chat-contract");
+const { t: uiText } = require("../ui-i18n");
+const { isSettingsCommand, settingsCommand } = require("./agent-settings-command");
 
 // 폰 CodePet이 집 PC의 CodePet을 조종하는 원격 창구입니다. 규격은 docs/remote/protocol.md.
 // 127.0.0.1에서만 열리고, 바깥 연결은 tsnet 사이드카를 거쳐서만 들어옵니다.
@@ -244,7 +246,13 @@ class RemoteBridge {
       case "POST /rooms": return this.createRoom(req, res);
       case "GET /rooms/:id": {
         this.requireRoom(parts[2]);
-        return this.json(res, 200, { room: this.roomView(this.api.getRoom(parts[2])) });
+        await this.callAsync(() => this.api.prepareRoomSettings?.(parts[2]));
+        const current = this.requireDevice(req);
+        return this.json(res, 200, {
+          room: this.roomView(this.api.getRoom(parts[2])),
+          // Device permissions must never enter the shared room snapshot or event stream.
+          agentSettings: { canEnableAutoApprove: current.canEnableAutoApprove === true, fastMode: true },
+        });
       }
       case "PATCH /rooms/:id": return this.updateRoom(req, res, parts[2]);
       case "GET /usage": return this.json(res, 200, { providers: this.call(() => this.api.usage()) || [] });
@@ -326,8 +334,7 @@ class RemoteBridge {
     if (!args || typeof args !== "object" || Array.isArray(args)) throw new HttpError(400, "bad_arguments");
     if ((isUpload && method !== "attachmentsAddPasted")
       || (method === "send" && (typeof args.text !== "string" || args.text.length > MAX_TEXT_LENGTH))
-      || (method === "approvalRespond" && !["approve", "deny"].includes(args.decision))
-      || (method === "agentConfigure" && args.patch?.autoApprove === true)) {
+      || (method === "approvalRespond" && !["approve", "deny"].includes(args.decision))) {
       throw new HttpError(400, "bad_arguments");
     }
     if (method === "attachmentsAddPasted") {
@@ -345,8 +352,10 @@ class RemoteBridge {
       });
     }
     // Revocation may have happened while the client was sending the request body.
-    this.requireDevice(req);
-    const reply = await this.api.desktopInvoke(method, args, this.desktopContext(device));
+    const current = this.requireDevice(req);
+    if (method === "agentConfigure") this.checkAgentPatch(current, args.sessionId, args.agentId, args.patch);
+    if (method === "permissionSet") this.checkWriteTransition(current, args.sessionId, args.mode);
+    const reply = await this.api.desktopInvoke(method, args, this.desktopContext(current));
     if (reply?.ok && ["sessionsCreate", "sessionsFork", "sessionsRename", "sessionsDelete", "sessionSetProject",
       "projectsRename", "projectsDelete", "projectsSetCollapsed", "updateSidebar"].includes(method)) {
       this.handleChatEvent("chat:sessions-changed", {
@@ -464,25 +473,61 @@ class RemoteBridge {
     return this.json(res, 200, { room: this.roomView(room) });
   }
 
+  checkAgentPatch(device, sessionId, agentId, patch) {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)
+      || typeof agentId !== "string" || !agentId || agentId.length > 80 || typeof sessionId !== "string" || !sessionId
+      || (patch.enabled !== undefined && typeof patch.enabled !== "boolean")
+      || (patch.model !== undefined && (typeof patch.model !== "string" || patch.model.length > 64))
+      || (patch.effort !== undefined && (typeof patch.effort !== "string" || patch.effort.length > 16))) {
+      throw new HttpError(400, "bad_arguments");
+    }
+    if (patch.autoApprove === undefined) return;
+    if (typeof patch.autoApprove !== "boolean" || (patch.autoApprove && patch.confirmAutoApprove !== true)
+      || Object.keys(patch).some(key => !["autoApprove", "confirmAutoApprove"].includes(key))) {
+      throw new HttpError(400, "bad_arguments");
+    }
+    if (patch.autoApprove && !device.canEnableAutoApprove) {
+      throw new HttpError(403, "auto_approve_not_allowed", uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요."));
+    }
+  }
+
+  checkWriteTransition(device, sessionId, mode) {
+    if (mode !== "workspace-write" || device.canEnableAutoApprove) return;
+    this.requireRoom(sessionId);
+    if (this.api.wouldResumeAutoApproval?.(sessionId)) {
+      throw new HttpError(403, "auto_approve_not_allowed", uiText("먼저 도구 자동 승인을 꺼 주세요."));
+    }
+  }
+
   async updateRoom(req, res, sessionId) {
     this.requireRoom(sessionId);
     const body = await readBody(req);
+    const device = this.requireDevice(req);
+    const room = this.applySettings(device, sessionId, body);
+    return this.json(res, 200, { room: this.roomView(room) });
+  }
+
+  applySettings(device, sessionId, body) {
     const patch = {};
     if (typeof body.title === "string") patch.title = body.title.slice(0, 80);
     if (body.permissionMode !== undefined) {
       if (!PERMISSION_MODES.has(body.permissionMode)) throw new HttpError(400, "bad_permission", "Unknown permission mode.");
+      this.checkWriteTransition(device, sessionId, body.permissionMode);
       patch.permissionMode = body.permissionMode;
     }
-    if (typeof body.agentId === "string") {
-      const agentPatch = {};
-      if (typeof body.enabled === "boolean") agentPatch.enabled = body.enabled;
-      if (typeof body.model === "string" && body.model.length <= 64) agentPatch.model = body.model;
-      if (typeof body.effort === "string" && body.effort.length <= 16) agentPatch.effort = body.effort;
-      if (Object.keys(agentPatch).length) Object.assign(patch, { agentId: body.agentId.slice(0, 80) }, agentPatch);
+    if (body.fastMode !== undefined) {
+      if (typeof body.fastMode !== "boolean") throw new HttpError(400, "bad_arguments");
+      patch.fastMode = body.fastMode;
+    }
+    const agentKeys = ["enabled", "model", "effort", "autoApprove"];
+    if (agentKeys.some(key => body[key] !== undefined)) {
+      const { agentId, ...settings } = body;
+      this.checkAgentPatch(device, sessionId, agentId, settings);
+      patch.agentId = agentId;
+      for (const key of agentKeys) if (settings[key] !== undefined) patch[key] = settings[key];
     }
     if (!Object.keys(patch).length) throw new HttpError(400, "empty_patch", "Nothing to change.");
-    const room = this.call(() => this.api.updateRoom(sessionId, patch));
-    return this.json(res, 200, { room: this.roomView(room) });
+    return this.call(() => this.api.updateRoom(sessionId, patch));
   }
 
   async startDiscussion(req, res, sessionId) {
@@ -671,13 +716,27 @@ class RemoteBridge {
     if (!text && !(Array.isArray(body.attachmentIds) && body.attachmentIds.length)) throw new HttpError(400, "empty_text", "Write a message first.");
     if (text.length > MAX_TEXT_LENGTH) throw new HttpError(413, "too_large", "The message is too long.");
     const clientId = typeof body.clientId === "string" && body.clientId.length <= 100 ? body.clientId : null;
-    const key = clientId && `${sessionId}:${clientId}`;
+    const device = this.requireDevice(req);
+    const key = clientId && `${device.id}:${sessionId}:${clientId}`;
     this.pruneClientIds();
     if (key && this.clientIds.has(key)) return this.json(res, 200, { message: this.clientIds.get(key).message });
     const attachmentIds = Array.isArray(body.attachmentIds)
       ? body.attachmentIds.filter(id => typeof id === "string" && id.length <= 200).slice(0, 10) : [];
     const replyTo = body.replyTo && typeof body.replyTo === "object" && !Array.isArray(body.replyTo) ? body.replyTo : null;
     const skillIds = Array.isArray(body.skillIds) ? body.skillIds.filter(id => typeof id === "string" && id.length <= 120).slice(0, 10) : [];
+    if (isSettingsCommand(text)) {
+      if (attachmentIds.length || replyTo || skillIds.length || /[\r\n]/u.test(text)) throw new HttpError(400, "bad_arguments");
+      await this.callAsync(() => this.api.prepareRoomSettings?.(sessionId));
+      const current = this.requireDevice(req);
+      const reply = this.call(() => settingsCommand({
+        text, room: this.api.getRoom(sessionId), pcName: this.pcName, device: current,
+        context: this.desktopContext(current), now: this.now(),
+        apply: patch => this.applySettings(current, sessionId, patch),
+      }));
+      const message = this.publicMessage(sessionId, { id: randomUUID(), author: "system", text: reply });
+      if (key) this.clientIds.set(key, { message, at: this.now() });
+      return this.json(res, 200, { message });
+    }
     let sent;
     try {
       sent = await this.api.send(sessionId, text, { attachmentIds, replyTo, skillIds });

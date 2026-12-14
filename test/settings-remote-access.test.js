@@ -225,6 +225,10 @@ test("원격 접속 설정 UI는 켜기·Tailscale 로그인·QR/코드/카운�
       current = { ...current, pairing: null };
       return { ok: true, ...current };
     },
+    async setAutoApproveAccess(deviceId, enabled) {
+      current = { ...current, devices: current.devices.map(d => d.id === deviceId ? { ...d, canEnableAutoApprove: enabled } : d) };
+      return { ok: true, ...current };
+    },
     async revoke(deviceId) {
       calls.revoke.push(deviceId);
       current = { ...current, devices: current.devices.filter((d) => d.id !== deviceId) };
@@ -296,6 +300,28 @@ test("원격 접속 설정 UI는 켜기·Tailscale 로그인·QR/코드/카운�
   assert.match(devices.textContent, /현재 접속 중/);
   assert.match(devices.textContent, /연결 등록: 12-07 12:30/);
   assert.match(devices.textContent, /최근 접속: 12-07 12:30/);
+  const previous = globalThis.confirm;
+  try {
+    const access = () => devices.querySelector(".remote-device-approval");
+    assert.equal(access().checked, false);
+    globalThis.confirm = () => false;
+    access().checked = true;
+    access().dispatchEvent("change");
+    assert.equal(access().checked, false);
+    globalThis.confirm = prompt => prompt.includes("Galaxy S25");
+    access().checked = true;
+    access().dispatchEvent("change");
+    await flush();
+    assert.equal(current.devices[0].canEnableAutoApprove, true);
+    globalThis.confirm = () => { throw new Error("Disabling access should not prompt."); };
+    access().checked = false;
+    access().dispatchEvent("change");
+    await flush();
+    assert.equal(current.devices[0].canEnableAutoApprove, false);
+  } finally {
+    if (previous === undefined) delete globalThis.confirm;
+    else globalThis.confirm = previous;
+  }
   devices.querySelector(".remote-revoke-btn").dispatchEvent("click");
   await flush();
   assert.deepEqual(calls.revoke, ["dev-1"]);

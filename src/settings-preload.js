@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld("settingsApi", {
     disable: (options) => ipcRenderer.invoke("chat:remote:disable", options),
     startPairing: () => ipcRenderer.invoke("chat:remote:startPairing"),
     cancelPairing: () => ipcRenderer.invoke("chat:remote:cancelPairing"),
+    setAutoApproveAccess: (deviceId, enabled) => ipcRenderer.invoke("chat:remote:setAutoApproveAccess", { deviceId, enabled }),
     revoke: (deviceId) => ipcRenderer.invoke("chat:remote:revoke", { deviceId }),
     openLogin: () => ipcRenderer.invoke("chat:remote:openLogin"),
     onStatus: (handler) => {

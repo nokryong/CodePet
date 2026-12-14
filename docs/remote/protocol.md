@@ -218,9 +218,23 @@ All additions are backward compatible.
 | POST | `/v1/rooms/:id/discussion` | `{"agentIds"?:[...]}` | `{"ok":true}` starts a discussion |
 | GET | `/v1/rooms/:id/traces` | `?offset=` | `{"traces":[{id,agentId,status,ts,count}]}` work records |
 | GET | `/v1/rooms/:id/traces/:traceId` | `?offset=` | trace page (same shape agents receive) |
-| PATCH | `/v1/rooms/:id` | adds `"model"`, `"effort"` with `"agentId"` | desktop model/effort validation |
+| PATCH | `/v1/rooms/:id` | `model`, `effort` with `agentId`, or a room-level `fastMode` boolean | The host validates the requested changes against its models and the thread's permissions before saving. |
+| PATCH | `/v1/rooms/:id` | `{"agentId":"codex","autoApprove":true,"confirmAutoApprove":true}` | A separate, confirmed change for one agent. To disable, send `{"agentId":"codex","autoApprove":false}`. |
 
-`GET /v1/rooms/:id` adds `providers: [{id, modelOptions, efforts, allowCustomModel}]`, and each agent adds `model` and `effort`.
+`GET /v1/rooms/:id` returns `room.providers` with the host's models and the supported reasoning levels for each model in `modelOptions[].efforts`. Each agent reports its effective `model` and `effort`, the saved `modelOverride` and `effortOverride`, and its auto-approval and fast mode state. An empty override inherits the app setting. The value `default` selects the CLI default.
+
+The response also includes `agentSettings: {canEnableAutoApprove, fastMode: true}` next to `room`. These are capabilities for the requesting device. Clients should disable unavailable controls on older hosts. Only the host's local Remote access settings can grant a paired device permission to enable auto-approval. The permission starts off. The host checks the grant again when applying the change, requires a workspace-write thread, and rejects changes bundled with an approval toggle. Revoking the grant prevents future activation. To disable an existing setting, switch it off for that agent in the thread.
+
+Clients with an older composer can send these single-line commands without attachments using the normal message endpoint on a 1.8.18 or later host. The response is a device-local system message. Commands are neither saved to the thread nor sent to a model.
+
+| Command | Effect |
+|-|-|
+| `/remote-settings` or `/원격설정` | Show the current settings, supported choices and usage. |
+| `/remote-settings codex model <id>` | Select a model and reset its reasoning override. Use `app` to inherit the app setting. |
+| `/remote-settings codex effort high` | Request a supported reasoning level for the current model. |
+| `/remote-settings fast on` | Enable fast mode for the thread. Use `off` to turn it off. |
+| `/remote-settings codex auto on` | Request a warning and a single-use confirmation code. Use `off` to disable immediately. |
+| `/remote-settings confirm <code>` | Confirm on the same device in the same unchanged thread within 60 seconds. |
 
 | SSE type | data |
 |-|-|
@@ -274,7 +288,7 @@ The allowlist lives in `src/remote/desktop-chat-contract.js` and is shared by th
 - **Extra validation on top of the normal handlers:**
   - `send` text is limited to 16,000 characters.
   - `approvalRespond` accepts only `approve` or `deny`.
-  - `agentConfigure` can't turn on `autoApprove`.
+  - `agentConfigure` uses the same device grant, explicit confirmation and thread permission checks as the room PATCH endpoint. `setFastMode` applies to the requesting PC's selected thread.
   - Uploads take at most 10 files, each within the image size limit.
   - Threads that are read-only, or a store that is read-only, reject writes.
 - **File tools.** The file tool reads only inside the active thread's workspace, through the same workspace file service the desktop uses. It opens after `activateWorkspaceTool` with `tab:"files"`. Only `null`, `changes`, `files` and `memory` tabs are accepted.

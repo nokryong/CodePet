@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.17](https://github.com/nokryong/CodePet/releases/tag/v1.8.17) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.18](https://github.com/nokryong/CodePet/releases/tag/v1.8.18) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -132,6 +132,8 @@ Attachments are copied into the thread. Images can be delivered to Codex, and to
 ## Android remote access
 
 Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.14/CodePet-Remote-1.8.14.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
+
+After updating the host PC to 1.8.18 or later, send `/remote-settings` from Android to see models, reasoning levels, fast mode and tool auto-approval. To enable auto-approval, allow the device in **Settings → Remote access** on the host first, then confirm for the agent in a workspace-write thread.
 
 1. On the PC, open **Settings → General → Remote access** and enable **Allow remote access from phone**.
 2. Complete Tailscale sign-in with the same GitHub account on the PC and in the Android app.

@@ -1136,7 +1136,14 @@ function createChatFeature(options) {
       if (payload.kind === "status") notifyChat(sessionId, payload.agentId, "progress", payload.label);
       broadcast("chat:run-event", { sessionId, ...payload });
     });
-    room.on("agents", (agents) => broadcast("chat:agents", { sessionId, agents }));
+    room.on("agents", (agents) => {
+      const meta = store.readMeta(sessionId);
+      const agentSettings = Object.fromEntries(agents.map(({ id, autoApprove }) => {
+        const { model = "", effort = "" } = meta?.agents?.[id] || {};
+        return [id, { model, effort, autoApprove }];
+      }));
+      broadcast("chat:agents", { sessionId, agents, agentSettings, permissionMode: meta?.permissionMode });
+    });
     room.on("approval-request", (payload) => {
       const label = uiText("작업 승인을 기다리고 있습니다.");
       notifyChat(sessionId, payload.agentId, "waiting", label);
@@ -1302,6 +1309,7 @@ function createChatFeature(options) {
   async function fullState({ refreshProviders = false, backgroundProviders = false } = {}, context) {
     ensureStore({ retry: true });
     const service = ensureCapabilityService();
+    if (context) backgroundProviders = false;
     if (backgroundProviders && !refreshProviders) refreshProvidersInBackground();
     else await service.discover({ force: refreshProviders });
     const records = providerRecords();
@@ -1321,7 +1329,7 @@ function createChatFeature(options) {
       appearance: options.getChatAppearance?.() ?? options.getAppearance?.(),
       usageMini,
       providers: toPublicProviders(records),
-      providersLoading: Boolean(providerRefresh),
+      providersLoading: !context && Boolean(providerRefresh),
       diagnostics: sessionDiagnostics(activeSessionId),
       permissionModes: PERMISSION_MODES,
       ...sessionsPayload(context),
@@ -1368,9 +1376,7 @@ function createChatFeature(options) {
   }
 
   // 데스크톱과 폰이 함께 쓰는 에이전트 설정 변경입니다.
-  function configureAgent(sessionId, agentId, patch) {
-    requireSession(sessionId);
-    const meta = store.readMeta(sessionId);
+  function configuredAgents(meta, agentId, patch) {
     if (store.readOnly || meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
     const record = participantRecord(meta, agentId);
     if (!record) throw new Error(uiText("알 수 없는 에이전트입니다."));
@@ -1398,7 +1404,31 @@ function createChatFeature(options) {
       }
       next.autoApprove = patch.autoApprove;
     }
-    store.updateMeta(sessionId, { agents: { ...meta.agents, [agentId]: next } });
+    return { ...meta.agents, [agentId]: next };
+  }
+
+  function configureAgent(sessionId, agentId, patch) {
+    requireSession(sessionId);
+    store.updateMeta(sessionId, { agents: configuredAgents(store.readMeta(sessionId), agentId, patch) });
+    refreshRoomAgents(sessionId);
+    broadcast("chat:sessions-changed", sessionsPayload());
+  }
+
+  function checkFastMode(meta, enabled) {
+    if (!meta || meta.readOnly || typeof enabled !== "boolean") {
+      throw new Error(uiText("현재 스레드의 고속 모드를 바꿀 수 없습니다."));
+    }
+    if (enabled && !buildRoomAgents(meta).some(agent => agent.enabled && agent.fastModeSupported)) {
+      throw new Error(uiText("참여 중인 에이전트가 사용하는 모델에서 고속 모드를 확인할 수 없습니다."));
+    }
+  }
+
+  // A remote thread can have a different account catalog from the host's open thread.
+  async function prepareRoomSettings(sessionId) {
+    requireSession(sessionId);
+    await ensureCapabilityService().discover();
+    await discoverParticipants(store.readMeta(sessionId));
+    requireSession(sessionId);
     refreshRoomAgents(sessionId);
   }
 
@@ -1413,6 +1443,10 @@ function createChatFeature(options) {
         id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id,
         enabled: agent.enabled !== false, available: Boolean(agent.available),
         model: agent.model || "default", effort: agent.effort || "default",
+        defaultModel: agent.defaultModel || "default", defaultEffort: agent.defaultEffort || "default",
+        modelOverride: meta?.agents?.[agent.id]?.model || "", effortOverride: meta?.agents?.[agent.id]?.effort || "",
+        fastModeSupported: Boolean(agent.fastModeSupported), fastMode: Boolean(agent.fastMode),
+        autoApprove: Boolean(agent.autoApprove),
       }));
     };
     const roomView = (session, projects, { withAgents = true } = {}) => {
@@ -1446,6 +1480,10 @@ function createChatFeature(options) {
         return handler(undefined, args, context);
       },
       hasRoom: (sessionId) => Boolean(ensureStore() && typeof sessionId === "string" && store.hasSession(sessionId)),
+      wouldResumeAutoApproval: sessionId => {
+        const meta = store.readMeta(sessionId);
+        return meta?.permissionMode !== "workspace-write" && Object.values(meta?.agents || {}).some(agent => agent?.autoApprove);
+      },
       activeAgents: () => [...rooms].flatMap(([sessionId, room]) => {
         const { typing } = room.state();
         return typing.length ? [{ sessionId, agents: typing }] : [];
@@ -1455,15 +1493,20 @@ function createChatFeature(options) {
         const projects = projectNames();
         return store.listSessions().map(session => roomView(session, projects));
       },
+      prepareRoomSettings,
       getRoom: (sessionId) => {
         requireSession(sessionId);
         const session = store.listSessions().find(entry => entry.id === sessionId);
         if (!session) return null;
-        const providers = toPublicProviders(participantProviders(store.readMeta(sessionId))).map(provider => ({
-          id: provider.id, modelOptions: provider.modelOptions || [], efforts: provider.efforts || [],
-          allowCustomModel: Boolean(provider.allowCustomModel),
-        }));
-        return { ...roomView(session, projectNames()), providers };
+        const view = roomView(session, projectNames());
+        const providers = toPublicProviders(participantProviders(store.readMeta(sessionId))).map(provider => {
+          const model = view.agents.find(agent => agent.id === provider.id)?.model;
+          const modelOptions = provider.modelOptions || [];
+          // Older phone clients read only this top-level array.
+          const efforts = modelOptions.find(option => option.id === model)?.efforts || [];
+          return { id: provider.id, available: provider.available, modelOptions, efforts, allowCustomModel: Boolean(provider.allowCustomModel) };
+        });
+        return { ...view, providers };
       },
       listProjects: () => (ensureStore() ? store.listProjects().map(project => ({ id: project.id, name: project.name, workspace: project.path || null })) : []),
       createRoom: async ({ projectId = null, title } = {}) => {
@@ -1487,22 +1530,20 @@ function createChatFeature(options) {
           if (patch.permissionMode !== "chat" && !meta.workspace) throw new Error(uiText("먼저 워크스페이스 폴더를 선택해 주세요."));
           changes.permissionMode = patch.permissionMode;
         }
-        if (typeof patch.agentId === "string" && typeof patch.enabled === "boolean") {
-          if (!participantRecord(meta, patch.agentId)) throw new Error(uiText("알 수 없는 에이전트입니다."));
-          const current = meta.agents?.[patch.agentId] || {};
-          changes.agents = { ...meta.agents, [patch.agentId]: { ...current, enabled: patch.enabled } };
+        if (typeof patch.agentId === "string") {
+          changes.agents = configuredAgents(meta, patch.agentId, {
+            enabled: patch.enabled, model: patch.model, autoApprove: patch.autoApprove,
+            effort: patch.effort ?? (patch.model !== undefined ? "" : undefined),
+          });
+        }
+        if (patch.fastMode !== undefined) {
+          checkFastMode({ ...meta, ...changes }, patch.fastMode);
+          changes.fastMode = patch.fastMode;
         }
         if (typeof patch.title === "string") store.renameSession(sessionId, patch.title);
         if (Object.keys(changes).length) {
           store.updateMeta(sessionId, changes);
           refreshRoomAgents(sessionId);
-        }
-        // 모델과 추론 강도는 데스크톱 설정과 같은 검사를 거칩니다.
-        if (typeof patch.agentId === "string" && (typeof patch.model === "string" || typeof patch.effort === "string")) {
-          configureAgent(sessionId, patch.agentId, {
-            ...(typeof patch.model === "string" ? { model: patch.model } : {}),
-            ...(typeof patch.effort === "string" ? { effort: patch.effort } : {}),
-          });
         }
         notifySessions();
         const session = store.listSessions().find(entry => entry.id === sessionId);
@@ -1887,10 +1928,11 @@ function createChatFeature(options) {
         if (action === "disable") return remote.disable({ forgetDevices: input.forgetDevices === true });
         if (action === "startPairing") return remote.startPairing();
         if (action === "cancelPairing") return remote.cancelPairing();
+        if (action === "setAutoApproveAccess") return remote.setAutoApproveAccess(input.deviceId, input.enabled);
         return remote.revoke(input.deviceId);
       });
     }
-    for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "revoke"]) {
+    for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "setAutoApproveAccess", "revoke"]) {
       ipcMain.handle(`chat:remote:${action}`, remoteHandler(action));
     }
     ipcMain.handle("chat:remote:openDesktop", wrap(async (_input, event) => {
@@ -2336,9 +2378,10 @@ function createChatFeature(options) {
         const meta = store.createSession({ projectId: targetProject });
         const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject) : null;
         setActiveSessionId(meta.id, context);
-        refreshProvidersInBackground();
+        if (context) await prepareRoomSettings(meta.id);
+        else refreshProvidersInBackground();
         return {
-          ...sessionsPayload(context), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id, context),
+          ...sessionsPayload(context), providersLoading: !context && Boolean(providerRefresh), session: sessionState(meta.id, context),
           worktreeNotice: initial?.worktreeNotice,
         };
       })
@@ -2355,10 +2398,13 @@ function createChatFeature(options) {
         const targetMessageId = typeof untilMessageId === "string" && untilMessageId.trim() ? untilMessageId.trim() : null;
         const meta = store.forkSession(sessionId, { untilMessageId: targetMessageId });
         setActiveSessionId(meta.id, context);
-        await discoverParticipants(meta);
-        refreshProvidersInBackground();
-        refreshRoomAgents(meta.id);
-        return { ...sessionsPayload(context), providersLoading: Boolean(providerRefresh), session: sessionState(meta.id, context) };
+        if (context) await prepareRoomSettings(meta.id);
+        else {
+          await discoverParticipants(meta);
+          refreshProvidersInBackground();
+          refreshRoomAgents(meta.id);
+        }
+        return { ...sessionsPayload(context), providersLoading: !context && Boolean(providerRefresh), session: sessionState(meta.id, context) };
       })
     );
 
@@ -2411,18 +2457,17 @@ function createChatFeature(options) {
       }
     }));
 
-    register("chat:sessions:fast-mode", wrap(({ sessionId, enabled }) => {
+    register("chat:sessions:fast-mode", wrap(({ sessionId, enabled }, _event, context) => {
       requireWritableStore();
       requireSession(sessionId);
       const meta = store.readMeta(sessionId);
-      if (!meta || meta.readOnly || sessionId !== getActiveSessionId() || typeof enabled !== "boolean") {
+      if (sessionId !== getActiveSessionId(context)) {
         throw new Error(uiText("현재 스레드의 고속 모드를 바꿀 수 없습니다."));
       }
-      if (enabled && !buildRoomAgents(meta).some((agent) => agent.enabled && agent.fastModeSupported)) {
-        throw new Error(uiText("참여 중인 에이전트가 사용하는 모델에서 고속 모드를 확인할 수 없습니다."));
-      }
+      checkFastMode(meta, enabled);
       store.updateMeta(sessionId, { fastMode: enabled });
       refreshRoomAgents(sessionId);
+      broadcast("chat:sessions-changed", sessionsPayload());
       return { agents: getRoom(sessionId).publicAgents() };
     }));
 
@@ -2496,9 +2541,14 @@ function createChatFeature(options) {
         requireSession(sessionId);
         setActiveSessionId(sessionId, context);
         clearAttention(sessionId);
-        refreshProvidersInBackground();
-        refreshRoomAgents(sessionId);
-        return { ...sessionsPayload(context), providersLoading: Boolean(providerRefresh), session: sessionState(sessionId, context) };
+        if (context) {
+          await prepareRoomSettings(sessionId);
+          if (sessionId !== getActiveSessionId(context)) throw new Error(uiText("현재 스레드를 변경할 수 없습니다."));
+        } else {
+          refreshProvidersInBackground();
+          refreshRoomAgents(sessionId);
+        }
+        return { ...sessionsPayload(context), providersLoading: !context && Boolean(providerRefresh), session: sessionState(sessionId, context) };
       })
     );
 
@@ -2734,6 +2784,7 @@ function createChatFeature(options) {
         }
         store.updateMeta(sessionId, { permissionMode: mode });
         refreshRoomAgents(sessionId);
+        broadcast("chat:sessions-changed", sessionsPayload());
         return { meta: publicMeta(store.readMeta(sessionId)) };
       })
     );

@@ -1516,9 +1516,10 @@ function renderFastMode() {
   if (!fastModeButton) return;
   const capable = agents.filter((agent) => agent.enabled && agent.available && agent.fastModeSupported);
   const on = capable.some((agent) => agent.fastMode);
-  fastModeButton.disabled = updatingFastMode || storeReadOnly || Boolean(sessionMeta?.readOnly) || !capable.length;
+  const unsupported = window.chatApi.pcTarget?.unsupported?.includes("setFastMode");
+  fastModeButton.disabled = unsupported || updatingFastMode || storeReadOnly || Boolean(sessionMeta?.readOnly) || !capable.length;
   fastModeButton.setAttribute("aria-pressed", String(on));
-  fastModeButton.title = capable.length
+  fastModeButton.title = unsupported ? uiText("대상 PC의 CodePet을 업데이트해 주세요.") : capable.length
     ? uiText`고속 모드 ${on ? uiText("켜짐") : uiText("켜기")} · 사용량·요금이 더 높을 수 있습니다.`
     : uiText("참여 중인 Codex 또는 Claude에 고속 모드를 지원하는 모델을 선택하세요.");
 }
@@ -2720,20 +2721,50 @@ function openAgentPopover(anchor, agentId) {
     const autoApproveToggle = document.createElement("input");
     autoApproveToggle.type = "checkbox";
     autoApproveToggle.checked = Boolean(config.autoApprove);
-    autoApproveToggle.disabled = !provider.available || agent.providerId === "local" || sessionMeta?.permissionMode !== "workspace-write";
-    autoApproveToggle.title = agent.providerId === "local" ? uiText("로컬 모델은 대화 전용입니다")
-      : autoApproveToggle.disabled ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
-      : uiText("이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다");
+    const accessHint = document.createElement("p");
+    accessHint.className = "popover-hint";
+    let access;
+    function renderApprovalAccess() {
+      const reason = isRemoteMirror && !access ? uiText("대상 PC의 CodePet을 업데이트해 주세요.")
+        : autoApproveToggle.checked ? ""
+        : !provider.available ? uiText("CLI를 사용할 수 없습니다.")
+        : sessionMeta?.permissionMode !== "workspace-write" ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
+        : isRemoteMirror && !access.canEnableAutoApprove ? uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.") : "";
+      autoApproveToggle.disabled = Boolean(reason || storeReadOnly || sessionMeta?.readOnly);
+      autoApproveToggle.title = reason || uiText("이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다");
+      accessHint.hidden = !isRemoteMirror || !reason;
+      accessHint.textContent = reason;
+    }
     autoApproveToggle.addEventListener("change", async () => {
-      if (autoApproveToggle.checked) {
-        const confirmed = window.confirm(
-          uiText`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`
-        );
+      if (sessionId !== activeSessionId) return;
+      const enabled = autoApproveToggle.checked;
+      if (enabled) {
+        const target = isRemoteMirror ? `${window.chatApi.pcTarget.pcName} · ${sessionMeta.title}\n\n` : "";
+        const confirmed = window.confirm(target +
+          uiText`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`);
         if (!confirmed) { autoApproveToggle.checked = false; return; }
       }
-      await configureAgent(agentId, { autoApprove: autoApproveToggle.checked });
+      autoApproveToggle.disabled = true;
+      const result = await configureAgent(agentId, {
+        autoApprove: enabled, ...(isRemoteMirror && enabled ? { confirmAutoApprove: true } : {}),
+      });
+      autoApproveToggle.checked = result ? Boolean(result.meta?.agents?.[agentId]?.autoApprove) : !enabled;
+      renderApprovalAccess();
     });
-    if (agent.providerId !== "local") root.append(makeField(uiText("도구 자동 승인"), autoApproveToggle));
+    if (agent.providerId !== "local") {
+      root.append(makeField(uiText("도구 자동 승인"), autoApproveToggle), accessHint);
+      renderApprovalAccess();
+      if (isRemoteMirror) {
+        accessHint.hidden = true;
+        window.chatApi.remoteAgentSettings(sessionId).then(settings => {
+          access = settings;
+          renderApprovalAccess();
+        }).catch(() => {
+          accessHint.textContent = uiText("이 PC에 연결할 수 없어요");
+          accessHint.hidden = false;
+        });
+      }
+    }
     const petSettings = document.createElement("button");
     petSettings.type = "button";
     petSettings.className = "button";
@@ -4825,8 +4856,13 @@ window.chatApi.onSessionsChanged((payload) => {
     renderHeader();
   }
 });
-window.chatApi.onAgents(({ sessionId, agents: nextAgents }) => {
+window.chatApi.onAgents(({ sessionId, agents: nextAgents, agentSettings, permissionMode }) => {
   if (sessionId !== activeSessionId) return;
+  if (sessionMeta && agentSettings) {
+    const configs = { ...sessionMeta.agents };
+    for (const [id, settings] of Object.entries(agentSettings)) configs[id] = { ...configs[id], ...settings };
+    sessionMeta = { ...sessionMeta, agents: configs, permissionMode };
+  }
   agents = nextAgents || [];
   refreshMessageLabels();
   renderAgents();

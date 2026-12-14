@@ -138,11 +138,22 @@ class RemoteAuth {
       device.lastSeenAt = now;
       try { this.save(); } catch {}
     }
-    return { id: device.id, name: device.name };
+    return { id: device.id, name: device.name, canEnableAutoApprove: device.canEnableAutoApprove === true };
   }
 
   listDevices() {
-    return this.state.devices.map(({ id, name, createdAt, lastSeenAt }) => ({ id, name, createdAt, lastSeenAt }));
+    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canEnableAutoApprove }) =>
+      ({ id, name, createdAt, lastSeenAt, canEnableAutoApprove: canEnableAutoApprove === true }));
+  }
+
+  // Only the local settings window can grant this. A new pairing starts without it.
+  setAutoApproveAccess(deviceId, enabled) {
+    if (this.readOnly() || typeof enabled !== "boolean" || !this.state.devices.some(d => d.id === deviceId)) return false;
+    const devices = this.state.devices.map(d => d.id === deviceId ? { ...d, canEnableAutoApprove: enabled } : d);
+    const next = { ...this.state, devices };
+    this.save(next);
+    this.state = next;
+    return true;
   }
 
   revoke(deviceId) {

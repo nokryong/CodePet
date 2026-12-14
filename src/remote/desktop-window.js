@@ -20,7 +20,7 @@ const CHAT_SCRIPTS = [
   "ui-messages", "ui-i18n", "chat-local-path", "chat-web-url", "chat-markdown", "chat-diff-lines",
   "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork", "appearance-settings",
   "workspace-pages", "chat-terminal", "chat-images", "chat-invocations-ui", "chat-work-review",
-  "chat-sidebar-layout", "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-remote-access",
+  "chat-sidebar-layout", "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-instructions-sync", "settings-remote-access",
   "chat-remote-pcs", "chat-remote-mirror", "chat-run-steps-ui", "chat-agent-room-scene", "chat-agent-room", "chat",
 ];
 const MIRROR_BOOTSTRAP = [

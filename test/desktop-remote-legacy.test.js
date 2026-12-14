@@ -94,6 +94,11 @@ test("a paired older host uses the desktop shell and keeps rooms, history, and s
   assert.equal(api.pcTarget.remote, true);
   assert.equal(api.pcTarget.unsupported.includes("workspaceDiff"), true);
   assert.equal(api.pcTarget.unsupported.includes("send"), false);
+  assert.equal(api.pcTarget.unsupported.includes("setFastMode"), true);
+  assert.equal(await api.remoteAgentSettings("s1"), null);
+  const previousRequests = requests.length;
+  assert.equal((await api.agentConfigure("s1", "codex", { model: "example", autoApprove: true })).ok, false);
+  assert.equal(requests.length, previousRequests);
   const other = await api.sessionsSelect("s2");
   assert.equal(other.session.meta.id, "s2");
   assert.equal((await api.send("s2", "Send through the older protocol", [])).ok, true);

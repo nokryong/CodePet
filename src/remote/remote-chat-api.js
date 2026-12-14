@@ -318,6 +318,11 @@
 
   const api = {
     get pcTarget() { return Object.freeze({ remote: true, pcName, unsupported: reportedUnsupported }); },
+    async remoteAgentSettings(sessionId) {
+      if (!(await firstVerification) || mode !== "v4") return null;
+      const result = await client.getRoom(sessionId, AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]));
+      return result.room?.id === sessionId ? result.agentSettings || null : null;
+    },
   };
   for (const [method, [, ...keys]] of Object.entries(methods)) {
     api[method] = (...args) => invoke(method, keys[0] === "*" ? args[0] : Object.fromEntries(keys.map((key, i) => [key, args[i]])));

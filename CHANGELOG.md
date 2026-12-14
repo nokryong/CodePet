@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.18 — 2026-12-14
+
+### 한국어
+
+- 두 PC를 모두 업데이트하면 원격 채팅에서 에이전트별 모델과 추론 강도를 바꾸고 지원하는 모델의 고속 모드를 켜거나 끌 수 있습니다. 기존 Android 앱 1.8.14에서는 연결할 PC를 업데이트한 뒤 채팅에 `/원격설정`을 입력하면 현재 설정과 변경 방법이 나옵니다.
+- 원격 기기에서 도구 자동 승인을 켜려면 작업을 실행하는 PC의 설정 → 원격 접속에서 해당 기기에 허용해 주세요. 기본값은 꺼짐입니다. 워크스페이스 쓰기 권한이 있는 방에서 에이전트별로 한 번 더 확인하면 명령 실행과 파일 변경이 개별 확인 없이 진행됩니다.
+
+### English
+
+- Update both PCs to choose a model and reasoning effort per agent in remote chat and toggle fast mode for supported models. With Android 1.8.14, update the host PC and send `/remote-settings` in chat to see current settings and commands.
+- To enable tool auto-approval remotely, first allow that device in Settings → Remote access on the host PC. This permission is off by default. Confirm separately for each agent in a workspace-write thread. Commands and file changes can then run without individual prompts.
+
+### 日本語
+
+- 両方の PC を更新すると、リモートチャットでエージェントごとにモデルと推論の強度を選択し、対応モデルの高速モードを切り替えられます。Android 版 1.8.14 では接続先の PC を更新し、チャットに `/remote-settings` と入力すると、現在の設定と変更方法を確認できます。
+- ツールの自動承認をリモートで有効にするには、接続先の PC の「設定」→「リモートアクセス」で対象の端末に許可を与えます。初期設定はオフです。ワークスペースへの書き込みが可能なスレッドでエージェントごとに確認すると、コマンドの実行やファイルの変更が個別の確認なしで進みます。
+
+### 简体中文
+
+- 更新两台电脑后，即可在远程聊天中为每个智能体选择模型和推理强度，并为支持的模型切换高速模式。使用 Android 1.8.14 时，更新主机后在聊天中输入 `/remote-settings` 即可查看当前设置和修改方法。
+- 要远程开启工具自动批准，请先在主机的“设置 → 远程访问”中授权该设备，此权限默认关闭。在允许写入工作区的会话中逐个确认智能体后，执行命令和修改文件将无需逐次确认。
+
+### 繁體中文
+
+- 更新兩台電腦後，即可在遠端聊天中為每個代理程式選擇模型和推理強度，並為支援的模型切換高速模式。使用 Android 1.8.14 時，更新主機後在聊天中輸入 `/remote-settings` 即可查看目前設定和變更方式。
+- 若要從遠端開啟工具自動核准，請先在主機的「設定 → 遠端存取」中授權該裝置。這項權限預設為關閉。在允許寫入工作區的對話中逐一確認代理程式後，執行命令和修改檔案就無需逐次確認。
+
 ## 1.8.17 — 2026-12-13
 
 ### 한국어

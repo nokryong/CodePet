@@ -309,7 +309,7 @@
 
       <!-- 방 설정 바텀시트 -->
       <div class="sheet-backdrop" id="sheet-room-settings" role="dialog" aria-modal="true" aria-label="방 설정" hidden>
-        <div class="sheet-card">
+        <div class="sheet-card sheet-tall">
           <div class="sheet-head">
             <strong>방 설정</strong>
             <button class="icon-btn" type="button" data-sheet-close="sheet-room-settings" aria-label="닫기">×</button>
@@ -334,8 +334,10 @@
               </div>
             </div>
 
+            <div id="settings-fast-mode" hidden></div>
             <div class="settings-section">
               <span class="settings-label">참여 에이전트</span>
+              <small class="room-settings-note">에이전트를 펼치면 이 방의 설정을 바꿀 수 있어요. 연결된 PC에도 적용됩니다.</small>
               <ul class="agent-toggle-list" id="settings-agent-list"></ul>
             </div>
 

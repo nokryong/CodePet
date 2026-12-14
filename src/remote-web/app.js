@@ -844,17 +844,90 @@
     mentionChipsEl.replaceChildren(...buttons);
   }
 
-  function renderRoomSettingsSheet(activeRoom) {
-    if (sheetRoomSettings.hidden || !activeRoom) return;
-    if (document.activeElement !== settingsRoomTitle) {
-      settingsRoomTitle.value = activeRoom.title || "";
+  let roomEditor = null;
+
+  function effortName(id) {
+    const labels = { default: uiText("CLI 설정"), minimal: uiText("최소"), low: uiText("낮음"),
+      medium: uiText("중간"), high: uiText("높음"), xhigh: uiText("매우 높음"), max: uiText("최대"), ultra: uiText("극대") };
+    return Object.hasOwn(labels, id) ? labels[id] : id;
+  }
+
+  function settingSwitch(label, on, action, hint = "", disabled = false) {
+    const row = document.createElement("div");
+    row.className = "room-setting-switch";
+    const copy = document.createElement("div");
+    copy.textContent = label;
+    if (hint) {
+      const note = document.createElement("small");
+      note.textContent = hint;
+      copy.append(note);
     }
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = `switch-btn${on ? " is-on" : ""}`;
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", label);
+    toggle.setAttribute("aria-checked", String(on));
+    toggle.textContent = on ? uiText("켜짐") : uiText("꺼짐");
+    toggle.disabled = disabled;
+    toggle.addEventListener("click", action);
+    row.append(copy, toggle);
+    return row;
+  }
+
+  function settingSelect(label, choices, current, inherited, change, disabled) {
+    const field = document.createElement("label");
+    field.className = "agent-config-field";
+    const heading = document.createElement("span");
+    heading.textContent = label;
+    const select = document.createElement("select");
+    if (inherited !== null) select.append(new Option(uiText`앱 기본값 따름 · ${inherited}`, ""));
+    select.append(new Option(uiText("CLI 설정 따름"), "default"));
+    for (const { id, label: title } of choices) {
+      if (id && id !== "default") select.append(new Option(title || id, id));
+    }
+    if (current && current !== "default" && !choices.some(option => option.id === current)) {
+      const stale = new Option(uiText`${current} (지원 확인 불가)`, current);
+      stale.disabled = true;
+      select.append(stale);
+    }
+    select.value = current;
+    select.disabled = disabled;
+    select.addEventListener("change", () => change(select.value));
+    field.append(heading, select);
+    return field;
+  }
+
+  function renderRoomSettingsSheet(activeRoom) {
+    const editor = roomEditor;
+    if (sheetRoomSettings.hidden || !activeRoom || !editor || editor.epoch !== connectEpoch || editor.id !== activeRoom.id) return;
+    if (document.activeElement !== settingsRoomTitle) settingsRoomTitle.value = activeRoom.title || "";
+    const state = store.getState();
     const mode = activeRoom.permissionMode || "chat";
+    const agents = activeRoom.agents || [];
+    const providers = state.roomProvidersByRoom[activeRoom.id] || [];
+    const locked = editor.busy || state.connection !== "connected";
+    const snapshot = JSON.stringify([mode, agents, providers, editor.access, locked]);
+    if (editor.snapshot === snapshot) return;
+    const expanded = new Set(editor.snapshot
+      ? Array.from(settingsAgentList.querySelectorAll("details[open]"), details => details.dataset.agentId) : []);
+    editor.snapshot = snapshot;
     for (const btn of settingsPermissionGroup.querySelectorAll("[data-perm]")) {
       btn.classList.toggle("is-active", btn.dataset.perm === mode);
+      btn.setAttribute("aria-checked", String(btn.dataset.perm === mode));
+      btn.disabled = locked;
     }
-    const agents = Array.isArray(activeRoom.agents) ? activeRoom.agents : [];
-    const providers = store.getState().roomProvidersByRoom[activeRoom.id] || [];
+    roomRenameForm.querySelector("button").disabled = locked;
+    const fast = document.getElementById("settings-fast-mode");
+    fast.hidden = !editor.access?.fastMode;
+    if (!fast.hidden) {
+      const capable = agents.filter(a => a.enabled && a.available && a.fastModeSupported);
+      const on = capable.some(a => a.fastMode);
+      fast.replaceChildren(settingSwitch(uiText("고속 모드"), on,
+        () => void updateRoomPatch({ fastMode: !on }, editor),
+        capable.length ? uiText("고속 모드 · 사용량·요금이 더 높을 수 있습니다.") : uiText("고속 모드를 지원하는 모델을 선택하세요."),
+        locked || !capable.length));
+    }
     if (!agents.length) {
       const emptyLi = document.createElement("li");
       emptyLi.className = "empty-state";
@@ -862,97 +935,74 @@
       settingsAgentList.replaceChildren(emptyLi);
       return;
     }
-    const rows = agents.map((agent) => {
+    const rows = agents.map(agent => {
       const li = document.createElement("li");
       li.className = "agent-toggle-card";
-
-      const head = document.createElement("div");
-      head.className = "agent-toggle-head";
-      const info = document.createElement("div");
-      info.className = "agent-toggle-info";
-      info.append(createAvatarElement(agent.providerId || agent.id, agent.name, { small: true, avatarUrl: agent.avatarUrl }));
-      const textWrap = document.createElement("div");
-      const name = document.createElement("strong");
-      name.textContent = agent.name || agentDisplayName(agent.id);
-      const sub = document.createElement("small");
-      sub.textContent = agent.available === false ? uiText("사용 불가") : `@${agent.mention || agent.name || agent.id}`;
-      textWrap.append(name, sub);
-      info.append(textWrap);
-
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = `switch-btn${agent.enabled !== false ? " is-on" : ""}`;
-      toggle.textContent = agent.enabled !== false ? uiText("켜짐") : uiText("꺼짐");
-      toggle.addEventListener("click", () => void updateRoomPatch({ agentId: agent.id, enabled: agent.enabled === false }));
-      head.append(info, toggle);
+      const providerId = agent.providerId || agent.id;
+      const change = patch => void updateRoomPatch({ agentId: agent.id, ...patch }, editor);
+      const name = agent.name || agentDisplayName(agent.id);
+      const head = settingSwitch(name, agent.enabled !== false, () => change({ enabled: agent.enabled === false }),
+        agent.available === false ? uiText("사용 불가") : `@${agent.mention || name}`, locked);
+      head.classList.add("agent-toggle-head");
+      head.prepend(createAvatarElement(providerId, name, { small: true, avatarUrl: agent.avatarUrl }));
       li.append(head);
+      if (providerId === "local") return li;
 
-      const providerInfo = providers.find((p) => p.id === (agent.providerId || agent.id));
-      const modelOptions = Array.isArray(providerInfo?.modelOptions) ? providerInfo.modelOptions : [];
-      const efforts = Array.isArray(providerInfo?.efforts) ? providerInfo.efforts : [];
-      if (modelOptions.length > 0 || efforts.length > 0) {
-        const configRow = document.createElement("div");
-        configRow.className = "agent-config-row";
-
-        if (modelOptions.length > 0) {
-          const field = document.createElement("label");
-          field.className = "agent-config-field";
-          const label = document.createElement("span");
-          label.textContent = uiText("모델");
-          const select = document.createElement("select");
-          const currentModel = agent.model || "default";
-          const hasCurrent = modelOptions.some((opt) => (typeof opt === "string" ? opt : opt.id || opt.value) === currentModel);
-          const entries = [
-            { value: "default", label: uiText("기본") },
-            ...modelOptions.map((opt) =>
-              typeof opt === "string"
-                ? { value: opt, label: opt }
-                : { value: opt.id || opt.value || "", label: opt.label || opt.name || opt.id || opt.value || "" }
-            ).filter((opt) => opt.value && opt.value !== "default"),
-            ...(!hasCurrent && currentModel !== "default" ? [{ value: currentModel, label: currentModel }] : []),
-          ];
-          for (const opt of entries) {
-            const el = document.createElement("option");
-            el.value = opt.value;
-            el.textContent = opt.label;
-            select.append(el);
-          }
-          select.value = currentModel;
-          select.addEventListener("change", () => void updateRoomPatch({ agentId: agent.id, model: select.value }));
-          field.append(label, select);
-          configRow.append(field);
-        }
-
-        if (efforts.length > 0) {
-          const field = document.createElement("label");
-          field.className = "agent-config-field";
-          const label = document.createElement("span");
-          label.textContent = uiText("추론 강도");
-          const select = document.createElement("select");
-          const currentEffort = agent.effort || "default";
-          const entries = [
-            { value: "default", label: uiText("기본") },
-            ...efforts.map((eff) =>
-              typeof eff === "string"
-                ? { value: eff, label: eff }
-                : { value: eff.id || eff.value || "", label: eff.label || eff.id || eff.value || "" }
-            ).filter((eff) => eff.value && eff.value !== "default"),
-          ];
-          for (const opt of entries) {
-            const el = document.createElement("option");
-            el.value = opt.value;
-            el.textContent = opt.label;
-            select.append(el);
-          }
-          select.value = currentEffort;
-          select.addEventListener("change", () => void updateRoomPatch({ agentId: agent.id, effort: select.value }));
-          field.append(label, select);
-          configRow.append(field);
-        }
-
-        li.append(configRow);
+      const provider = providers.find(p => p.id === agent.id) || providers.find(p => p.id === providerId);
+      const models = (provider?.modelOptions || []).map(opt => typeof opt === "string"
+        ? { id: opt } : { ...opt, id: opt.id || opt.value, label: opt.label || opt.name });
+      const model = agent.model || "default";
+      const selected = models.find(opt => opt.id === model);
+      const efforts = (selected?.efforts ?? (editor.access ? [] : provider?.efforts || [])).map(opt => {
+        const id = typeof opt === "string" ? opt : opt.id || opt.value;
+        return { id, label: opt.label || effortName(id) };
+      });
+      const inherited = agent.defaultModel || "default";
+      const inheritedName = models.find(opt => opt.id === inherited)?.label || (inherited === "default" ? uiText("CLI 설정") : inherited);
+      const inheritedEffort = model === inherited ? agent.defaultEffort || "default" : "default";
+      const details = document.createElement("details");
+      details.dataset.agentId = agent.id;
+      details.open = expanded.has(agent.id);
+      const summary = document.createElement("summary");
+      summary.textContent = [selected?.label || (model === "default" ? uiText("CLI 설정") : model),
+        efforts.length ? effortName(agent.effort || "default") : ""].filter(Boolean).join(" · ");
+      if (agent.autoApprove) {
+        const badge = document.createElement("span");
+        badge.className = "approval-badge";
+        badge.textContent = uiText("도구 자동 승인");
+        summary.append(badge);
       }
-
+      details.append(summary);
+      const config = document.createElement("div");
+      config.className = "agent-config-row";
+      const unavailable = locked || provider?.available === false;
+      config.append(settingSelect(uiText("모델"), models, agent.modelOverride ?? model,
+        agent.modelOverride === undefined ? null : inheritedName,
+        value => change({ model: value, effort: "" }), unavailable || !models.length));
+      config.append(settingSelect(uiText("추론 강도"), efforts, agent.effortOverride ?? (agent.effort || "default"),
+        agent.effortOverride === undefined ? null : effortName(inheritedEffort),
+        value => change({ effort: value }), unavailable || (!efforts.length && !agent.effortOverride)));
+      if (!efforts.length) {
+        const hint = document.createElement("small");
+        hint.textContent = uiText("이 모델에서 CLI가 제공한 추론 선택지가 없습니다");
+        config.append(hint);
+      }
+      details.append(config);
+      const on = agent.autoApprove === true;
+      const reason = !editor.access ? uiText("대상 PC의 CodePet을 업데이트해 주세요.")
+        : on ? "" : mode !== "workspace-write" ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
+        : !editor.access.canEnableAutoApprove ? uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.")
+        : agent.available === false ? uiText("사용 불가") : "";
+      const approval = settingSwitch(uiText("도구 자동 승인"), on, () => {
+        if (on) return change({ autoApprove: false });
+        const target = `${state.pcName || state.activePcKey} · ${activeRoom.title}\n\n`;
+        if (globalThis.confirm(target + uiText`${name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`)) {
+          change({ autoApprove: true, confirmAutoApprove: true });
+        }
+      }, reason, locked || Boolean(reason));
+      approval.classList.add("agent-approval");
+      details.append(approval);
+      li.append(details);
       return li;
     });
     settingsAgentList.replaceChildren(...rows);
@@ -1825,16 +1875,26 @@
     const state = store.getState();
     const room = state.rooms.find((r) => r.id === state.activeRoomId);
     if (!room) return;
+    const editor = roomEditor = { id: room.id, epoch, busy: true };
     roomSettingsError.hidden = true;
     sheetRoomSettings.hidden = false;
     renderRoomSettingsSheet(room);
     void client.getRoom(room.id).then((res) => {
-      if (epoch !== connectEpoch || !res?.room) return;
+      if (roomEditor !== editor || epoch !== connectEpoch || res?.room?.id !== room.id) return;
+      editor.access = res.agentSettings || null;
       if (Array.isArray(res.room.providers)) {
         store.setRoomProviders(room.id, res.room.providers);
       }
       store.upsertRoom(res.room);
-    }).catch(() => {});
+    }).catch(error => {
+      if (roomEditor !== editor || epoch !== connectEpoch) return;
+      roomSettingsError.textContent = error?.message || uiText("이 PC에 연결할 수 없어요");
+      roomSettingsError.hidden = false;
+    }).finally(() => {
+      if (roomEditor !== editor || epoch !== connectEpoch) return;
+      editor.busy = false;
+      renderRoomSettingsSheet(store.getState().rooms.find(r => r.id === room.id));
+    });
   }
 
   // --- Global Search Sheet ---
@@ -2017,18 +2077,25 @@
     renderSkillsSheet(store.getState());
   }
 
-  async function updateRoomPatch(patch) {
+  async function updateRoomPatch(patch, editor = roomEditor) {
     const epoch = connectEpoch;
     const roomId = store.getState().activeRoomId;
-    if (!roomId) return;
+    if (!roomId || !editor || editor !== roomEditor || editor.busy || editor.epoch !== epoch || editor.id !== roomId) return;
+    editor.busy = true;
+    renderRoomSettingsSheet(store.getState().rooms.find(r => r.id === roomId));
     roomSettingsError.hidden = true;
     try {
       const res = await client.updateRoom(roomId, patch);
-      if (epoch === connectEpoch && res?.room) store.upsertRoom(res.room);
+      if (epoch === connectEpoch && res?.room?.id === roomId) store.upsertRoom(res.room);
     } catch (error) {
-      if (epoch !== connectEpoch) return;
+      if (epoch !== connectEpoch || editor !== roomEditor) return;
       roomSettingsError.textContent = error?.message || uiText("설정을 변경하지 못했어요.");
       roomSettingsError.hidden = false;
+    } finally {
+      if (epoch === connectEpoch && editor === roomEditor) {
+        editor.busy = false;
+        renderRoomSettingsSheet(store.getState().rooms.find(r => r.id === roomId));
+      }
     }
   }
 

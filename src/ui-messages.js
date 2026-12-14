@@ -3,6 +3,15 @@
   else root.codepetUiMessages = messages;
 })(globalThis, {
   // Translation columns: English, Japanese, Simplified Chinese, Traditional Chinese.
+  "설정과 사용법을 보려면 {0}을 입력해 주세요.": ["Enter {0} for settings and usage.", "設定と使い方を確認するには {0} を入力してください。", "请输入 {0} 查看设置和用法。", "請輸入 {0} 查看設定和用法。"],
+  "확인이 만료됐어요. 설정을 다시 요청해 주세요.": ["Confirmation expired. Request the setting again.", "確認の有効期限が切れました。設定をやり直してください。", "确认已过期，请重新请求设置。", "確認已過期，請重新要求設定。"],
+  "60초 안에 다음 명령을 입력해 주세요.": ["Enter this command within 60 seconds.", "60 秒以内に次のコマンドを入力してください。", "请在 60 秒内输入以下命令。", "請在 60 秒內輸入以下指令。"],
+  "이 기기에서 자동 승인 켜기 허용": ["Allow this device to enable auto-approval", "この端末から自動承認を有効にすることを許可", "允许此设备开启自动批准", "允許此裝置開啟自動核准"],
+  "{0}에서 도구 자동 승인을 켤 수 있도록 허용할까요?\n이 기기에서 수정 권한이 있는 방의 에이전트가 명령 실행과 파일 변경을 개별 확인 없이 진행하도록 설정할 수 있습니다.": ["Allow {0} to enable tool auto-approval?\nIn threads with write access, this device will be able to let agents run commands and change files without individual confirmation.", "{0} からツールの自動承認を有効にすることを許可しますか？\n書き込み権限のあるスレッドで、エージェントによるコマンド実行やファイル変更を個別確認なしで許可できるようになります。", "允许 {0} 开启工具自动批准吗？\n在有写入权限的会话中，此设备将能允许智能体执行命令和修改文件，无需逐项确认。", "允許 {0} 開啟工具自動核准嗎？\n在有寫入權限的會話中，此裝置將可允許代理程式執行命令及修改檔案，無需逐項確認。"],
+  "대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.": ["In Remote access on the host PC, allow this device to enable auto-approval.", "接続先 PC のリモートアクセス設定で、この端末からの自動承認の有効化を許可してください。", "请在目标电脑的远程访问设置中允许此设备开启自动批准。", "請在目標電腦的遠端存取設定中允許此裝置開啟自動核准。"],
+  "먼저 도구 자동 승인을 꺼 주세요.": ["Turn off tool auto-approval first.", "先にツールの自動承認をオフにしてください。", "请先关闭工具自动批准。", "請先關閉工具自動核准。"],
+  "대상 PC의 CodePet을 업데이트해 주세요.": ["Update CodePet on the host PC.", "接続先 PC の CodePet を更新してください。", "请更新目标电脑上的 CodePet。", "請更新目標電腦上的 CodePet。"],
+  "에이전트를 펼치면 이 방의 설정을 바꿀 수 있어요. 연결된 PC에도 적용됩니다.": ["Expand an agent to change settings for this thread on the connected PC.", "エージェントを展開すると、接続先 PC のこのスレッドの設定を変更できます。", "展开智能体即可更改已连接电脑上此会话的设置。", "展開代理程式即可變更已連線電腦上此會話的設定。"],
   "에이전트룸": ["Agent room", "エージェントルーム", "智能体房间", "代理程式房間"],
   "한도 소진": ["Limit reached", "上限到達", "额度已用完", "額度已用完"],
   "계획 중": ["Planning", "計画中", "正在规划", "正在規劃"],
