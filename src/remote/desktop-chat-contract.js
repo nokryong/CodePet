@@ -40,6 +40,7 @@
     activateWorkspaceTool: ["chat:tools:activate", "sessionId", "tab"],
     workspaceFiles: ["chat:tools:files", "sessionId", "id"],
     searchWorkspaceFiles: ["chat:tools:files-search", "sessionId", "query"],
+    searchWorkspaceText: ["chat:tools:files-grep", "sessionId", "query"],
     workspaceFilePreview: ["chat:tools:preview", "sessionId", "id"],
     attachmentsAddPasted: ["chat:attachments:add-pasted", "sessionId", "images"],
     attachmentsRemove: ["chat:attachments:remove", "sessionId", "attachmentId"],

@@ -44,6 +44,10 @@
       selectors: ['.side-panel-tab[data-tab="files"]'],
     },
     {
+      tokens: ["searchWorkspaceText", "chat:tools:files-grep"],
+      selectors: [".file-search-mode"],
+    },
+    {
       tokens: ["setThreadWorkspace", "worktreeAvailability", "chat:worktree:set"],
       selectors: ["#empty-thread-workspace"],
     },

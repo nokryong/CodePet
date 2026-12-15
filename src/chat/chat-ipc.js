@@ -2280,6 +2280,14 @@ function createChatFeature(options) {
       const tools = requireWorkspaceTool(sessionId, "files", event);
       return tools.files.search(query, () => workspaceTools === tools && tools.tab === "files");
     }));
+    register("chat:tools:files-grep", wrap(({ sessionId, query }, event, context) => {
+      if (context) {
+        const tools = requireDesktopFiles(sessionId, context);
+        return tools.files.searchText(query, () => context.workspaceFiles === tools);
+      }
+      const tools = requireWorkspaceTool(sessionId, "files", event);
+      return tools.files.searchText(query, () => workspaceTools === tools && tools.tab === "files");
+    }));
     register("chat:tools:preview", wrap(({ sessionId, id }, event, context) =>
       (context ? requireDesktopFiles(sessionId, context) : requireWorkspaceTool(sessionId, "files", event)).files.preview(id)));
     ipcMain.handle("chat:tools:open-file", wrap(async ({ sessionId, id }, event) => {

@@ -261,6 +261,76 @@
   font-family: inherit;
 }
 
+.file-search-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.file-search-bar .file-search-input {
+  flex: 1;
+  width: auto;
+}
+
+.file-search-mode {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.file-search-mode:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.file-search-mode[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.file-search-mode[hidden] {
+  display: none;
+}
+
+.file-match-btn {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  padding: 2px 0;
+}
+
+.file-match-path,
+.file-match-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-match-path {
+  color: var(--muted);
+}
+
+.file-match-text {
+  color: var(--ink);
+}
+
+.file-match-hit,
+.file-preview-line {
+  background: var(--highlight);
+  color: inherit;
+  border-radius: 2px;
+}
+
 .file-search-input::placeholder,
 .terminal-input::placeholder,
 #side-tab-terminal input::placeholder {
