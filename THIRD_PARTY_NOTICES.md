@@ -43,6 +43,10 @@ The interactive terminal bundles these components, all licensed under the MIT Li
 - [winpty](https://github.com/rprichard/winpty) (bundled by node-pty on Windows): Copyright (c) 2011-2016 Ryan Prichard
 - [Windows Console (conpty.dll, OpenConsole.exe)](https://github.com/microsoft/terminal) (bundled by node-pty on Windows): Copyright (c) Microsoft Corporation
 
+## Local usage history
+
+- [ccusage](https://github.com/ccusage/ccusage) (log formats and token accounting): Copyright (c) 2025 ryoppippi. The MIT license is reproduced below.
+
 ## Syntax highlighting
 
 Code syntax highlighting bundles these components under the MIT License reproduced below:

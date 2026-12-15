@@ -12,6 +12,7 @@ function resolveRendererLocale() {
 contextBridge.exposeInMainWorld("codepetSystemLocale", resolveRendererLocale());
 contextBridge.exposeInMainWorld("usageApi", {
   get: () => ipcRenderer.invoke("usage-monitor:get"),
+  history: () => ipcRenderer.invoke("usage-monitor:history"),
   refresh: () => ipcRenderer.invoke("usage-monitor:refresh"),
   action: (action) => ipcRenderer.send("usage-monitor:action", action),
   onUpdate: (handler) => {

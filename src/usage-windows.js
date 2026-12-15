@@ -1,12 +1,14 @@
 const path = require("node:path");
 const { rendererArguments, t: uiText } = require("./ui-i18n");
 const fs = require("node:fs");
+const { createUsageHistory } = require("./usage-history");
 const { avoidWindows } = require("./usage-monitor");
 const { createTaskbar } = require("./windows-taskbar");
 const { releaseHiddenWindow } = require("./idle-window-release");
 
-function createUsageWindows({ electron, monitor, readSettings, writeSettings, openSettings, onVisibilityChange, getObstacles = () => [], taskbarFactory = createTaskbar, taskbarEnabled = true }) {
+function createUsageWindows({ electron, monitor, historyOptions, readSettings, writeSettings, openSettings, onVisibilityChange, getObstacles = () => [], taskbarFactory = createTaskbar, taskbarEnabled = true }) {
   const { BrowserWindow, ipcMain, screen, powerMonitor } = electron;
+  const history = createUsageHistory(historyOptions);
   let popup = null;
   const alive = (win) => win && !win.isDestroyed();
   const trusted = (event) => alive(popup) && event.sender === popup.webContents;
@@ -74,6 +76,7 @@ function createUsageWindows({ electron, monitor, readSettings, writeSettings, op
   const resume = () => void monitor.invalidate();
   monitor.on("update", publish);
   ipcMain.handle("usage-monitor:get", (event) => trusted(event) ? monitor.snapshot() : null);
+  ipcMain.handle("usage-monitor:history", event => trusted(event) ? history.load() : null);
   ipcMain.handle("usage-monitor:refresh", async (event) => {
     if (!trusted(event)) return null;
     await monitor.refresh(true);
@@ -102,6 +105,8 @@ function createUsageWindows({ electron, monitor, readSettings, writeSettings, op
       }
     },
     dispose() {
+      history.dispose();
+      ipcMain.removeHandler("usage-monitor:history");
       monitor.stop(); monitor.off("update", publish); taskbar?.dispose();
       screen.off("display-metrics-changed", reposition); screen.off("display-removed", reposition); powerMonitor.off("resume", resume);
       ipcMain.removeHandler("usage-monitor:get"); ipcMain.removeHandler("usage-monitor:refresh");

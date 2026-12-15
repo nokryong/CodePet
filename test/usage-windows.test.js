@@ -60,7 +60,10 @@ test("a native taskbar click opens one quota popup, releases it after hiding, an
   const monitor = new EventEmitter();
   monitor.snapshot = () => snapshot;
   monitor.start = monitor.stop = monitor.invalidate = monitor.refresh = () => {};
-  const ipcMain = new EventEmitter(); ipcMain.handle = ipcMain.removeHandler = () => {};
+  const handlers = new Map();
+  const ipcMain = new EventEmitter();
+  ipcMain.handle = (name, handler) => handlers.set(name, handler);
+  ipcMain.removeHandler = name => handlers.delete(name);
   const screen = new EventEmitter();
   screen.screenToDipRect = (_, bounds) => bounds;
   screen.getDisplayMatching = screen.getPrimaryDisplay = () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1032 } });
@@ -73,11 +76,14 @@ test("a native taskbar click opens one quota popup, releases it after hiding, an
       return { setVisible() {}, update() {}, dispose() {} };
     },
   });
+  const history = handlers.get("usage-monitor:history");
+  assert.equal(history({ sender: null }), null);
   const authFailure = { providers: [{ label: "AGY", connected: false, error: "조회 실패", gauges: [] }] };
   monitor.emit("update", authFailure);
   assert.equal(windows.length, 0);
   click({ x: 1447, y: 1032, width: 227, height: 48 });
   assert.equal(windows.length, 1);
+  assert.equal(history({ sender: {} }), null, "another renderer cannot request local history");
   assert.equal(windows[0].options.show, false);
   assert.equal(windows[0].options.webPreferences.sandbox, true);
   windows[0].emit("ready-to-show");
@@ -97,5 +103,7 @@ test("a native taskbar click opens one quota popup, releases it after hiding, an
   assert.equal(windows.length, 2);
   windows[1].emit("ready-to-show");
   assert.equal(windows[1].visible, true);
+  assert.equal(history({ sender: windows[0].webContents }), null, "a retired popup cannot request local history");
   feature.dispose();
+  assert.equal(handlers.has("usage-monitor:history"), false);
 });

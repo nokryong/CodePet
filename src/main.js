@@ -3721,6 +3721,10 @@ if (!relaunchingForX11) app.whenReady().then(() => {
   if (!nativePetUi) createWindow();
   usageWindows = createUsageWindows({ electron: { BrowserWindow, ipcMain, screen, powerMonitor },
     monitor: usageMonitor, readSettings, writeSettings, openSettings: openSettingsWindow,
+    historyOptions: {
+      cacheFile: path.join(app.getPath("userData"), "usage-history.sqlite"),
+      getProfiles: () => ({ codex: codexAccountRows(), claude: claudeAccountSwitcher.store.list() }),
+    },
     taskbarEnabled: !nativePetUi,
     onVisibilityChange: refreshTrayMenu,
     getObstacles: () => [petWindow, bubbleWindow].filter((win) => win && !win.isDestroyed()).map((win) => win.getBounds()) });
