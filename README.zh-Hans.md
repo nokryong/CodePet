@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.18](https://github.com/nokryong/CodePet/releases/tag/v1.8.18) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.19](https://github.com/nokryong/CodePet/releases/tag/v1.8.19) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -131,9 +131,9 @@ Claude 在写入工作区模式下可使用已配置的 MCP 服务器；仅聊�
 
 ## Android 远程访问
 
-在 Android 8.0 或更高版本上安装 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.14/CodePet-Remote-1.8.14.apk)。智能体和工作区都在电脑上，使用手机连接时请保持电脑开机并运行 CodePet。两端均内置 Tailscale，可以通过互联网连接，无需另外安装 Tailscale 应用。
+在 Android 8.0 或更高版本上安装 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.18/CodePet-Remote-1.8.18.apk)。智能体和工作区都在电脑上，使用手机连接时请保持电脑开机并运行 CodePet。两端均内置 Tailscale，可以通过互联网连接，无需另外安装 Tailscale 应用。
 
-将主机更新到 1.8.18 或更高版本后，在 Android 聊天中输入 `/remote-settings` 即可查看和修改模型、推理强度、高速模式和工具自动批准设置。要开启自动批准，请先在主机的**设置 → 远程访问**中授权该设备，再在允许写入工作区的会话中逐个确认智能体。
+将主机和 Android 应用更新到 1.8.18 或更高版本后，在手机的**聊天室设置**中展开智能体，即可更改模型、推理强度、高速模式和工具自动批准设置。旧版 Android 应用可在聊天中输入 `/remote-settings`。要开启自动批准，请先在主机的**设置 → 远程访问**中授权该设备，再在允许写入工作区的会话中逐个确认智能体。
 
 1. 在电脑上打开 **设置 → 常规 → 远程访问 → 允许从手机远程访问**。
 2. 在电脑和 Android 应用上使用同一个 GitHub 账号登录 Tailscale。
