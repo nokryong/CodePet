@@ -1,6 +1,6 @@
 {
   "name": "code-pet",
-  "version": "1.8.19",
+  "version": "1.8.20",
   "private": false,
   "description": "Multi-provider desktop companion for Codex, Antigravity, Claude, and local models.",
   "desktopName": "CodePet.desktop",
@@ -52,7 +52,6 @@
       "!node_modules/node-pty/**/*.pdb",
       "!node_modules/@shikijs/**/*.d.mts",
       "!node_modules/@shikijs/**/*.d.ts",
-      "!node_modules/@shikijs/types/**",
       "!node_modules/@types/hast/**",
       "!node_modules/@shikijs/themes/dist/**",
       "node_modules/@shikijs/themes/dist/{github-light,github-dark}.mjs",

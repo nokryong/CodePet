@@ -42,6 +42,20 @@ async function smokeTerminal() {
   }
 }
 
+// Exercise dynamic imports from the shipped ASAR. Shiki also imports runtime
+// code (ShikiError) from @shikijs/types, even though we omit declarations.
+async function smokeSyntax() {
+  const { SUPPORTED_LANGS, highlightCode } = require('./chat-syntax');
+  const code = 'const answer = 42;';
+  for (const lang of SUPPORTED_LANGS) {
+    const result = await highlightCode({ code, lang });
+    if (!result.ok || result.lines[0].map(token => token[0]).join('') !== code ||
+        (lang === 'javascript' && !result.lines[0].some(token => token[1] || token[2]))) {
+      throw new Error('Packaged syntax highlighting failed for ' + lang);
+    }
+  }
+}
+
 async function runPackageSmoke({app, BrowserWindow, ipcMain}, output) {
   ipcMain.handle('codepet:package-smoke', () => app.getVersion());
   const win = new BrowserWindow({show:false, webPreferences:{preload:path.join(__dirname,'package-smoke-preload.js'), contextIsolation:true, sandbox:true}});
@@ -51,7 +65,8 @@ async function runPackageSmoke({app, BrowserWindow, ipcMain}, output) {
     if (version !== app.getVersion()) throw new Error('Packaged IPC version mismatch');
     await smokeTerminal();
     await smokeRemoteSidecar();
-    fs.writeFileSync(output, JSON.stringify({ready:true, ipc:true, terminal:true, remoteSidecar:true, version}));
+    await smokeSyntax();
+    fs.writeFileSync(output, JSON.stringify({ready:true, ipc:true, terminal:true, remoteSidecar:true, syntax:true, version}));
   } finally { win.destroy(); ipcMain.removeHandler('codepet:package-smoke'); }
   app.quit();
 }

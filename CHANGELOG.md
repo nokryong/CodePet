@@ -1,5 +1,52 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.20 — 2026-12-15
+
+### 한국어
+
+- **경쟁 모드와 충돌 감지:** 사용자가 직접 실행할 때만 참가자 2~4명이 각각 독립된 Git 워크트리에서 같은 과제를 수행합니다. 임시 병합으로 충돌 여부를 미리 검사하고, 결과를 비교한 뒤 선택한 한 건만 원본에 적용합니다.
+- **좌우 코드 비교와 문법 강조:** 변경사항 탭에 통합·좌우 보기 전환과 Shiki 문법 강조를 추가했습니다. 줄별 코멘트와 헝크 스테이징·되돌리기도 양쪽 보기에서 유지됩니다. 채팅 코드 블록과 파일 탭 미리보기에도 Shiki 문법 강조가 적용됩니다.
+- **내장 브라우저 요소 선택·캡처:** 내장 브라우저 툴바의 ⌖ 버튼으로 화면 요소를 고르면 선택자와 영역 캡처를 미리 보고, 원할 때만 채팅 입력창 초안에 첨부해 수정을 요청할 수 있습니다.
+- **사용량 통계 대시보드:** 한도 창에 **사용량 통계** 탭을 추가했습니다. 최근 90일간의 Codex·Claude·AGY 로컬 토큰 기록을 집계해 일별·주별 추이, 이번 달과 지난달 같은 기간 비교, 에이전트·계정별 사용량, 요일·시간대별 히트맵을 보여줍니다.
+- **작업 패널 검색 확장:** 내장 터미널에서 키보드(`Ctrl/Cmd+F`)로 최근 출력과 화면을 검색할 수 있습니다. 파일 탭에서는 파일 이름뿐 아니라 내용도 검색(Git 저장소에서는 `.gitignore` 반영)하고 클릭 시 해당 줄로 바로 이동해 강조합니다.
+- **폴더·보관, AGY 한도, 중간 멘션 전달:** 프로젝트 안에서 폴더로 스레드를 정리하고 대화를 보관할 수 있습니다. AGY 한도 그룹 표시와 기간 수동 전환을 개선했고, 에이전트가 작업 도중 보낸 중간 메시지의 `@호출`도 중복 없이 즉시 전달되며 메시지 아래에 전달·대기 상태를 표시합니다.
+
+### English
+
+- **Opt-in competition mode and conflict checks:** Only when you start a competition, 2–4 participants run the same task in isolated Git worktrees. CodePet checks merge conflicts against temporary Git snapshots so you can compare results side by side and apply only the one you choose.
+- **Split diff view and syntax highlighting:** The Changes tab now toggles between unified and side-by-side views with Shiki syntax highlighting while keeping line comments and hunk staging/reverting. Chat code blocks and Files tab previews also use Shiki syntax highlighting.
+- **Browser element picker and capture:** Click ⌖ in the built-in browser toolbar to pick a page element, preview its selector and cropped screenshot, and attach it to your chat draft only when you choose.
+- **Usage statistics dashboard:** The quota window gains a **Usage stats** tab aggregating local Codex, Claude, and AGY token logs from the last 90 days, with daily/weekly trends, month-to-date comparisons against the same days last month, agent/account breakdowns, and a weekday-by-hour heatmap.
+- **Terminal and full-text file search:** Search recent output and viewport text in the built-in terminal (`Ctrl/Cmd+F`). In the Files tab, toggle content search (respecting `.gitignore` in Git repositories) and click a match to jump straight to that highlighted line.
+- **Folders & archive, AGY quota, and mid-run mentions:** Organize project threads into folders and archive conversations across desktop and remote views. Clarified AGY quota groups with manual period switching, and dispatched explicit `@mentions` in mid-run progress messages immediately without duplicates while showing delivery and queue status.
+
+### 日本語
+
+- **競争モードと競合チェック:** 明示的に開始したときだけ、2〜4 人の参加者が独立した Git worktree で同じ課題に取り組みます。一時マージで競合を事前確認し、結果を比較して選んだ 1 件だけを元のワークスペースへ適用できます。
+- **左右差分表示と構文ハイライト:** 変更タブに統合・左右表示の切り替えと Shiki 構文ハイライトを追加しました。行コメントやハンクのステージ・復元も両表示で利用できます。チャットのコードブロックとファイルプレビューにも対応します。
+- **内蔵ブラウザーの要素選択・キャプチャー:** ツールバーの ⌖ ボタンでページ要素を選ぶと、セレクターと領域キャプチャーを確認でき、必要なときだけチャット下書きへ添付して修正を依頼できます。
+- **使用量統計ダッシュボード:** 利用枠ウィンドウに**使用量統計**タブを追加しました。直近 90 日の Codex・Claude・AGY のローカル記録を集計し、日別・週別の推移、先月同期間との比較、エージェント・アカウント別内訳、曜日・時間帯ヒートマップを表示します。
+- **ターミナル検索とファイル内容検索:** 内蔵ターミナルでキーボード（`Ctrl/Cmd+F`）による検索と前後移動ができます。ファイルタブでは内容検索（Git リポジトリでは `.gitignore` を適用）と該当行へのジャンプ・強調表示に対応しました。
+- **フォルダー・アーカイブ、AGY 上限、途中メンション:** プロジェクト内でスレッドをフォルダー整理・アーカイブできます。AGY のモデルグループ表示と期間の手動切り替えを改善し、作業中の途中メッセージにある `@メンション` も重複なく即時伝達され、送信・待機状況が表示されます。
+
+### 简体中文
+
+- **可选竞争模式与冲突检测：** 仅在用户主动发起时，2–4 位参与者会在独立的 Git worktree 中并行完成同一任务。系统通过临时合并预先检测冲突，对比结果后仅将选中的一项应用到原工作区。
+- **左右分栏对比与语法高亮：** 更改标签页新增合并/左右分栏切换与 Shiki 语法高亮，同时保留逐行评论及代码块暂存/还原功能。聊天代码块与文件预览同样启用 Shiki 语法高亮。
+- **内置浏览器元素选择与截图：** 点击内置浏览器工具栏中的 ⌖ 按钮即可选取页面元素，预览选择器与区域截图，并按需附加到聊天输入框草稿中请求修改。
+- **用量统计仪表盘：** 限额窗口新增**用量统计**标签页，汇总最近 90 天 Codex、Claude 与 AGY 的本地令牌记录，展示按日/按周趋势、本月与上月同期对比、智能体与账号明细以及星期×时段热力图。
+- **终端与文件内容搜索：** 内置终端支持 `Ctrl/Cmd+F` 搜索最近输出与当前屏幕内容；文件标签页支持全文内容搜索（在 Git 仓库中遵循 `.gitignore`），点击匹配项可直接跳转并高亮对应行。
+- **文件夹与归档、AGY 限额及中途提及：** 支持在项目内用文件夹整理会话并归档对话；优化 AGY 限额分组显示与手动周期切换；智能体工作途中发送的进度消息中的 `@提及` 也会立即不重复传达，并显示传达与等待状态。
+
+### 繁體中文
+
+- **選用競爭模式與衝突偵測：** 僅在使用者主動發起時，2–4 位參與者會在獨立的 Git worktree 中並行完成同一任務。系統會先透過暫時合併偵測衝突，比較結果後僅將選定的一項套用至原工作區。
+- **左右對照差異與語法醒目提示：** 變更分頁新增合併／左右對照切換與 Shiki 語法醒目提示，同時保留逐行留言與變更區塊暫存／還原。聊天程式碼區塊與檔案預覽也同步支援 Shiki 語法醒目提示。
+- **內建瀏覽器元素選取與擷取：** 點選內建瀏覽器工具列的 ⌖ 按鈕即可選取頁面元素，預覽選擇器與區域截圖，並依需要附加至聊天輸入框草稿中要求修改。
+- **用量統計儀表板：** 限額視窗新增**用量統計**分頁，彙總最近 90 天 Codex、Claude 與 AGY 的本機權杖記錄，顯示按日／按週趨勢、本月與上月同期對比、代理程式與帳號明細以及星期×時段熱力圖。
+- **終端機與檔案內容搜尋：** 內建終端機支援 `Ctrl/Cmd+F` 搜尋近期輸出與目前畫面；檔案分頁支援全文內容搜尋（在 Git 儲存庫中遵循 `.gitignore`），點選結果即可直接跳轉並醒目提示對應行。
+- **資料夾與封存、AGY 額度及中途提及：** 支援在專案內以資料夾整理討論串並封存對話；改善 AGY 額度分組顯示與手動週期切換；代理程式工作途中送出的進度訊息中的 `@提及` 也會立即且不重複傳達，並顯示傳達與等待狀態。
+
 ## 1.8.19 — 2026-12-15
 
 ### 한국어

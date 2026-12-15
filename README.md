@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.19](https://github.com/nokryong/CodePet/releases/tag/v1.8.19) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.20](https://github.com/nokryong/CodePet/releases/tag/v1.8.20) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -47,18 +47,16 @@ The desktop app supports Windows, Linux, and macOS. From Android, you can follow
 
 ## Recent updates
 
+- **1.8.20** adds opt-in multi-agent competition mode with conflict checks, split diff view with Shiki syntax highlighting, a built-in browser element picker & capture, a 90-day local usage statistics dashboard with heatmaps, terminal & full-text file search, project folders & thread archiving, clarified AGY quota groups, and immediate mid-run `@mention` handoffs.
+- **1.8.19** instructs agents to record unfinished work and recovery steps in shared memory and fixes Android 1.8.19 room settings and memory deletion.
+- **1.8.18** adds remote model, reasoning effort, fast mode, and host-gated tool auto-approval controls across desktop and mobile.
+- **1.8.17** adds the interactive **Agent room** tab in the chat work panel.
+- **1.8.16** expands shared memory with ideas, preferences, and importance levels (1–5) and adds private GitHub sync for global agent instructions.
+- **1.8.14–1.8.15** show real-time agent work steps and Codex mid-run progress updates directly in chat.
 - **1.8.13** syncs memory usage across PCs, supports scheduled cleanup, and shares project memories for synced non-Git folders.
 - **1.8.12** downloads and verifies Windows portable updates in the background, then installs on request.
-- **1.8.11** keeps the whole window layout when switching to both current and older PCs.
-- **1.8.9** lets you switch PCs from the desktop chat sidebar and reuse saved pairings.
-- **1.8.8** lets you open another PC’s CodePet chats from the desktop app, send messages, and respond to approvals.
-- **1.8.7** automatically recovers a data store lock left behind by a restart or crash.
-- **1.8.6** improves shared memory and restores accurate activity indicators when remote chat reconnects.
-- **1.8.5** improves phone re-pairing and starts mobile project folders collapsed.
-- **1.8.4** matches the Android launcher icon to the desktop app icon.
-- **1.8.3** fixes duplicate agent replies in Android remote chat.
-- **1.8.2** adds mobile search, skill selection, work logs, usage, and turn controls. Android can prepare verified APK updates in the background on unmetered networks.
-- **1.8.0–1.8.1** bring multi-PC pairing and a desktop-style mobile chat. On the desktop, the work panel gains file search and agents can look up earlier conversations in the same project.
+- **1.8.8–1.8.11** bring multi-PC desktop switching, saved pairings, and consistent layouts across versions.
+- **1.8.0–1.8.7** introduce Android multi-PC remote chat, file search, conversation recall, and automatic store lock recovery.
 
 ## Getting started
 
@@ -71,7 +69,7 @@ On Windows portable builds, automatic update checks also download and verify new
 ## Features
 
 - **Live activity:** Speech bubbles and animations show work, tool use, waiting, completion, and interruptions across supported CLI and desktop sessions. Choose full message content, status only, or no bubbles.
-- **Usage limits:** View available remaining limits and reset times for the current account. On Windows, a compact display sits beside the notification area in the primary horizontal taskbar. Click it or the tray icon for details. Readings refresh every minute; unavailable or stale data is labeled.
+- **Usage limits & statistics:** View available remaining limits and reset times for the current account. On Windows, a compact display sits beside the notification area in the primary horizontal taskbar. Click it or the tray icon for details, or open the **Usage stats** tab to inspect 90-day local token totals for Codex, Claude, and AGY with daily/weekly trends, same-period month-over-month comparisons, per-account breakdowns, and a weekday-by-hour heatmap. Readings refresh every minute; unavailable or stale data is labeled.
 - **Accounts:** Add and switch Codex, AGY, and Claude accounts from the pet menu or tray. Delete saved accounts in Settings.
 - **Display language:** Follows your OS language by default, or switch manually between Korean, English, Japanese, Simplified Chinese, and Traditional Chinese in **Settings → General**.
 - **Appearance:** Choose a pet, theme preset, accent color, bubble colors, system font, and text size. Changes apply immediately, and movement, position, and size are saved between launches.
@@ -80,7 +78,7 @@ On Windows portable builds, automatic update checks also download and verify new
 
 ### Antigravity usage
 
-CodePet reads Antigravity usage through the installed AGY CLI’s `/usage` command and caches the result for five minutes. Gemini limits appear with `5 hours` above `7 days`, and sidebar and taskbar summaries reflect Gemini limits only. Antigravity’s Claude and GPT limits are collapsed by default under **Show Claude·GPT limits** in Settings and the taskbar popup.
+CodePet reads Antigravity usage through the installed AGY CLI’s `/usage` command and caches the result for five minutes. Gemini limits appear with `5 hours` above `7 days`, with manual period switching in the sidebar and quota views. Sidebar and taskbar summaries reflect Gemini limits only, while Antigravity’s Claude and GPT limits stay grouped and collapsed by default in Settings and the taskbar popup.
 
 If AGY needs you to sign in, CodePet keeps the browser closed, shows the error in the usage panel, and pauses automatic checks. After signing in to AGY, refresh usage or switch accounts to resume checks. On Windows, background AGY calls skip the CLI’s automatic update check to avoid console pop-ups.
 
@@ -90,22 +88,23 @@ Install and sign in to the CLIs you want to use: `codex`, `claude`, or `agy`. If
 
 **Antigravity: the IDE and `agy` CLI are separate.** Agent chat requires the CLI even if the IDE is installed.
 
-- **Projects and threads:** Group threads by workspace. Create, rename, fork, and switch conversations, search messages, and export a complete thread as Markdown. Deleted threads remain in trash for 30 days.
+- **Projects, folders, and threads:** Group threads by workspace, organize them into project folders, and archive finished threads. Create, rename, fork, and switch conversations, search messages, and export a complete thread as Markdown. Deleted threads remain in trash for 30 days.
 - **Chat shortcuts:** Press Ctrl/Cmd+N to start a new thread or Ctrl/Cmd+K to focus search. Select **Latest message** to return to the bottom after scrolling up.
-- The **work panel** lets you review diffs, search workspace files by name or path and preview them, use the terminal, or open a local page in the built-in browser.
-- With **memory**, agents remember personal preferences across rooms and keep project decisions and fixes within their project. Relevant memories go to participants with the chat context. Correct memories in conversation or inspect their sources and delete them in the work panel’s **Memory** tab. Agents can also look up earlier conversations in the same project.
-- **Optional memory sync:** Enable GitHub memory sync in Settings to use your own private `codepet-memory` repository. Your personal memory and memories for Git projects are synchronized, with a per-project local-only option. Clones with the same Git remote share their project memory. The GitHub connection is optional and Git is required for synchronization.
+- The **work panel** offers unified and side-by-side diffs with Shiki syntax highlighting, line comments, and hunk staging/reverting; file name and content search with line jumps and highlighted previews (content search respects `.gitignore` in Git repositories); an interactive terminal with `Ctrl/Cmd+F` search; a built-in browser with an element picker (⌖) that captures a selector and cropped image for your chat draft; and the **Agent room** showing live character activity.
+- With **memory**, agents remember personal preferences, ideas, and importance-ranked (1–5) decisions across rooms and projects. Relevant memories go to participants with the chat context. Correct memories in conversation or inspect their sources and delete them in the work panel’s **Memory** tab. Agents can also look up earlier conversations in the same project.
+- **Optional memory & instruction sync:** Enable GitHub sync in Settings to use your own private `codepet-memory` repository. Sync personal memory, Git or synced-folder project memories (with per-project local-only options), and global agent instructions for Claude, Codex, and Antigravity with local backups and conflict review. The GitHub connection is optional and Git is required for synchronization.
 - **Codex continuity:** Chat keeps its own persistent Codex sessions, separate from Codex Desktop, and resumes them across turns and restarts. Existing linked histories are copied on first use; originals remain untouched. Chat notifications open the corresponding CodePet conversation.
 - **History:** Open the latest messages first, up to 50 at a time. New messages appear at the bottom; scroll upward to load older messages while keeping your reading position.
 - **Shared traces:** Agents can look up another participant's commands, tool inputs, results, and errors in the same chat, including work in progress. Records are compressed and read in pages, without size-based truncation or automatic expiry. Available detail depends on the CLI.
-- **Mentions:** Send without a mention, or use `@all`, to deliver the same message to all participants at once. Replies appear as each finishes. Click a participant’s name or avatar, or type `@codex`, `@claude`, or `@agy`, to target specific recipients. Agents can hand off work to multiple participants concurrently; only work for the same participant waits its turn. There is no handoff count limit.
+- **Mentions:** Send without a mention, or use `@all`, to deliver the same message to all participants at once. Replies appear as each finishes. Click a participant’s name or avatar, or type `@codex`, `@claude`, or `@agy`, to target specific recipients. Agents can hand off work to multiple participants concurrently—including from mid-run progress messages without duplicate triggers—and delivery or queue status appears below the calling message.
+- **Competition mode (opt-in):** When you explicitly start a competition in a Git workspace, 2–4 chosen agents solve the same prompt in separate Git worktrees. Review diffs side by side, see automatic conflict checks, and apply only the candidate you choose to your workspace.
 - **Turn control:** View active participants and queued turns, cancel individual turns, interject, or stop responses.
 - To choose a **skill**, type `$` to browse skills installed for Codex, Claude Code, and Antigravity, or enter `$skill-name` directly. The recipient gets the selected skill’s instructions. Any required tools still depend on its CLI and the thread’s permissions.
 - The **sidebar** shows active work, approval requests, unread replies, and threads that need attention. System notifications and badges help you catch updates. When a tool fails repeatedly, open the work log from the alert or hand the task to another agent.
 - **Multiple accounts:** Save Codex or Claude accounts in Settings, then choose **Add agent** next to the participant chips. Available accounts appear as `email(agent)(plan)`. Each participant has its own mention, model, reasoning setting, and task traces. One CLI installation per service is enough. Default participants use the currently active account; disable them if that duplicates a saved participant.
 - **Discussion & starter drafts:** Empty threads offer **Discussion** and **Code review** buttons that fill in a draft without auto-sending. In discussions, agents take turns until they agree or conclude, without a turn limit; use Stop or Interject to end early.
 - **Per-agent settings:** Click the arrow on a participant chip to choose participation, model, reasoning effort, and tool auto-approval, or change the display name and `@mention` for that thread. Original mentions still work. Model and reasoning choices come from the installed CLI; agents cannot run if their model list cannot be retrieved. Unspecified settings follow the CLI configuration.
-- **Messages:** Live partial responses, quote replies, code blocks with copy buttons, formatted text, links, enlarged image actions, and character emotes.
+- **Messages:** Live partial responses, real-time work steps, quote replies, Shiki syntax-highlighted code blocks with copy buttons, formatted text, links, enlarged image actions, and character emotes.
 
 ### Workspaces and permissions
 

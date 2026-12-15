@@ -33,10 +33,10 @@ async function smokePackage(file, args = []) {
       });
     });
     const result=JSON.parse(fs.readFileSync(output,'utf8'));
-    if (!result.ready || !result.ipc || !result.terminal || !result.remoteSidecar || result.version!==require('../package.json').version) {
-      throw new Error('Missing package readiness, IPC, terminal or remote connection proof');
+    if (!result.ready || !result.ipc || !result.terminal || !result.remoteSidecar || !result.syntax || result.version!==require('../package.json').version) {
+      throw new Error('Missing package readiness, IPC, terminal, remote connection or syntax highlighting proof');
     }
-    console.log(`PASS package readiness, IPC, native PTY, remote connection and clean exit: ${path.basename(file)}`);
+    console.log(`PASS package readiness, IPC, native PTY, remote connection, syntax highlighting and clean exit: ${path.basename(file)}`);
   } finally {
     if(mounted) execFileSync('hdiutil',['detach',path.join(root,'mount')]);
     const resolved=fs.realpathSync(root), base=fs.realpathSync(os.tmpdir());
