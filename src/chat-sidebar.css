@@ -862,6 +862,8 @@ body.is-sidebar-reordering .project-head:hover {
 
 .sidebar-usage-head {
   display: flex;
+  flex-wrap: wrap;
+  column-gap: 4px;
   align-items: center;
   justify-content: space-between;
   font-size: var(--text-xs);
@@ -880,24 +882,62 @@ body.is-sidebar-reordering .project-head:hover {
   border-radius: 6px;
   font-size: var(--text-xs);
   color: var(--faint);
+  white-space: nowrap;
 }
 
 button.sidebar-usage-note:hover {
   color: var(--ink);
 }
 
+.usage-period-toggle {
+  color: var(--ink-soft);
+  background: var(--fill);
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.usage-period-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .sidebar-usage-bars {
   display: grid;
   gap: 4px;
+  cursor: pointer;
+}
+
+.sidebar-usage-bars:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.usage-mini-row.is-critical .usage-mini-track i {
+  background: var(--danger);
+}
+
+.usage-mini-row.is-critical .usage-mini-val {
+  color: var(--danger-ink);
 }
 
 .usage-mini-row {
   display: grid;
-  grid-template-columns: 6px 64px minmax(0, 1fr) 30px;
+  grid-template-columns: 6px 64px minmax(0, 1fr) auto 30px;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: var(--text-xs);
   color: var(--muted);
+}
+
+.usage-mini-window {
+  font-size: var(--text-xs);
+  line-height: 1;
+  color: var(--faint);
+  white-space: nowrap;
+  max-width: 58px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .usage-mini-dot {

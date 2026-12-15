@@ -756,7 +756,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
   function usageGaugeLabel(gauge, { includeGroup = true } = {}) {
     const group = String(gauge?.groupLabel || "").trim();
-    const label = String(gauge?.label || "").trim();
+    const label = globalThis.codepetQuotaDisplay.displayLabel(gauge?.label, uiText);
     if (includeGroup && group) return label ? `${group} · ${label}` : group;
     return label || group;
   }
@@ -800,7 +800,13 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       } else {
         const primaryGauges = orderUsageGauges(item.gauges.filter((gauge) => !gauge.optional));
         const optionalGauges = orderUsageGauges(item.gauges.filter((gauge) => gauge.optional));
-        for (const gauge of primaryGauges) card.appendChild(createUsageGauge(gauge, { includeGroup: true }));
+        const labelPrimaryAsGemini = item.id === "agy" && optionalGauges.length > 0;
+        for (const gauge of primaryGauges) {
+          const displayGauge = labelPrimaryAsGemini && !String(gauge?.groupLabel || "").trim()
+            ? { ...gauge, groupLabel: "Gemini" }
+            : gauge;
+          card.appendChild(createUsageGauge(displayGauge, { includeGroup: true }));
+        }
         if (optionalGauges.length) {
           const providerKey = item.id || item.label;
           const details = createElement("details", "usage-optional");
@@ -809,7 +815,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
             if (details.open) openOptionalUsageProviders.add(providerKey);
             else openOptionalUsageProviders.delete(providerKey);
           });
-          details.appendChild(createElement("summary", "usage-optional-toggle", uiText("Claude·GPT 한도 보기")));
+          details.appendChild(createElement("summary", "usage-optional-toggle", uiText("Claude·GPT (Sonnet·Opus 공유)")));
           const list = createElement("div", "usage-optional-list");
           const distinctGroups = new Set(optionalGauges.map((gauge) => String(gauge?.groupLabel || "").trim()).filter(Boolean));
           const showOptionalGroup = distinctGroups.size > 1;

@@ -3617,6 +3617,7 @@ function registerIpcHandlers() {
     }
 
     if (!writeSettings(patch)) return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") };
+    if (patch.chatAutoDelegate) chatFeature.updateUsageWarningThreshold();
     let localeChanged = false;
     if (Object.hasOwn(patch, "uiLanguage") && typeof setLocale === "function") {
       const previousLocale = uiI18n.locale;

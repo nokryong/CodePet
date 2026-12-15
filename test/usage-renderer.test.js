@@ -21,7 +21,7 @@ function render(gauges, row = { label: "Codex", connected: true, account: "test@
     addEventListener() {},
   };
   const codepetI18n = require("../src/ui-i18n");
-  const context = vm.createContext({ document, window: {}, codepetI18n, uiText: codepetI18n.t, data: { providers: [
+  const context = vm.createContext({ document, window: {}, codepetI18n, codepetQuotaDisplay: require("../src/quota-display"), uiText: codepetI18n.t, data: { providers: [
     { ...row, gauges },
   ] } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "src", "usage-renderer.js"), "utf8"), context);
@@ -59,18 +59,18 @@ test("optional Claude/GPT gauges collapse by default and keep 5시간 above 7일
   const primaryGauges = card.children.filter((n) => n.className?.startsWith("gauge "));
   assert.deepEqual(
     primaryGauges.map((g) => descendants(g).find((n) => n.tag === "span").textContent),
-    ["5시간", "7일"]
+    ["Gemini · 5시간", "Gemini · 주간"]
   );
 
   const details = card.children.find((n) => n.tag === "details");
   assert.ok(details);
   assert.equal(details.open, false);
   const summary = details.children.find((n) => n.tag === "summary");
-  assert.equal(summary.textContent, "Claude·GPT 한도 보기");
+  assert.equal(summary.textContent, "Claude·GPT (Sonnet·Opus 공유)");
 
   const optionalList = details.children.find((n) => n.className === "usage-optional-list");
   assert.deepEqual(
     optionalList.children.map((g) => descendants(g).find((n) => n.tag === "span").textContent),
-    ["5시간", "7일"]
+    ["5시간", "주간"]
   );
 });

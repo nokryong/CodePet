@@ -62,37 +62,76 @@ const AGY_WINDOWS = [
   { name: /^(?:weekly|seven[- ]days?|7[ -]?days?|7d)(?:\s+limit)?$/i, label: "7일" },
 ];
 
-function parseAgyUsage(text) {
-  const entries = [];
-  const plain = String(text || "").replace(ANSI_ESCAPE, "");
-  for (const line of plain.split(/\r?\n/)) {
-    const match = AGY_USAGE_LINE.exec(line);
-    if (!match) continue;
-    const groupName = match[1].trim();
-    let windowName = match[2].trim().replace(/\s+Remaining$/i, "");
-    if (windowName.toLowerCase().startsWith(`${groupName.toLowerCase()} `)) {
-      windowName = windowName.slice(groupName.length + 1);
-    }
-    const windowIndex = AGY_WINDOWS.findIndex(({ name }) => name.test(windowName));
-    const remaining = Number(match[3]);
-    if (!Number.isFinite(remaining)) continue;
-    entries.push({
-      windowOrder: windowIndex < 0 ? AGY_WINDOWS.length : windowIndex,
-      gauge: {
-        label: windowIndex < 0 ? windowName || uiText("사용 한도") : uiText(AGY_WINDOWS[windowIndex].label),
-        groupLabel: /^gemini(?: models?)?$/i.test(groupName) ? "" : groupName,
-        optional: /\b(?:claude|(?:chat)?gpt)\b/i.test(groupName),
-        usedPercent: clampPercent(100 - remaining),
-        resetText: (match[4] || "").trim(),
-      },
-    });
+function buildAgyUsageEntry(groupName, rawWindowName, remaining, resetText = "") {
+  const cleanGroup = String(groupName || "").trim();
+  let windowName = String(rawWindowName || "").trim().replace(/\s+Remaining$/i, "");
+  if (cleanGroup && windowName.toLowerCase().startsWith(`${cleanGroup.toLowerCase()} `)) {
+    windowName = windowName.slice(cleanGroup.length + 1);
   }
+  const windowIndex = AGY_WINDOWS.findIndex(({ name }) => name.test(windowName));
+  if (!Number.isFinite(remaining)) return null;
+  return {
+    windowOrder: windowIndex < 0 ? AGY_WINDOWS.length : windowIndex,
+    gauge: {
+      label: windowIndex < 0 ? windowName || uiText("사용 한도") : uiText(AGY_WINDOWS[windowIndex].label),
+      groupLabel: /^gemini(?: models?)?$/i.test(cleanGroup) ? "" : cleanGroup,
+      optional: /\b(?:claude|(?:chat)?gpt)\b/i.test(cleanGroup),
+      usedPercent: clampPercent(100 - remaining),
+      resetText: String(resetText || "").trim(),
+    },
+  };
+}
+
+function sortAgyUsageEntries(entries) {
   entries.sort((a, b) =>
     Number(a.gauge.optional) - Number(b.gauge.optional)
     || a.gauge.groupLabel.localeCompare(b.gauge.groupLabel, "en")
     || a.windowOrder - b.windowOrder
   );
   return entries.slice(0, 16).map(({ gauge }) => gauge);
+}
+
+function agyQuotaNumber(value, maximum) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return Number.NaN;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= maximum ? number : Number.NaN;
+}
+
+function parseAgyUsageJson(data) {
+  const parsed = typeof data === "string" ? (() => { try { return JSON.parse(data); } catch { return null; } })() : data;
+  const groups = parsed?.command?.data?.groups || parsed?.data?.groups || parsed?.groups;
+  if (!Array.isArray(groups)) return [];
+  const entries = [];
+  for (const group of groups) {
+    const groupName = String(group?.name || group?.label || group?.title || group?.id || "").trim();
+    const buckets = Array.isArray(group?.buckets) ? group.buckets : [];
+    for (const bucket of buckets) {
+      const fraction = agyQuotaNumber(bucket?.remaining_fraction ?? bucket?.remainingFraction, 1);
+      const percent = agyQuotaNumber(bucket?.remaining_percent ?? bucket?.remainingPercent, 100);
+      const remaining = Number.isFinite(fraction) ? fraction * 100 : percent;
+      const windowName = bucket?.window || bucket?.label || bucket?.name || bucket?.id || "";
+      const resetText = bucket?.reset_time || bucket?.resetTime || bucket?.resets_at || "";
+      const entry = buildAgyUsageEntry(groupName, windowName, remaining, resetText);
+      if (entry) entries.push(entry);
+    }
+  }
+  return sortAgyUsageEntries(entries);
+}
+
+function parseAgyUsage(text) {
+  const plain = String(text || "").replace(ANSI_ESCAPE, "");
+  if (plain.trim().startsWith("{")) {
+    const jsonGauges = parseAgyUsageJson(plain);
+    if (jsonGauges.length) return jsonGauges;
+  }
+  const entries = [];
+  for (const line of plain.split(/\r?\n/)) {
+    const match = AGY_USAGE_LINE.exec(line);
+    if (!match) continue;
+    const entry = buildAgyUsageEntry(match[1], match[2], Number(match[3]), match[4] || "");
+    if (entry) entries.push(entry);
+  }
+  return sortAgyUsageEntries(entries);
 }
 
 function normalizeClaudeUsage(data) {
@@ -300,4 +339,5 @@ module.exports = {
   fetchClaudeUsage,
   normalizeClaudeUsage,
   parseAgyUsage,
+  parseAgyUsageJson,
 };

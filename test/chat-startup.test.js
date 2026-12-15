@@ -35,7 +35,8 @@ test("chat opens and switches during CLI discovery, then updates providers witho
   t.after(() => { delete require.cache[modulePath]; });
   const { createChatFeature } = require(modulePath);
   const handlers = new Map();
-  const feature = createChatFeature({ storeRoot: root, platform: "linux", env: { CODEX_HOME: path.join(root, "source-codex") }, onActivity: state => pet.push(state), electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: Window, shell: {} } });
+  let threshold = 10;
+  const feature = createChatFeature({ storeRoot: root, platform: "linux", getAutoDelegate: () => ({ threshold }), env: { CODEX_HOME: path.join(root, "source-codex") }, onActivity: state => pet.push(state), electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: Window, shell: {} } });
   t.after(() => feature.shutdown());
   feature.registerIpcHandlers(); feature.openWindow();
   const invoke = (name, input) => handlers.get(name)({}, input);
@@ -53,12 +54,24 @@ test("chat opens and switches during CLI discovery, then updates providers witho
   feature.updateUsageMini({ providers: usage.providers.map((row) => ({ ...row, updatedAt: 123 })) });
   const usageUpdates = messages.filter(({ channel }) => channel === "chat:usage-mini");
   assert.equal(usageUpdates.length, 1);
-  assert.deepEqual(usageUpdates[0].payload, [
+  assert.deepEqual(usageUpdates[0].payload.map(({ id, label, remaining, stale }) => ({ id, label, remaining, stale })), [
     { id: "codex", label: "Codex", remaining: 30, stale: false },
     { id: "agy", label: "Antigravity", remaining: 58, stale: false },
     { id: "claude", label: "Claude", remaining: 100, stale: false },
     { id: "grok", label: "Grok", remaining: 0, stale: true },
   ]);
+  assert.ok(usageUpdates[0].payload.every(row => Array.isArray(row.windows) && row.warningThreshold === 10));
+  threshold = 15; feature.updateUsageWarningThreshold();
+  assert.ok(messages.filter(event => event.channel === 'chat:usage-mini').at(-1).payload.every(row => row.warningThreshold === 15));
+  assert.equal((await invoke('chat:state', { backgroundProviders: true })).usageWarningThreshold, 15);
+  feature.updateUsageMini({ providers: [{ id: 'agy', label: 'AGY', gauges: [
+    { label: '7일', usedPercent: 40 }, { label: '5시간', usedPercent: 90 },
+    { label: '5시간', usedPercent: 99, optional: true },
+  ] }] });
+  const mini = messages.filter(event => event.channel === 'chat:usage-mini').at(-1).payload[0];
+  assert.equal(mini.remaining, 10, 'legacy balance continues excluding optional model groups');
+  assert.equal(mini.window, '5시간');
+  assert.deepEqual(mini.windows, [{ label: '7일', remaining: 60 }, { label: '5시간', remaining: 10 }]);
   const created = await beforeDiscovery(invoke("chat:sessions:create"));
   assert.notEqual(created.activeSessionId, initial.activeSessionId);
   const selected = await beforeDiscovery(invoke("chat:sessions:select", { sessionId: initial.activeSessionId }));

@@ -1,10 +1,58 @@
 const { t: uiText } = require("./ui-i18n");
 const { EventEmitter } = require("node:events");
 
+const GENERIC_QUOTA_LABELS = /^(?:사용\s*한도|usage\s+limit|利用上限|使用额度|使用額度)$/i;
+const QUOTA_LIMIT_SUFFIX = /(?:\s+한도|\s+limit|の利用上限|\s*利用上限|\s*额度|\s*額度)$/i;
+
+function compactQuotaWindow(label) {
+  const text = String(label || "").trim();
+  if (!text || text === uiText("사용 한도") || GENERIC_QUOTA_LABELS.test(text)) return "";
+  const compact = text.replace(QUOTA_LIMIT_SUFFIX, "").trim();
+  if (!compact || compact === uiText("사용 한도") || GENERIC_QUOTA_LABELS.test(compact)) return "";
+  return compact;
+}
+
+function limitingQuotaSummary(gauges, { includeOptional = false } = {}) {
+  const candidates = (Array.isArray(gauges) ? gauges : [])
+    .filter((gauge) => (includeOptional || !gauge?.optional) && Number.isFinite(gauge?.usedPercent))
+    .map((gauge) => ({
+      remaining: Math.round(100 - Math.max(0, Math.min(100, gauge.usedPercent))),
+      label: compactQuotaWindow(gauge.label),
+      resetText: String(gauge.resetText || "").trim(),
+    }));
+  if (!candidates.length) return { remaining: null, window: "", windows: [] };
+  const remaining = Math.min(...candidates.map((item) => item.remaining));
+  const tiedWindows = [];
+  for (const item of candidates) {
+    if (item.remaining === remaining && item.label && !tiedWindows.includes(item.label)) {
+      tiedWindows.push(item.label);
+    }
+  }
+  const windows = [];
+  for (const item of candidates) {
+    if (!item.label) continue;
+    const existing = windows.find((entry) => entry.label === item.label);
+    if (existing) {
+      if (item.remaining < existing.remaining) {
+        existing.remaining = item.remaining;
+        if (item.resetText) existing.resetText = item.resetText;
+        else delete existing.resetText;
+      } else if (item.remaining === existing.remaining && !existing.resetText && item.resetText) {
+        existing.resetText = item.resetText;
+      }
+    } else {
+      windows.push({
+        label: item.label,
+        remaining: item.remaining,
+        ...(item.resetText ? { resetText: item.resetText } : {}),
+      });
+    }
+  }
+  return { remaining, window: tiedWindows.join("·"), windows };
+}
+
 function remainingQuotaPercent(gauges, { includeOptional = false } = {}) {
-  const used = gauges.filter((gauge) => includeOptional || !gauge.optional)
-    .map((gauge) => gauge.usedPercent).filter(Number.isFinite);
-  return used.length ? Math.round(100 - Math.max(0, Math.min(100, Math.max(...used)))) : null;
+  return limitingQuotaSummary(gauges, { includeOptional }).remaining;
 }
 
 class UsageMonitor extends EventEmitter {
@@ -101,4 +149,4 @@ function avoidWindows(bounds, obstacles, area) {
   return base;
 }
 
-module.exports = { UsageMonitor, clampWindow, avoidWindows, remainingQuotaPercent };
+module.exports = { UsageMonitor, clampWindow, avoidWindows, remainingQuotaPercent, compactQuotaWindow, limitingQuotaSummary };

@@ -417,6 +417,7 @@ test("설정 사용량 탭은 optional 한도를 기본 접고 5시간을 7일 �
   const context = vm.createContext({
     uiText: require("../src/ui-i18n").t,
     codepetI18n: require("../src/ui-i18n"),
+    codepetQuotaDisplay: require("../src/quota-display"),
     embedded: false,
     $: (selector) => (selector === "#usage-cards" ? usageCards : { hidden: false }),
     createElement(tag, className, text) {
@@ -446,17 +447,17 @@ test("설정 사용량 탭은 optional 한도를 기본 접고 5시간을 7일 �
   const primaryRows = card.children.filter((el) => el.className === "usage-gauge");
   assert.deepEqual(
     primaryRows.map((row) => row.children[0].children[0].textContent),
-    ["5시간", "7일", "Gemini 4 Argon · 7일"]
+    ["Gemini · 5시간", "Gemini · 주간", "Gemini 4 Argon · 주간"]
   );
 
   const details = card.children.find((el) => el.tag === "details");
   assert.ok(details);
   assert.equal(details.open, false);
-  assert.equal(details.children[0].textContent, "Claude·GPT 한도 보기");
+  assert.equal(details.children[0].textContent, "Claude·GPT (Sonnet·Opus 공유)");
   const optionalRows = details.children[1].children;
   assert.deepEqual(
     optionalRows.map((row) => row.children[0].children[0].textContent),
-    ["5시간", "7일"]
+    ["5시간", "주간"]
   );
 
   // 펼침 상태는 재렌더 후에도 유지된다

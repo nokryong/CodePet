@@ -37,7 +37,7 @@ function orderGauges(gauges) {
 }
 function gaugeDisplayLabel(gauge, { includeGroup = true } = {}) {
   const group = String(gauge?.groupLabel || "").trim();
-  const label = String(gauge?.label || "").trim();
+  const label = globalThis.codepetQuotaDisplay.displayLabel(gauge?.label, uiText);
   if (includeGroup && group) return label ? `${group} · ${label}` : group;
   return label || group;
 }
@@ -76,8 +76,12 @@ function render(data) {
     card.append(heading);
     const primaryGauges = orderGauges((row.gauges || []).filter((gauge) => !gauge.optional));
     const optionalGauges = orderGauges((row.gauges || []).filter((gauge) => gauge.optional));
+    const labelPrimaryAsGemini = row.id === "agy" && optionalGauges.length > 0;
     for (const gauge of primaryGauges) {
-      card.append(createGaugeElement(row, gauge, { includeGroup: true }));
+      const displayGauge = labelPrimaryAsGemini && !String(gauge?.groupLabel || "").trim()
+        ? { ...gauge, groupLabel: "Gemini" }
+        : gauge;
+      card.append(createGaugeElement(row, displayGauge, { includeGroup: true }));
     }
     if (optionalGauges.length) {
       const providerKey = row.id || row.label;
@@ -87,7 +91,7 @@ function render(data) {
         if (details.open) openOptionalProviders.add(providerKey);
         else openOptionalProviders.delete(providerKey);
       });
-      details.append(element("summary", "usage-optional-toggle", uiText("Claude·GPT 한도 보기")));
+      details.append(element("summary", "usage-optional-toggle", uiText("Claude·GPT (Sonnet·Opus 공유)")));
       const list = element("div", "usage-optional-list");
       const distinctGroups = new Set(optionalGauges.map((gauge) => String(gauge?.groupLabel || "").trim()).filter(Boolean));
       const showOptionalGroup = distinctGroups.size > 1;
