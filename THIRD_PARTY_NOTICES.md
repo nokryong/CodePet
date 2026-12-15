@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The interactive terminal bundles these components, all licensed under the MIT License reproduced below:
 
+- [@xterm/addon-search](https://github.com/xtermjs/xterm.js): Copyright (c) 2017, The xterm.js authors
 - [xterm.js and @xterm/addon-fit](https://github.com/xtermjs/xterm.js): Copyright (c) 2017-2019, The xterm.js authors; Copyright (c) 2014-2016, SourceLair Private Company; Copyright (c) 2012-2013, Christopher Jeffrey
 - [node-pty](https://github.com/microsoft/node-pty): Copyright (c) 2012-2015, Christopher Jeffrey; Copyright (c) 2016, Daniel Imms; Copyright (c) 2018 - present Microsoft Corporation
 - [winpty](https://github.com/rprichard/winpty) (bundled by node-pty on Windows): Copyright (c) 2011-2016 Ryan Prichard

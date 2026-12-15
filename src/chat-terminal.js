@@ -6,6 +6,7 @@ const workspaceTerminal = (() => {
 <style>html, body { margin: 0; height: 100%; overflow: hidden; }</style>
 <script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script defer src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
 </head><body></body></html>`;
 
   function resolveTerminalOptions(appearance) {
@@ -31,6 +32,99 @@ const workspaceTerminal = (() => {
     };
   }
 
+  function mountSearch(terminal, SearchAddon, viewport) {
+    const search = new SearchAddon();
+    terminal.loadAddon(search);
+    const bar = document.createElement("div");
+    bar.className = "terminal-search";
+    bar.setAttribute("role", "search");
+    bar.setAttribute("aria-label", uiText("터미널 검색"));
+    const actions = document.createElement("div");
+    actions.className = "terminal-bar terminal-search-actions";
+    actions.hidden = true;
+    const input = document.createElement("input");
+    input.type = "search";
+    input.placeholder = uiText("터미널 검색");
+    input.setAttribute("aria-label", input.placeholder);
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    const result = document.createElement("span");
+    result.className = "terminal-search-result";
+    result.setAttribute("role", "status");
+
+    function button(text, label, handler) {
+      const control = document.createElement("button");
+      control.type = "button";
+      control.className = "terminal-clear";
+      control.textContent = text;
+      control.title = label;
+      control.setAttribute("aria-label", label);
+      control.addEventListener("click", handler);
+      return control;
+    }
+
+    const shortcut = navigator.platform.startsWith("Mac") ? "⌘F" : "Ctrl+F";
+    const open = button(input.placeholder + " · " + shortcut, input.placeholder, show);
+    open.classList.add("terminal-search-open");
+    open.setAttribute("aria-keyshortcuts", "Control+f Meta+f");
+    const previous = button("↑", uiText("이전 검색 결과") + " (Shift+Enter)", () => find(true));
+    const next = button("↓", uiText("다음 검색 결과") + " (Enter)", () => find(false));
+    const close = button("×", uiText("닫기") + " (Esc)", () => hide(true));
+    actions.append(input, result, previous, next, close);
+    bar.append(open, actions);
+    viewport.before(bar);
+
+    function show() {
+      open.hidden = true;
+      if (actions.hidden && input.value) find(false, true);
+      actions.hidden = false;
+      input.focus();
+      input.select();
+    }
+
+    function hide(restoreFocus) {
+      if (actions.hidden) return;
+      actions.hidden = true;
+      open.hidden = false;
+      result.textContent = "";
+      search.clearDecorations();
+      terminal.clearSelection();
+      if (restoreFocus) terminal.focus();
+    }
+
+    // Use xterm's normal selection so the terminal can keep proposed APIs off.
+    function find(backward, incremental = false) {
+      const found = backward ? search.findPrevious(input.value) : search.findNext(input.value, { incremental });
+      result.textContent = input.value && !found ? uiText("검색 결과 없음") : "";
+      if (!incremental) input.focus();
+    }
+
+    function handleKey(event) {
+      if (event.type !== "keydown" || event.isComposing) return true;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
+        show();
+      } else if (event.key === "Escape" && !actions.hidden) {
+        hide(true);
+      } else if (event.key === "Enter" && event.target === input) {
+        find(event.shiftKey);
+      } else {
+        return true;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return false;
+    }
+
+    input.addEventListener("input", () => find(false, true));
+    bar.addEventListener("keydown", handleKey);
+    terminal.attachCustomKeyEventHandler(handleKey);
+    terminal.onWriteParsed(() => { if (result.textContent) result.textContent = ""; });
+    return {
+      reset() { hide(false); input.value = ""; },
+      dispose() { bar.remove(); },
+    };
+  }
+
   function mount(panel, sessionId, fallback, initialAppearance) {
     const status = document.createElement("p");
     status.className = "terminal-status";
@@ -49,6 +143,7 @@ const workspaceTerminal = (() => {
 
     let terminal;
     let fit;
+    let searchBar;
     let appearance = initialAppearance;
     let id;
     let opening = false;
@@ -79,6 +174,7 @@ const workspaceTerminal = (() => {
       host.style.height = "100%";
       frame.contentDocument.body.append(host);
       terminal.open(host);
+      if (realm.SearchAddon?.SearchAddon) searchBar = mountSearch(terminal, realm.SearchAddon.SearchAddon, viewport);
       terminal.textarea?.setAttribute("aria-label", uiText("터미널 입력"));
       terminal.onResize(({ cols, rows }) => { if (running) void call("resize", { cols, rows }); });
       terminal.onData((text) => {
@@ -114,6 +210,7 @@ const workspaceTerminal = (() => {
     async function startShell() {
       id = crypto.randomUUID();
       restart.hidden = true;
+      searchBar?.reset();
       terminal.reset();
       fit.fit();
       if (focusWhenReady) terminal.focus();
@@ -145,6 +242,8 @@ const workspaceTerminal = (() => {
       resolveReady(false);
       observer.disconnect();
       restart.removeEventListener("click", restartShell);
+      searchBar?.dispose();
+      searchBar = null;
       terminal?.dispose();
       terminal = null;
       fit = null;

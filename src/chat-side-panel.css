@@ -171,6 +171,42 @@
 }
 
 /* --- 사이드 패널: 터미널 --- */
+.terminal-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 30px;
+}
+
+.terminal-search .terminal-clear {
+  height: 26px;
+  padding: 0 7px;
+}
+
+.terminal-search-open {
+  margin-left: auto;
+}
+
+.terminal-search .terminal-search-actions {
+  flex: 1;
+  min-width: 0;
+}
+
+.terminal-search-actions[hidden] {
+  display: none;
+}
+
+.terminal-search-result {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  max-width: 32%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .terminal-viewport {
   flex: 1 1 0;
   min-height: 0;

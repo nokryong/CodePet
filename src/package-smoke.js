@@ -13,7 +13,7 @@ async function smokeRemoteSidecar() {
 
 async function smokeTerminal() {
   const { startWorkspaceTerminal } = require('./chat/chat-workspace-terminal');
-  for (const asset of ['xterm/css/xterm.css', 'xterm/lib/xterm.js', 'addon-fit/lib/addon-fit.js']) {
+  for (const asset of ['xterm/css/xterm.css', 'xterm/lib/xterm.js', 'addon-fit/lib/addon-fit.js', 'addon-search/lib/addon-search.js']) {
     fs.accessSync(path.join(__dirname, '..', 'node_modules', '@xterm', asset), fs.constants.R_OK);
   }
   const windows = process.platform === 'win32';
