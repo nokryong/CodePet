@@ -5,6 +5,37 @@
   const STYLE_BOLD = 2;
   const STYLE_UNDERLINE = 4;
 
+  function appendTokensToTarget(doc, target, tokens) {
+    let hasText = false;
+    for (const token of tokens) {
+      if (!Array.isArray(token) || typeof token[0] !== "string" || !token[0]) continue;
+      hasText = true;
+      const [content, light, dark, mask = 0] = token;
+      if (!light && !dark && !mask) {
+        target.append(doc.createTextNode(content));
+        continue;
+      }
+      const span = doc.createElement("span");
+      span.className = "shiki-token";
+      if (mask & STYLE_ITALIC) span.classList.add("is-italic");
+      if (mask & STYLE_BOLD) span.classList.add("is-bold");
+      if (mask & STYLE_UNDERLINE) span.classList.add("is-underline");
+      if (light) span.style.setProperty("--shiki-light", light);
+      if (dark) span.style.setProperty("--shiki-dark", dark);
+      span.textContent = content;
+      target.append(span);
+    }
+    return hasText;
+  }
+
+  function renderSingleTokenLine(doc, container, tokens) {
+    if (!doc || !container || !Array.isArray(tokens)) return false;
+    const fragment = doc.createDocumentFragment();
+    appendTokensToTarget(doc, fragment, tokens);
+    container.replaceChildren(fragment);
+    return true;
+  }
+
   function renderTokenLines(doc, container, lines, { highlightLine = 0, truncatedSuffix = "" } = {}) {
     if (!doc || !container || !Array.isArray(lines)) return { mark: null };
     const fragment = doc.createDocumentFragment();
@@ -20,25 +51,7 @@
         mark = target;
       }
 
-      let hasText = false;
-      for (const token of tokens) {
-        if (!Array.isArray(token) || typeof token[0] !== "string" || !token[0]) continue;
-        hasText = true;
-        const [content, light, dark, mask = 0] = token;
-        if (!light && !dark && !mask) {
-          target.append(doc.createTextNode(content));
-          continue;
-        }
-        const span = doc.createElement("span");
-        span.className = "shiki-token";
-        if (mask & STYLE_ITALIC) span.classList.add("is-italic");
-        if (mask & STYLE_BOLD) span.classList.add("is-bold");
-        if (mask & STYLE_UNDERLINE) span.classList.add("is-underline");
-        if (light) span.style.setProperty("--shiki-light", light);
-        if (dark) span.style.setProperty("--shiki-dark", dark);
-        span.textContent = content;
-        target.append(span);
-      }
+      const hasText = appendTokensToTarget(doc, target, tokens);
 
       if (isMarked) {
         if (!hasText) target.append(doc.createTextNode(" "));
@@ -79,7 +92,7 @@
     }
   }
 
-  const api = { renderTokenLines, highlightElement };
+  const api = { renderTokenLines, renderSingleTokenLine, highlightElement };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else global.chatCodeHighlight = api;
 })(typeof window !== "undefined" ? window : globalThis);

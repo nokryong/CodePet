@@ -749,6 +749,56 @@
   font-size: var(--text-xs);
 }
 
+.diff-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.diff-scope-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-s);
+  background: var(--fill);
+  flex: none;
+}
+
+.diff-mode-btn {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.diff-mode-btn:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.diff-mode-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.diff-mode-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .diff-status:not([hidden]) {
   display: flex;
   align-items: center;
@@ -811,13 +861,23 @@
   white-space: pre;
 }
 
-.diff-line.is-add {
+.diff-line.is-add,
+.diff-split-cell.is-add {
   background: var(--diff-add-bg, #eef8f2);
+}
+
+.diff-line.is-add .diff-sign,
+.diff-split-cell.is-add .diff-sign {
   color: var(--diff-add-ink, #155d3e);
 }
 
-.diff-line.is-del {
+.diff-line.is-del,
+.diff-split-cell.is-del {
   background: var(--danger-soft);
+}
+
+.diff-line.is-del .diff-sign,
+.diff-split-cell.is-del .diff-sign {
   color: var(--danger-ink);
 }
 
@@ -831,6 +891,58 @@
 
 .diff-line.is-meta {
   color: var(--faint);
+}
+
+.diff-sign {
+  display: inline-block;
+  width: 1.2ch;
+  user-select: none;
+}
+
+.diff-code-text {
+  color: var(--ink);
+}
+
+.diff-view.is-split .diff-line {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diff-split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%;
+  min-height: 1.5em;
+}
+
+.diff-split-cell {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  padding: 0 8px 0 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: pre;
+}
+
+.diff-split-cell::-webkit-scrollbar {
+  display: none;
+}
+
+.diff-split-cell + .diff-split-cell {
+  border-left: 1px solid var(--line);
+}
+
+.diff-split-cell.is-empty {
+  background: var(--surface-muted);
+}
+
+.diff-split-cell .diff-line-number,
+.diff-split-cell .diff-comment-trigger,
+.diff-split-cell .diff-sign {
+  flex: none;
 }
 
 .diff-line-number {
