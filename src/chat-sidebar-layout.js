@@ -32,7 +32,9 @@
   }
 
   function threadGroup(session, projectIds) {
-    return projectIds.has(session.projectId) ? session.projectId : STANDALONE;
+    if (!projectIds.has(session.projectId)) return STANDALONE;
+    // 폴더 안의 스레드는 같은 프로젝트의 루트 스레드와 별도로 정렬합니다.
+    return session.folderId ? `${session.projectId}:${session.folderId}` : session.projectId;
   }
 
   function reorder(ids, { id, targetId, before }) {
