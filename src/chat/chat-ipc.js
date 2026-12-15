@@ -2341,6 +2341,8 @@ function createChatFeature(options) {
       const { browser } = requireWorkspaceTool(sessionId, "browser", event);
       if (action === "navigate") await browser.navigate(url);
       else if (action === "bounds") browser.bounds(bounds);
+      else if (action === "pick") return browser.pick();
+      else if (action === "pick-cancel") await browser.cancelPick();
       else browser.action(action);
     }));
 

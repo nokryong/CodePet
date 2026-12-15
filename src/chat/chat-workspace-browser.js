@@ -20,6 +20,8 @@ function inputUrl(value) {
   return webUrl(input);
 }
 
+const { pickElement, cancelPick } = require("./chat-browser-picker");
+
 function createWorkspaceBrowser(win, onEvent, View = require("electron").WebContentsView) {
   if (!View || !win.contentView) throw new Error(uiText("이 환경에서는 내장 브라우저를 열 수 없습니다."));
   const view = new View({
@@ -35,6 +37,11 @@ function createWorkspaceBrowser(win, onEvent, View = require("electron").WebCont
   const browserSession = contents.session;
   let closed = false;
   let error = "";
+  let picking = null;
+  // Navigating, crashing or closing drops the injected picker, so settle the request.
+  const abandonPick = () => picking?.(null);
+  contents.on("did-start-navigation", (details) => { if (details?.isMainFrame !== false) abandonPick(); });
+  contents.on("render-process-gone", abandonPick);
   const denyDownload = (event) => event.preventDefault();
   browserSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
   browserSession.setPermissionCheckHandler(() => false);
@@ -107,7 +114,26 @@ function createWorkspaceBrowser(win, onEvent, View = require("electron").WebCont
       view.setBounds({ x, y, width, height });
       view.setVisible(true);
     },
+    async pick() {
+      if (picking) {
+        await this.cancelPick();
+        return { cancelled: true };
+      }
+      if (!webUrl(contents.getURL())) throw new Error(uiText("먼저 페이지를 열어 주세요."));
+      const abandoned = new Promise((resolve) => { picking = resolve; });
+      try {
+        const result = await Promise.race([pickElement(contents), abandoned]);
+        return result || { cancelled: true };
+      } finally {
+        picking = null;
+      }
+    },
+    cancelPick() {
+      abandonPick();
+      return cancelPick(contents);
+    },
     close() {
+      abandonPick();
       closed = true;
       browserSession.off("will-download", denyDownload);
       if (!win.isDestroyed()) win.contentView.removeChildView(view);

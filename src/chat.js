@@ -2736,12 +2736,82 @@ function mountWorkspaceBrowser(panel, sessionId) {
     controls.set(action, button);
     form.append(button);
   }
-  form.append(address, workspaceControl("button", "browser-go", uiText("이동")));
-  panel.append(form, status, viewport);
+  // 페이지에서 요소를 골라 선택자와 해당 영역 캡처를 얻습니다.
+  const pickButton = workspaceControl("button", "browser-nav-btn browser-pick-btn", "⌖");
+  pickButton.type = "button";
+  pickButton.title = uiText("요소 선택");
+  pickButton.setAttribute("aria-label", pickButton.title);
+  pickButton.setAttribute("aria-pressed", "false");
+  pickButton.disabled = true;
+  form.append(pickButton, address, workspaceControl("button", "browser-go", uiText("이동")));
+  const pickResult = workspaceControl("div", "browser-pick");
+  pickResult.hidden = true;
+  panel.append(form, status, pickResult, viewport);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const result = await window.chatApi.workspaceBrowser(sessionId, "navigate", address.value).catch(() => null);
     if (!result?.ok) status.textContent = result?.error || uiText("페이지를 열 수 없습니다.");
+  });
+  let picking = false;
+  let pickImageUrl = "";
+  const clearPick = () => {
+    if (pickImageUrl) URL.revokeObjectURL(pickImageUrl);
+    pickImageUrl = "";
+    pickResult.replaceChildren();
+    pickResult.hidden = true;
+  };
+  const setPicking = (active) => {
+    picking = active;
+    pickButton.setAttribute("aria-pressed", String(active));
+    if (active) status.textContent = uiText("페이지에서 요소를 클릭하세요. Esc로 취소해요.");
+    else if (status.textContent === uiText("페이지에서 요소를 클릭하세요. Esc로 취소해요.")) status.textContent = "";
+  };
+  const showPick = ({ pick, image }) => {
+    clearPick();
+    const head = workspaceControl("div", "browser-pick-head");
+    const selector = workspaceControl("code", "browser-pick-selector", pick.selector);
+    selector.title = pick.selector;
+    const copy = workspaceControl("button", "browser-pick-action", uiText("선택자 복사"));
+    copy.type = "button";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(pick.selector);
+        flashNotice(uiText("선택자를 복사했어요."), false);
+      } catch {
+        flashNotice(uiText("선택자를 복사하지 못했어요."));
+      }
+    });
+    const close = workspaceControl("button", "browser-pick-action", "×");
+    close.type = "button";
+    close.title = uiText("닫기");
+    close.setAttribute("aria-label", close.title);
+    close.addEventListener("click", () => { clearPick(); resize(); });
+    head.append(selector, copy, close);
+    pickResult.append(head);
+    if (image?.data) {
+      pickImageUrl = URL.createObjectURL(new Blob([image.data], { type: image.type || "image/png" }));
+      const preview = workspaceControl("img", "browser-pick-image");
+      preview.src = pickImageUrl;
+      preview.alt = uiText`${pick.tag} 요소 캡처`;
+      pickResult.append(preview);
+    }
+    if (pick.text) pickResult.append(workspaceControl("p", "browser-pick-text", pick.text));
+    pickResult.hidden = false;
+    resize();
+    // 채팅 첨부 연결은 이 이벤트를 받아 처리합니다.
+    window.dispatchEvent(new CustomEvent("codepet:browser-pick", { detail: { sessionId, pick, image } }));
+  };
+  pickButton.addEventListener("click", async () => {
+    if (picking) {
+      void window.chatApi.workspaceBrowser(sessionId, "pick-cancel").catch(() => {});
+      return;
+    }
+    setPicking(true);
+    const result = await window.chatApi.workspaceBrowser(sessionId, "pick").catch(() => null);
+    if (!pickButton.isConnected) return;
+    setPicking(false);
+    if (!result?.ok) status.textContent = result?.error || uiText("요소를 선택하지 못했어요.");
+    else if (result.pick) showPick(result);
   });
 
   let frame = null;
@@ -2772,9 +2842,12 @@ function mountWorkspaceBrowser(panel, sessionId) {
       controls.get("back").disabled = !event.back;
       controls.get("forward").disabled = !event.forward;
       controls.get("reload").disabled = !event.url;
-      status.textContent = event.error || (event.loading ? uiText("불러오는 중…") : "");
+      pickButton.disabled = !event.url;
+      if (!picking || event.error) status.textContent = event.error || (event.loading ? uiText("불러오는 중…") : "");
     },
     dispose() {
+      if (picking) void window.chatApi.workspaceBrowser(sessionId, "pick-cancel").catch(() => {});
+      clearPick();
       sizeObserver.disconnect();
       overlayObserver.disconnect();
       window.removeEventListener("resize", resize);
