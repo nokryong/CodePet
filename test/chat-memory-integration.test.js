@@ -124,6 +124,7 @@ test("remembers a user's unfinished project idea and everyday preferences with l
   const { store, projectId, snapshot, user, reply } = memoryHarness(t);
   const instructions = memoryInstructions(true).join("\n");
   assert.match(instructions, /설계가 확정되지 않은 아이디어는 본문에 '구상 중'/);
+  assert.match(instructions, /작업을 끝내지 못했거나 막혔다면.*무엇이 남았는지, 왜 막혔는지, 어떻게 이어가면 되는지/);
   assert.match(instructions, /에이전트별 바람에는 "scope":"user"/);
   assert.match(instructions, /지나가는 아이디어나 일상은 1~2, 중요한 지시는 4~5/);
 
