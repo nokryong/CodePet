@@ -5,27 +5,27 @@
 ### 한국어
 
 - 작업이 중단되거나 검증이 남았을 때 에이전트가 남은 일과 중단 이유, 다시 시작하는 방법을 공유 기억에 남기도록 지침을 추가했습니다.
-- [Android 1.8.18](https://github.com/nokryong/CodePet/releases/download/v1.8.18/CodePet-Remote-1.8.18.apk)의 방 설정에서 에이전트별 모델과 추론 강도, 고속 모드, 도구 자동 승인을 조정할 수 있습니다.
+- [Android 1.8.19](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk)에서 도구 자동 승인, 모델 등 방 설정을 저장할 때 `Failed to fetch`가 뜨거나 기억을 삭제할 수 없던 문제를 수정했습니다.
 
 ### English
 
 - Agents are now instructed to record unfinished work, what blocked it and how to resume in shared memory, including any checks still needed.
-- In [Android 1.8.18](https://github.com/nokryong/CodePet/releases/download/v1.8.18/CodePet-Remote-1.8.18.apk), open room settings to adjust each agent’s model, reasoning level, fast mode and tool auto-approval.
+- [Android 1.8.19](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk) fixes the `Failed to fetch` error when saving room settings such as tool auto-approval and model selection. You can also delete memories again.
 
 ### 日本語
 
 - 作業が中断した場合や検証が残っている場合に、残りの作業、中断の理由、再開方法を共有メモリに記録するようエージェントへの指示を追加しました。
-- [Android 1.8.18](https://github.com/nokryong/CodePet/releases/download/v1.8.18/CodePet-Remote-1.8.18.apk) のルーム設定から、エージェントごとにモデル、推論の強度、高速モード、ツールの自動承認を変更できます。
+- [Android 1.8.19](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk) で、ツールの自動承認やモデルなどのルーム設定を保存すると `Failed to fetch` が表示される問題と、メモリを削除できない問題を修正しました。
 
 ### 简体中文
 
 - 新增了对智能体的指示，要求在工作中断或仍有待验证的事项时，将剩余工作、中断原因和继续操作的方法写入共享记忆。
-- 在 [Android 1.8.18](https://github.com/nokryong/CodePet/releases/download/v1.8.18/CodePet-Remote-1.8.18.apk) 的聊天室设置中，可以为每个智能体调整模型、推理强度、高速模式和工具自动批准设置。
+- [Android 1.8.19](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk) 修复了保存工具自动批准、模型选择等聊天室设置时出现 `Failed to fetch` 错误以及无法删除记忆的问题。
 
 ### 繁體中文
 
 - 新增代理程式指示，要求在工作中斷或仍有待驗證的事項時，將剩餘工作、中斷原因及繼續操作的方法寫入共享記憶。
-- 在 [Android 1.8.18](https://github.com/nokryong/CodePet/releases/download/v1.8.18/CodePet-Remote-1.8.18.apk) 的聊天室設定中，可以為每個代理程式調整模型、推理強度、高速模式和工具自動核准設定。
+- [Android 1.8.19](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk) 修正了儲存工具自動核准、模型選擇等聊天室設定時出現 `Failed to fetch` 錯誤，以及無法刪除記憶的問題。
 
 ## 1.8.18 — 2026-12-14
 

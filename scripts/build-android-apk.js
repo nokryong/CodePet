@@ -93,13 +93,20 @@ function findAndroidSdk() {
 }
 
 function findAarPath(override) {
-  return firstExisting([
-    override,
-    process.env.CODEPET_REMOTE_AAR,
-    path.join(ROOT, "native", "remote-tsnet", "codepet-remote.aar"),
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "CodePetRemoteDev", "codepet-remote.aar"),
-    path.join(os.homedir(), "AppData", "Local", "CodePetRemoteDev", "codepet-remote.aar"),
-  ]);
+  const file = override || process.env.CODEPET_REMOTE_AAR ||
+    path.join(ROOT, "native", "remote-tsnet", "codepet-remote.aar");
+  return fs.existsSync(file) ? path.resolve(file) : null;
+}
+
+// The WebView makes a CORS preflight against the proxy bundled in the AAR.
+// An old proxy can still pair and chat, but cannot save room settings.
+function verifyProxyLibraries(dir) {
+  for (const abi of ["arm64-v8a", "x86_64"]) {
+    const file = path.join(dir, abi, "libgojni.so");
+    if (!fs.existsSync(file) || !fs.readFileSync(file).includes("GET, POST, PATCH, DELETE")) {
+      throw new Error(`Missing or incompatible Android proxy for ${abi}. Rebuild the AAR from native/remote-tsnet/mobile with PATCH and DELETE support.`);
+    }
+  }
 }
 
 function collectFiles(dir, ext) {
@@ -229,6 +236,7 @@ function buildAndroidApk({
 
     // 2. Unpack AAR (classes.jar + jni/<abi>/*.so)
     run(jar, ["xf", aarPath], { cwd: aarDir });
+    verifyProxyLibraries(path.join(aarDir, "jni"));
     const aarClassesJar = path.join(aarDir, "classes.jar");
     if (!fs.existsSync(aarClassesJar)) {
       throw new Error(`classes.jar missing inside ${aarPath}`);
@@ -348,4 +356,4 @@ if (require.main === module) {
   console.log(JSON.stringify(result, null, 2));
 }
 
-module.exports = { buildAndroidApk, findAndroidSdk, findAarPath };
+module.exports = { buildAndroidApk, findAndroidSdk, findAarPath, verifyProxyLibraries };

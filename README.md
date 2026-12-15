@@ -131,9 +131,9 @@ Attachments are copied into the thread. Images can be delivered to Codex, and to
 
 ## Android remote access
 
-Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.18/CodePet-Remote-1.8.18.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
+Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
 
-Update the host PC and Android app to 1.8.18 or later. On your phone, open **Room settings** and expand an agent to change its model, reasoning level, fast mode and tool auto-approval. In older versions of the Android app, send `/remote-settings` in chat. To enable auto-approval, allow the device in **Settings → Remote access** on the host first, then confirm for the agent in a workspace-write thread.
+Update the host PC to 1.8.18 or later and the Android app to 1.8.19 or later. On your phone, open **Room settings** and expand an agent to change its model, reasoning level, fast mode and tool auto-approval. In older versions of the Android app, send `/remote-settings` in chat. To enable auto-approval, allow the device in **Settings → Remote access** on the host first, then confirm for the agent in a workspace-write thread.
 
 1. On the PC, open **Settings → General → Remote access** and enable **Allow remote access from phone**.
 2. Complete Tailscale sign-in with the same GitHub account on the PC and in the Android app.

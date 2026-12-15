@@ -131,9 +131,9 @@ Claude는 워크스페이스 쓰기 모드에서 설정된 MCP 서버를 사용�
 
 ## Android 원격 접속
 
-Android 8.0 이상에서 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.18/CodePet-Remote-1.8.18.apk)를 설치하세요. 에이전트와 작업 폴더는 PC에 있으므로 폰에서 접속하는 동안 PC와 CodePet을 켜 두세요. 양쪽 앱에 Tailscale이 내장되어 있어 별도 Tailscale 앱 설치 없이 인터넷으로 연결됩니다.
+Android 8.0 이상에서 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk)를 설치하세요. 에이전트와 작업 폴더는 PC에 있으므로 폰에서 접속하는 동안 PC와 CodePet을 켜 두세요. 양쪽 앱에 Tailscale이 내장되어 있어 별도 Tailscale 앱 설치 없이 인터넷으로 연결됩니다.
 
-PC와 Android 앱을 1.8.18 이상으로 업데이트하고 폰에서 **방 설정**을 열어 에이전트를 펼치면 모델, 추론 강도, 고속 모드, 도구 자동 승인을 바꿀 수 있습니다. 이전 Android 앱에서는 채팅에 `/원격설정`을 입력하세요. 자동 승인은 대상 PC의 **설정 → 원격 접속**에서 기기를 허용한 뒤 워크스페이스 쓰기 권한이 있는 방에서 에이전트별로 확인해 주세요.
+PC는 1.8.18 이상, Android 앱은 1.8.19 이상으로 업데이트하고 폰에서 **방 설정**을 열어 에이전트를 펼치면 모델, 추론 강도, 고속 모드, 도구 자동 승인을 바꿀 수 있습니다. 이전 Android 앱에서는 채팅에 `/원격설정`을 입력하세요. 자동 승인은 대상 PC의 **설정 → 원격 접속**에서 기기를 허용한 뒤 워크스페이스 쓰기 권한이 있는 방에서 에이전트별로 확인해 주세요.
 
 1. PC에서 **설정 → 일반 → 원격 접속 → 폰에서 원격 접속 허용**을 켭니다.
 2. PC와 Android 앱에서 같은 GitHub 계정으로 Tailscale 로그인을 완료합니다.

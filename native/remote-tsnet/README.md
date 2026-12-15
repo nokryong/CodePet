@@ -29,9 +29,15 @@ point `ANDROID_HOME` at the Android SDK, and point `ANDROID_NDK_HOME` at the NDK
 
 ```sh
 go install golang.org/x/mobile/cmd/gobind golang.org/x/mobile/cmd/gomobile
-gomobile bind -target=android/arm64,android/amd64 -androidapi=26 -tags=ts_omit_logtail \
-  -javapkg=app.codepet.remote -o codepet-remote.aar ./mobile
+gomobile bind '-target=android/arm64,android/amd64' -androidapi=26 -tags=ts_omit_logtail '-javapkg=app.codepet.remote' -o codepet-remote.aar ./mobile
 ```
+
+Build the AAR from the same checkout as the APK. The APK builder uses
+`native/remote-tsnet/codepet-remote.aar` unless you specify `--aar` or
+`CODEPET_REMOTE_AAR`. Before publishing, set `CODEPET_ANDROID_TEST_APK` to
+the signed APK and run `node --test test/android-remote-apk.test.js` from
+the repository root. This checks both packaged proxy libraries for the
+methods needed to save room settings and delete memories.
 
 On Windows, the desktop output should be named `codepet-remote.exe`. The AAR
 includes the production ARM64 ABI and the x86-64 ABI for emulator verification.

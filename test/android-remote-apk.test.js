@@ -1,8 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { findAarPath, verifyProxyLibraries } = require("../scripts/build-android-apk");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -107,9 +109,28 @@ test("the scheduled Android updater prepares and verifies the APK without starti
   assert.match(cache, /Arrays\.asList\(actual\)\)\.equals\(new HashSet<>\(Arrays\.asList\(expected\)\)\)/);
 });
 
+test("Android build rejects a missing explicit AAR and stale proxies on either ABI", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-proxy-test-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.equal(findAarPath(path.join(dir, "missing.aar")), null);
+  const files = ["arm64-v8a", "x86_64"].map(abi => {
+    fs.mkdirSync(path.join(dir, abi));
+    return path.join(dir, abi, "libgojni.so");
+  });
+  const current = "GET, POST, PATCH, DELETE";
+  for (const file of files) fs.writeFileSync(file, current);
+  for (const file of files) {
+    fs.writeFileSync(file, "GET, POST");
+    assert.throws(() => verifyProxyLibraries(dir), /PATCH and DELETE/);
+    fs.writeFileSync(file, current);
+  }
+  verifyProxyLibraries(dir);
+});
+
 test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 라이브러리가 포함되고 mock-server는 제외된다", (t) => {
   const apkPath = process.env.CODEPET_ANDROID_TEST_APK || path.join(ROOT, "artifacts", "CodePet-Remote-debug.apk");
   if (!fs.existsSync(apkPath)) {
+    if (process.env.CODEPET_ANDROID_TEST_APK) assert.fail("CODEPET_ANDROID_TEST_APK does not exist");
     t.skip("CodePet-Remote-debug.apk not built yet");
     return;
   }
@@ -132,6 +153,12 @@ test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 
   assert.ok(entries.has("lib/arm64-v8a/libgojni.so"));
   assert.ok(entries.has("lib/x86_64/libgojni.so"));
   assert.equal(entries.has("assets/mock-server.js"), false);
+  if (process.env.CODEPET_ANDROID_TEST_APK) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-apk-test-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    execFileSync("jar", ["xf", path.resolve(apkPath), "lib/arm64-v8a/libgojni.so", "lib/x86_64/libgojni.so"], { cwd: dir });
+    verifyProxyLibraries(path.join(dir, "lib"));
+  }
 });
 
 test("APK 빌드 스크립트는 서명 암호를 명령줄 pass: 대신 env: 방식으로 전달한다", () => {
