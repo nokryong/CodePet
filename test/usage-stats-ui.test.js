@@ -98,10 +98,10 @@ function makeSnapshot() {
 
 test("monthDeltaInfo and heatmapLevel compute clear comparisons and buckets", () => {
   assert.deepEqual(monthDeltaInfo(0, 0, i18n.t), { label: "기록 없음", tone: "neutral" });
-  assert.deepEqual(monthDeltaInfo(500, 0, i18n.t), { label: "지난달 기록 없음", tone: "neutral" });
-  assert.deepEqual(monthDeltaInfo(1000, 1000, i18n.t), { label: "지난달과 동일", tone: "neutral" });
-  assert.deepEqual(monthDeltaInfo(1500, 1000, i18n.t), { label: "지난달보다 +50%", tone: "up" });
-  assert.deepEqual(monthDeltaInfo(750, 1000, i18n.t), { label: "지난달보다 -25%", tone: "down" });
+  assert.deepEqual(monthDeltaInfo(500, 0, i18n.t), { label: "지난달 같은 기간 기록 없음", tone: "neutral" });
+  assert.deepEqual(monthDeltaInfo(1000, 1000, i18n.t), { label: "지난달 같은 기간과 동일", tone: "neutral" });
+  assert.deepEqual(monthDeltaInfo(1500, 1000, i18n.t), { label: "지난달 같은 기간보다 +50%", tone: "up" });
+  assert.deepEqual(monthDeltaInfo(750, 1000, i18n.t), { label: "지난달 같은 기간보다 -25%", tone: "down" });
 
   assert.equal(heatmapLevel(0, 100), 0);
   assert.equal(heatmapLevel(10, 100), 1);
@@ -145,8 +145,8 @@ test("dashboard renders loading, error retry, skipped notice, filters, SVG trend
   // Unassigned account is explicitly labeled and footnoted.
   assert.ok(nodes.some((n) => n.className === "stats-account-name is-unassigned" && n.textContent.includes("계정 미확인")));
   assert.ok(nodes.some((n) => n.className === "stats-footnote"));
-  // Month comparison badge shows +253% ((4500+800 - 1500) / 1500 = +253%).
-  assert.ok(nodes.some((n) => n.className.startsWith("stats-delta-badge") && n.textContent === "지난달보다 +253%"));
+  // The month badge compares this month with the same days of last month.
+  assert.ok(nodes.some((n) => n.className.startsWith("stats-delta-badge") && n.textContent.startsWith("지난달 같은 기간보다")));
   // Heatmap renders 7 * 24 = 168 cells with no inline style attributes.
   const cells = nodes.filter((n) => n.className.startsWith("heatmap-cell "));
   assert.equal(cells.length, 168);

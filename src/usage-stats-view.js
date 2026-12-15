@@ -52,12 +52,12 @@
 
   function monthDeltaInfo(thisMonthTotal, previousMonthTotal, uiText) {
     if (!previousMonthTotal && !thisMonthTotal) return { label: uiText("기록 없음"), tone: "neutral" };
-    if (!previousMonthTotal) return { label: uiText("지난달 기록 없음"), tone: "neutral" };
+    if (!previousMonthTotal) return { label: uiText("지난달 같은 기간 기록 없음"), tone: "neutral" };
     const ratio = Math.round(((thisMonthTotal - previousMonthTotal) / previousMonthTotal) * 100);
-    if (ratio === 0) return { label: uiText("지난달과 동일"), tone: "neutral" };
+    if (ratio === 0) return { label: uiText("지난달 같은 기간과 동일"), tone: "neutral" };
     return ratio > 0
-      ? { label: uiText`지난달보다 +${ratio}%`, tone: "up" }
-      : { label: uiText`지난달보다 ${ratio}%`, tone: "down" };
+      ? { label: uiText`지난달 같은 기간보다 +${ratio}%`, tone: "up" }
+      : { label: uiText`지난달 같은 기간보다 ${ratio}%`, tone: "down" };
   }
 
   function heatmapLevel(value, max) {
@@ -242,7 +242,8 @@
       grid.append(totalCard, todayCard);
 
       const compareCard = el("article", "stats-card stats-compare-card");
-      const delta = monthDeltaInfo(summary.thisMonth.total, summary.previousMonth.total, uiText);
+      // 이번 달은 아직 진행 중이므로 지난달 전체가 아니라 같은 날짜까지와 비교합니다.
+      const delta = monthDeltaInfo(summary.thisMonth.total, summary.previousMonthToDate.total, uiText);
       const compareHead = el("div", "stats-card-head");
       compareHead.append(
         el("h2", "", uiText("이번 달 vs 지난달")),
@@ -250,7 +251,8 @@
       );
       const maxMonth = Math.max(summary.thisMonth.total, summary.previousMonth.total, 1);
       const compareRows = el("div", "stats-compare-rows");
-      for (const [label, bucket] of [[uiText("이번 달"), summary.thisMonth], [uiText("지난달"), summary.previousMonth]]) {
+      for (const [label, bucket] of [[uiText("이번 달"), summary.thisMonth],
+        [uiText("지난달 같은 기간"), summary.previousMonthToDate], [uiText("지난달 전체"), summary.previousMonth]]) {
         const row = el("div", "stats-compare-row");
         const top = el("div", "stats-compare-meta");
         const amount = el("strong", "", formatCompact(bucket.total, locale));

@@ -23,12 +23,14 @@
     const month = startOfMonth(today);
     const last = shift(month, -1);
     const previous = startOfMonth(last);
+    // Compare a partial current month with the same number of days last month.
+    const previousToDate = shift(previous, Math.min(Number(today.slice(8)), Number(last.slice(8))) - 1);
     const through = period === "previousMonth" ? last : today;
     const since = { today, month, previousMonth: previous, "7d": shift(today, -6), "90d": snapshot.from };
     const from = Object.hasOwn(since, period) ? since[period] : shift(today, -29);
     const daily = new Map(), weekly = new Map();
     const heatmap = Array.from({ length: 7 }, () => Array(24).fill(0));
-    const result = { from, through, totals: empty(), today: empty(), thisMonth: empty(), previousMonth: empty(),
+    const result = { from, through, totals: empty(), today: empty(), thisMonth: empty(), previousMonth: empty(), previousMonthToDate: empty(),
       providers: [], accounts: [], heatmap, skipped: 0 };
     for (let date = from; date <= through; date = shift(date, 1)) {
       daily.set(date, { date, ...empty() });
@@ -50,7 +52,10 @@
             group.today += row.total;
           }
           if (row.date >= month) add(result.thisMonth, row);
-          else if (row.date >= previous) add(result.previousMonth, row);
+          else if (row.date >= previous) {
+            add(result.previousMonth, row);
+            if (row.date <= previousToDate) add(result.previousMonthToDate, row);
+          }
           if (!daily.has(row.date)) continue;
           const dow = weekday(row.date);
           heatmap[dow][row.hour] += row.total;

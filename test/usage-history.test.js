@@ -145,6 +145,8 @@ test("daily, weekly, monthly and Monday-first hour buckets use local calendar bo
   assert.equal(report.heatmap[6][23], 100);
   assert.equal(report.today.total, 100);
   assert.equal(report.previousMonth.total, 200);
+  // Today is January 6, so only December 1–6 counts toward the month-to-date comparison.
+  assert.equal(report.previousMonthToDate.total, 100);
   assert.equal(report.thisMonth.total, 200);
   assert.equal(summarize(data, { period: "previousMonth" }).daily.length, 31);
   assert.equal(summarize(data, { period: "month" }).totals.total, 200);
