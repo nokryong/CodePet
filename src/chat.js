@@ -4844,6 +4844,19 @@ window.chatApi.onReset(({ sessionId }) => {
   renderTurnQueue();
 });
 window.chatApi.onRunEvent(handleRunEvent);
+const MEMORY_WARNING_TEXT = new Map([
+  ["conflict", () => uiText("다른 변경이 먼저 저장돼 기억을 덮어쓰지 않았어요. 기억 탭에서 확인해 주세요.")],
+  ["not_found", () => uiText("갱신할 기억을 찾지 못했어요. 기억 탭에서 확인해 주세요.")],
+  ["failed", () => uiText("일부 기억을 저장하지 못했어요. 기억 탭에서 확인해 주세요.")],
+  ["needs_review", () => uiText("기억에 빠진 결과가 있는지 다음 요청 때 점검할게요. 기억 탭에서도 확인할 수 있어요.")],
+]);
+function handleMemoryWarning(event) {
+  if (!event || !activeSessionId || event.sessionId !== activeSessionId) return;
+  const buildText = MEMORY_WARNING_TEXT.get(event.reason);
+  if (!buildText) return;
+  flashNotice(buildText(), event.reason !== "needs_review");
+}
+window.chatApi.onMemoryWarning?.(handleMemoryWarning);
 window.chatApi.onOpenSession?.(({ sessionId }) => {
   window.workspacePages?.close();
   selectSession(sessionId);

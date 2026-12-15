@@ -96,6 +96,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   memoriesDelete: ({ sessionId, projectId, id, rev, scope }) => ipcRenderer.invoke("chat:memory:forget", { sessionId, projectId, id, rev, scope }),
   memoriesRestore: (input) => ipcRenderer.invoke("chat:memory:restore", input),
   onMemoriesUpdated: (handler) => subscribe("chat:memory:changed", handler),
+  onMemoryWarning: (handler) => subscribe("chat:memory:warning", handler),
   memorySleep: {
     getStatus: () => ipcRenderer.invoke("chat:memory-sleep:getStatus"),
     configure: (input) => ipcRenderer.invoke("chat:memory-sleep:configure", input),

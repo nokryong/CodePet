@@ -241,7 +241,8 @@ class ChatRoom extends EventEmitter {
     }
 
     if (respondents.length > 0) {
-      const memorySnapshot = this.readMemory?.(entry.text) ?? null;
+      const memorySnapshot = this.readMemory?.(entry.text, this.pendingMemoryReview) ?? null;
+      if (memorySnapshot) this.pendingMemoryReview = null;
       const hasMentions = mentionedIds.length > 0;
       const order = hasMentions
         ? respondents
@@ -1008,7 +1009,8 @@ class ChatRoom extends EventEmitter {
     }
 
     const memory = promptContext.steeredMemory || promptContext.memorySnapshot;
-    const parsedMemory = memory ? extractMemoryUpdates(rawText) : { text: rawText, updates: [] };
+    let invalidMemory = false;
+    const parsedMemory = memory ? extractMemoryUpdates(rawText, () => { invalidMemory = true; }) : { text: rawText, updates: [] };
     const extracted = extractEmoticons(parsedMemory.text, undefined, characterId);
     let text = extracted.text;
     const emoticons = this.meta.workMode ? [] : extracted.emoticons;
@@ -1046,12 +1048,25 @@ class ChatRoom extends EventEmitter {
       ...(result.workEvidence?.traceId ? { workTrace: { id: result.workEvidence.traceId, agentId: agent.id } } : {}),
       ...(contextUsage ? { contextUsage } : {}),
     });
-    if (parsedMemory.updates.length) {
+    if (memory?.writable && this.writeMemory) {
       const userMessages = [context.userMessage, ...this.messages.filter(message => promptContext.steeredMessageIds.has(message.id))]
         .filter(Boolean);
       // 앞선 턴에서 놓친 사용자 말도 근거로 쓸 수 있게 같은 방의 최근 사용자 메시지를 함께 넘깁니다.
       const recentUserMessages = this.messages.filter(message => message.author === "user").slice(-8);
-      this.writeMemory?.({ memory, updates: parsedMemory.updates, userMessages, recentUserMessages, responseMessage });
+      const peerMessageIds = this.messages.filter(message => message.authorType === "agent" && !message.error &&
+        message.author !== agent.id && message.invocation?.kind === "user" &&
+        userMessages.some(user => user.id === message.invocation.messageId)).map(message => message.id);
+      const review = this.writeMemory({ memory, updates: parsedMemory.updates, invalidMemory, userMessages, recentUserMessages,
+        peerMessageIds, responseMessage });
+      if (review?.pendingIds?.length || review?.blocker) {
+        const previous = this.pendingMemoryReview;
+        const same = previous?.projectId === memory.projectId && previous?.workspace === memory.workspace;
+        this.pendingMemoryReview = {
+          projectId: memory.projectId, workspace: memory.workspace,
+          pendingIds: [...new Set([...review.pendingIds, ...(same ? previous.pendingIds : [])])].slice(0, 2),
+          blocker: review.blocker || (same && previous.blocker),
+        };
+      }
     }
     // 토론 모드는 자체 턴 오케스트레이션이 있으므로 멘션 호출을 만들지 않습니다.
     if (!context.discussion) {
@@ -1204,6 +1219,7 @@ class ChatRoom extends EventEmitter {
   clear() {
     this.stopAllSilently();
     this.messages = [];
+    this.pendingMemoryReview = null;
     this.contextUsage.clear();
     this.steeredMessages.clear();
     this.emit("reset");

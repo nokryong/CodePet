@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { ChatRoom } = require("../src/chat/chat-room");
 const { ChatMemoryStore } = require("../src/chat/chat-memory-store");
-const { applyMemoryUpdates, extractMemoryUpdates, memoryContext, memoryEventFilter, memoryInstructions } = require("../src/chat/chat-memory-protocol");
+const { applyMemoryUpdates, extractMemoryUpdates, finishMemoryTurn, memoryContext, memoryEventFilter, memoryInstructions } = require("../src/chat/chat-memory-protocol");
 const { findMergeCandidates } = require("../src/chat/chat-memory-consolidate");
 
 const agents = ["claude", "codex", "agy"].map(id => ({ id, name: id, available: true, enabled: true }));
@@ -226,4 +226,183 @@ ${control({ op: "merge", ids, key: "모바일 원격", type: "decision", text: "
   assert.equal(merged.length, 1);
   assert.equal(merged[0].trust, "conversation");
   assert.equal(merged[0].source.messageId, said.id);
+});
+
+test("a parallel agent can merge two project memories saved after the shared turn snapshot", t => {
+  const { store, projectId, snapshot, user, reply, apply } = memoryHarness(t);
+  const memory = snapshot();
+  const userMessages = [user("APK 빌드 실패를 기억해 주세요", 1)];
+  for (const key of ["Android APK", "APK 서명"]) {
+    apply({ op: "remember", type: "error", key, text: key + " 미배포", evidence: "APK 빌드 실패" }, { userMessages });
+  }
+  const ids = store.list(projectId).map(item => item.id);
+  const updates = [{ op: "merge", ids, type: "error", key: "APK", text: "APK 서명 키가 없어 미배포", evidence: "키가 없어요" }];
+  const input = { memory, updates, userMessages, responseMessage: reply("키가 없어요") };
+  assert.equal(applyMemoryUpdates(store, "room", input), true);
+  assert.deepEqual(store.list(projectId).map(item => item.text), ["APK 서명 키가 없어 미배포"]);
+  assert.deepEqual(memory.entries, []);
+});
+
+test("three concurrent replies share one snapshot and can consolidate both peers' response-sourced records", async t => {
+  const { store, projectId, snapshot } = memoryHarness(t);
+  let finish;
+  const last = new Promise(resolve => { finish = resolve; });
+  const reasons = [];
+  let reads = 0;
+  const room = new ChatRoom({
+    sessionId: "room", agents,
+    readMemory() { reads++; return snapshot(); },
+    writeMemory(input) {
+      const result = finishMemoryTurn(store, "room", input);
+      reasons.push(result.reason);
+      if (reasons.length === 2) {
+        const ids = store.list(projectId).map(entry => entry.id);
+        finish({ ok: true, text: "두 기록을 합칩니다.\n" + control({ op: "merge", ids, key: "APK 서명", type: "error",
+          text: "APK 서명 키 확인이 남았어요.", evidence: "두 기록을 합칩니다" }) });
+      }
+      return result.review;
+    },
+    runAgent({ agent }) {
+      if (agent.id === "codex") return { promise: last, cancel() {} };
+      const key = agent.id === "claude" ? "APK 배포" : "Android APK";
+      const text = key + " 서명 키 누락으로 미배포";
+      const answer = text + "\n" + control({ op: "remember", type: "error", key, text, evidence: text });
+      return { promise: Promise.resolve({ ok: true, text: answer }), cancel() {} };
+    },
+  });
+  room.sendUserMessage("진행 상황 알려줘");
+  await room.waitForIdle();
+  assert.equal(reads, 1);
+  assert.deepEqual(reasons, [null, null, null]);
+  assert.deepEqual(store.list(projectId).map(entry => entry.text), ["APK 서명 키 확인이 남았어요."]);
+});
+
+test("late id lookup cannot access another room, an older turn, personal data, a pinned revision or a deletion", t => {
+  const { store, projectId, snapshot, user, reply } = memoryHarness(t);
+  const memory = snapshot();
+  const message = user("APK 변경하고 이전 기억 지워", 2);
+  function add(key, sessionId = "room", messageId = message.id, scope = projectId) {
+    return store.remember(scope, { key, text: key + " 미배포", type: "error",
+      source: { sessionId, messageId, author: "user", ts: message.ts } }).memory.id;
+  }
+  const current = add("A");
+  const pinned = add("pinned");
+  store.setPinned(projectId, pinned, true);
+  const archived = add("archived");
+  store.setArchived(projectId, archived, true);
+  const foreign = [add("foreign", "room-b"), add("old", "room", "u1"), add("personal", "room", message.id, "user"),
+    add("other", "room", message.id, "project-b"), pinned, archived];
+  const attempt = update => applyMemoryUpdates(store, "room", { memory, updates: [{ ...update, evidence: "APK 변경하고 이전 기억 지워" }],
+    userMessages: [message], responseMessage: reply("") });
+  for (const id of foreign) {
+    assert.equal(attempt({ op: "merge", ids: [current, id], text: "합침" }), false);
+    assert.equal(attempt({ op: "remember", id, text: "완료", type: "fact" }), false);
+  }
+  assert.equal(attempt({ op: "forget", id: current }), false);
+  assert.equal(attempt({ op: "remember", id: current, type: "fact", text: "APK 진행 중" }), true);
+  assert.equal(attempt({ op: "remember", id: current, type: "fact", text: "덮어쓰기" }), false);
+});
+
+test("terse follow-ups prioritize recent open work in this room within the existing snapshot budget", t => {
+  const { store, projectId, user, apply } = memoryHarness(t);
+  const said = user("전에 하던 일", 5);
+  const add = (key, text) => apply({ op: "remember", type: "error", key, text, evidence: said.text }, { userMessages: [said] });
+  add("APK", "APK 서명 키가 없어 미배포");
+  add("전송", "파일 전송 완료");
+  const opts = { sessionId: "room", query: "@짚 푸시해줄래?", limit: 1, maxChars: 50 };
+  const pick = options => store.snapshot(projectId, { ...opts, ...options }).memories.filter(x => x.selectedBy === "pending").map(x => x.key);
+  assert.deepEqual(pick({}), ["apk"]);
+  assert.deepEqual(pick({ sessionId: "elsewhere" }), []);
+  assert.deepEqual(pick({ query: "오늘 날씨 알려줘" }), []);
+  assert.deepEqual(pick({ maxChars: 2 }), []);
+  assert.deepEqual(pick({ excludeKeys: ["APK"] }), []);
+});
+
+test("a missed finish check reaches the next normal turn once, without a retry, raw fallback or false completion", async t => {
+  const { store, projectId } = memoryHarness(t);
+  const pending = store.remember(projectId, { key: "APK 서명", type: "error", text: "APK 서명 키가 없어 미배포",
+    source: { sessionId: "other-room", messageId: "x", ts: 1, author: "codex" } }).memory;
+  const prompts = [];
+  const reasons = [];
+  const finished = "APK 배포 완료. 실기기 검증은 아직 못 했어요.";
+  const room = new ChatRoom({
+    sessionId: "room", agents: [agents[1]],
+    readMemory(query, review) {
+      const snapshot = store.snapshot(projectId, { query, sessionId: "room", reviewIds: review?.pendingIds });
+      return { projectId, writable: true, entries: snapshot.memories, reviewBlocker: review?.blocker };
+    },
+    writeMemory(input) {
+      const result = finishMemoryTurn(store, "room", input);
+      reasons.push(result.reason);
+      return result.review;
+    },
+    runAgent({ prompt }) {
+      prompts.push(prompt);
+      const texts = [finished, finished + "\n" + control({ op: "remember", id: pending.id, key: pending.key,
+        type: "fact", text: finished, evidence: "APK 배포 완료" }), "네."];
+      return { promise: Promise.resolve({ ok: true, text: texts[prompts.length - 1] }), cancel() {} };
+    },
+  });
+  room.sendUserMessage("@codex 결과를 알려주세요.");
+  await room.waitForIdle();
+  assert.equal(prompts.length, 1);
+  assert.ok(!prompts[0].includes(pending.id));
+  assert.equal(store.list(projectId)[0].id, pending.id);
+  assert.equal(reasons[0], "needs_review");
+  room.sendUserMessage("@codex 다시 확인해 주세요.");
+  await room.waitForIdle();
+  assert.ok(prompts[1].includes(pending.id));
+  assert.match(prompts[1], /직전 답변에서 막힌 작업/);
+  assert.deepEqual(store.list(projectId).map(record => record.text), [finished]);
+  assert.equal(store.list(projectId)[0].supersedes, pending.id);
+  assert.equal(reasons[1], null);
+  room.sendUserMessage("@codex 다른 이야기");
+  await room.waitForIdle();
+  assert.equal(prompts.length, 3);
+  assert.doesNotMatch(prompts[2], /직전 답변에서 막힌 작업|미완료 기억을 함께 조회/);
+});
+
+test("finish checks distinguish stale, missing, malformed, rejected, duplicate and partially saved writes", t => {
+  const { store, projectId, snapshot, user, reply } = memoryHarness(t);
+  const original = store.remember(projectId, { key: "APK 배포", type: "error", text: "APK 미배포",
+    source: { sessionId: "room", messageId: "r1", ts: 1, author: "codex" } }).memory;
+  const memory = snapshot();
+  const input = { memory, userMessages: [user("결과 알려줘", 2)], responseMessage: reply("APK 배포 완료", 4) };
+  const update = { op: "remember", id: original.id, key: original.key, type: "fact", text: "APK 배포 완료", evidence: "배포 완료" };
+  const run = (...updates) => finishMemoryTurn(store, "room", { ...input, updates });
+  assert.equal(run({ ...update, id: "unknown" }).reason, "not_found");
+  assert.equal(run({ ...update, evidence: "없는 근거" }).reason, "failed");
+  let invalidMemory = false;
+  const parsed = extractMemoryUpdates("APK 배포 완료\n[[CODEPET_MEMORY:{bad}]]", () => { invalidMemory = true; });
+  assert.equal(finishMemoryTurn(store, "room", { ...input, updates: parsed.updates, invalidMemory }).reason, "failed");
+  store.setPinned(projectId, original.id, true);
+  const conflict = run(update);
+  assert.equal(conflict.reason, "conflict");
+  assert.equal(conflict.changed, false);
+  assert.equal(store.list(projectId)[0].text, original.text);
+  const other = { ...update, id: null, key: "별도 작업", text: "별도 작업 완료" };
+  const partial = run(update, other);
+  assert.equal(partial.changed, true);
+  assert.equal(partial.reason, "conflict");
+  assert.equal(run(other).changed, false);
+  assert.equal(store.list(projectId).length, 2);
+  assert.equal(store.list("user").length, 0);
+});
+
+test("missing evidence, failed persistence and non-project responses never generate inferred memory text", t => {
+  const { store, projectId, snapshot, reply } = memoryHarness(t);
+  const message = reply("APK를 배포하지 못했어요. Authorization: Bearer secret");
+  const input = { memory: snapshot(), userMessages: [], responseMessage: message, updates: [] };
+  const check = finishMemoryTurn(store, "room", input);
+  assert.equal(check.review.blocker, true);
+  assert.doesNotMatch(JSON.stringify(check), /secret|Bearer|Authorization/);
+  assert.deepEqual(store.list(projectId), []);
+  assert.equal(finishMemoryTurn(store, "room", { ...input, memory: { ...input.memory, projectId: null } }).reason, null);
+  store.remember = () => { throw new Error("private disk error"); };
+  const result = finishMemoryTurn(store, "room", { ...input, updates: [
+    { op: "remember", type: "error", key: "APK", text: "APK 미배포", evidence: "배포하지 못했어요" },
+  ] });
+  assert.equal(result.reason, "failed");
+  assert.equal(result.changed, false);
+  assert.doesNotMatch(JSON.stringify(result), /private|secret/);
 });

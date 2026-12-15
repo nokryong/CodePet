@@ -16,7 +16,7 @@ const { createAgentInstructionsSync } = require("../agent-instructions-sync");
 const { createRemoteFeature } = require("../remote/remote-feature");
 const { createDesktopPcDirectory } = require("../remote/desktop-pcs");
 const { methods: desktopChatMethods } = require("../remote/desktop-chat-contract");
-const { applyMemoryUpdates } = require("./chat-memory-protocol");
+const { finishMemoryTurn } = require("./chat-memory-protocol");
 const {
   createCapabilityService,
   toPublicProviders,
@@ -372,7 +372,7 @@ function createChatFeature(options) {
     return store;
   }
 
-  function readProjectMemory(sessionId, query) {
+  function readProjectMemory(sessionId, query, previousReview) {
     const meta = store?.readMeta(sessionId);
     if (!meta) return null;
     try {
@@ -381,7 +381,10 @@ function createChatFeature(options) {
         filter: message => message.author === "user" && typeof message.text === "string" && message.text !== query,
       }).messages.map(message => message.text.slice(0, 300));
       const options = { query: query.slice(0, 2000), context, limit: 6, maxChars: 1500 };
-      const project = meta.projectId ? memoryStore.snapshot(meta.projectId, options) : null;
+      const review = previousReview && memoryScopeMatches(meta, previousReview) ? previousReview : null;
+      const project = meta.projectId ? memoryStore.snapshot(meta.projectId, {
+        ...options, sessionId, reviewIds: review?.pendingIds,
+      }) : null;
       const excludeKeys = project ? memoryStore.list(meta.projectId).map(memory => memory.key).filter(Boolean) : [];
       const user = memoryStore.snapshot("user", { ...options, excludeKeys, limit: project ? 4 : 6, maxChars: project ? 900 : 1500 });
       const entries = [
@@ -389,6 +392,7 @@ function createChatFeature(options) {
         ...(project?.memories || []).map(memory => ({ ...memory, scope: "project", scopeKey: project.scopeKey })),
       ];
       return { projectId: meta.projectId ?? null, workspace: meta.workspace, entries,
+        reviewBlocker: Boolean(review?.blocker),
         revision: { user: user.revision, project: project?.revision ?? null },
         writable: !meta.readOnly && (!store.readOnly && (memoryStore.canWrite("user") || Boolean(meta.projectId && memoryStore.canWrite(meta.projectId)))) };
     } catch {
@@ -414,14 +418,22 @@ function createChatFeature(options) {
 
   function writeProjectMemory(sessionId, input) {
     const meta = store?.readMeta(sessionId);
-    if (!input.memory.writable || !memoryScopeMatches(meta, input.memory) || meta.readOnly || store.readOnly) return;
+    const warn = reason => broadcast("chat:memory:warning", { sessionId, agentId: input.responseMessage.author, reason });
+    if (!input.memory.writable || !memoryScopeMatches(meta, input.memory) || meta.readOnly || store.readOnly) {
+      if (input.updates.length || input.invalidMemory) warn("failed");
+      return;
+    }
     try {
-      if (applyMemoryUpdates(memoryStore, sessionId, input)) {
+      const { changed, reason, review } = finishMemoryTurn(memoryStore, sessionId, input);
+      if (changed) {
         broadcast("chat:memory:changed", {});
         memorySync?.schedule();
       }
+      if (reason) warn(reason);
+      return review;
     } catch {
       console.warn("[code-pet] 프로젝트 기억 저장 실패");
+      warn("failed");
     }
   }
 
@@ -1040,7 +1052,7 @@ function createChatFeature(options) {
         filter: (message) => message.authorType !== "system" && !message.error,
       }).messages,
       runAgent: makeRunAgent(sessionId),
-      readMemory: (query) => readProjectMemory(sessionId, query),
+      readMemory: (query, review) => readProjectMemory(sessionId, query, review),
       recordMemoryUse: (snapshot, entries) => recordProjectMemoryUse(sessionId, snapshot, entries),
       validateMemory: (memory) => memoryScopeMatches(store.readMeta(sessionId), memory),
       writeMemory: (input) => writeProjectMemory(sessionId, input),

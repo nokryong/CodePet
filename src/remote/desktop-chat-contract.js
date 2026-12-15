@@ -59,6 +59,7 @@
     onApprovalRequest: "chat:approval-request",
     onApprovalResolved: "chat:approval-resolved",
     onMemoriesUpdated: "chat:memory:changed",
+    onMemoryWarning: "chat:memory:warning",
   };
 
   const unsupported = [

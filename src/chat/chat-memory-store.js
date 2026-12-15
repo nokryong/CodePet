@@ -5,6 +5,7 @@ const { execFileSync } = require("node:child_process");
 const { readJsonlTolerant } = require("./chat-store");
 const { repairAppendBoundary } = require("./chat-history");
 const memoryWeight = require("./chat-memory-weight");
+const { isPendingMemory, isWorkFollowUp } = require("./chat-memory-finish");
 
 // 공유 기억 저장소.
 // 기억은 범위 키(scope key)별 폴더에 기기마다 따로 쌓는 추가 전용 로그로 저장합니다.
@@ -937,7 +938,8 @@ class ChatMemoryStore {
   // 고정한 기억, 질문 또는 최근 대화에 연결된 기억, 남는 칸에는 아주 선명한 핵심 기억을 넣습니다.
   // 잠든 기억은 넣지 않습니다. selectedBy는 사용 횟수를 셀 때 씁니다. 질문과 맞아서 들어간 match만 세야
   // 핵심 기억이 매 턴 들어간다는 이유만으로 점점 더 선명해지는 일이 없습니다.
-  snapshot(projectId, { query = "", context = [], excludeKeys = [], limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS, usage } = {}) {
+  snapshot(projectId, { query = "", context = [], excludeKeys = [], limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS,
+    usage, sessionId, reviewIds = [] } = {}) {
     const state = this.load(projectId);
     if (!state) return { projectId, revision: 0, ids: [], memories: [] };
     const data = state.data;
@@ -956,6 +958,19 @@ class ChatMemoryStore {
       .filter(record => record.status === "active" && record.pinned === true)
       .sort((a, b) => b.updatedAt - a.updatedAt);
     for (const record of pinned) add(record, "pinned");
+    // 짧은 후속 요청에도 같은 방의 미완료 항목을 최대 두 칸까지 돌려줍니다.
+    // 이전 응답에서 갱신을 놓친 대상은 현재 활성 버전일 때만 다시 보여 줍니다.
+    if (sessionId && projectId !== USER_SCOPE && (reviewIds.length || isWorkFollowUp(query))) {
+      const followUp = isWorkFollowUp(query);
+      const pending = data.memories.filter(record => record.status === "active" && !record.archivedAt && !record.pinned &&
+        (reviewIds.includes(record.id) || (followUp && record.source?.sessionId === sessionId)) && isPendingMemory(record))
+        .sort((a, b) => Number(reviewIds.includes(b.id)) - Number(reviewIds.includes(a.id)) || b.updatedAt - a.updatedAt);
+      const before = picked.length;
+      for (const record of pending) {
+        if (picked.length - before >= 2) break;
+        add(record, "pending");
+      }
+    }
     const matches = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length, includeArchived: false, usage }).results;
     for (const match of matches) add(this.find(data, match.id) || match, "match");
     const totals = usage || this.usageSource() || {};
