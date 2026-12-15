@@ -643,6 +643,51 @@
   cursor: default;
 }
 
+.mention-delivery-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  max-width: 100%;
+  margin-top: 5px;
+}
+
+.mention-delivery-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.mention-delivery-chip.is-active {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.mention-delivery-chip.is-queued {
+  border-style: dashed;
+  background: transparent;
+  color: var(--muted);
+}
+
+.mention-delivery-chip.is-delivered {
+  background: var(--fill);
+  color: var(--muted);
+}
+
+.message-invocation.is-live-invocation {
+  color: var(--ink-soft);
+}
+
 .message.is-user:hover .meta,
 .message.is-user:focus-within .meta {
   opacity: 1;

@@ -1212,8 +1212,9 @@ test("a reply retains the latest status per step ID and limits retained steps to
   assert.deepEqual(live.at(-1).step, reply.steps[0]);
 });
 
-test("progress is stored immediately and is not interpreted as a final reply or mention", async () => {
-  let finish;
+test("progress is stored immediately and dispatches explicit mentions without waiting for the final reply", async () => {
+  let finishCodex;
+  let finishClaude;
   const emitted = [];
   const calls = [];
   const room = new ChatRoom({
@@ -1221,26 +1222,180 @@ test("progress is stored immediately and is not interpreted as a final reply or 
     runAgent: ({ agent, emitEvent }) => {
       calls.push(agent.id);
       return { promise: new Promise(resolve => {
-        finish = resolve;
-        emitEvent({ kind: "commentary", text: "Reading the file, @claude." });
-        emitEvent({ kind: "step", step: makeStep({ id: "reader", tool: "Read", target: "sample.txt" }) });
+        if (agent.id === "codex") {
+          finishCodex = resolve;
+          emitEvent({ kind: "commentary", text: "Reading the file, @claude." });
+          emitEvent({ kind: "step", step: makeStep({ id: "reader", tool: "Read", target: "sample.txt" }) });
+        } else {
+          finishClaude = resolve;
+        }
       }), cancel: () => {} };
     },
   });
   room.on("message", message => emitted.push(message));
   room.sendUserMessage("@codex show progress");
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, ["codex"]);
-  const progress = emitted.at(-1);
+  assert.deepEqual(calls, ["codex", "claude"]);
+  const progress = emitted.find(message => message.phase === "commentary");
   assert.equal(progress.phase, "commentary");
   assert.equal(progress.text, "Reading the file, @claude.");
-  assert.equal(room.messages.at(-1), progress);
-  finish({ ok: true, text: "orchid" });
+  finishClaude({ ok: true, text: "on it" });
+  finishCodex({ ok: true, text: "orchid" });
+  await settle(room);
+  assert.deepEqual(calls, ["codex", "claude"]);
+  assert.deepEqual(emitted.filter(message => message.author === "codex").map(message => message.text), ["Reading the file, @claude.", "orchid"]);
+  const finalCodex = emitted.find(message => message.author === "codex" && message.phase !== "commentary");
+  const claudeReply = emitted.find(message => message.author === "claude");
+  assert.equal(finalCodex.steps[0].id, "reader");
+  assert.equal(finalCodex.runId, progress.runId);
+  assert.equal(claudeReply.invocation.kind, "peer");
+  assert.equal(claudeReply.invocation.author, "codex");
+  assert.equal(claudeReply.invocation.messageId, progress.id);
+});
+
+test("commentary dispatches multiple participants concurrently before the caller finishes", async () => {
+  const agents = makeAgents().map(agent => ({ ...agent, available: true }));
+  const resolvers = new Map();
+  const starts = [];
+  const calls = [];
+  const room = new ChatRoom({
+    agents,
+    runAgent: ({ agent, emitEvent }) => {
+      calls.push(agent.id);
+      return { promise: new Promise(resolve => {
+        resolvers.set(agent.id, resolve);
+        if (agent.id === "codex") {
+          emitEvent({ kind: "commentary", text: "@claude 로직 맡아줘 @agy 화면 맡아줘" });
+        }
+      }), cancel: () => {} };
+    },
+  });
+  room.on("run-event", event => { if (event.kind === "run-start") starts.push(event); });
+  room.sendUserMessage("@codex 분담해줘");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["codex", "claude", "agy"]);
+  assert.deepEqual(room.turnState().currentAgents, ["codex", "claude", "agy"]);
+  assert.deepEqual(starts.slice(1).map(event => ({ agentId: event.agentId, calledBy: event.calledBy })), [
+    { agentId: "claude", calledBy: "codex" },
+    { agentId: "agy", calledBy: "codex" },
+  ]);
+  const progress = room.messages.find(message => message.phase === "commentary");
+  assert.deepEqual(starts.slice(1).map(event => event.peerMessageId), [progress.id, progress.id]);
+  assert.deepEqual(room.turnState().runs.slice(1).map(run => run.peerMessageId), [progress.id, progress.id]);
+  resolvers.get("claude")({ ok: true, text: "로직 완료" });
+  resolvers.get("agy")({ ok: true, text: "화면 완료" });
+  resolvers.get("codex")({ ok: true, text: "분담 마쳤어요" });
+  await settle(room);
+  for (const id of ["claude", "agy"]) {
+    const reply = room.messages.find(message => message.author === id);
+    assert.equal(reply.invocation.kind, "peer");
+    assert.equal(reply.invocation.messageId, progress.id);
+  }
+});
+
+test("commentary mentions are deduplicated across later commentary and the final reply of the same run", async () => {
+  const agents = makeAgents().map(agent => ({ ...agent, available: true }));
+  const calls = [];
+  let finishCodex;
+  const room = new ChatRoom({
+    agents,
+    runAgent: ({ agent, emitEvent }) => {
+      calls.push(agent.id);
+      if (agent.id === "codex") {
+        return { promise: new Promise(resolve => {
+          finishCodex = resolve;
+          emitEvent({ kind: "commentary", text: "@claude 먼저 시작해줘" });
+          emitEvent({ kind: "commentary", text: "@claude 진행 상황 알려줘" });
+        }), cancel: () => {} };
+      }
+      return { promise: Promise.resolve({ ok: true, text: `${agent.id} ok` }), cancel: () => {} };
+    },
+  });
+  room.sendUserMessage("@codex 진행해");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["codex", "claude"]);
+  finishCodex({ ok: true, text: "@claude 다시 정리했고 @agy 검토 부탁해요" });
+  await settle(room);
+  assert.deepEqual(calls, ["codex", "claude", "agy"]);
+});
+
+test("commentary ignores mentions inside fenced code blocks and inline code", async () => {
+  const agents = makeAgents().map(agent => ({ ...agent, available: true }));
+  const calls = [];
+  let finishCodex;
+  const room = new ChatRoom({
+    agents,
+    runAgent: ({ agent, emitEvent }) => {
+      calls.push(agent.id);
+      if (agent.id === "codex") {
+        return { promise: new Promise(resolve => {
+          finishCodex = resolve;
+          emitEvent({
+            kind: "commentary",
+            text: "예시예요:\n```\n@claude 코드 블록 안\n```\n인라인 `@agy`도 제외하고 @codex 본인도 제외해요.",
+          });
+        }), cancel: () => {} };
+      }
+      return { promise: Promise.resolve({ ok: true, text: "called" }), cancel: () => {} };
+    },
+  });
+  room.sendUserMessage("@codex 예시만 보여줘");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["codex"]);
+  finishCodex({ ok: true, text: "완료했어요." });
   await settle(room);
   assert.deepEqual(calls, ["codex"]);
-  assert.deepEqual(emitted.filter(message => message.author === "codex").map(message => message.text), ["Reading the file, @claude.", "orchid"]);
-  assert.equal(emitted.at(-1).steps[0].id, "reader");
-  assert.equal(emitted.at(-1).runId, progress.runId);
+});
+
+test("commentary queues a busy target behind its current run and skips dispatch during discussion mode", async () => {
+  const agents = makeAgents();
+  const resolvers = [];
+  const calls = [];
+  const room = new ChatRoom({
+    agents,
+    runAgent: ({ agent, emitEvent }) => {
+      calls.push(agent.id);
+      return { promise: new Promise(resolve => {
+        resolvers.push({ id: agent.id, resolve });
+        if (agent.id === "codex" && calls.filter(id => id === "codex").length === 1) {
+          emitEvent({ kind: "commentary", text: "@claude 끝나면 이어서 봐줘" });
+        }
+      }), cancel: () => {} };
+    },
+  });
+  room.sendUserMessage("@claude @codex 같이 시작해");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["claude", "codex"]);
+  assert.deepEqual(room.turnState().queue.map(turn => turn.agentId), ["claude"]);
+  assert.equal(room.turnState().queue[0].peerMessageId, room.messages.find(m => m.phase === "commentary").id);
+  resolvers.find(entry => entry.id === "claude").resolve({ ok: true, text: "1차 완료" });
+  resolvers.find(entry => entry.id === "codex").resolve({ ok: true, text: "전달 완료" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["claude", "codex", "claude"]);
+  resolvers.at(-1).resolve({ ok: true, text: "2차 완료" });
+  await settle(room);
+
+  // 토론 모드에서는 중간 메시지 멘션이 추가 호출을 만들지 않는다.
+  const discussionCalls = [];
+  const discussionRoom = new ChatRoom({
+    agents,
+    runAgent: ({ agent, emitEvent }) => {
+      discussionCalls.push(agent.id);
+      if (agent.id === "claude") emitEvent({ kind: "commentary", text: "@codex 확인해봐" });
+      return {
+        promise: Promise.resolve({
+          ok: true,
+          text: agent.id === "claude"
+            ? "의견 공유해요.\n[[CODEPET_DISCUSSION:CONTINUE]]"
+            : "결론입니다.\n[[CODEPET_DISCUSSION:CONCLUDE]]",
+        }),
+        cancel: () => {},
+      };
+    },
+  });
+  await discussionRoom.startDiscussion({ agentIds: ["claude", "codex"] });
+  await settle(discussionRoom);
+  assert.deepEqual(discussionCalls, ["claude", "codex"]);
 });
 
 test("첨부가 있는 사용자 메시지는 첨부 메타와 함께 저장되고 러너로 전달된다", async () => {

@@ -370,6 +370,7 @@ class ChatRoom extends EventEmitter {
       turnId: item.turnId,
       agentId: item.agent.id,
       discussion: Boolean(item.context.discussion),
+      ...(item.context.invocationSource?.kind === "peer" ? { peerMessageId: item.context.invocationSource.messageId } : {}),
       ...(item.context.userMessage ? { messageId: item.context.userMessage.id, sendingNow: Boolean(item.sendingNow || item.sendNowRequested) } : {}),
     });
     const queued = new Map();
@@ -391,7 +392,9 @@ class ChatRoom extends EventEmitter {
       currentAgents: this.currentTurns.map((item) => item.agent.id),
       runs: [...this.activeRunTimes]
         .filter(([, run]) => run.generation === this.generation)
-        .map(([runId, { agentId, startedAt }]) => ({ runId, agentId, startedAt })),
+        .map(([runId, { agentId, startedAt, peerMessageId }]) => ({
+          runId, agentId, startedAt, ...(peerMessageId ? { peerMessageId } : {}),
+        })),
       queue: this.turnQueue.map(view),
       deferred: this.deferredTurnQueue.map(view),
       queuedUserMessages: [...queued.values()],
@@ -802,6 +805,8 @@ class ChatRoom extends EventEmitter {
     const source = context.delegatedFrom
       ? { kind: "delegation", author: context.delegatedFrom, name: delegatedAgent?.name || context.delegatedFrom, messageId: context.invocationSource?.messageId || context.turnRootId || null }
       : context.invocationSource || { kind: context.discussion ? "discussion" : "unknown", messageId: context.turnRootId || null };
+    // 중간 메시지에서 이미 부른 참가자는 같은 실행의 최종 답변에서 다시 부르지 않습니다.
+    const commentaryCallees = new Set();
     for (let attempt = 0; attempt < 2; attempt += 1) {
       this.runSeq += 1;
       runId = `r${this.sessionId || "s"}-${this.runSeq}`;
@@ -829,9 +834,16 @@ class ChatRoom extends EventEmitter {
         if (generation !== this.generation || !event) return;
         if (event.kind === "commentary") {
           const text = extractMemoryUpdates(event.text).text.trim();
-          if (text) this.appendMessage({
+          if (!text) return;
+          const progress = this.appendMessage({
             authorType: "agent", author: agent.id, text, runId, phase: "commentary",
           });
+          // 작업 도중 보낸 분담·호출도 최종 답변을 기다리지 않고 바로 전달합니다.
+          if (!context.discussion) {
+            const called = this.scheduleMentionReplies(agent, text, mentionDepth, context.attachments || [],
+              context.turnRootId, promptAgents, progress?.id || null, null, commentaryCallees);
+            for (const id of called) commentaryCallees.add(id);
+          }
           return;
         }
         if (event.kind === "context-usage") {
@@ -858,9 +870,11 @@ class ChatRoom extends EventEmitter {
       this.setTyping(agent.id, true);
       this.trackRunStart();
       const startedAt = Date.now();
-      this.activeRunTimes.set(runId, { agentId: agent.id, startedAt, generation });
+      const peerMessageId = source.kind === "peer" ? source.messageId : null;
+      this.activeRunTimes.set(runId, { agentId: agent.id, startedAt, generation, peerMessageId });
       emitEvent({
         kind: "run-start", startedAt,
+        ...(peerMessageId ? { peerMessageId } : {}),
         ...(["peer", "delegation"].includes(source.kind) ? { calledBy: source.author } : {}),
       });
       this.emitTurnState();
@@ -1078,7 +1092,8 @@ class ChatRoom extends EventEmitter {
         context.turnRootId,
         promptAgents,
         responseMessage.id,
-        result.workEvidence
+        result.workEvidence,
+        commentaryCallees
       );
     }
     return { ok: true, discussionSignal };
@@ -1086,9 +1101,12 @@ class ChatRoom extends EventEmitter {
 
   // 에이전트가 @이름으로 부르면 그 에이전트가 실제로 이어서 응답합니다.
   // 자기 자신과 그룹 별칭은 개별 참가자 호출에서 제외합니다.
-  scheduleMentionReplies(agent, text, depth, attachments = [], turnRootId = null, routingAgents = this.agents, sourceMessageId = null, handoffEvidence = null) {
-    if (this.mentionsMuted) return;
-    const mentionedIds = parseMentions(text, routingAgents).filter((id) => id !== agent.id);
+  // skipIds에 든 참가자는 건너뛰고, 실제로 호출을 예약한 참가자 id 목록을 돌려줍니다.
+  scheduleMentionReplies(agent, text, depth, attachments = [], turnRootId = null, routingAgents = this.agents, sourceMessageId = null, handoffEvidence = null, skipIds = null) {
+    if (this.mentionsMuted) return [];
+    const mentionedIds = parseMentions(text, routingAgents).filter((id) => id !== agent.id && !skipIds?.has(id));
+    if (!mentionedIds.length) return [];
+    const scheduled = [];
     const parallelBatch = `handoff-${++this.batchSeq}`;
     let priorityIndex = 0;
     for (const agentId of mentionedIds) {
@@ -1100,9 +1118,13 @@ class ChatRoom extends EventEmitter {
           invocationSource: { kind: "peer", author: agent.id, name: agent.name, messageId: sourceMessageId } },
         { priorityIndex, deferPump: true }
       );
+      scheduled.push(agentId);
       priorityIndex += 1;
     }
-    this.pumpTurnQueue();
+    // 실행을 시작하는 도중 중간 메시지가 동기로 도착하면 큐 펌프가 아직 돌고 있으므로 끝난 뒤 다시 돌립니다.
+    if (this.pumping) queueMicrotask(() => this.pumpTurnQueue());
+    else this.pumpTurnQueue();
+    return scheduled;
   }
 
   continueWork({ targetId, sourceId, task, evidence }) {

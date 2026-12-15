@@ -109,6 +109,7 @@ const liveRuns = new Map(); // runId → { item, textEl, statusEl, text }
 const historyLoadButton = document.getElementById("history-load");
 const displayedMessageIds = new Set();
 const messageLabelData = new WeakMap();
+const completedPeerCalls = new Map();
 let historyBefore = null;
 let historyHasMore = false;
 let historyLoading = false;
@@ -3476,6 +3477,7 @@ function refreshMessageLabels() {
   for (const label of messageList.querySelectorAll("[data-reply-author]")) {
     label.textContent = replyAuthorLabel({ author: label.dataset.replyAuthor, authorType: label.dataset.replyAuthorType });
   }
+  renderMentionDeliveryStatuses();
   renderReplyPreview();
 }
 
@@ -3497,6 +3499,7 @@ function renderMessage(message) {
   const isUser = message.authorType === "user";
   if (isUser) item.classList.add("is-user");
   if (message.error) item.classList.add("is-error");
+  if (!isUser && message.phase === "commentary") item.classList.add("is-commentary");
 
   const agent = isUser ? null : agentById(message.author);
   const name = isUser ? uiText("나") : agent ? agent.name : message.agentMeta?.name || message.author;
@@ -3661,11 +3664,13 @@ function appendMessage(message) {
     live.item.remove();
     liveRuns.delete(message.runId);
   }
+  recordPeerInvocation(finalMessage);
   const item = renderMessage(finalMessage);
   if (live && message.phase === "commentary") messageList.append(item, live.item);
   else messageList.append(item);
   if (!emptyThreadHome?.hidden) renderEmptyThread();
   if (message.id) displayedMessageIds.add(message.id);
+  renderMentionDeliveryStatuses();
   scrollToBottom(stick || message.authorType === "user");
 }
 
@@ -3681,6 +3686,8 @@ function renderAllMessages(messages, history = {}) {
   messageList.textContent = "";
   liveRuns.clear();
   displayedMessageIds.clear();
+  completedPeerCalls.clear();
+  for (const message of messages || []) recordPeerInvocation(message);
   const fragment = document.createDocumentFragment();
   for (const message of messages || []) {
     if (message.id && displayedMessageIds.has(message.id)) continue;
@@ -3688,6 +3695,7 @@ function renderAllMessages(messages, history = {}) {
     if (message.id) displayedMessageIds.add(message.id);
   }
   messageList.append(fragment);
+  renderMentionDeliveryStatuses();
   renderEmptyThread();
 }
 
@@ -3712,6 +3720,7 @@ async function loadOlderMessages() {
     const anchor = [...messageList.children].find((item) =>
       item.getBoundingClientRect().bottom > chatScroll.getBoundingClientRect().top);
     const top = anchor?.getBoundingClientRect().top;
+    for (const message of page.messages || []) recordPeerInvocation(message);
     const fragment = document.createDocumentFragment();
     for (const message of page.messages || []) {
       if (message.id && displayedMessageIds.has(message.id)) continue;
@@ -3719,6 +3728,7 @@ async function loadOlderMessages() {
       if (message.id) displayedMessageIds.add(message.id);
     }
     messageList.prepend(fragment);
+    renderMentionDeliveryStatuses();
     historyBefore = page.before;
     historyHasMore = Boolean(page.hasMore);
     historyLoading = false;
@@ -3844,9 +3854,21 @@ function handleRunEvent(payload) {
     if (stepsView) bubble.append(statusEl, stepsView.el, textEl);
     else bubble.append(statusEl, textEl);
     body.append(meta, bubble);
+    if (payload.peerMessageId && window.ChatInvocations?.provenance) {
+      const caller = agentById(payload.calledBy);
+      const liveSource = window.ChatInvocations.provenance(
+        { kind: "peer", messageId: payload.peerMessageId, author: payload.calledBy, name: caller?.name || payload.calledBy },
+        activeSessionId
+      );
+      if (liveSource) {
+        liveSource.classList.add("is-live-invocation");
+        body.append(liveSource);
+      }
+    }
     item.append(avatar, body);
     messageList.append(item);
     liveRuns.set(runId, { item, statusEl, stepsView, textEl, textNode, text: "", renderedLength: 0 });
+    renderMentionDeliveryStatuses();
     updateWorkTimes();
     if (stick) scrollToBottom(true);
     return;
@@ -3875,6 +3897,7 @@ function handleRunEvent(payload) {
     if (!payload.ok) {
       live.item.remove();
       liveRuns.delete(runId);
+      renderMentionDeliveryStatuses();
     }
   }
 }
@@ -4015,6 +4038,7 @@ function makeTurnAgentDot(agent) {
 
 function renderTurnQueue() {
   renderQueuedMessageActions();
+  renderMentionDeliveryStatuses();
   const currentAgent = turnState.current ? agentById(turnState.current) : null;
   const waiting = [
     ...turnState.queue.map((turn) => ({ ...turn, deferred: false })),
@@ -4055,7 +4079,11 @@ function renderTurnQueue() {
     if (turn.deferred) chip.classList.add("is-deferred");
     chip.title = turn.deferred
       ? uiText`${agentLabel} · 토론이 끝난 뒤 대기`
-      : `${agentLabel}${turn.discussion ? uiText(" · 토론") : ""}`;
+      : turn.discussion
+        ? `${agentLabel}${uiText(" · 토론")}`
+        : turn.peerMessageId
+          ? uiText`${agentLabel} · 호출 전달 대기`
+          : agentLabel;
 
     const cancel = document.createElement("button");
     cancel.type = "button";
@@ -4078,6 +4106,68 @@ function renderTurnQueue() {
   interjectButton.hidden = !turnState.current;
   clearTurnsButton.hidden = waiting.length === 0;
   turnQueueBar.hidden = !turnState.current && waiting.length === 0;
+}
+
+function recordPeerInvocation(message) {
+  if (message?.authorType !== "agent" || message.error) return;
+  const sourceId = message.invocation?.kind === "peer" ? message.invocation.messageId : null;
+  if (!sourceId || !message.author) return;
+  let set = completedPeerCalls.get(sourceId);
+  if (!set) {
+    set = new Set();
+    completedPeerCalls.set(sourceId, set);
+  }
+  set.add(message.author);
+}
+
+// Use the scheduler's exact source IDs, including after a thread switch. Re-parsing
+// text would attribute a queued request to unrelated mentions of the same peer.
+function renderMentionDeliveryStatuses() {
+  const deliveries = new Map();
+  function mark(id, target, state, deferred = false) {
+    if (!id || !target) return;
+    if (!deliveries.has(id)) deliveries.set(id, new Map());
+    deliveries.get(id).set(target, { state, deferred });
+  }
+  for (const [id, targets] of completedPeerCalls) {
+    for (const target of targets) mark(id, target, "delivered");
+  }
+  for (const turn of turnState.queue || []) mark(turn.peerMessageId, turn.agentId, "queued");
+  for (const turn of turnState.deferred || []) mark(turn.peerMessageId, turn.agentId, "queued", true);
+  for (const run of turnState.runs || []) mark(run.peerMessageId, run.agentId, "active");
+
+  for (const item of messageList.querySelectorAll(".message[data-message-id]:not(.is-user):not(.is-system)")) {
+    const targets = deliveries.get(item.dataset.messageId);
+    item.querySelector(".mention-delivery-status")?.remove();
+    if (!targets) continue;
+    const body = item.querySelector(".body");
+    if (!body) continue;
+    const chips = [];
+    for (const [targetId, { state, deferred }] of targets) {
+      const agent = agentById(targetId);
+      const label = `@${agentMention(agent) || targetId}`;
+      const chip = document.createElement("span");
+      chip.className = `mention-delivery-chip is-${state}`;
+      chip.dataset.agentId = targetId;
+      chip.dataset.state = state;
+      const text = state === "active"
+        ? uiText`${label} 전달됨 · 작업 중`
+        : state === "queued"
+          ? uiText`${label} 전달 대기`
+          : uiText`${label} 전달됨`;
+      chip.append(makeTurnAgentDot(agent), document.createTextNode(text));
+      if (state === "queued" && deferred) chip.title = uiText`${label} · 토론이 끝난 뒤 대기`;
+      chips.push(chip);
+    }
+
+    const status = document.createElement("div");
+    status.className = "mention-delivery-status";
+    status.setAttribute("aria-label", uiText("전달 상태"));
+    status.append(...chips);
+    const provenanceEl = body.querySelector(".message-invocation");
+    if (provenanceEl) body.insertBefore(status, provenanceEl);
+    else body.append(status);
+  }
 }
 
 // --- 첨부 (작성 중) ---
