@@ -10,6 +10,7 @@
   <script src="./ui-i18n.js" defer></script>
   <script src="quota-display.js" defer></script>
   <script src="usage-history-report.js" defer></script>
+  <script src="usage-stats-view.js" defer></script>
   <script src="usage-renderer.js" defer></script>
 </head>
 <body>
@@ -21,11 +22,20 @@
       </div>
       <button id="close" class="icon-button" type="button" aria-label="닫기">×</button>
     </header>
+    <div class="usage-tabs" role="tablist" aria-label="사용량 보기 전환">
+      <button id="tab-limits" class="usage-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-limits">남은 한도</button>
+      <button id="tab-stats" class="usage-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-stats">사용량 통계</button>
+    </div>
     <div class="section-title-row">
-      <h1>현재 로그인 계정</h1>
+      <h1 id="section-title">현재 로그인 계정</h1>
       <button id="refresh" class="text-button" type="button">새로고침</button>
     </div>
-    <div id="providers" aria-live="polite"><p class="empty">로그인 상태 확인 중…</p></div>
+    <section id="panel-limits" class="usage-panel" role="tabpanel" aria-labelledby="tab-limits">
+      <div id="providers" aria-live="polite"><p class="empty">로그인 상태 확인 중…</p></div>
+    </section>
+    <section id="panel-stats" class="usage-panel" role="tabpanel" aria-labelledby="tab-stats" hidden>
+      <div id="stats-root" aria-live="polite"></div>
+    </section>
     <footer><span id="status">자동 갱신</span><button id="accounts" class="text-button" type="button">계정 관리</button></footer>
   </main>
 </body>

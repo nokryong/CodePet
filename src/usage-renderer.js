@@ -58,8 +58,89 @@ function createGaugeElement(row, gauge, { includeGroup = true } = {}) {
   group.append(element("small", "", resetLabel(gauge.resetText)));
   return group;
 }
+let activeTab = "limits";
+let latestQuotaData = null;
+let statsLoading = false;
+let statsLoadedOnce = false;
+let statsGeneratedAt = null;
+const statsView = globalThis.codepetUsageStatsView?.createStatsDashboard?.({
+  doc: document,
+  container: document.getElementById("stats-root"),
+  uiText,
+  onRetry: () => { void loadStats(true); },
+});
+
+function updateFooterAndControls() {
+  const refreshBtn = document.getElementById("refresh");
+  const statusEl = document.getElementById("status");
+  const titleEl = document.getElementById("section-title");
+  if (activeTab === "stats") {
+    if (titleEl) titleEl.textContent = uiText("최근 90일 로컬 사용량");
+    if (refreshBtn) refreshBtn.disabled = statsLoading;
+    if (statusEl) {
+      statusEl.textContent = statsLoading
+        ? uiText("통계 집계 중…")
+        : statsGeneratedAt
+          ? uiText`${new Date(statsGeneratedAt).toLocaleTimeString(globalThis.codepetI18n.locale, { hour: "2-digit", minute: "2-digit" })} 기준`
+          : uiText("로컬 기록 기반");
+    }
+    return;
+  }
+  if (titleEl) titleEl.textContent = uiText("현재 로그인 계정");
+  const loading = Boolean(latestQuotaData?.providers?.some((p) => p.loading));
+  if (refreshBtn) refreshBtn.disabled = loading;
+  if (statusEl && latestQuotaData) {
+    statusEl.textContent = loading ? uiText("한도 확인 중…") : intervalLabel(latestQuotaData.intervalMs);
+  }
+}
+
+async function loadStats(force = false) {
+  if (!api?.history || !statsView) return;
+  if (statsLoading) return;
+  if (statsLoadedOnce && !force) return;
+  statsLoading = true;
+  statsView.setLoading();
+  updateFooterAndControls();
+  try {
+    const snapshot = await api.history();
+    if (snapshot?.ok) {
+      statsLoadedOnce = true;
+      statsGeneratedAt = snapshot.generatedAt || Date.now();
+      statsView.setSnapshot(snapshot);
+    } else {
+      statsView.setError();
+    }
+  } catch {
+    statsView.setError();
+  } finally {
+    statsLoading = false;
+    updateFooterAndControls();
+  }
+}
+
+function setActiveTab(tab) {
+  activeTab = tab === "stats" ? "stats" : "limits";
+  const limitsTab = document.getElementById("tab-limits");
+  const statsTab = document.getElementById("tab-stats");
+  const limitsPanel = document.getElementById("panel-limits");
+  const statsPanel = document.getElementById("panel-stats");
+  if (limitsTab) {
+    limitsTab.className = activeTab === "limits" ? "usage-tab is-active" : "usage-tab";
+    limitsTab.setAttribute("aria-selected", String(activeTab === "limits"));
+  }
+  if (statsTab) {
+    statsTab.className = activeTab === "stats" ? "usage-tab is-active" : "usage-tab";
+    statsTab.setAttribute("aria-selected", String(activeTab === "stats"));
+  }
+  if (limitsPanel) limitsPanel.hidden = activeTab !== "limits";
+  if (statsPanel) statsPanel.hidden = activeTab !== "stats";
+  updateFooterAndControls();
+  if (activeTab === "stats" && !statsLoadedOnce) void loadStats(false);
+}
+
 function render(data) {
   if (!data) return;
+  latestQuotaData = data;
   const rows = data.providers.filter((p) => p.connected);
   const loading = data.providers.some((p) => p.loading);
   const container = document.getElementById("providers");
@@ -107,13 +188,18 @@ function render(data) {
   }
   const disconnected = data.providers.filter((p) => !p.connected && !p.loading);
   if (disconnected.length) container.append(element("p", "disconnected", disconnected.map((p) => `${p.label}: ${p.error || uiText("로그인 필요")}`).join(" · ")));
-  document.getElementById("refresh").disabled = loading;
-  document.getElementById("status").textContent = loading ? uiText("한도 확인 중…") : intervalLabel(data.intervalMs);
+  updateFooterAndControls();
 }
 for (const [id, action] of [["close","close"],["accounts","settings"]]) {
   document.getElementById(id).addEventListener("click", () => api?.action(action));
 }
+document.getElementById("tab-limits")?.addEventListener("click", () => setActiveTab("limits"));
+document.getElementById("tab-stats")?.addEventListener("click", () => setActiveTab("stats"));
 document.getElementById("refresh").addEventListener("click", async () => {
+  if (activeTab === "stats") {
+    await loadStats(true);
+    return;
+  }
   const button = document.getElementById("refresh"); button.disabled = true;
   try { render(await api.refresh()); } catch { document.getElementById("status").textContent = uiText("새로고침 실패"); }
   finally { button.disabled = false; }
