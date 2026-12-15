@@ -59,6 +59,7 @@ function groupInstructions({
   characterId = agent.providerId || agent.id,
   permissionMode = "chat",
   workMode = false,
+  competitionEntry = false,
   discussion = null,
   broadcast = null,
   activeAgentIds = [],
@@ -99,6 +100,9 @@ function groupInstructions({
   }
   const canUseWorkspace = agent.providerId !== "local" && permissionMode !== "chat";
   lines.push(permissionRule(canUseWorkspace ? permissionMode : "chat"));
+  if (competitionEntry) {
+    lines.push("- 이 스레드는 경쟁 모드의 독립 후보입니다. 현재 작업 폴더 안에서만 구현하고 검증하세요. 다른 후보를 호출하거나 원본과 다른 작업 폴더를 수정하지 마세요. 사용자가 직접 채택하므로 커밋, 병합, 푸시, 배포는 하지 마세요. 변경 내용과 테스트 결과를 보고하세요.");
+  }
   if (canUseWorkspace) {
     lines.push("- 작업 폴더의 이미지를 답변에 보여줄 때는 Markdown 이미지 ![설명](<파일 경로>)로 한 장씩 인용하세요. PNG, JPEG, GIF, WebP와 BMP를 지원합니다.");
   }

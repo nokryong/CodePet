@@ -45,10 +45,12 @@ async function compareWorktrees({ root, base, entries, apply, assertCurrent = ()
     env.GIT_ALTERNATE_OBJECT_DIRECTORIES = objects;
     await fs.mkdir(env.GIT_OBJECT_DIRECTORY);
     const snapshot = async (cwd, index) => {
-      if (path.relative(await fs.realpath(cwd), await fs.realpath(await text(cwd, ["rev-parse", "--show-toplevel"]))) ||
+      const actual = await fs.realpath(cwd);
+      if (path.relative(cwd, actual) || path.relative(actual, await fs.realpath(await text(cwd, ["rev-parse", "--show-toplevel"]))) ||
           path.relative(commonDir, await common(cwd))) fail("wrongRepo");
       const head = await text(cwd, ["rev-parse", "--verify", "HEAD^{commit}"]);
-      if (!SHA.test(head) || (index && await text(cwd, ["merge-base", base, head]) !== base)) fail("wrongRepo");
+      if (!SHA.test(head) || await text(cwd, ["merge-base", base, head]) !== base) fail("wrongRepo");
+      const branch = await text(cwd, ["branch", "--show-current"]);
       if (await text(cwd, ["ls-files", "--unmerged"])) fail("unmerged");
       const tracked = await git(cwd, [...diffArgs, "--name-only", "-z", head], { env });
       const fresh = await git(cwd, ["ls-files", "-z", "--others", "--exclude-standard"], { env });
@@ -70,7 +72,7 @@ async function compareWorktrees({ root, base, entries, apply, assertCurrent = ()
       }
       const tree = (await git(cwd, ["write-tree"], { env: local })).data.toString().trim();
       if (!SHA.test(tree)) fail("gitFailed");
-      return { tree, head };
+      return { tree, head, branch };
     };
     const merge = async (left, right) => {
       const result = await git(root, ["merge-tree", "--write-tree", "--name-only", "-z", "--merge-base=" + base, left, right],
@@ -85,10 +87,11 @@ async function compareWorktrees({ root, base, entries, apply, assertCurrent = ()
     const comparisons = [];
     const trees = [];
     for (const [index, entry] of entries.entries()) {
-      const { tree } = await snapshot(entry.path, index + 1);
+      const { tree, branch } = await snapshot(entry.path, index + 1);
+      if (entry.branch && entry.branch !== branch) fail("wrongRepo");
       const files = splitPaths((await git(root, [...diffArgs, "--name-only", "-z", base, tree], { env })).data);
       if (files.length > MAX_FILES) fail("tooLarge");
-      const token = fingerprint(root, base, entry.id, tree, target.head, target.tree);
+      const token = fingerprint(root, base, entry.id, tree, branch, target.branch, target.head, target.tree);
       const merged = await merge(target.tree, tree);
       const row = { id: entry.id, files, conflicts: merged.conflicts, token, identical: merged.tree === target.tree };
       if (apply) {
@@ -99,8 +102,10 @@ async function compareWorktrees({ root, base, entries, apply, assertCurrent = ()
         const patch = (await git(root, [...diffArgs, "--binary", "--full-index", target.tree, merged.tree], { env })).data;
         const args = ["apply", "--whitespace=nowarn", "--binary"];
         await git(root, [...args, "--check"], { env, input: patch });
+        const choice = await snapshot(entry.path, 1);
         const fresh = await snapshot(root, 0);
-        if (fresh.tree !== target.tree || fresh.head !== target.head || (await snapshot(entry.path, 1)).tree !== tree) fail("stale");
+        if (fresh.tree !== target.tree || fresh.head !== target.head || fresh.branch !== target.branch ||
+            choice.tree !== tree || choice.branch !== branch) fail("stale");
         assertCurrent();
         // No --index, --3way or --reject. The existing staging area stays intact and conflicts abort the patch.
         await git(root, args, { env, input: patch });

@@ -48,6 +48,7 @@ const workspaceLabel = document.getElementById("workspace-label");
 const permissionSelect = document.getElementById("permission-select");
 const enforcementHint = document.getElementById("enforcement-hint");
 const discussionButton = document.getElementById("btn-discussion");
+const competitionButton = document.getElementById("btn-competition");
 const forkSessionButton = document.getElementById("btn-fork-session");
 const exportSessionButton = document.getElementById("btn-export-session");
 const addAgentButton = document.getElementById("btn-add-agent");
@@ -1989,6 +1990,10 @@ function renderHeader() {
     ? uiText("활성 에이전트들이 합의나 결론에 도달할 때까지 토론합니다")
     : uiText("토론에는 사용 가능한 에이전트가 두 명 이상 필요합니다");
   const canEditSession = Boolean(activeSessionId && !storeReadOnly && !sessionMeta?.readOnly);
+  if (competitionButton) {
+    competitionButton.hidden = Boolean(window.chatApi.pcTarget?.remote || !window.chatApi.competition || !sessionMeta?.workspace);
+    competitionButton.disabled = !activeSessionId;
+  }
   if (forkSessionButton) forkSessionButton.disabled = !canEditSession;
   if (addAgentButton) addAgentButton.disabled = !canEditSession;
   if (emptyDiscussionButton) emptyDiscussionButton.disabled = !canEditSession || !discussable;
@@ -2912,11 +2917,12 @@ function setDiffViewMode(mode) {
   return next;
 }
 
-async function showFileDiff(sessionId, path, detail) {
+async function showFileDiff(sessionId, path, detail, candidate = null) {
   const request = ++diffRequest;
   const notice = changesNotice(uiText("파일 변경 내용 확인 중…"));
   detail.replaceChildren(notice);
-  const result = await window.chatApi.workspaceDiff(sessionId, path).catch(() => null);
+  const result = candidate ? { ok: true, kind: "candidate", diff: candidate.diff, truncated: candidate.truncated }
+    : await window.chatApi.workspaceDiff(sessionId, path).catch(() => null);
   if (request !== diffRequest) return;
   if (!result?.ok || !result.diff) {
     notice.textContent = result?.ok ? uiText("표시할 변경 내용이 없어요.") : uiText("파일 변경 내용을 불러오지 못했어요.");
@@ -2928,7 +2934,8 @@ async function showFileDiff(sessionId, path, detail) {
   pre.tabIndex = 0;
   pre.setAttribute("aria-label", uiText`${path} 변경 내용`);
   const heading = workspaceControl("div", "diff-heading");
-  const scopeTitle = workspaceControl("span", "diff-scope-title", result.kind === "staged" ? uiText("스테이징됨") : uiText("작업 트리"));
+  const scopeTitle = workspaceControl("span", "diff-scope-title", candidate ? path
+    : result.kind === "staged" ? uiText("스테이징됨") : uiText("작업 트리"));
   const status = workspaceControl("div", "diff-status");
   status.setAttribute("role", "status");
   status.hidden = true;
@@ -2936,7 +2943,7 @@ async function showFileDiff(sessionId, path, detail) {
   let showStagedState = false;
   let viewMode = getDiffViewMode();
   let renderSeq = 0;
-  const writable = !storeReadOnly && !sessionMeta?.readOnly;
+  const writable = !candidate && !storeReadOnly && !sessionMeta?.readOnly;
   let comments = result.comments || [];
   let commentForm;
   const commentLabel = ({ oldLine, newLine }) => newLine == null ? uiText`이전 ${oldLine}행` : uiText`${newLine}행`;
@@ -3253,6 +3260,22 @@ async function showFileDiff(sessionId, path, detail) {
   }
   render();
 }
+
+async function openCompetition() {
+  if (sessionMeta?.competitionParent) {
+    const parent = sessionMeta.competitionParent;
+    await selectSession(parent);
+    if (activeSessionId !== parent) return;
+  }
+  if (!activeSessionId || !sessionMeta?.workspace || isRemoteMirror) return;
+  if (sideTab === "browser" && sidePanel && !sidePanel.hidden) setSidePanelOpen(false);
+  window.chatCompetition.open({
+    sessionId: activeSessionId, agents, draft: composerInput.value,
+    writable: !storeReadOnly && !sessionMeta.readOnly && sessionMeta.permissionMode === "workspace-write",
+    selectSession, showFileDiff, formatWorkTime, refreshWorkspaceChanges,
+  });
+}
+competitionButton?.addEventListener("click", openCompetition);
 
 // --- 에이전트 칩 + 팝오버 ---
 let agentPopoverTrigger = null;
@@ -5703,6 +5726,7 @@ function applyFullState(full) {
   }
   if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
   if (previousSessionId !== activeSessionId) workReview.close();
+  if (previousSessionId !== activeSessionId) window.chatCompetition?.close();
   if (previousSessionId !== activeSessionId) {
     roomState.reset();
     closeMentionPopup();
@@ -5856,6 +5880,7 @@ window.chatApi.onProvidersChanged(({ sessionId, providers: nextProviders, diagno
 });
 function showNextApproval() {
   if (activeApproval || approvalQueue.length === 0) return;
+  window.chatCompetition?.close();
   activeApproval = approvalQueue.shift();
   const agent = agentById(activeApproval.agentId);
   approvalSummary.textContent = `${agent?.name || activeApproval.agentId}: ${activeApproval.summary}`;

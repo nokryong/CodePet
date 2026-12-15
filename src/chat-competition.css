@@ -1,0 +1,93 @@
+#btn-competition[hidden] { display: none; }
+.competition {
+  width: min(980px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.competition::backdrop { background: rgb(0 0 0 / 35%); }
+.competition-head, .competition-intro, .competition-card-title, .competition-actions,
+.competition-choices, .competition-choice, .competition-facts, .competition-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.competition-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 16px;
+}
+.competition-head h2 { margin: 0 auto 0 0; font-size: 1rem; }
+.competition-history, .competition-task {
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.competition-history { min-width: 0; max-width: min(100%, 420px); }
+.competition-status:not(:empty) { padding: 12px 16px 0; }
+.competition-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
+.competition-body > .button { justify-self: end; }
+.competition-task { resize: vertical; width: 100%; min-height: 88px; line-height: 1.55; box-sizing: border-box; }
+.competition-note, .competition-summary, .competition-card p { margin: 0; line-height: 1.55; }
+.competition-note, .competition-facts, .competition-intro code, .competition-card-title span {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.competition .is-warning { color: var(--danger-ink); }
+.competition-choice {
+  padding: 8px 12px;
+  cursor: pointer;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+}
+.competition-choice:has(:checked), .competition-card.is-chosen { border-color: var(--accent); background: var(--accent-soft); }
+.competition-choice input { accent-color: var(--accent); margin: 0; }
+.competition-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px; }
+.competition-card {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+  min-width: 0;
+}
+.competition-card-title { justify-content: space-between; }
+.competition-card .competition-actions { margin-top: auto; }
+.competition-summary { max-height: 9em; overflow: auto; white-space: pre-wrap; }
+.competition-files { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 140px; overflow: auto; }
+.competition-file {
+  cursor: pointer;
+  padding: 5px;
+  background: transparent;
+  color: var(--ink-soft);
+  border: 0;
+  text-align: start;
+  font: var(--text-xs) var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.competition-file:hover { background: var(--fill); }
+.competition-confirm:not(:empty) { padding: 10px; background: var(--fill); border-radius: var(--radius-s); }
+.competition-confirm span { flex: 1 1 180px; }
+.competition-confirm:empty, .competition-preview:empty, .competition-actions:empty { display: none; }
+.competition-preview { min-width: 0; }
+.competition-diff .diff-heading { margin-block: 8px; }
+.competition-diff .diff-view { max-height: 48vh; overflow: auto; }
+.competition-diff .diff-scope-title { overflow-wrap: anywhere; }
+.competition :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

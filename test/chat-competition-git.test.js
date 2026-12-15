@@ -93,3 +93,15 @@ test("stale review, replaced checkout and cancelled apply never overwrite existi
   const other = setup(t);
   await assert.rejects(compareWorktrees({ ...options, entries: other.entries }), { code: "wrongRepo" });
 });
+
+test("adoption rejects a switched branch even when both branches have identical contents", async t => {
+  const { root, base, entries: [a] } = setup(t);
+  const options = { root, base, entries: [{ ...a, branch: a.id }] };
+  write(a.path, "a.txt", "new\n");
+  const [apply] = (await compareWorktrees(options)).results;
+  git(root, "checkout", "-qb", "other-branch");
+  await assert.rejects(compareWorktrees({ ...options, apply }), { code: "stale" });
+  git(a.path, "checkout", "-qb", "other-candidate");
+  await assert.rejects(compareWorktrees(options), { code: "wrongRepo" });
+  assert.equal(read(root, "a.txt"), "one\ntwo\nthree\nfour\nfive\n");
+});

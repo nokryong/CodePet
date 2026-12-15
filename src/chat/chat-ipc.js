@@ -61,6 +61,7 @@ const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git")
 const { highlightCode } = require("../chat-syntax");
 const parseDiffLines = require("../chat-diff-lines");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
+const { createCompetition } = require("./chat-competition");
 const { normalizeGeneralSettings } = require("../appearance-settings");
 const { remainingQuotaPercent, limitingQuotaSummary } = require("../usage-monitor");
 const { createLocalLinkActions } = require("./chat-local-links");
@@ -82,6 +83,8 @@ function publicMeta(meta) {
     folderId: meta.folderId ?? null,
     archived: meta.archived === true,
     ...(meta.worktree ? { worktree: { branch: meta.worktree.branch } } : {}),
+    ...(meta.competitionEntry ? { competitionParent: meta.competitionEntry.parentId } : {}),
+    ...(meta.competitions?.length ? { hasCompetitions: true } : {}),
     permissionMode: meta.permissionMode || "chat",
     agents: meta.agents || {},
     status: meta.status || "idle",
@@ -1041,10 +1044,11 @@ function createChatFeature(options) {
 
   function buildRoomAgents(meta) {
     const discovered = participantProviders(meta);
-    return roomAgentsFromCapabilities(
+    const participants = roomAgentsFromCapabilities(
       discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {},
       options.getModelDefaults?.() || {}, meta?.fastMode
     );
+    return meta?.competitionEntry ? participants.filter(agent => agent.id === meta.competitionEntry.agentId) : participants;
   }
 
   function getRoom(sessionId) {
@@ -1070,7 +1074,11 @@ function createChatFeature(options) {
         filter: (message) => message.authorType !== "system" && !message.error,
       }).messages,
       runAgent: makeRunAgent(sessionId),
-      readMemory: (query, review) => readProjectMemory(sessionId, query, review),
+      readMemory: (query, review) => {
+        const snapshot = readProjectMemory(sessionId, query, review);
+        // Unselected drafts must not publish competing changes to shared memory.
+        return snapshot && meta.competitionEntry ? { ...snapshot, writable: false } : snapshot;
+      },
       recordMemoryUse: (snapshot, entries) => recordProjectMemoryUse(sessionId, snapshot, entries),
       validateMemory: (memory) => memoryScopeMatches(store.readMeta(sessionId), memory),
       writeMemory: (input) => writeProjectMemory(sessionId, input),
@@ -1080,7 +1088,7 @@ function createChatFeature(options) {
         const providerId = agent?.providerId || id;
         return providerId === "codex" || supportsLiveInput({ id: providerId, version: agent?.version });
       },
-      delegation: () => options.getAutoDelegate?.() || null,
+      delegation: () => meta.competitionEntry ? null : options.getAutoDelegate?.() || null,
       prepareQuota: (agents) => prepareSavedQuotas(sessionId, agents),
       quotaIdentity: (agent) => quotaAccount(sessionId, agent).key,
       invocationAccount: (agent) => {
@@ -1115,7 +1123,8 @@ function createChatFeature(options) {
         }
         if (typeof options.prepareAgent === "function") await options.prepareAgent(payload);
       },
-      meta: { permissionMode: meta.permissionMode || "chat", workMode: Boolean(options.getAppearance?.().workMode) },
+      meta: { permissionMode: meta.permissionMode || "chat", workMode: Boolean(options.getAppearance?.().workMode),
+        competitionEntry: Boolean(meta.competitionEntry) },
     });
 
     // A room goes idle before its last reply is appended, and a reply can hand off to the next agent.
@@ -2464,6 +2473,37 @@ function createChatFeature(options) {
       if (projectId !== null) store.updateProject(projectId, { collapsed: false });
       if (projectId && !meta.workspace) return setInitialProjectWorkspace(sessionId, projectId);
       return updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" });
+    }));
+
+    ipcMain.handle("chat:competition", wrap(async ({ sessionId, action, input }, event) => {
+      requireLocalLinkWindow(event);
+      activeWorkspace(sessionId);
+      if (action === "start" || action === "apply") requireWritableStore();
+      const compete = createCompetition({
+        store, getRoom, locked: workspaceJobs,
+        busy(id) {
+          const room = rooms.get(id);
+          const turns = room?.turnState();
+          return Boolean(room?.activeRuns || turns?.current || turns?.queue.length || turns?.deferred.length || room?.pendingApprovals.size);
+        },
+        assertActive(id) {
+          requireLocalLinkWindow(event);
+          activeWorkspace(id);
+          if (shuttingDown) throw new Error(uiText("스레드를 찾을 수 없습니다."));
+        },
+        workDetails: (id, traceId) => traceStore?.workDetails(id, traceId),
+        notify(id, kind, detail) {
+          getRoom(id).appendSystem(kind === "start"
+            ? uiText`경쟁 모드로 ${detail.members.length}명이 각자 작업을 시작했어요.`
+            : uiText`${detail.name}의 변경사항을 작업 폴더에 적용했어요.`);
+        },
+      });
+      try { return await compete(sessionId, action, input); }
+      catch (error) {
+        // Never pass Git output or absolute checkout paths to the renderer.
+        const code = error.competitionCode || error.code;
+        return { ok: false, competitionError: typeof code === "string" ? code : "invalid" };
+      }
     }));
 
     ipcMain.handle("chat:worktree:availability", wrap(async ({ sessionId }, event) => {

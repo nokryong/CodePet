@@ -33,7 +33,7 @@ async function worktreeAvailability(workspace) {
   }
 }
 
-async function createThreadWorktree(home, sessionId, workspace, availability) {
+async function createThreadWorktree(home, sessionId, workspace, availability, { fresh = false } = {}) {
   const canonicalHome = await canonicalPath(home);
   const target = targetFor(canonicalHome, sessionId);
   const { canCreate, root, head } = availability ?? await worktreeAvailability(workspace);
@@ -43,13 +43,14 @@ async function createThreadWorktree(home, sessionId, workspace, availability) {
   const relativeParent = path.relative(canonicalHome, await canonicalPath(parent));
   if (relativeParent !== "worktrees") throw new Error(uiText("Worktree 저장 폴더를 확인할 수 없습니다."));
   const reuse = await safeGit(root, ["show-ref", "--verify", "--quiet", `refs/heads/${target.branch}`]).then(() => true, () => false);
+  if (reuse && fresh) throw new Error(uiText("Worktree를 만들지 못했습니다. Git 작업 상태와 대상 폴더를 확인해 주세요."));
   const args = reuse ? [target.path, target.branch] : ["-b", target.branch, target.path, head];
   try { await safeGit(root, ["worktree", "add", ...args]); }
   catch { throw new Error(uiText("Worktree를 만들지 못했습니다. Git 작업 상태와 대상 폴더를 확인해 주세요.")); }
   return { ...target, repo: root };
 }
 
-async function removeThreadWorktree(home, sessionId, worktree) {
+async function removeThreadWorktree(home, sessionId, worktree, { unusedHead } = {}) {
   try {
     const canonicalHome = await canonicalPath(home);
     const target = targetFor(canonicalHome, sessionId);
@@ -68,6 +69,10 @@ async function removeThreadWorktree(home, sessionId, worktree) {
     if (status.truncated || status.stdout) return false;
     // Git checks for outstanding changes again. Preserve the branch and any commits on it.
     await safeGit(worktree.repo, ["worktree", "remove", "--", target.path]);
+    // Only used for a failed, never-started round. A moved ref must be kept.
+    if (unusedHead && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(unusedHead)) {
+      await safeGit(worktree.repo, ["update-ref", "-d", `refs/heads/${target.branch}`, unusedHead]).catch(() => {});
+    }
     return true;
   } catch {
     return false;

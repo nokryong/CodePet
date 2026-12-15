@@ -771,6 +771,7 @@ class ChatRoom extends EventEmitter {
       maxMessages: this.maxPromptMessages,
       permissionMode: this.meta.permissionMode,
       workMode: Boolean(this.meta.workMode),
+      competitionEntry: Boolean(this.meta.competitionEntry),
       discussion: context.discussion || null,
       broadcast,
       activeAgentIds: this.currentTurns.map((item) => item.agent.id),

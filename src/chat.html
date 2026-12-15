@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="./chat-sidebar.css" />
     <link rel="stylesheet" href="./chat-thread.css" />
     <link rel="stylesheet" href="./chat-work-review.css" />
+    <link rel="stylesheet" href="./chat-competition.css" />
     <link rel="stylesheet" href="./chat-composer.css" />
     <link rel="stylesheet" href="./chat-content.css" />
     <link rel="stylesheet" href="./chat-overlays.css" />
@@ -203,6 +204,12 @@
                     <path d="M2.5 3.75A1.25 1.25 0 0 1 3.75 2.5h8.5a1.25 1.25 0 0 1 1.25 1.25v6a1.25 1.25 0 0 1-1.25 1.25H6.5L3.5 13.5V11H3.75A1.25 1.25 0 0 1 2.5 9.75v-6Z" />
                   </svg>
                   <span>에이전트 토론</span>
+                </button>
+                <button class="header-menu-item" id="btn-competition" type="button" role="menuitem" hidden>
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M6 13H3V4h3m4 9h3V4h-3M8 2v12" />
+                  </svg>
+                  <span>경쟁 모드</span>
                 </button>
                 <button class="header-menu-item" id="btn-fork-session" type="button" role="menuitem" title="현재 스레드를 새 스레드로 분기">
                   <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -536,6 +543,7 @@
     <script src="./chat-images.js"></script>
     <script src="./chat-invocations-ui.js"></script>
     <script src="./chat-work-review.js"></script>
+    <script src="./chat-competition-ui.js"></script>
     <script src="./chat-sidebar-layout.js"></script>
     <script src="./chat-memory-panel.js"></script>
     <script src="./qr-svg.js"></script>
