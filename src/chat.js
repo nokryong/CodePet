@@ -2717,6 +2717,29 @@ function mountWorkspaceCommand(panel, sessionId) {
   };
 }
 
+// Keep page-controlled text, HTML and URLs out of the user's prompt. Encode
+// Markdown delimiters and mention markers as equivalent CSS escapes.
+function browserPickReference(pick) {
+  const selector = pick.selector.replace(/\\?([@\x60\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069])/gu,
+    (_, char) => "\\" + char.codePointAt(0).toString(16) + " ");
+  const { width, height } = pick.rect;
+  return "CSS `" + selector + "` · " + Math.round(width) + " × " + Math.round(height) + " px";
+}
+
+async function addBrowserPickToDraft(sessionId, pick, image) {
+  const writable = () => activeSessionId === sessionId && !storeReadOnly && !sessionMeta?.readOnly;
+  if (!writable()) return false;
+  if (image?.data) {
+    const result = await call(window.chatApi.attachmentsAddPasted(sessionId, [image]));
+    if (!result || !writable()) return false;
+    applyPendingAttachmentResult(result);
+    if (!result.attachments?.length) return false;
+  }
+  if (appEl.classList.contains("is-side-panel-full") || chatMainEl.clientWidth < 180) setSidePanelOpen(false);
+  appendStarterDraft(browserPickReference(pick));
+  return true;
+}
+
 function mountWorkspaceBrowser(panel, sessionId) {
   const form = workspaceControl("form", "browser-toolbar");
   const address = workspaceControl("input", "browser-url");
@@ -2796,9 +2819,24 @@ function mountWorkspaceBrowser(panel, sessionId) {
       pickResult.append(preview);
     }
     if (pick.text) pickResult.append(workspaceControl("p", "browser-pick-text", pick.text));
+    if (!storeReadOnly && !sessionMeta?.readOnly) {
+      const add = workspaceControl("button", "browser-pick-action browser-pick-add",
+        image?.data ? uiText("채팅에 추가") : uiText("선택자만 추가"));
+      add.type = "button";
+      add.addEventListener("click", async () => {
+        if (add.disabled) return;
+        add.disabled = true;
+        const added = await addBrowserPickToDraft(sessionId, pick, image);
+        // A later pick may already have replaced this preview.
+        if (!add.isConnected) return;
+        if (added) { clearPick(); resize(); }
+        else add.disabled = false;
+      });
+      pickResult.append(add);
+    }
     pickResult.hidden = false;
     resize();
-    // 채팅 첨부 연결은 이 이벤트를 받아 처리합니다.
+    // Selection alone is a preview. Only the add button changes the draft.
     window.dispatchEvent(new CustomEvent("codepet:browser-pick", { detail: { sessionId, pick, image } }));
   };
   pickButton.addEventListener("click", async () => {
