@@ -2512,10 +2512,29 @@ function mountWorkspaceFiles(panel, sessionId) {
     const reading = ++request;
     const result = await window.chatApi.workspaceFilePreview(sessionId, entry.id).catch(() => null);
     if (reading !== request || !preview.isConnected) return;
+    const truncatedSuffix = result?.ok && result.truncated ? uiText("\n\n[미리보기 한도에 도달했습니다.]") : "";
     content.textContent = result?.ok
-      ? result.text + (result.truncated ? uiText("\n\n[미리보기 한도에 도달했습니다.]") : "")
+      ? result.text + truncatedSuffix
       : result?.error || uiText("미리보기를 불러오지 못했습니다.");
     if (result?.ok && line > 0) revealPreviewLine(content, result.text, line);
+    if (result?.ok) {
+      void window.chatCodeHighlight?.highlightElement(content, {
+        code: result.text,
+        path: entry.path || entry.name || "",
+        highlightLine: line,
+        truncatedSuffix,
+        request: window.chatApi?.highlightCode,
+        isCurrent: () => reading === request && preview.isConnected,
+        onRendered: ({ mark }) => {
+          if (mark) scrollPreviewToMark(content, mark);
+        },
+      });
+    }
+  }
+
+  function scrollPreviewToMark(content, mark) {
+    content.scrollTop += mark.getBoundingClientRect().top - content.getBoundingClientRect().top - content.clientHeight / 2;
+    content.scrollLeft = 0;
   }
 
   // 내용 검색 결과를 누르면 그 줄을 표시하고 미리보기 가운데로 스크롤합니다.
@@ -2531,8 +2550,7 @@ function mountWorkspaceFiles(panel, sessionId) {
     mark.textContent = text.slice(start, stop) || " ";
     const rest = content.textContent.slice(stop);
     content.replaceChildren(document.createTextNode(text.slice(0, start)), mark, document.createTextNode(rest));
-    content.scrollTop += mark.getBoundingClientRect().top - content.getBoundingClientRect().top - content.clientHeight / 2;
-    content.scrollLeft = 0;
+    scrollPreviewToMark(content, mark);
   }
 
   function renderTextMatches(list, result) {
@@ -3814,6 +3832,13 @@ function renderRichText(container, text) {
       pre.append(code);
       wrap.append(bar, pre);
       container.append(wrap);
+      if (block.lang) {
+        void window.chatCodeHighlight?.highlightElement(code, {
+          code: block.code,
+          lang: block.lang,
+          request: window.chatApi?.highlightCode,
+        });
+      }
     } else if (block.type === "list") {
       const list = document.createElement(block.ordered ? "ol" : "ul");
       list.className = "md-list";

@@ -58,6 +58,7 @@ const {
 const { createChatWindow } = require("./chat-window");
 const { formatSessionMarkdown, safeExportFileName } = require("./chat-export");
 const { listChanges, fileDiff, applyFileHunk } = require("./chat-workspace-git");
+const { highlightCode } = require("../chat-syntax");
 const parseDiffLines = require("../chat-diff-lines");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
 const { normalizeGeneralSettings } = require("../appearance-settings");
@@ -2290,6 +2291,7 @@ function createChatFeature(options) {
     }));
     register("chat:tools:preview", wrap(({ sessionId, id }, event, context) =>
       (context ? requireDesktopFiles(sessionId, context) : requireWorkspaceTool(sessionId, "files", event)).files.preview(id)));
+    ipcMain.handle("chat:syntax:highlight", wrap(async (input = {}) => highlightCode(input)));
     ipcMain.handle("chat:tools:open-file", wrap(async ({ sessionId, id }, event) => {
       const tools = requireWorkspaceTool(sessionId, "files", event);
       const { file } = await tools.files.resolve(id);

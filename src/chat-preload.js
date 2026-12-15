@@ -172,6 +172,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   searchWorkspaceFiles: (sessionId, query) => ipcRenderer.invoke("chat:tools:files-search", { sessionId, query }),
   searchWorkspaceText: (sessionId, query) => ipcRenderer.invoke("chat:tools:files-grep", { sessionId, query }),
   workspaceFilePreview: (sessionId, id) => ipcRenderer.invoke("chat:tools:preview", { sessionId, id }),
+  highlightCode: (input) => ipcRenderer.invoke("chat:syntax:highlight", input),
   openWorkspaceFile: (sessionId, id) => ipcRenderer.invoke("chat:tools:open-file", { sessionId, id }),
   runWorkspaceCommand: (sessionId, command) => ipcRenderer.invoke("chat:tools:terminal", { sessionId, command }),
   stopWorkspaceCommand: (sessionId) => ipcRenderer.invoke("chat:tools:terminal-stop", { sessionId }),

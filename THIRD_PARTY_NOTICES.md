@@ -43,6 +43,12 @@ The interactive terminal bundles these components, all licensed under the MIT Li
 - [winpty](https://github.com/rprichard/winpty) (bundled by node-pty on Windows): Copyright (c) 2011-2016 Ryan Prichard
 - [Windows Console (conpty.dll, OpenConsole.exe)](https://github.com/microsoft/terminal) (bundled by node-pty on Windows): Copyright (c) Microsoft Corporation
 
+## Syntax highlighting
+
+Code syntax highlighting bundles these components under the MIT License reproduced below:
+
+- [Shiki (@shikijs/core, @shikijs/engine-javascript, @shikijs/langs, @shikijs/themes)](https://github.com/shikijs/shiki): Copyright (c) 2021 Pine Wu; Copyright (c) 2023-present Anthony Fu
+
 The Windows taskbar renderer adapts the layered-window rendering approach from:
 
 - [RHPLUSSEUNG/codex-usage-monitor](https://github.com/RHPLUSSEUNG/codex-usage-monitor): Copyright (c) 2026 RHPLUSSEUNG

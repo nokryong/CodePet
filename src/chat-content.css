@@ -161,6 +161,26 @@
   white-space: pre;
 }
 
+.shiki-token {
+  color: var(--shiki-light, inherit);
+}
+
+:root[data-color-mode="dark"] .shiki-token {
+  color: var(--shiki-dark, inherit);
+}
+
+.shiki-token.is-italic {
+  font-style: italic;
+}
+
+.shiki-token.is-bold {
+  font-weight: 600;
+}
+
+.shiki-token.is-underline {
+  text-decoration: underline;
+}
+
 .bubble a {
   color: var(--ink);
   text-decoration: underline;
