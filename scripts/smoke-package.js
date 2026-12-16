@@ -14,6 +14,11 @@ async function smokePackage(file, args = []) {
       executable=path.join(mount,'CodePet.app','Contents','MacOS','CodePet');
     }
     const env={...process.env, HOME:root, USERPROFILE:root, APPDATA:root, LOCALAPPDATA:root, CODE_PET_HOME:path.join(root,'store'), CODEPET_PACKAGE_SMOKE_OUTPUT:output};
+    const temp=path.join(root,'temp');
+    if(process.platform==='win32') {
+      fs.mkdirSync(temp);
+      env.TEMP=env.TMP=temp;
+    }
     delete env.ELECTRON_RUN_AS_NODE;
     await new Promise((resolve,reject)=>{
       const child=spawn(executable,args,{env,windowsHide:true,stdio:['ignore','pipe','pipe']});
@@ -33,6 +38,12 @@ async function smokePackage(file, args = []) {
       });
     });
     const result=JSON.parse(fs.readFileSync(output,'utf8'));
+    if(process.platform==='win32') {
+      const leftovers=fs.readdirSync(temp).filter(name=>/^ns[a-z0-9]+\.tmp$|^[a-z0-9]{27}$/i.test(name));
+      if(leftovers.length) throw new Error('Portable launcher left extraction folders: '+leftovers.join(', '));
+      const cache=path.join(env.CODE_PET_HOME,'runtime','electron','portable-update');
+      if(!fs.readdirSync(cache).some(name=>name.startsWith('cleanup-'))) throw new Error('Missing portable recovery record');
+    }
     if (!result.ready || !result.ipc || !result.terminal || !result.remoteSidecar || !result.syntax || result.version!==require('../package.json').version) {
       throw new Error('Missing package readiness, IPC, terminal, remote connection or syntax highlighting proof');
     }
@@ -41,7 +52,7 @@ async function smokePackage(file, args = []) {
     if(mounted) execFileSync('hdiutil',['detach',path.join(root,'mount')]);
     const resolved=fs.realpathSync(root), base=fs.realpathSync(os.tmpdir());
     if(!resolved.startsWith(base+path.sep)) throw new Error('Unexpected smoke directory');
-    fs.rmSync(root,{recursive:true,force:true});
+    fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
   }
 }
 if(require.main===module) smokePackage(path.resolve(process.argv[2]),process.argv.slice(3)).catch(error=>{console.error(error);process.exitCode=1;});

@@ -75,6 +75,7 @@
     "win": {
       "icon": "build/icon.ico",
       "files": [
+        "package.json",
         "!node_modules/node-pty/prebuilds/darwin-*/**"
       ],
       "target": [
@@ -82,11 +83,14 @@
       ]
     },
     "portable": {
+      "useZip": true,
+      "unpackDirName": true,
       "artifactName": "CodePet-${version}.exe"
     },
     "mac": {
       "icon": "build/icon-mac.png",
       "files": [
+        "package.json",
         "!node_modules/node-pty/prebuilds/win32-*/**"
       ],
       "x64ArchFiles": "{**/node_modules/node-pty/prebuilds/darwin-*/**,Contents/Resources/codepet-remote/darwin-{x64,arm64}/codepet-remote}",
@@ -104,6 +108,7 @@
     "linux": {
       "icon": "build/icon.png",
       "files": [
+        "package.json",
         "!node_modules/node-pty/prebuilds/{win32,darwin}-*/**"
       ],
       "category": "Utility",

@@ -5,6 +5,7 @@ const { createHash } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const { WINDOWS_UPDATE_SCRIPT, WINDOWS_UPDATE_BOOTSTRAP } = require("./windows-update-helper");
+const { remember, trackPortableStartup } = require("./windows-portable-cleanup");
 
 const MAX_DOWNLOAD = 1024 * 1024 * 1024;
 const RELEASE_PREFIX = "https://github.com/nokryong/CodePet/releases/download/";
@@ -69,6 +70,12 @@ class AppUpdateInstaller extends EventEmitter {
     this.preparing = null;
     this.prepared = null;
     this.retryPrefetchAt = 0;
+  }
+
+  trackStartup() {
+    if (!this.supported) return;
+    const cache = path.join(this.app.getPath("userData"), "portable-update");
+    return trackPortableStartup({ cache, target: this.target, fileHash }).catch(() => {});
   }
 
   report(phase, percent) {
@@ -173,6 +180,7 @@ class AppUpdateInstaller extends EventEmitter {
     const stage = await fsp.mkdtemp(path.join(path.dirname(this.target), ".codepet-update-"));
     let helper;
     try {
+      await remember(path.dirname(payload), "stage", stage, [process.pid], { target: this.target, sha256 });
       const stagedPayload = path.join(stage, "update.exe");
       try {
         await fsp.copyFile(payload, stagedPayload, fs.constants.COPYFILE_EXCL);

@@ -57,6 +57,11 @@ async function smokeSyntax() {
 }
 
 async function runPackageSmoke({app, BrowserWindow, ipcMain}, output) {
+  // An exclude-only platform matcher makes electron-builder include **/*.
+  // Inspect the actual archive, including builds from a nonempty workspace.
+  const allowed = new Set(['THIRD_PARTY_NOTICES.md', 'build', 'package.json', 'src', 'node_modules']);
+  const unexpected = fs.readdirSync(app.getAppPath()).filter(name => !allowed.has(name));
+  if (unexpected.length) throw new Error('Unexpected package contents: ' + unexpected.join(', '));
   ipcMain.handle('codepet:package-smoke', () => app.getVersion());
   const win = new BrowserWindow({show:false, webPreferences:{preload:path.join(__dirname,'package-smoke-preload.js'), contextIsolation:true, sandbox:true}});
   try {

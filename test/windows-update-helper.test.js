@@ -31,7 +31,9 @@ test("Windows helper replaces and restarts a native EXE, or restores it after fa
       public class CodePetUpdateFixture {
         public static void Main() {
           string stage = Environment.GetEnvironmentVariable("CODEPET_UPDATE_STAGE");
-          if (stage != null && Environment.GetEnvironmentVariable("CODEPET_TEST_FAIL_UPDATE") == "1") Environment.Exit(1);
+          string failure = Environment.GetEnvironmentVariable("CODEPET_TEST_FAIL_UPDATE");
+          if (stage != null && failure == "rollback") Directory.CreateDirectory(Path.Combine(stage, "update.exe"));
+          if (stage != null && failure != "0") Environment.Exit(1);
           File.AppendAllText(Environment.GetEnvironmentVariable("CODEPET_TEST_MARKER"), "${version}|" + Environment.CurrentDirectory + "|" + Environment.GetEnvironmentVariable("PORTABLE_EXECUTABLE_FILE") + "|" + Environment.GetEnvironmentVariable("CODEPET_UPDATE_FAILED") + "\\n");
           if (stage != null) File.WriteAllText(Path.Combine(stage, "started"), "started");
         }
@@ -42,8 +44,12 @@ test("Windows helper replaces and restarts a native EXE, or restores it after fa
     });
     fixtures[version] = await fs.readFile(output);
   }
-  for (const fail of [false, true]) {
-    await t.test(fail ? "startup failure rolls back and restarts the original" : "success keeps the path and cleans the backup", async t => {
+  for (const [fail, title] of [
+    [false, "success keeps the path and cleans the backup"],
+    [true, "startup failure rolls back, restarts the original and cleans the stage"],
+    ["rollback", "failed rollback preserves the original backup and diagnostics"],
+  ]) {
+    await t.test(title, async t => {
       const folder = path.join(dir, `한글 & [portable] ' ${fail}`);
       await fs.mkdir(folder);
       const target = path.join(folder, "CodePet user's [2].exe");
@@ -60,10 +66,10 @@ test("Windows helper replaces and restarts a native EXE, or restores it after fa
           } finally { $file.Dispose() }`;
         locker = spawn(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(lockCommand, "utf16le").toString("base64")], {
           windowsHide: true, stdio: "ignore", env: { ...process.env, CODEPET_TEST_TARGET: target,
-            CODEPET_TEST_LOCKED: path.join(stage, "locked"), CODEPET_TEST_UNLOCK: path.join(stage, "unlock") },
+            CODEPET_TEST_LOCKED: path.join(folder, "locked"), CODEPET_TEST_UNLOCK: path.join(folder, "unlock") },
         });
         t.after(() => locker.kill());
-        await waitFor(() => exists(path.join(stage, "locked")), "Could not lock the old executable");
+        await waitFor(() => exists(path.join(folder, "locked")), "Could not lock the old executable");
       }
       const parent = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { windowsHide: true, stdio: "ignore" });
       t.after(() => parent.kill());
@@ -71,7 +77,7 @@ test("Windows helper replaces and restarts a native EXE, or restores it after fa
       const helper = spawn(powershell, ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(WINDOWS_UPDATE_SCRIPT, "utf16le").toString("base64")], {
         windowsHide: true, cwd: folder, env: { ...process.env, CODEPET_UPDATE_CONFIG: JSON.stringify(config),
           PORTABLE_EXECUTABLE_FILE: "stale-launcher.exe", PORTABLE_EXECUTABLE_DIR: "stale-extraction",
-          CODEPET_TEST_MARKER: marker, CODEPET_TEST_FAIL_UPDATE: fail ? "1" : "0" },
+          CODEPET_TEST_MARKER: marker, CODEPET_TEST_FAIL_UPDATE: fail === "rollback" ? fail : fail ? "1" : "0" },
       });
       t.after(() => helper.kill());
       let stderr = "";
@@ -93,11 +99,16 @@ test("Windows helper replaces and restarts a native EXE, or restores it after fa
         await delay(500);
         assert.deepEqual(await fs.readFile(target), fixtures.old);
         assert.equal(helper.exitCode, null);
-        await fs.writeFile(path.join(stage, "unlock"), "unlock");
+        await fs.writeFile(path.join(folder, "unlock"), "unlock");
       }
       const code = await exited;
       const log = await fs.readFile(path.join(stage, "update.log"), "utf8").catch(() => "");
       assert.equal(code, fail ? 1 : 0, `${stderr}\n${log}`);
+      if (fail === "rollback") {
+        assert.match(log, /Rollback failed/);
+        assert.deepEqual(await fs.readFile(path.join(stage, "previous.exe")), fixtures.old);
+        return;
+      }
       await waitFor(() => exists(marker), `The app was not relaunched: ${log}`);
       const launches = await fs.readFile(marker, "utf8");
       const [version, workingDirectory, inheritedLauncher, failedUpdate] = launches.trimEnd().split("|");
@@ -106,8 +117,7 @@ test("Windows helper replaces and restarts a native EXE, or restores it after fa
       assert.equal(inheritedLauncher, "");
       assert.equal(failedUpdate, fail ? "1" : "");
       assert.deepEqual(await fs.readFile(target), fail ? fixtures.old : fixtures.new);
-      assert.equal(await exists(stage), fail);
-      if (fail) assert.match(await fs.readFile(path.join(stage, "update.log"), "utf8"), /exited before startup/);
+      assert.equal(await exists(stage), false);
     });
   }
   await t.test("production helper launch survives the initiating process and completes the update", async t => {

@@ -22,6 +22,14 @@ test("release packaging defines one native package for Windows, Linux, and macOS
     { target: "dmg", arch: ["universal"] },
   ]);
   assert.equal(packageJson.build.portable.artifactName, "CodePet-${version}.exe");
+  // In the pinned builder this embeds files directly and uses a unique
+  // $PLUGINSDIR/app per launch instead of a shared build ID and a 7z copy.
+  assert.equal(packageJson.build.portable.useZip, true);
+  assert.equal(packageJson.build.portable.unpackDirName, true);
+  for (const target of ["win", "mac", "linux"]) {
+    // An exclude-only platform file list implicitly adds the whole repository.
+    assert.ok(packageJson.build[target].files.includes("package.json"));
+  }
   assert.equal(packageJson.build.linux.artifactName, "CodePet-${version}-${arch}.${ext}");
   assert.equal(
     packageJson.build.mac.artifactName,

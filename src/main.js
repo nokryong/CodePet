@@ -3721,6 +3721,7 @@ function registerIpcHandlers() {
 
 // 앱 수명주기 진입점입니다.
 if (!relaunchingForX11) app.whenReady().then(() => {
+  void updater.trackStartup();
   if (process.env.CODEPET_UPDATE_FAILED === "1") {
     delete process.env.CODEPET_UPDATE_FAILED;
     dialog.showErrorBox(uiText("업데이트 실패"), uiText("새 버전을 시작하지 못해 기존 버전으로 복구했습니다. 잠시 후 다시 시도해 주세요."));

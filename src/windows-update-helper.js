@@ -44,6 +44,21 @@ function Wait-Until($condition, $seconds) {
   } while ([DateTime]::UtcNow -lt $deadline)
   throw 'Update timed out.'
 }
+function Clear-UpdateStage {
+  # Never let a cleanup error initiate a rollback. Antivirus and the old
+  # launcher may briefly hold a file open. Leave unknown files untouched.
+  for ($attempt = 0; $attempt -lt 10; $attempt++) {
+    try {
+      if (-not [IO.Directory]::Exists($stage)) { return }
+      if ([IO.File]::GetAttributes($stage) -band [IO.FileAttributes]::ReparsePoint) { return }
+      foreach ($name in 'previous.exe','update.exe','ready','apply','started','helper.pid','update.log') {
+        [IO.File]::Delete((Join-Path $stage $name))
+      }
+      [IO.Directory]::Delete($stage)
+      return
+    } catch { Start-Sleep -Milliseconds 250 }
+  }
+}
 function Start-CodePet {
   # The previous portable launcher points at a temporary extraction directory.
   Remove-Item Env:PORTABLE_EXECUTABLE_FILE, Env:PORTABLE_EXECUTABLE_DIR, Env:PORTABLE_EXECUTABLE_APP_FILENAME, Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
@@ -81,7 +96,7 @@ try {
     return $false
   } 120
   Remove-Item Env:CODEPET_UPDATE_STAGE
-  try { Remove-Item -LiteralPath $stage -Recurse -Force } catch {}
+  Clear-UpdateStage
 } catch {
   $failure = $_.Exception.Message + ' ' + $_.ScriptStackTrace
   if ($replaced) {
@@ -95,7 +110,12 @@ try {
       $replaced = $false
     } catch { $failure += ' Rollback failed: ' + $_.Exception.Message }
   }
-  [IO.File]::WriteAllText((Join-Path $stage 'update.log'), $failure)
+  # A failed rollback must keep the original EXE and its diagnostics.
+  if ($replaced) {
+    [IO.File]::WriteAllText((Join-Path $stage 'update.log'), $failure)
+  } else {
+    Clear-UpdateStage
+  }
   if ($parentExited -and -not $replaced) {
     Remove-Item Env:CODEPET_UPDATE_STAGE -ErrorAction SilentlyContinue
     $env:CODEPET_UPDATE_FAILED = '1'
