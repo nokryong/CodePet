@@ -83,11 +83,12 @@ test("aging alone can shorten work, never instructions, milestones or incomplete
 test("remembers fragments with provenance and survives restart", t => {
   const root = temporaryRoot(t);
   const now = clock();
-  const store = new ChatMemoryStore({ root, now });
+  const store = new ChatMemoryStore({ root, now, deviceName: "work-laptop" });
   const saved = store.remember(PROJECT, { type: "decision", text: "  릴리스 전에   Windows 스모크 테스트를 돌린다. ", source: source(1_000) });
   assert.equal(saved.ok, true);
   assert.equal(saved.memory.text, "릴리스 전에 Windows 스모크 테스트를 돌린다.");
-  assert.deepEqual(saved.memory.source, { sessionId: "room-a", messageId: "m1000", author: "claude", ts: 1_000 });
+  // 저장한 컴퓨터 이름이 출처에 붙습니다. 이미 기기가 적힌 출처는 그대로 둡니다.
+  assert.deepEqual(saved.memory.source, { sessionId: "room-a", messageId: "m1000", author: "claude", ts: 1_000, device: "work-laptop" });
   assert.equal(saved.memory.trust, "conversation");
   assert.equal(store.revision(PROJECT), 1);
 
@@ -620,4 +621,12 @@ test("non-git project folders get a synced name tag so every PC shares one proje
     resolveWorkspace: () => homeFolder });
   assert.equal(later.scopeKey(PROJECT), `shared-${replaced}`);
   assert.equal(later.get(PROJECT, local.id).text, "원고는 드라이브 폴더에 둔다");
+});
+
+test("a source that already names its computer keeps it, and a store without a name adds none", t => {
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now: clock(), deviceName: "work-laptop" });
+  const kept = store.remember(PROJECT, { type: "fact", text: "다른 컴퓨터에서 저장한 기억", source: source(1_000, { device: "home-pc" }) });
+  assert.equal(kept.memory.source.device, "home-pc");
+  const unnamed = new ChatMemoryStore({ root: temporaryRoot(t), now: clock(), deviceName: null });
+  assert.equal("device" in unnamed.remember(PROJECT, { type: "fact", text: "이름 없는 컴퓨터", source: source(1_000) }).memory.source, false);
 });

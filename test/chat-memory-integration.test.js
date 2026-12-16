@@ -14,7 +14,7 @@ const control = input => `[[CODEPET_MEMORY:${JSON.stringify(input)}]]`;
 test("project memory flows to every participant in a new room and accepts a conversational correction", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-project-memory-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  let store = new ChatMemoryStore({ root });
+  let store = new ChatMemoryStore({ root, deviceName: null });
   const prompts = [];
   const invocations = [];
   const usage = [];
@@ -405,4 +405,14 @@ test("missing evidence, failed persistence and non-project responses never gener
   assert.equal(result.reason, "failed");
   assert.equal(result.changed, false);
   assert.doesNotMatch(JSON.stringify(result), /private|secret/);
+});
+
+test("memory context names the current computer so machine-specific memories from another computer are rechecked", () => {
+  const snapshot = { writable: true, entries: [{ id: "m1", key: "서명 키", type: "fact", text: "키는 D:\keys에 있다",
+    scope: "project", source: { sessionId: "s", messageId: "x", author: "user", ts: 1, device: "home-pc" } }] };
+  const text = memoryContext(snapshot, { device: "work-vm" });
+  assert.match(text, /현재 실행 중인 컴퓨터: work-vm\./);
+  assert.match(text, /"device":"home-pc"/);
+  assert.match(memoryContext({ writable: true, entries: [] }, { device: "work-vm" }), /현재 실행 중인 컴퓨터: work-vm/);
+  assert.ok(memoryInstructions(true).some(line => line.includes("컴퓨터마다 다른 사실")));
 });

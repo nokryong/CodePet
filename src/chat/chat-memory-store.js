@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
@@ -65,15 +66,26 @@ function foldText(value) {
   return cleanText(value, Number.MAX_SAFE_INTEGER).normalize("NFKC").toLowerCase();
 }
 
+// 기억을 저장한 컴퓨터 이름입니다. 파일 위치나 설치된 도구처럼 컴퓨터마다 다른 사실을 구분하는 데 씁니다.
+function currentDeviceName() {
+  try {
+    return cleanText(os.hostname(), MAX_SOURCE_FIELD_LENGTH) || null;
+  } catch {
+    return null;
+  }
+}
+
 function cleanSource(source, now) {
   const input = source && typeof source === "object" ? source : {};
   const field = (value) => cleanText(value, MAX_SOURCE_FIELD_LENGTH) || null;
   const ts = Number.isFinite(input.ts) ? input.ts : now;
+  const device = field(input.device);
   return {
     sessionId: field(input.sessionId),
     messageId: field(input.messageId),
     author: field(input.author),
     ts,
+    ...(device ? { device } : {}),
   };
 }
 
@@ -338,7 +350,7 @@ function folderTag(workspace, { create = true } = {}) {
 
 class ChatMemoryStore {
   constructor({ root, now = Date.now, readOnly = () => false, resolveWorkspace = () => null, rootCommit = gitRepositoryKey, deviceId,
-    projectTag = folderTag } = {}) {
+    projectTag = folderTag, deviceName = currentDeviceName } = {}) {
     if (typeof root !== "string" || !root) throw new Error("ChatMemoryStore requires a root directory");
     this.root = root;
     this.now = now;
@@ -347,9 +359,18 @@ class ChatMemoryStore {
     this.rootCommit = rootCommit;
     this.projectTag = projectTag;
     this.fixedDeviceId = deviceId && DEVICE_ID.test(deviceId) ? deviceId : null;
+    this.deviceName = typeof deviceName === "function" ? deviceName : () => deviceName || null;
     this.scopes = new Map();
     this.keyCache = new Map();
     this.usageSource = () => null;
+  }
+
+  // 새로 저장하는 출처에 이 컴퓨터 이름을 붙입니다. 이미 기기가 적힌 출처는 그대로 둡니다.
+  stampDevice(source) {
+    const input = source && typeof source === "object" ? source : {};
+    if (input.device) return input;
+    const device = this.deviceName();
+    return device ? { ...input, device } : input;
   }
 
   // 기억별 사용 횟수(모든 PC 합계)를 { [id]: { count, lastUsedAt } }로 돌려주는 함수를 연결합니다.
@@ -632,7 +653,7 @@ class ChatMemoryStore {
     if (!this.writable(state)) return { ok: false, code: "read_only" };
     const now = this.now();
     const key = cleanText(input.key, 100);
-    const source = cleanSource(input.source, now);
+    const source = cleanSource(this.stampDevice(input.source), now);
     if (replayedDeletion(deletionIndex(state.data.memories), { key, text, source })) return { ok: false, code: "forgotten" };
     const folded = foldText(text);
     const duplicate = state.data.memories.find((record) => record.status === "active" && foldText(record.text) === folded);
@@ -685,7 +706,7 @@ class ChatMemoryStore {
     if (input.importance !== undefined && !isMemoryImportance(input.importance)) return { ok: false, code: "invalid_importance" };
     if (!this.writable(state)) return { ok: false, code: "read_only" };
     const now = this.now();
-    const source = cleanSource(input.source, now);
+    const source = cleanSource(this.stampDevice(input.source), now);
     if (source.ts < sourceTs(target)) return { ok: false, code: "stale", current: publicMemory(target) };
     const type = input.type || target.type;
     const trust = TRUST_LEVELS.includes(input.trust) ? input.trust : "conversation";
@@ -764,7 +785,7 @@ class ChatMemoryStore {
     if (conflict) return { ok: false, code: "conflict", current: publicMemory(conflict) };
     const latest = targets.reduce((a, b) => sourceTs(a) >= sourceTs(b) ? a : b);
     const now = this.now();
-    const source = cleanSource(input.source ?? latest.source, sourceTs(latest));
+    const source = cleanSource(input.source ? this.stampDevice(input.source) : latest.source, sourceTs(latest));
     if (source.ts < sourceTs(latest)) return { ok: false, code: "stale", current: publicMemory(latest) };
     if (replayedDeletion(deletionIndex(state.data.memories), { key, text, source })) return { ok: false, code: "forgotten" };
     const importance = targets.reduce((highest, target) =>
@@ -1139,6 +1160,7 @@ class ChatMemoryStore {
 
 module.exports = {
   ChatMemoryStore,
+  currentDeviceName,
   MEMORY_SCHEMA_VERSION,
   MEMORY_TYPES,
   MAX_TEXT_LENGTH,
