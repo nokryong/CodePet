@@ -1,5 +1,52 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.22 — 2026-12-16
+
+### 한국어
+
+- 기본 CLI, 추가 계정, 로컬·API 모델마다 캐릭터 8종 중 하나를 선택할 수 있습니다. 설정 화면의 모델 등록 양식도 정리했습니다.
+- 설정 → 펫에서 **바탕화면 펫만 숨기기**를 켜면 재시작해도 펫과 말풍선이 숨겨집니다. 채팅 캐릭터와 작업표시줄 한도 위젯은 유지됩니다(#51).
+- 중요한 사용자 지침이 검색 결과에 밀리지 않도록 자리를 확보했습니다. 한국어 띄어쓰기 차이와 한영 기술 용어를 더 잘 찾고, 작업 기록의 관련 파일이 달라지면 재검증이 필요하다고 알립니다.
+- 설정 → 일반에서 기억 의미 검색을 선택할 수 있습니다. 기기에서 실행하면 첫 검색 때 약 147MB를 내려받습니다. 외부 서버로 질문과 기억 원문을 보내려면 별도 허용이 필요합니다.
+- 자율 토론에서 한 사람의 결론 제안은 다른 참가자 모두가 동의해야 채택됩니다. 기권은 동의에 포함되지 않습니다.
+- Android 앱은 변경이 없습니다. [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### English
+
+- Choose from eight characters for each CLI agent, additional account, local model or API model. The model registration form now follows the rest of Settings.
+- **Hide desktop pet only** under Settings → Pet keeps the pet and its bubbles hidden across restarts. Chat characters and the taskbar quota widget stay available (#51).
+- Important user guidance gets reserved space. Memory search handles Korean spacing variations and Korean–English technical terms. Work records flag related files that differ from the recorded commit.
+- Optional semantic memory search is available under Settings → General. On-device search downloads about 147 MB on first use. Sending questions and memory text to an external server requires explicit permission.
+- A proposed discussion conclusion requires agreement from all other participants. Abstentions do not count as agreement.
+- The Android app is unchanged. [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 日本語
+
+- 標準 CLI、追加アカウント、ローカル・API モデルごとに 8 種類からキャラクターを選べます。モデル登録画面の配置も整えました。
+- 設定 → ペットの **デスクトップペットのみ隠す** は再起動後も有効です。ペットと吹き出しを隠しても、チャットのキャラクターとタスクバーの残量ウィジェットは使えます（#51）。
+- 重要な指示を優先し、韓国語の分かち書きの違いや韓英の技術用語に対応しました。作業記録のコミットと関連ファイルが異なる場合は再確認を促します。
+- 設定 → 一般で記憶の意味検索を選べます。端末での初回検索時に約 147 MB をダウンロードします。質問と記憶の原文を外部サーバーに送るには明示的な許可が必要です。
+- 討論で提案された結論は他の参加者全員の同意が必要です。棄権は同意に含めません。
+- Android アプリに変更はありません。 [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 简体中文
+
+- 可为默认 CLI 智能体、额外账户、本地模型和 API 模型分别从八种角色中选择。模型注册表单的布局也已调整。
+- 在设置 → 宠物中开启**仅隐藏桌面宠物**后，重启时宠物和气泡仍保持隐藏。聊天角色和任务栏额度小组件不受影响（#51）。
+- 为重要的用户指示预留位置，改进韩语空格差异及韩英技术术语的搜索。相关文件与记录的提交不同时会提示重新验证。
+- 可在设置 → 常规中选择记忆语义搜索。本机运行时首次搜索将下载约 147 MB。向外部服务器发送问题和记忆原文需要明确授权。
+- 讨论中提出的结论须经其他参与者一致同意。弃权不计为同意。
+- Android 应用没有变化。 [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 繁體中文
+
+- 可為預設 CLI 代理程式、額外帳號、本機模型及 API 模型分別從八種角色中選擇。模型註冊表單的版面也已調整。
+- 在設定 → 寵物開啟**僅隱藏桌面寵物**後，重新啟動時寵物及對話泡泡仍會隱藏。聊天角色和工作列額度小工具不受影響（#51）。
+- 為重要的使用者指示預留位置，改善韓文空格差異及韓英技術用語的搜尋。相關檔案與記錄的提交不同時會提示重新驗證。
+- 可在設定 → 一般選擇記憶語意搜尋。在本機執行時首次搜尋會下載約 147 MB。將問題與記憶原文傳送至外部伺服器需要明確授權。
+- 討論中提出的結論須經其他參與者一致同意。棄權不計為同意。
+- Android 應用程式沒有變更。 [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
 ## 1.8.21 — 2026-12-16
 
 ### 한국어

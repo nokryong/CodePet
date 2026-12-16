@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.21](https://github.com/nokryong/CodePet/releases/tag/v1.8.21) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.22](https://github.com/nokryong/CodePet/releases/tag/v1.8.22) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -47,6 +47,7 @@ The desktop app supports Windows, Linux, and macOS. From Android, you can follow
 
 ## Recent updates
 
+- **1.8.22** adds per-agent characters and a persistent desktop-only pet toggle, improves Korean memory search and prevents a single participant from ending a discussion by proposing a conclusion.
 - **1.8.21** adds configurable API agents, five new reaction packs and memory source devices. It reduces Antigravity scans, cleans up Windows update files and fixes the Android system theme.
 - **1.8.20** adds opt-in multi-agent competition mode with conflict checks, split diff view with Shiki syntax highlighting, a built-in browser element picker & capture, a 90-day local usage statistics dashboard with heatmaps, terminal & full-text file search, project folders & thread archiving, clarified AGY quota groups, and immediate mid-run `@mention` handoffs.
 - **1.8.19** instructs agents to record unfinished work and recovery steps in shared memory and fixes Android 1.8.19 room settings and memory deletion.
