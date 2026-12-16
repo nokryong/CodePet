@@ -394,3 +394,63 @@
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* --- 참가자 목록 팝오버 (+N) --- */
+.participant-list {
+  display: grid;
+  gap: 2px;
+  max-height: min(320px, calc(100vh - 140px));
+  overflow-y: auto;
+  margin: 0 -6px;
+}
+
+.participant-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.participant-row:hover,
+.participant-row:focus-visible {
+  background: var(--fill);
+}
+
+.participant-row .agent-avatar {
+  flex: none;
+}
+
+.participant-row.is-unavailable .agent-avatar {
+  filter: grayscale(1);
+  opacity: 0.56;
+}
+
+.participant-row.is-typing .agent-avatar {
+  outline: 1.5px solid var(--agent-color, var(--accent));
+  outline-offset: 1px;
+}
+
+.participant-copy {
+  display: grid;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.participant-copy strong,
+.participant-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.participant-copy small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}

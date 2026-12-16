@@ -148,6 +148,7 @@ test("changing multiple provider preferences while save is in flight preserves t
     THEME_PATCH_KEYS: new Set(["colorMode", "themePreset", "accentPreset", "accentColor", "uiFontSize", "codeFontSize", "reducedMotion", "fontFamily", "fontSize"]),
     setTimeout, clearTimeout, setSegmentedValue() {}, hideError() {}, applyAppearance() {},
     renderArtworkPreview() {}, renderThemeControls() {}, renderFonts() {}, syncBubbleBgControl() {}, syncBubbleTextControl() {},
+    renderMainAgentChoice() {},
     resolveInstalledFontFamily: v => v || "",
     responseError: (response, fallback) => response?.error || fallback,
     showError(message) { throw Error(message); },

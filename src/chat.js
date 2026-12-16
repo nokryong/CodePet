@@ -3296,17 +3296,61 @@ async function openCompetition() {
 competitionButton?.addEventListener("click", openCompetition);
 
 // --- 에이전트 칩 + 팝오버 ---
+// 입력창 툴바는 항상 한 줄입니다. 공간이 모자라면 메인을 뺀 참가자를 프사만 남기고,
+// 그래도 모자라면 뒤쪽부터 +N 버튼으로 묶습니다. 가로 스크롤은 쓰지 않습니다.
 let agentPopoverTrigger = null;
+const agentMoreButton = document.createElement("button");
+agentMoreButton.type = "button";
+agentMoreButton.className = "agent-more-btn";
+agentMoreButton.hidden = true;
+agentMoreButton.setAttribute("aria-controls", "popover");
+agentMoreButton.setAttribute("aria-expanded", "false");
+agentMoreButton.addEventListener("click", () => openParticipantsPopover(agentMoreButton));
 
-function updateAgentChipEdges() {
-  agentChips.classList.toggle("can-scroll-left", agentChips.scrollLeft > 1);
-  agentChips.classList.toggle("can-scroll-right", agentChips.scrollWidth - agentChips.clientWidth - agentChips.scrollLeft > 1);
+function isDefaultCliAgent(agent) {
+  return Boolean(agent) && agent.providerId !== "local" && !sessionMeta?.agents?.[agent.id]?.profileKey;
 }
 
-const agentChipObserver = new ResizeObserver(updateAgentChipEdges);
+function orderedAgents() {
+  const main = agents.find((agent) => agent.isMain);
+  return main ? [main, ...agents.filter((agent) => agent !== main)] : agents;
+}
+
+function syncAgentMoreTyping() {
+  const hiddenTyping = [...agentChipList.querySelectorAll(".agent-chip[hidden]")]
+    .some((chip) => typingAgents.has(chip.dataset.agentId));
+  agentMoreButton.classList.toggle("is-typing", hiddenTyping);
+}
+
+function layoutAgentChips() {
+  const chips = [...agentChipList.querySelectorAll(".agent-chip")];
+  for (const chip of chips) {
+    chip.hidden = false;
+    chip.classList.remove("is-compact");
+  }
+  agentMoreButton.hidden = true;
+  const fits = () => agentChipList.scrollWidth <= agentChips.clientWidth + 0.5;
+  if (chips.length && agentChips.clientWidth > 0 && !fits()) {
+    chips.forEach((chip, index) => chip.classList.toggle("is-compact", index > 0));
+    if (!fits()) {
+      agentMoreButton.hidden = false;
+      let visible = chips.length;
+      do {
+        visible -= 1;
+        chips[visible].hidden = true;
+        agentMoreButton.textContent = `+${chips.length - visible}`;
+      } while (visible > 1 && !fits());
+      if (!fits()) chips[0].classList.add("is-compact");
+      const label = uiText`참가자 ${chips.length}명 모두 보기`;
+      agentMoreButton.title = label;
+      agentMoreButton.setAttribute("aria-label", label);
+    }
+  }
+  syncAgentMoreTyping();
+}
+
+const agentChipObserver = new ResizeObserver(() => layoutAgentChips());
 agentChipObserver.observe(agentChips);
-agentChipObserver.observe(agentChipList);
-agentChips.addEventListener("scroll", updateAgentChipEdges);
 
 function showContextUsage(node, sample) {
   const hasSample = Number.isFinite(sample?.used) && Number.isFinite(sample?.limit) && sample.limit > 0;
@@ -3321,11 +3365,12 @@ function showContextUsage(node, sample) {
 function renderAgents() {
   const chips = document.createDocumentFragment();
   const portraits = document.createDocumentFragment();
-  for (const agent of agents) {
+  for (const agent of orderedAgents()) {
     const alias = agentMention(agent);
     const canMention = agent.available && agent.enabled;
     const chip = document.createElement("div");
     chip.className = "agent-chip";
+    if (agent.isMain) chip.classList.add("is-main");
     chip.dataset.agentId = agent.id;
     chip.style.setProperty("--agent-color", agent.color);
     if (!canMention) chip.classList.add("is-unavailable");
@@ -3351,8 +3396,10 @@ function renderAgents() {
     label.className = "agent-chip-label";
     label.textContent = `@${alias}`;
     mention.append(avatar, label);
+    // 프사만 남은 칩은 이름표 대신 설정을 엽니다. 멘션은 설정 상단 버튼으로 넣습니다.
     mention.addEventListener("click", () => {
-      if (canMention) insertAgentMention(alias);
+      if (chip.classList.contains("is-compact")) openAgentPopover(mention, agent.id, { withMention: true });
+      else if (canMention) insertAgentMention(alias);
     });
 
     const settings = document.createElement("button");
@@ -3379,7 +3426,8 @@ function renderAgents() {
   const focused = agentChipList.contains(document.activeElement) ? document.activeElement : null;
   const focusedAgent = focused?.closest(".agent-chip");
   const openAgent = agentPopoverTrigger?.closest(".agent-chip");
-  agentChipList.replaceChildren(chips);
+  const openTriggerClass = agentPopoverTrigger?.classList.contains("agent-chip-mention") ? ".agent-chip-mention" : ".agent-chip-settings";
+  agentChipList.replaceChildren(chips, agentMoreButton);
   const rendered = [...agentChipList.children];
   if (focusedAgent) {
     const replacement = rendered.find((chip) => chip.dataset.agentId === focusedAgent.dataset.agentId);
@@ -3387,13 +3435,13 @@ function renderAgents() {
   }
   if (openAgent) {
     const replacement = rendered.find((chip) => chip.dataset.agentId === openAgent.dataset.agentId);
-    agentPopoverTrigger = replacement?.querySelector(".agent-chip-settings") ?? null;
+    agentPopoverTrigger = replacement?.querySelector(openTriggerClass) ?? null;
     agentPopoverTrigger?.setAttribute("aria-expanded", "true");
   }
   agentChips.hidden = agents.length === 0;
   emptyThreadParticipants.replaceChildren(portraits);
   emptyThreadParticipants.hidden = agents.length === 0;
-  updateAgentChipEdges();
+  layoutAgentChips();
 }
 
 function closePopover() {
@@ -3451,7 +3499,7 @@ function makeField(labelText, control) {
   return field;
 }
 
-function openAgentPopover(anchor, agentId) {
+function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
   const sessionId = activeSessionId;
   const agent = agentById(agentId);
   const provider = providerById(agentId);
@@ -3466,6 +3514,18 @@ function openAgentPopover(anchor, agentId) {
     name.textContent = `${agent.name} (@${agentMention(agent)})`;
     head.append(dot, name);
     root.append(head);
+    const canEdit = !storeReadOnly && !sessionMeta?.readOnly;
+    if (withMention && agent.available && agent.enabled && canEdit) {
+      const mention = document.createElement("button");
+      mention.type = "button";
+      mention.className = "button";
+      mention.textContent = uiText`@${agentMention(agent)} 멘션`;
+      mention.addEventListener("click", () => {
+        closePopover();
+        insertAgentMention(agentMention(agent));
+      });
+      root.append(mention);
+    }
 
     const status = document.createElement("p");
     status.className = "popover-status";
@@ -3475,6 +3535,7 @@ function openAgentPopover(anchor, agentId) {
         const enforcement = provider.permissions?.[mode]?.enforcement || "chat-only";
         status.textContent = (provider.kind === "api" ? "API" : uiText("로컬")) + " · " + ENFORCEMENT_LABEL[enforcement];
       } else status.textContent = uiText`CLI 확인됨 · ${provider.version || ""}`;
+      if (agent.isMain) status.textContent = `${uiText("메인")} · ${status.textContent}`;
       if (agent.reason) status.textContent += ` · ${agent.reason}`;
     } else {
       status.classList.add("is-warning");
@@ -3693,11 +3754,26 @@ function openAgentPopover(anchor, agentId) {
       window.chatApi.openPetSettings();
     });
     if (agent.providerId !== "local") root.append(petSettings);
-    if (config.profileKey) {
+    if (canEdit && !agent.isMain && isDefaultCliAgent(agent) && provider.available) {
+      const makeMain = document.createElement("button");
+      makeMain.type = "button";
+      makeMain.className = "button";
+      makeMain.textContent = uiText("메인으로 지정");
+      makeMain.title = uiText("멘션 없이 보낸 메시지에 이 에이전트가 답합니다");
+      makeMain.disabled = Boolean(turnState.current);
+      makeMain.addEventListener("click", async () => {
+        makeMain.disabled = true;
+        const result = await configureAgent(agentId, { isMain: true });
+        if (result && activeSessionId === sessionId) closePopover();
+        else makeMain.disabled = Boolean(turnState.current);
+      });
+      root.append(makeMain);
+    }
+    if (canEdit && !agent.isMain) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "button";
-      remove.textContent = uiText("참가자 삭제");
+      remove.textContent = uiText("이 방에서 빼기");
       remove.disabled = Boolean(turnState.current);
       remove.addEventListener("click", async () => {
         const sessionId = activeSessionId;
@@ -3722,6 +3798,61 @@ function openAgentPopover(anchor, agentId) {
   popover.querySelector("input:not([disabled]), select:not([disabled]), button:not([disabled])")?.focus();
 }
 
+function openParticipantsPopover(anchor) {
+  const sessionId = activeSessionId;
+  const list = orderedAgents();
+  if (!sessionId || !list.length) return;
+  openPopover(anchor, (root) => {
+    const head = document.createElement("div");
+    head.className = "popover-head";
+    const title = document.createElement("strong");
+    title.textContent = uiText`참가자 ${list.length}명`;
+    head.append(title);
+    root.append(head);
+    const rows = document.createElement("div");
+    rows.className = "participant-list";
+    rows.setAttribute("role", "list");
+    for (const agent of list) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "participant-row";
+      row.setAttribute("role", "listitem");
+      row.style.setProperty("--agent-color", agent.color);
+      if (!(agent.available && agent.enabled)) row.classList.add("is-unavailable");
+      if (typingAgents.has(agent.id)) row.classList.add("is-typing");
+      const avatar = makeAgentAvatar(agent, "agent-avatar");
+      avatar.setAttribute("aria-hidden", "true");
+      const copy = document.createElement("span");
+      copy.className = "participant-copy";
+      const name = document.createElement("strong");
+      name.textContent = agent.name;
+      const detail = document.createElement("small");
+      const state = !agent.available ? uiText("사용 불가") : !agent.enabled ? uiText("비활성화") : "";
+      detail.textContent = [`@${agentMention(agent)}`, agent.isMain ? uiText("메인") : "", state].filter(Boolean).join(" · ");
+      copy.append(name, detail);
+      row.append(avatar, copy);
+      row.title = uiText`@${agentMention(agent)} 참가자 설정`;
+      row.addEventListener("click", () => {
+        if (activeSessionId !== sessionId) return;
+        openAgentPopover(anchor, agent.id, { withMention: true });
+      });
+      rows.append(row);
+    }
+    root.append(rows);
+    if (!storeReadOnly && !sessionMeta?.readOnly) {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "button";
+      add.textContent = uiText("참가자 추가");
+      add.addEventListener("click", () => void openAddAgentPopover(anchor));
+      root.append(add);
+    }
+  });
+  agentPopoverTrigger = anchor;
+  anchor.setAttribute("aria-expanded", "true");
+  popover.querySelector(".participant-row")?.focus();
+}
+
 async function configureAgent(agentId, patch) {
   const sessionId = activeSessionId;
   const result = await call(window.chatApi.agentConfigure(sessionId, agentId, patch));
@@ -3744,7 +3875,9 @@ async function openAddAgentPopover(anchor) {
     const heading = document.createElement("strong");
     heading.textContent = uiText("에이전트 추가");
     root.append(heading);
-    const accounts = result.accounts.filter((account) => !Object.values(sessionMeta?.agents || {}).some((config) => config.profileKey === account.key && config.providerId === (account.providerId || "codex")));
+    const accounts = result.accounts.filter((account) => account.kind === "cli"
+      ? !agentById(account.providerId)
+      : !Object.values(sessionMeta?.agents || {}).some((config) => config.profileKey === account.key && config.providerId === (account.providerId || "codex")));
     if (!accounts.length) {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
@@ -3762,6 +3895,11 @@ async function openAddAgentPopover(anchor) {
     }
     const select = document.createElement("select");
     for (const [index, account] of accounts.entries()) {
+      if (account.kind === "cli") {
+        const provider = providerById(account.providerId);
+        select.append(new Option(`${provider?.name || account.label || account.providerId} · ${uiText("기본 CLI")}`, String(index)));
+        continue;
+      }
       if (account.providerId === "local") {
         select.append(new Option(account.label + (account.kind === "api" ? " · API" : uiText(" · 로컬 모델")), String(index)));
         continue;
@@ -3785,7 +3923,7 @@ async function openAddAgentPopover(anchor) {
       add.disabled = true;
       add.textContent = uiText("모델 확인 중…");
       const account = accounts[Number(select.value)];
-      const added = await call(window.chatApi.agentAdd(sessionId, account.key, name.value, account.providerId || "codex", character.value));
+      const added = await call(window.chatApi.agentAdd(sessionId, account.kind === "cli" ? "" : account.key, name.value, account.providerId || "codex", character.value));
       if (added && activeSessionId === sessionId) { closePopover(); applyFullState(added); }
       add.disabled = false;
       add.textContent = uiText("추가");
@@ -4739,7 +4877,7 @@ function handleRunEvent(payload) {
   if (kind === "run-start" || kind === "step" || kind === "status" || kind === "run-end") roomState.run(payload);
   if (kind === "context-usage") {
     contextUsage[agentId] = { used: payload.used, limit: payload.limit };
-    const chip = [...agentChipList.children].find(item => item.dataset.agentId === agentId);
+    const chip = agentChipList.querySelector(`.agent-chip[data-agent-id="${CSS.escape(agentId)}"]`);
     const indicator = chip?.querySelector(".agent-context-usage");
     if (indicator) showContextUsage(indicator, contextUsage[agentId]);
     return;
@@ -4846,9 +4984,10 @@ function renderTyping() {
     pill.append(makeStatusAgentAvatar(agent), dots, document.createTextNode(uiText`${agent.name} 입력 중`));
     typingRow.append(pill);
   }
-  for (const chip of agentChipList.children) {
+  for (const chip of agentChipList.querySelectorAll(".agent-chip")) {
     chip.classList.toggle("is-typing", typingAgents.has(chip.dataset.agentId));
   }
+  syncAgentMoreTyping();
   scrollToBottom();
 }
 

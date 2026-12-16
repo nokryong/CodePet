@@ -421,6 +421,23 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     }
   }
 
+  // 로그인된 CLI만 메인으로 고를 수 있습니다. 저장값이 로그아웃된 CLI면 그대로 보여 주되 표시합니다.
+  function renderMainAgentChoice() {
+    const select = $("#default-main-agent");
+    if (!select || !state) return;
+    const saved = state.chatMainAgent || "";
+    const options = (state.chatPetProviders || []).map(({ id, name, available }) => {
+      const option = new Option(available === false ? uiText`${name} (로그인 필요)` : name, id);
+      option.disabled = available === false && id !== saved;
+      return option;
+    });
+    // 빈 값은 "로그인된 첫 CLI"를 뜻합니다(chat-ipc의 메인 선택 규칙).
+    options.unshift(new Option(options.length ? uiText("자동 (로그인된 첫 CLI)") : uiText("사용 가능한 CLI 없음"), ""));
+    select.replaceChildren(...options);
+    select.value = options.some((option) => option.value === saved) ? saved : "";
+    select.disabled = options.length === 1;
+  }
+
   function renderChatDefaults() {
     const groups = (state.chatPetProviders || []).map(({ id, name }) => {
       const row = createElement("div", "agent-defaults-row");
@@ -636,6 +653,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     }
     $("#default-permission-mode").value = generalDraft.defaultPermissionMode;
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
+    renderMainAgentChoice();
 
     // Pet panel
     replaceOptions(
@@ -1444,6 +1462,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       }
     }
     if (Object.hasOwn(batch, "memoryEmbeddings") && !hasPendingKey("memoryEmbeddings")) renderMemorySearch();
+    if (Object.hasOwn(batch, "chatMainAgent") && !hasPendingKey("chatMainAgent")) renderMainAgentChoice();
     if (Object.hasOwn(batch, "chatAutoDelegate") && !hasPendingKey("chatAutoDelegate")) {
       if ($("#auto-delegate")) $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
       if ($("#auto-delegate-threshold")) $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);
@@ -1616,6 +1635,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#notify-on-complete")?.addEventListener("change", () => {
       generalDraft.notifyOnComplete = $("#notify-on-complete").checked;
       void queueSettingsSave({ notifyOnComplete: generalDraft.notifyOnComplete });
+    });
+    $("#default-main-agent")?.addEventListener("change", () => {
+      void queueSettingsSave({ chatMainAgent: $("#default-main-agent").value });
     });
     $("#default-permission-mode")?.addEventListener("change", () => {
       generalDraft.defaultPermissionMode = $("#default-permission-mode").value;

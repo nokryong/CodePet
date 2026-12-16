@@ -117,8 +117,8 @@
     left: 0;
   }
 
-  .app.is-narrow .sidebar-resize-handle,
-  .app.is-narrow .agent-chip-label {
+  /* 참가자 이름표는 chat.js layoutAgentChips가 남은 폭에 맞춰 줄입니다. */
+  .app.is-narrow .sidebar-resize-handle {
     display: none;
   }
 
