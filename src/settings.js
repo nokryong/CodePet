@@ -426,15 +426,19 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       const row = createElement("div", "agent-defaults-row");
       row.dataset.chatProvider = id;
 
-      const cliCell = createElement("div", "agent-defaults-cli");
+      const cliCell = createElement("label", "agent-defaults-cli");
       const cliName = createElement("span", "agent-defaults-cli-name", name);
-      cliName.title = name;
-      cliCell.append(
-        createElement("span", "agent-defaults-cli-badge", name.slice(0, 1)),
-        cliName
-      );
-
       const identity = state.chatAgentDefaults?.[id] || {};
+      const visibleInput = createElement("input");
+      visibleInput.type = "checkbox";
+      visibleInput.name = "hidden";
+      visibleInput.defaultChecked = identity.hidden !== true;
+      cliCell.title = uiText`${name} 기본 계정을 채팅과 한도 목록에 표시`;
+      visibleInput.setAttribute("aria-label", cliCell.title);
+      visibleInput.addEventListener("change", () => {
+        queueSettingsSave({ chatAgentDefaults: { [id]: { hidden: !visibleInput.checked } } });
+      });
+      cliCell.append(visibleInput, cliName);
       const identityPair = createElement("div", "agent-defaults-pair");
       const nameInput = createElement("input");
       nameInput.type = "text";
@@ -1239,6 +1243,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
           const input = group.querySelector(`input[name="${fieldName}"]`);
           if (!input) continue;
           const committed = state.chatAgentDefaults?.[providerId]?.[fieldName] || "";
+          if (fieldName === "hidden") {
+            input.checked = input.defaultChecked = committed !== true;
+            continue;
+          }
           input.value = committed;
           input.defaultValue = committed;
         }

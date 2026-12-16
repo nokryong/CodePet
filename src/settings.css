@@ -1202,19 +1202,15 @@ input[type="text"]::placeholder {
   align-items: center;
   gap: 7px;
   min-width: 0;
+  cursor: pointer;
 }
 
-.agent-defaults-cli-badge {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
+.agent-defaults-cli input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
   flex: none;
-  display: grid;
-  place-items: center;
-  background: var(--fill-strong);
-  color: var(--ink);
-  font-size: var(--text-xs);
-  font-weight: 700;
+  cursor: pointer;
 }
 
 .agent-defaults-cli-name {

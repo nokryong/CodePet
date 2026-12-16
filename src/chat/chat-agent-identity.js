@@ -42,7 +42,9 @@ function updateDefaultIdentities(saved, changes, providers) {
     if (!Object.hasOwn(changes, id)) continue;
     try {
       const next = { ...defaults[id], ...identityPatch(changes[id], id, providers) };
-      if (next.name || next.mention) defaults[id] = next;
+      if (changes[id]?.hidden === true) next.hidden = true;
+      else if (changes[id]?.hidden === false) delete next.hidden;
+      if (next.name || next.mention || next.hidden) defaults[id] = next;
       else delete defaults[id];
     } catch (error) {
       throw new Error(`${name} · ${error.message}`);

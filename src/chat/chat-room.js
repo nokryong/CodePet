@@ -155,7 +155,7 @@ class ChatRoom extends EventEmitter {
 
   // renderer로 나가는 뷰: 실행 경로/셸 정보는 포함하지 않습니다.
   publicAgents() {
-    return this.agents.map((agent) => ({
+    return this.agents.filter(agent => !agent.hidden).map((agent) => ({
       id: agent.id,
       providerId: agent.providerId || agent.id,
       accountLabel: agent.accountLabel || "",

@@ -1947,7 +1947,10 @@ fastModeButton?.addEventListener("click", async () => {
 
 function renderHeader() {
   renderFastMode();
-  sendButton.disabled = providersLoading && !agents.some((agent) => agent.available && agent.enabled);
+  const participantCount = agents.filter(agent => agent.available && agent.enabled).length;
+  sendButton.disabled = participantCount === 0;
+  composerInput.placeholder = participantCount > 1 ? uiText("메시지 보내기  ·  @로 에이전트 지정")
+    : participantCount || providersLoading ? uiText("메시지 보내기") : uiText("참여할 에이전트를 추가하거나 켜 주세요.");
   const entry = activeSessionEntry();
   sessionTitleEl.textContent = sessionMeta?.title || entry?.title || uiText("스레드");
 
@@ -1976,7 +1979,7 @@ function renderHeader() {
 
   const hints = [];
   for (const provider of providers) {
-    if (provider.status !== "cli") continue;
+    if (provider.status !== "cli" || !agentById(provider.id)) continue;
     const info = provider.permissions?.[mode];
     if (info) {
       hints.push(`${agentById(provider.id)?.name || provider.name}: ${ENFORCEMENT_LABEL[info.enforcement] || info.enforcement}`);
@@ -1984,7 +1987,7 @@ function renderHeader() {
   }
   enforcementHint.textContent = hints.length > 0 ? uiText`적용 방식 — ${hints.join(" · ")}` : "";
 
-  const discussable = agents.filter((agent) => agent.available && agent.enabled).length >= 2;
+  const discussable = participantCount >= 2;
   discussionButton.disabled = !discussable;
   discussionButton.title = discussable
     ? uiText("활성 에이전트들이 합의나 결론에 도달할 때까지 토론합니다")
@@ -2123,6 +2126,8 @@ function renderUsageMini(rows, { live = false } = {}) {
     fragment.append(row);
   }
   usageMiniBars.replaceChildren(fragment);
+  const mini = usageMiniBars.closest?.("#sidebar-usage-mini");
+  if (mini) mini.hidden = !usageMiniRows.length;
   usageMiniBars.setAttribute("aria-description", [...usageMiniBars.children].map(row => row.title).join("; "));
 }
 
@@ -5411,6 +5416,7 @@ function autoresize() {
 }
 
 async function sendCurrentMessage() {
+  if (sendButton.disabled) return;
   const text = composerInput.value.trim();
   if (!text && pendingAttachments.length === 0) return;
   const sessionId = activeSessionId;
@@ -5654,7 +5660,7 @@ retryStoreButton.addEventListener("click", async () => {
 });
 // Recheck after returning from installation/login without polling or resetting history.
 window.addEventListener("focus", () => {
-  if (providers.some((provider) => !provider.available)
+  if (providers.some((provider) => !provider.available || provider.authStatus === "unauthenticated")
     && !turnState.current && Date.now() - lastProviderRefresh >= 60_000) {
     void refreshProviders();
   }
@@ -5751,6 +5757,7 @@ function applyFullState(full) {
     historyScrollTop = chatScroll.scrollTop;
   } else if (Object.hasOwn(full, "activeSessionId") && !full.activeSessionId) {
     sessionMeta = null;
+    agents = [];
     turnState = normalizeTurnState(null);
     renderEmptyThread();
   }

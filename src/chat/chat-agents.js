@@ -26,7 +26,9 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
   const invalidSelection = selectionError(record, model, effort);
   const permission = record.permissions?.[permissionMode];
   const modeSupported = permission?.supported !== false;
-  const available = record.status === "cli" && modeSupported && !invalidSelection;
+  const signedOut = record.authStatus === "unauthenticated";
+  const hidden = signedOut || record.status === "absent" || record.status === "gui-only";
+  const available = !hidden && record.status === "cli" && modeSupported && !invalidSelection;
   const fastModeSupported = available && Boolean(fastModeOption(record, model));
   return {
     id: record.id,
@@ -37,8 +39,9 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
     color: record.color,
     aliases: [...new Set([config.mention || record.id, record.id, ...(record.aliases || [])])],
     available,
+    ...(hidden ? { hidden: true } : {}),
     enabled: config.enabled ?? available,
-    reason: modeSupported
+    reason: signedOut ? record.authReason || uiText("로그인이 필요합니다.") : modeSupported
       ? record.reason || invalidSelection
       : permissionMode === "chat"
         ? uiText("채팅 실행 통합이 아직 준비되지 않았습니다.")
@@ -63,6 +66,14 @@ function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode 
     if (agent.id !== agent.providerId) continue;
     const fallback = defaults[agent.id];
     if (!fallback) continue;
+    // Keep hidden aliases reserved. A direct mention must never fall through to a broadcast.
+    if (fallback.hidden === true) {
+      agent.hidden = true;
+      agent.available = false;
+      agent.enabled = false;
+      agent.fastModeSupported = false;
+      agent.reason = uiText("설정에서 숨긴 기본 계정입니다.");
+    }
     const override = sessionAgents[agent.id];
     if (!override?.name && fallback.name) agent.name = fallback.name;
     if (!override?.mention && fallback.mention) {

@@ -252,6 +252,7 @@ function defaultRunCommand(file, args, { timeoutMs = PROBE_TIMEOUT_MS, shell = f
         (error, stdout, stderr) => {
           resolve({
             ok: !error,
+            probeFailed: Boolean(error && (error.killed || error.signal || typeof error.code !== "number")),
             stdout: String(stdout || ""),
             stderr: String(stderr || ""),
           });
@@ -260,7 +261,7 @@ function defaultRunCommand(file, args, { timeoutMs = PROBE_TIMEOUT_MS, shell = f
     } catch (error) {
       // Windows 보안 도구가 프로세스 생성을 동기적으로 거부하더라도
       // 한 프로바이더의 실패가 전체 doctor/설정 창을 깨뜨리지 않게 합니다.
-      resolve({ ok: false, stdout: "", stderr: String(error?.message || error) });
+      resolve({ ok: false, probeFailed: true, stdout: "", stderr: String(error?.message || error) });
     }
   });
 }
@@ -342,6 +343,9 @@ function createCapabilityService(options = {}) {
       timeoutMs: PROBE_TIMEOUT_MS,
       shell: needsShell,
     });
+    if (result.probeFailed) {
+      return { authStatus: "unknown", authReason: uiText("로그인 상태 확인 불가") };
+    }
     if (!result.ok) {
       return {
         authStatus: "unauthenticated",

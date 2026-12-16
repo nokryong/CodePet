@@ -167,6 +167,7 @@ function createChatFeature(options) {
   const accountServices = new Map();
   const accountProviders = ["codex", "claude"];
   let usageMini = [];
+  let connectedQuotaRows = [];
   const activeInvocations = new Set();
   let usageMiniKey = "[]";
   const activeQuotaAccounts = new Map();
@@ -245,8 +246,11 @@ function createChatFeature(options) {
     const provider = ensureCapabilityService().getRecord(config.providerId);
     if (!service || !provider) return null;
     const profile = service.list().find((entry) => entry.key === config.profileKey);
+    const saved = service.record(config.profileKey, provider);
     return {
-      ...service.record(config.profileKey, provider), id, providerId: config.providerId,
+      ...saved, id, providerId: config.providerId,
+      // The default CLI login and this profile have separate credentials.
+      authStatus: saved.catalogStatus === "ready" ? "authenticated" : "unknown", authReason: "",
       name: `${provider.name} ${id.slice(config.providerId.length + 1)}`, aliases: [id], accountLabel: profile?.label || uiText("계정 없음"),
     };
   }
@@ -495,6 +499,7 @@ function createChatFeature(options) {
     // Yield so session selection/creation can paint before any CLI startup work.
     providerRefresh = new Promise((resolve) => setImmediate(resolve)).then(async () => {
       await ensureCapabilityService().discover();
+      refreshVisibleQuotas();
       for (const sessionId of rooms.keys()) {
         if (shuttingDown) return;
         await discoverParticipants(store.readMeta(sessionId));
@@ -526,15 +531,15 @@ function createChatFeature(options) {
   function updateUsageMini(snapshot) {
     activeQuotaAccounts.clear();
     activeQuotaBalances.clear();
-    const rows = snapshot.providers.map(({ id, label, gauges, stale, accountKey }) => {
+    connectedQuotaRows = snapshot.providers.filter(row =>
+      row.connected === true || (row.connected == null && row.gauges?.length)
+    ).map(({ id, label, gauges, stale, accountKey }) => {
       if (accountKey) activeQuotaAccounts.set(id, accountKey);
       if (!stale) activeQuotaBalances.set(id, remainingQuotaPercent(gauges, { includeOptional: true }));
       const summary = limitingQuotaSummary(gauges);
       return { id, label: id === "agy" ? "Antigravity" : label, remaining: summary.remaining, stale: Boolean(stale),
         window: summary.window, windows: summary.windows, warningThreshold: getUsageWarningThreshold() };
     });
-    const key = JSON.stringify(rows);
-    usageMini = rows;
     if (options.getAutoDelegate?.()?.enabled) {
       for (const [sessionId, room] of rooms) {
         if (!room.quotaWatchers.size) continue;
@@ -542,6 +547,18 @@ function createChatFeature(options) {
         refreshSavedQuotas(sessionId, room.enabledAgents());
       }
     }
+    refreshVisibleQuotas();
+  }
+
+  function refreshVisibleQuotas() {
+    const defaults = options.getDefaultIdentities?.();
+    const rows = connectedQuotaRows.filter(({ id }) => {
+      const record = capabilityService?.getRecord(id);
+      return defaults?.[id]?.hidden !== true && record?.authStatus !== "unauthenticated"
+        && record?.status !== "absent" && record?.status !== "gui-only";
+    });
+    const key = JSON.stringify(rows);
+    usageMini = rows;
     if (key !== usageMiniKey) {
       usageMiniKey = key;
       broadcast("chat:usage-mini", rows);
@@ -555,10 +572,8 @@ function createChatFeature(options) {
 
   function updateUsageWarningThreshold() {
     const threshold = getUsageWarningThreshold();
-    usageMini = usageMini.map(row => ({ ...row, warningThreshold: threshold }));
-    usageMiniKey = JSON.stringify(usageMini);
-    // Reuse the existing desktop/remote event; no new preload API is required.
-    broadcast("chat:usage-mini", usageMini);
+    connectedQuotaRows = connectedQuotaRows.map(row => ({ ...row, warningThreshold: threshold }));
+    refreshVisibleQuotas();
     return threshold;
   }
 
@@ -1217,6 +1232,7 @@ function createChatFeature(options) {
   }
 
   function refreshAgents() {
+    refreshVisibleQuotas();
     for (const sessionId of rooms.keys()) refreshRoomAgents(sessionId);
     if (getWindow()) {
       const sessionId = getActiveSessionId();
@@ -1351,6 +1367,7 @@ function createChatFeature(options) {
     if (context) backgroundProviders = false;
     if (backgroundProviders && !refreshProviders) refreshProvidersInBackground();
     else await service.discover({ force: refreshProviders });
+    refreshVisibleQuotas();
     const records = providerRecords();
 
     if (store && !store.readOnly && store.listSessions().length === 0) {
@@ -1479,7 +1496,7 @@ function createChatFeature(options) {
     const roomAgents = (sessionId, meta) => {
       const live = rooms.get(sessionId)?.publicAgents();
       const agents = live || (meta ? buildRoomAgents(meta) : []);
-      return agents.map(agent => ({
+      return agents.filter(agent => !agent.hidden).map(agent => ({
         id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id,
         enabled: agent.enabled !== false, available: Boolean(agent.available),
         model: agent.model || "default", effort: agent.effort || "default",
@@ -2359,6 +2376,7 @@ function createChatFeature(options) {
       "chat:providers:refresh",
       wrap(async () => {
         const records = await ensureCapabilityService().discover({ force: true });
+        refreshVisibleQuotas();
         for (const sessionId of rooms.keys()) {
           await discoverParticipants(store.readMeta(sessionId), true);
           refreshRoomAgents(sessionId);

@@ -36,7 +36,9 @@ test("chat opens and switches during CLI discovery, then updates providers witho
   const { createChatFeature } = require(modulePath);
   const handlers = new Map();
   let threshold = 10;
-  const feature = createChatFeature({ storeRoot: root, platform: "linux", getAutoDelegate: () => ({ threshold }), env: { CODEX_HOME: path.join(root, "source-codex") }, onActivity: state => pet.push(state), electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: Window, shell: {} } });
+  const defaults = {};
+  const feature = createChatFeature({ storeRoot: root, platform: "linux", getDefaultIdentities: () => defaults,
+    getAutoDelegate: () => ({ threshold }), env: { CODEX_HOME: path.join(root, "source-codex") }, onActivity: state => pet.push(state), electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: Window, shell: {} } });
   t.after(() => feature.shutdown());
   feature.registerIpcHandlers(); feature.openWindow();
   const invoke = (name, input) => handlers.get(name)({}, input);
@@ -72,6 +74,20 @@ test("chat opens and switches during CLI discovery, then updates providers witho
   assert.equal(mini.remaining, 10, 'legacy balance continues excluding optional model groups');
   assert.equal(mini.window, '5시간');
   assert.deepEqual(mini.windows, [{ label: '7일', remaining: 60 }, { label: '5시간', remaining: 10 }]);
+  feature.updateUsageMini({ providers: [
+    { id: "codex", connected: true, gauges: [{ usedPercent: 100 }] },
+    { id: "agy", connected: true, gauges: [] },
+    { id: "claude", connected: false, gauges: [{ usedPercent: 20 }] },
+    { id: "loading", loading: true, gauges: [] },
+  ] });
+  const visible = () => messages.filter(event => event.channel === "chat:usage-mini").at(-1).payload;
+  assert.deepEqual(visible().map(row => row.remaining), [0, null]);
+  defaults.agy = { hidden: true };
+  feature.refreshAgents();
+  assert.deepEqual(visible().map(row => row.id), ["codex"]);
+  delete defaults.agy;
+  feature.refreshAgents();
+  assert.deepEqual(visible().map(row => row.id), ["codex", "agy"]);
   const created = await beforeDiscovery(invoke("chat:sessions:create"));
   assert.notEqual(created.activeSessionId, initial.activeSessionId);
   const selected = await beforeDiscovery(invoke("chat:sessions:select", { sessionId: initial.activeSessionId }));
@@ -80,7 +96,7 @@ test("chat opens and switches during CLI discovery, then updates providers witho
   assert.equal(discoveryCalls, 1);
   resolveDiscovery();
   await new Promise(setImmediate);
-  const update = messages.find(({ channel }) => channel === "chat:providers-changed");
+  const update = messages.findLast(({ channel }) => channel === "chat:providers-changed");
   assert.equal(update.payload.sessionId, initial.activeSessionId);
   assert.equal(update.payload.providers[0].id, "codex");
   assert.equal(Object.hasOwn(update.payload, "messages"), false);
