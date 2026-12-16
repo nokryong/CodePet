@@ -881,7 +881,7 @@
         clarityEl.dataset.clarityTier = clarity.tier;
         clarityEl.dataset.clarityPercent = String(clarity.percent);
         clarityEl.title = item.usageCount !== null && item.usageCount > 0
-          ? uiText`선명도 ${clarity.percent}% · ${item.usageCount}회 사용`
+          ? uiText`선명도 ${clarity.percent}% · ${item.usageCount}회 회상`
           : uiText`선명도 ${clarity.percent}%`;
 
         const track = doc.createElement("span");
@@ -1007,7 +1007,7 @@
         sourceRows.push([uiText("선명도"), `${clarity.percent}% (${clarity.label})`]);
       }
       if (item.usageCount !== null && item.usageCount > 0) {
-        sourceRows.push([uiText("사용 횟수"), uiText`${item.usageCount}회`]);
+        sourceRows.push([uiText("회상 횟수"), uiText`${item.usageCount}회`]);
       }
       if (item.source?.title || item.source?.sessionId) {
         sourceRows.push([uiText("대화"), item.source.title || item.source.sessionId]);

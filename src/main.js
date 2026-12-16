@@ -99,6 +99,7 @@ const {
   saveApiModelKey,
 } = require("./chat/local-models");
 const { localCharacter, isCharacter } = require("./chat-artwork");
+const { embeddingSettings } = require("./chat/chat-memory-embeddings");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { badgeBitmap, badgeLabel, withAttentionDot } = require("./chat-attention-badge");
 const { createLiveFeature } = require("./live/live-feature");
@@ -494,6 +495,7 @@ const chatFeature = createChatFeature({
   getLocalModels: () => readSettings().localModels || [],
   getApiModelKey: (key, baseUrl) => readApiModelKey(key, undefined, baseUrl),
   getModelDefaults: () => readSettings().chatModelDefaults,
+  getMemoryEmbeddings: () => readSettings().memoryEmbeddings,
   getAutoDelegate: () => normalizeAutoDelegate(readSettings().chatAutoDelegate),
   loadAccountQuota: loadChatAccountQuota,
   getCodexAccountSwitcher: () => codexAccountSwitcher,
@@ -3558,6 +3560,12 @@ function registerIpcHandlers() {
     const patch = {};
 
     const previousSettings = readSettings();
+    if (Object.hasOwn(next, "memoryEmbeddings")) {
+      patch.memoryEmbeddings = embeddingSettings(next.memoryEmbeddings);
+      if (patch.memoryEmbeddings.mode !== next.memoryEmbeddings?.mode) {
+        return { ok: false, error: uiText("서버 주소와 모델을 확인해 주세요. 외부 서버에는 HTTPS와 전송 허용이 필요해요.") };
+      }
+    }
     if (isCharacter(next.localCharacter)) patch.localCharacter = next.localCharacter;
     if (typeof next.workMode === "boolean") {
       patch.workMode = next.workMode;
@@ -3653,6 +3661,7 @@ function registerIpcHandlers() {
     }
 
     if (!writeSettings(patch)) return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") };
+    if (patch.memoryEmbeddings) chatFeature.resetMemoryEmbeddings();
     if (patch.chatAutoDelegate) chatFeature.updateUsageWarningThreshold();
     let localeChanged = false;
     if (Object.hasOwn(patch, "uiLanguage") && typeof setLocale === "function") {
@@ -4008,6 +4017,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     chatPetKeys: settings.chatPetKeys || {},
     chatAgentDefaults: settings.chatAgentDefaults || {},
     chatModelDefaults: settings.chatModelDefaults || {},
+    memoryEmbeddings: embeddingSettings(settings.memoryEmbeddings),
     chatAutoDelegate: normalizeAutoDelegate(settings.chatAutoDelegate),
     localModels: settings.localModels || [],
     apiPresets: API_PRESETS,

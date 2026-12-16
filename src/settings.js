@@ -599,6 +599,17 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     syncBubbleTextControl();
   }
 
+  function renderMemorySearch() {
+    const select = $("#memory-embedding-mode");
+    if (!select) return;
+    const config = state.memoryEmbeddings || { mode: "off" };
+    select.value = config.mode;
+    $("#memory-embedding-server").hidden = config.mode !== "server";
+    $("#memory-embedding-url").value = config.url || "http://localhost:11434";
+    $("#memory-embedding-model").value = config.model || "";
+    $("#memory-embedding-remote").checked = config.remote === true;
+  }
+
   function renderGeneral({ resetAppearance = false } = {}) {
     if (!state) return;
     if (resetAppearance) {
@@ -1172,6 +1183,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   function renderAll(options = {}) {
     renderLocalModels();
     renderGeneral(options);
+    renderMemorySearch();
     renderAccounts();
     renderUsage();
   }
@@ -1412,6 +1424,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
         }
       }
     }
+    if (Object.hasOwn(batch, "memoryEmbeddings") && !hasPendingKey("memoryEmbeddings")) renderMemorySearch();
     if (Object.hasOwn(batch, "chatAutoDelegate") && !hasPendingKey("chatAutoDelegate")) {
       if ($("#auto-delegate")) $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
       if ($("#auto-delegate-threshold")) $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);
@@ -1634,6 +1647,25 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     });
     $("#work-mode")?.addEventListener("change", () => {
       void queueSettingsSave({ workMode: $("#work-mode").checked });
+    });
+    $("#memory-embedding-mode")?.addEventListener("change", event => {
+      const mode = event.target.value;
+      $("#memory-embedding-server").hidden = mode !== "server";
+      if (mode !== "server") void queueSettingsSave({ memoryEmbeddings: { mode } });
+    });
+    $("#memory-embedding-url")?.addEventListener("input", () => {
+      $("#memory-embedding-remote").checked = false;
+    });
+    $("#memory-embedding-remote")?.addEventListener("change", event => {
+      if (!event.target.checked && state.memoryEmbeddings?.remote) {
+        void queueSettingsSave({ memoryEmbeddings: { mode: "off" } });
+      }
+    });
+    $("#memory-embedding-apply")?.addEventListener("click", () => {
+      void queueSettingsSave({ memoryEmbeddings: {
+        mode: "server", url: $("#memory-embedding-url").value.trim(),
+        model: $("#memory-embedding-model").value.trim(), remote: $("#memory-embedding-remote").checked,
+      } });
     });
     const saveAutoDelegate = () => {
       void queueSettingsSave({

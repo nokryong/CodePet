@@ -805,7 +805,7 @@ test("기억 선명도 표시, 잠든 기억 칸 분리, 검색 자동 펼침과
   const clarityEl = vividCard.find((el) => el.classList.contains("memory-clarity"));
   assert.equal(clarityEl.dataset.clarityTier, "vivid");
   assert.equal(clarityEl.dataset.clarityPercent, "91");
-  assert.match(clarityEl.title, /선명도 91% · 7회 사용/);
+  assert.match(clarityEl.title, /선명도 91% · 7회 회상/);
   assert.ok(fadingCard.classList.contains("is-clarity-fading"));
 
   const archivedSection = panel.find((el) => el.classList.contains("memory-archived-section"));

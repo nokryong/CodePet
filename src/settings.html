@@ -331,6 +331,43 @@
             </div>
           </fieldset>
 
+          <fieldset class="setting-section" id="memory-search-section">
+            <legend>기억 의미 검색</legend>
+            <div class="settings-card">
+              <div class="settings-row">
+                <label class="row-copy" for="memory-embedding-mode">
+                  <strong>검색 방식</strong>
+                  <small>기기에서 실행하면 첫 검색 때 약 147MB를 내려받아요. 준비 중에는 단어로 검색해요.</small>
+                </label>
+                <div class="row-control">
+                  <select class="compact-select" id="memory-embedding-mode">
+                    <option value="off">단어만</option>
+                    <option value="device">기기에서 실행</option>
+                    <option value="server">임베딩 서버</option>
+                  </select>
+                </div>
+              </div>
+              <div id="memory-embedding-server" hidden>
+                <label class="settings-row" for="memory-embedding-url">
+                  <span class="row-copy"><strong>임베딩 서버 주소</strong></span>
+                  <input id="memory-embedding-url" type="text" placeholder="http://localhost:11434" />
+                </label>
+                <label class="settings-row" for="memory-embedding-model">
+                  <span class="row-copy"><strong>임베딩 모델</strong></span>
+                  <input id="memory-embedding-model" type="text" maxlength="128" placeholder="multilingual-e5-small" />
+                </label>
+                <label class="settings-row switch-row" for="memory-embedding-remote">
+                  <span><strong>외부 서버에 질문과 개인·프로젝트 기억 원문 전송 허용</strong></span>
+                  <input id="memory-embedding-remote" type="checkbox" />
+                  <i aria-hidden="true"></i>
+                </label>
+                <div class="settings-row">
+                  <button id="memory-embedding-apply" class="button button-compact" type="button">서버 적용</button>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+
           <fieldset class="setting-section" id="remote-access-section">
             <legend>원격 접속</legend>
             <div class="settings-card">

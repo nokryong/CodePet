@@ -699,6 +699,10 @@ input:disabled {
   border-top: 1px solid var(--line);
 }
 
+#memory-embedding-server { border-top: 1px solid var(--line); }
+#memory-embedding-server input[type="text"] { width: min(100%, 220px); min-width: 0; }
+#memory-embedding-server .settings-row:last-child { justify-content: flex-end; }
+
 .settings-row-stack {
   flex-direction: column;
   align-items: stretch;
