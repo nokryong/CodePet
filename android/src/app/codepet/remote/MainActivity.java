@@ -6,13 +6,17 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -36,6 +40,8 @@ public final class MainActivity extends Activity {
     private static final String[] IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"};
 
     private WebView webView;
+    private FrameLayout root;
+    private volatile boolean systemNight;
     private LocalAssetLoader assetLoader;
     private RemoteNodeManager nodeManager;
     private PermissionRequest pendingCameraRequest;
@@ -58,7 +64,8 @@ public final class MainActivity extends Activity {
         nodeManager = RemoteNodeManager.getInstance(this);
         pendingOpenRoomId = extractSessionId(getIntent());
 
-        FrameLayout root = new FrameLayout(this);
+        systemNight = isNightMode(getResources().getConfiguration());
+        root = new FrameLayout(this);
         webView = new WebView(this);
         root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -74,6 +81,7 @@ public final class MainActivity extends Activity {
             });
         }
         setContentView(root);
+        applySystemBars(systemNight);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -328,7 +336,60 @@ public final class MainActivity extends Activity {
         }
     }
 
+    // uiMode is handled in place (no recreate), so tell the page when the device switches light/dark.
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean night = isNightMode(newConfig);
+        if (night == systemNight) return;
+        systemNight = night;
+        if (pageReady && webView != null) {
+            webView.evaluateJavascript("window.codepetRemote?.onSystemTheme?.()", null);
+        } else {
+            applySystemBars(night);
+        }
+    }
+
+    private static boolean isNightMode(Configuration config) {
+        return (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    // Match the status/navigation bars and inset padding to the page background.
+    @SuppressWarnings("deprecation")
+    private void applySystemBars(boolean dark) {
+        int color = dark ? 0xFF181818 : 0xFFFFFFFF;
+        if (root != null) root.setBackgroundColor(color);
+        Window window = getWindow();
+        window.setStatusBarColor(color);
+        window.setNavigationBarColor(color);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(dark ? 0 : mask, mask);
+            }
+        } else {
+            View decor = window.getDecorView();
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int flags = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(dark ? flags & ~light : flags | light);
+        }
+    }
+
     private final class AndroidBridge {
+        @JavascriptInterface
+        public boolean isSystemDark() {
+            return systemNight;
+        }
+
+        @JavascriptInterface
+        public void setSystemBarsDark(boolean dark) {
+            runOnUiThread(() -> {
+                if (!isDestroyed()) applySystemBars(dark);
+            });
+        }
+
         @JavascriptInterface
         public void checkAppUpdate() {
             if (!checkingUpdate.compareAndSet(false, true)) return;

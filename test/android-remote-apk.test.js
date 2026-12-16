@@ -70,6 +70,33 @@ test("Android Java 소스는 tsnet AAR·appassets origin·보안 제약과 JS �
   assert.match(activity, /public void checkAppUpdate\(\)/);
 });
 
+test("Android 시스템 테마는 기기 라이트·다크 모드를 따르고 앱을 켠 채 바꿔도 화면에 전달된다", () => {
+  const light = read("android/res/values/styles.xml");
+  const dark = read("android/res/values-night/styles.xml");
+  const activity = read("android/src/app/codepet/remote/MainActivity.java");
+  const manifest = read("android/AndroidManifest.xml");
+  const webApp = read("src/remote-web/app.js");
+
+  // WebView reports prefers-color-scheme from the activity theme, so the default theme must be light.
+  assert.match(light, /parent="@android:style\/Theme\.Material\.Light\.NoActionBar"/);
+  assert.match(light, /android:windowLightStatusBar">true</);
+  assert.match(dark, /parent="@android:style\/Theme\.Material\.NoActionBar"/);
+  assert.match(dark, /android:windowLightStatusBar">false</);
+
+  // uiMode is handled in place, so the activity must push night-mode changes to the page itself.
+  assert.match(manifest, /android:configChanges="[^"]*uiMode/);
+  assert.match(activity, /public void onConfigurationChanged\(Configuration newConfig\)/);
+  assert.match(activity, /Configuration\.UI_MODE_NIGHT_MASK\) == Configuration\.UI_MODE_NIGHT_YES/);
+  assert.match(activity, /window\.codepetRemote\?\.onSystemTheme\?\.\(\)/);
+  assert.match(activity, /@JavascriptInterface\s+public boolean isSystemDark\(\)/);
+  assert.match(activity, /@JavascriptInterface\s+public void setSystemBarsDark\(boolean dark\)\s*\{\s*runOnUiThread/);
+  assert.match(activity, /APPEARANCE_LIGHT_STATUS_BARS/);
+
+  assert.match(webApp, /bridge\.isSystemDark\(\)/);
+  assert.match(webApp, /onSystemTheme: \(\) => applyThemeMode\(loadThemeMode\(\)\)/);
+  assert.match(webApp, /CodePetAndroid\?\.setSystemBarsDark\?\.\(isDark\)/);
+});
+
 test("Android updater stages the official APK in a native install session with user confirmation", () => {
   const activity = read("android/src/app/codepet/remote/MainActivity.java");
   const installer = read("android/src/app/codepet/remote/RemoteApkInstaller.java");

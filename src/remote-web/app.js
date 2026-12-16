@@ -756,17 +756,27 @@
     return "system";
   }
 
+  // The Android app reports the device's light/dark mode directly. Its WebView may not update
+  // prefers-color-scheme while the app stays open, so the native value wins when it is available.
+  function nativeSystemDark() {
+    const bridge = globalThis.CodePetAndroid;
+    if (typeof bridge?.isSystemDark !== "function") return null;
+    try { return Boolean(bridge.isSystemDark()); } catch { return null; }
+  }
+
   function applyThemeMode(mode) {
     const clean = mode === "light" || mode === "dark" ? mode : "system";
     try {
       globalThis.localStorage?.setItem(THEME_STORAGE_KEY, clean);
     } catch {}
-    if (clean === "system") {
+    const nativeDark = clean === "system" ? nativeSystemDark() : null;
+    const isDark = clean === "dark" || (clean === "system" && (nativeDark ?? Boolean(globalThis.matchMedia?.("(prefers-color-scheme: dark)")?.matches)));
+    if (clean === "system" && nativeDark === null) {
       delete document.documentElement.dataset.colorMode;
     } else {
-      document.documentElement.dataset.colorMode = clean;
+      document.documentElement.dataset.colorMode = isDark ? "dark" : "light";
     }
-    const isDark = clean === "dark" || (clean === "system" && globalThis.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
+    try { globalThis.CodePetAndroid?.setSystemBarsDark?.(isDark); } catch {}
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute("content", isDark ? "#181818" : "#ffffff");
     if (themeModeGroup) {
@@ -3115,6 +3125,7 @@
   // Expose native Android callbacks
   globalThis.codepetRemote = {
     checkAppUpdate,
+    onSystemTheme: () => applyThemeMode(loadThemeMode()),
     onAppUpdate: (currentVersion, rawReleases) => {
       checkingAppUpdate = false;
       let releases;
@@ -3240,6 +3251,9 @@
 
   // Bootstrap
   applyThemeMode(loadThemeMode());
+  globalThis.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change", () => {
+    if (loadThemeMode() === "system") applyThemeMode("system");
+  });
   pairDeviceName.value = isDesktop ? "CodePet PC" : defaultDeviceName();
   if (embedHost) {
     document.documentElement.dataset.embed = "1";

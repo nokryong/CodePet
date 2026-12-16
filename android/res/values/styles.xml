@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.CodePetRemote" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#111317</item>
-        <item name="android:statusBarColor">#141518</item>
-        <item name="android:navigationBarColor">#141518</item>
+    <!-- Light parent so WebView reports prefers-color-scheme: light; values-night holds the dark variant. -->
+    <style name="Theme.CodePetRemote" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#ffffff</item>
+        <item name="android:statusBarColor">#ffffff</item>
+        <item name="android:navigationBarColor">#ffffff</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>
