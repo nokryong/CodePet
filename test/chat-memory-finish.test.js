@@ -1,6 +1,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { checkMemoryFinish, isPendingMemory, isWorkFollowUp } = require("../src/chat/chat-memory-finish");
+const { checkMemoryFinish, isPendingMemory, isWorkFollowUp, preservesWorkResult } = require("../src/chat/chat-memory-finish");
+
+test("작업 요약이 커밋이나 검증 단계를 바꾸면 거부한다", () => {
+  const inputs = [{ text: "오류 수정 완료. abcd123 커밋을 푸시했다." }, { text: "다른 PC에서 실기기 확인 완료." }];
+  assert.ok(preservesWorkResult(inputs, "abcd123 푸시 및 실기기 확인 완료"));
+  for (const text of ["abcd123 푸시와 배포 및 실기기 확인 완료", "abcd123 푸시 완료",
+    "abcd123 푸시 및 실기기 확인 예정", "abcd124 푸시 및 실기기 확인 완료", "푸시 및 실기기 확인 완료"]) {
+    assert.equal(preservesWorkResult(inputs, text), false, text);
+  }
+});
 
 const apk = { id: "apk", scope: "project", type: "error", key: "APK 배포", text: "APK 서명 후 배포하지 못함. 키스토어 비밀번호가 필요하다." };
 const room = { id: "room", scope: "project", type: "decision", key: "에이전트룸", text: "에이전트룸 출시 구상 중" };

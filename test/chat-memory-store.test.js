@@ -36,6 +36,50 @@ function source(ts, extra = {}) {
   return { sessionId: "room-a", messageId: `m${ts}`, author: "claude", ts, ...extra };
 }
 
+test("old completed work uses a short result for general questions and full text for detail queries", t => {
+  const now = clock();
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now });
+  const text = "검색창의 멈춤 문제를 수정했다. 초기화 과정에서 비어 있던 목록과 캐시를 정리하고 재시작 시 자동으로 마지막 필터를 복원하도록 변경했다. 커밋 abc1234.";
+  const item = store.remember(PROJECT, { type: "fact", key: "검색창", text }).memory;
+  const find = (query, options) => store.snapshot(PROJECT, { query, ...options }).memories.find(m => m.id === item.id);
+  assert.equal(find("검색창").text, text);
+  now.advance();
+  store.remember(PROJECT, { type: "fact", text: "다음 작업 완료" });
+  const short = find("검색창", { maxChars: 40 });
+  assert.equal(short.text, "검색창의 멈춤 문제를 수정했다. (abc1234)");
+  assert.equal(short.summarized, true);
+  const { applyMemoryUpdates, memoryContext } = require("../src/chat/chat-memory-protocol");
+  const memory = { projectId: PROJECT, entries: [short], writable: true };
+  assert.match(memoryContext(memory), /"summarized":true/);
+  const results = [];
+  applyMemoryUpdates(store, "session", { memory, userMessages: [],
+    responseMessage: { id: "m", author: "codex", text: "간단한 결과", ts: now() },
+    updates: [{ op: "remember", id: item.id, type: "fact", text: "간단한 결과", evidence: "간단한 결과" }],
+    onResult: (_update, result) => results.push(result) });
+  assert.equal(results[0].code, "conflict");
+  assert.equal(find("검색창 자세히").text, text);
+  assert.equal(find("필터 복원").text, text);
+  assert.equal(find("검색창", { usage: { [item.id]: { count: 1, lastUsedAt: now() } } }).text, text);
+  assert.equal(store.get(PROJECT, item.id).text, text);
+  assert.equal(store.get(PROJECT, item.id).rev, 1);
+  store.setPinned(PROJECT, item.id, true);
+  now.advance(10 * 86400000);
+  assert.equal(find("검색창").text, text);
+});
+
+test("aging alone can shorten work, never instructions, milestones or incomplete work", t => {
+  const now = clock();
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now });
+  const text = "배경화면 수정 완료. 버튼에 가려졌던 배경의 오른쪽 상단을 복원하고 밝은 화면과 어두운 화면에 각각 어울리는 색상을 다시 선택했다.";
+  const items = [{ type: "fact" }, { type: "procedure" }, { type: "decision" }, { type: "fact", importance: 4 },
+    { type: "fact", suffix: " 테스트 예정." }, { type: "fact", suffix: " 배포하지 않았다." }];
+  items.forEach(({ suffix = "", ...fields }, i) => store.remember(PROJECT, { ...fields, key: "항목" + i, text: text + i + suffix }));
+  now.advance(8 * 86400000);
+  const result = store.snapshot(PROJECT, { query: "배경화면" }).memories;
+  assert.equal(result.length, items.length);
+  assert.deepEqual(result.filter(item => item.summarized).map(item => item.key), ["항목0"]);
+});
+
 test("remembers fragments with provenance and survives restart", t => {
   const root = temporaryRoot(t);
   const now = clock();

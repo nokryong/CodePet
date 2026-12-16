@@ -5,7 +5,7 @@ const { execFileSync } = require("node:child_process");
 const { readJsonlTolerant } = require("./chat-store");
 const { repairAppendBoundary } = require("./chat-history");
 const memoryWeight = require("./chat-memory-weight");
-const { isPendingMemory, isWorkFollowUp } = require("./chat-memory-finish");
+const { isPendingMemory, isWorkFollowUp, workSummary } = require("./chat-memory-finish");
 
 // 공유 기억 저장소.
 // 기억은 범위 키(scope key)별 폴더에 기기마다 따로 쌓는 추가 전용 로그로 저장합니다.
@@ -53,6 +53,7 @@ const KOREAN_PARTICLE = /(으로|에서|에게|까지|부터|은|는|이|가|을
 const QUERY_FILLERS = new Set(["어떻게", "뭐", "뭐야", "뭐였지", "뭐였더라", "해", "해요", "하죠",
   "그거", "그건", "그걸", "그때", "아까", "방금", "이어서", "계속", "하자", "해줘", "쓰는", "거"]);
 const FOLLOW_UP = /(?:^|\s)(?:그거|그건|그걸|그때|아까|방금|이어서|계속)/u;
+const DETAIL_REQUEST = /원문|상세|자세히|세부|구체적|\b(?:details?|full text|verbatim)\b/iu;
 const QUERY_ALIASES = new Map([["컴", "pc"], ["컴퓨터", "pc"], ["폰", "모바일"], ["휴대폰", "모바일"]]);
 
 function cleanText(value, max) {
@@ -413,9 +414,10 @@ class ChatMemoryStore {
   }
 
   // The scheduler can operate on a synced project even when this PC has no workspace for it.
-  resolveScope(key) {
+  resolveScope(key, { includeLocal = false } = {}) {
     if (key === USER_SCOPE) return USER_SCOPE;
-    if (typeof key !== "string" || !SCOPE_KEY.test(key) || key.startsWith("local-")) return null;
+    if (typeof key !== "string" || !SCOPE_KEY.test(key)) return null;
+    if (key.startsWith("local-") && (!includeLocal || this.scopeKey(key.slice(6)) !== key)) return null;
     try {
       return fs.lstatSync(this.scopeDir(key)).isDirectory() ? { [SYNC_SCOPE_REF]: key } : null;
     } catch (error) {
@@ -934,10 +936,32 @@ class ChatMemoryStore {
       const text = foldText(`${record.key || ""} ${record.text}`);
       const words = new Set(queryTerms(text));
       const matches = term => words.has(term) || (term.length >= 3 && text.includes(term));
-      const matched = terms.filter(matches);
+      let matched = terms.filter(matches);
+      let detail;
+      // Follow summary links only, never corrections. Keep the active id for edits.
+      if (record.reason === "sleep-work-summary" && Array.isArray(record.mergedFrom)) {
+        const explicit = DETAIL_REQUEST.test(query);
+        const sources = record.mergedFrom.map(id => ({ id, child: record.id }));
+        const visited = new Set([record.id]);
+        for (const { id, child } of sources) {
+          if (visited.has(id)) continue;
+          const parent = this.find(state.data, id);
+          if (parent?.status !== "superseded" || parent.supersededBy !== child) continue;
+          visited.add(id);
+          if (parent.reason === "sleep-work-summary" && Array.isArray(parent.mergedFrom)) {
+            for (const sourceId of parent.mergedFrom) sources.push({ id: sourceId, child: id });
+          }
+          const original = foldText([parent.key, parent.text].join(" "));
+          const tokens = new Set(queryTerms(original));
+          const hits = terms.filter(term => tokens.has(term) || (term.length >= 3 && original.includes(term)));
+          if (!hits.length || (!explicit && hits.every(matches))) continue;
+          if (!detail || hits.length > detail.hits.length) detail = { hits, text: parent.text };
+        }
+        if (detail) matched = [...new Set([...matched, ...detail.hits])];
+      }
       const contextScore = recent.filter(matches).length;
       if (matched.length || (contextScore && FOLLOW_UP.test(query))) {
-        scored.push({ record, matched, contextScore, dormant, weight: memoryWeight.score(record, used, now, episodes) });
+        scored.push({ record, matched, contextScore, dormant, detail, weight: memoryWeight.score(record, used, now, episodes) });
       }
     }
     if (!scored.length) return empty;
@@ -951,6 +975,7 @@ class ChatMemoryStore {
     return {
       status: uncoveredTerms.length ? "partial" : "found",
       results: top.map((item) => ({ ...publicMemory(item.record), score: item.weight, matchedTerms: item.matched,
+        ...(item.detail ? { originalDetail: item.detail.text } : {}),
         ...(item.dormant ? { dormant: true } : {}) })),
       uncoveredTerms,
     };
@@ -994,14 +1019,33 @@ class ChatMemoryStore {
       }
     }
     const found = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length + RECALL_LIMIT, usage }).results;
-    for (const match of found.filter(result => !result.dormant)) add(this.find(data, match.id) || match, "match");
-    // 잠든 기억도 질문과 아주 잘 맞으면 더듬어 꺼냅니다. 사용 횟수는 세지 않아 저절로 깨어나지는 않습니다.
-    const best = Math.max(0, ...found.map(result => result.matchedTerms.length));
-    found.filter(result => result.dormant && result.matchedTerms.length >= 2 && result.matchedTerms.length === best)
-      .slice(0, RECALL_LIMIT).forEach(result => add(this.find(data, result.id), "recall"));
     const totals = usage || this.usageSource() || {};
     const now = this.now();
     const episodes = memoryWeight.episodeClock(data.memories);
+    const detail = DETAIL_REQUEST.test(query);
+    for (const match of found.filter(result => !result.dormant)) {
+      const record = this.find(data, match.id) || match;
+      if (match.originalDetail) {
+        add({ ...record, text: match.originalDetail, summarized: true }, "match");
+        continue;
+      }
+      const touched = Math.max(record.updatedAt, record.createdAt, sourceTs(record), this.usageFor(data, record, totals).lastUsedAt);
+      const older = episodes.at(-1) > touched || now - touched >= 7 * 86_400_000;
+      const summary = !detail && older && workSummary(record);
+      // A query about an omitted detail gets the complete original instead.
+      const brief = summary && foldText([record.key, summary].join(" "));
+      if (brief && match.matchedTerms.every(term => brief.includes(term) || queryTerms(brief).includes(term))) {
+        add({ ...record, text: summary, summarized: true }, "match");
+      } else add(record, "match");
+    }
+    // 잠든 기억도 질문과 아주 잘 맞으면 더듬어 꺼냅니다. 사용 횟수는 세지 않아 저절로 깨어나지는 않습니다.
+    const best = Math.max(0, ...found.map(result => result.matchedTerms.length));
+    found.filter(result => result.dormant && result.matchedTerms.length === best && (best >= 2 ||
+      (best === 1 && (detail || result.matchedTerms.some(term => /^[0-9a-f]{7,40}$/iu.test(term))))))
+      .slice(0, RECALL_LIMIT).forEach(result => {
+        const record = this.find(data, result.id);
+        add(result.originalDetail ? { ...record, text: result.originalDetail, summarized: true } : record, "recall");
+      });
     // 꺼낸 기억과 같은 발언·같은 자리에서 생긴 잠든 기억을 연상으로 함께 붙입니다.
     // 평소엔 잊힌 세부도 중요한 사건이 떠오르면 같이 떠오르게 하려는 것입니다.
     const anchors = picked.filter(({ selectedBy }) => selectedBy === "match" || selectedBy === "recall").map(({ record }) => record);
@@ -1026,7 +1070,8 @@ class ChatMemoryStore {
       scopeKey: state.key,
       revision: data.revision,
       ids: picked.map(({ record }) => record.id),
-      memories: picked.map(({ record, selectedBy }) => ({ ...publicMemory(record), selectedBy })),
+      memories: picked.map(({ record, selectedBy }) => ({ ...publicMemory(record), selectedBy,
+        ...(record.summarized ? { summarized: true } : {}) })),
     };
   }
 
@@ -1069,12 +1114,15 @@ class ChatMemoryStore {
     return result;
   }
 
-  // 동기화할 수 있는 범위 키 목록입니다. local 범위는 그 PC에서만 의미가 있어 빠집니다.
-  syncableScopes() {
+  memoryScopes() {
     let names = [];
     try { names = fs.readdirSync(this.memoryRoot(), { withFileTypes: true }); } catch {}
-    return names.filter(entry => entry.isDirectory() && SCOPE_KEY.test(entry.name) && !entry.name.startsWith("local-"))
+    return names.filter(entry => entry.isDirectory() && SCOPE_KEY.test(entry.name))
       .map(entry => entry.name).sort();
+  }
+
+  syncableScopes() {
+    return this.memoryScopes().filter(key => !key.startsWith("local-"));
   }
 
   // 프로젝트를 지울 때 이 PC에만 있는 기억을 지웁니다.

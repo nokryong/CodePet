@@ -315,10 +315,10 @@ function createChatFeature(options) {
           setTimeout(adoptNext, 50, opened).unref?.();
         };
         setTimeout(adoptNext, 2000, store).unref?.();
-        const projectForScope = scope => memoryStore.resolveScope(scope);
+        const projectForScope = (scope, localOnly = false) => memoryStore.resolveScope(scope, { includeLocal: localOnly });
         const sleepStatusPayload = status => ({ ...status, history: status.history.map(entry => ({ ...entry,
           operations: entry.operations.map(operation => {
-            const projectId = memorySync.allows(operation.scopeKey) ? projectForScope(operation.scopeKey) : null;
+            const projectId = memorySync.allows(operation.scopeKey) ? projectForScope(operation.scopeKey, !status.syncEnabled) : null;
             const label = projectId && operation.after.map(({ id }) => memoryStore.get(projectId, id))
               .find(memory => memory?.status === "active");
             return { ...operation, ...(label ? { text: label.key || label.text } : {}) };
@@ -355,7 +355,7 @@ function createChatFeature(options) {
         const plan = createMemorySleepPlan({ store: memoryStore, sync: memorySync,
           invoke: options.runMemorySleepAgent || runMemorySleepAgent, projectForScope });
         memorySleep = createMemorySleep({ ...plan, store: memoryStore, sync: memorySync,
-          onStatus: onSleepStatus, formatStatus: sleepStatusPayload,
+          onStatus: onSleepStatus, formatStatus: sleepStatusPayload, onChanged: () => broadcast("chat:memory:changed", {}),
           idle: () => ![...rooms.values()].some(room => room.activeRuns > 0 || room.discussionActive),
           autoStart: options.startMemorySync === true });
       }

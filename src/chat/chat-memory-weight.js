@@ -95,7 +95,8 @@ function score(record, usage = null, now = Date.now(), episodes = null) {
 }
 
 function shouldArchive(record, usage, now = Date.now(), episodes = null) {
-  return record?.status === "active" && !record.archivedAt && record.pinned !== true && score(record, usage, now, episodes) < ARCHIVE_THRESHOLD;
+  return record?.status === "active" && !record.archivedAt && record.pinned !== true && !isPendingMemory(record)
+    && score(record, usage, now, episodes) < ARCHIVE_THRESHOLD;
 }
 
 // 잠든 뒤에 다시 쓰였으면 깨웁니다.
@@ -108,7 +109,7 @@ function shouldRestore(record, usage) {
 function isDormant(record, usage, now = Date.now(), episodes = null) {
   if (record?.status !== "active" || record.pinned === true) return false;
   if (record.archivedAt) return !shouldRestore(record, usage);
-  return score(record, usage, now, episodes) < ARCHIVE_THRESHOLD;
+  return shouldArchive(record, usage, now, episodes);
 }
 
 // 질문과 상관없이 늘 넘길 핵심 기억입니다. 막 저장된 기억이 최신이라는 이유만으로 끼어들지 않도록

@@ -1010,11 +1010,11 @@ test("프로젝트 기억 공유 방식(폴더 이름표·Git·로컬) 표시와
   assert.equal(undoCalls[0].date, "2026-12-10");
   assert.ok(panel.find((el) => el.classList.contains("memory-sleep-report")).classList.contains("is-undone"));
 
-  // 동기화 꺼짐 이벤트 수신 시 안내 표시 및 지금 정리 비활성화
+  // 동기화가 꺼져도 이 PC의 예약과 수동 정리를 쓸 수 있습니다.
   changeHandler({ ...sleepStatus, syncEnabled: false });
   await flush();
-  assert.equal(panel.find((el) => el.classList.contains("memory-sleep-run-btn")).disabled, true);
-  assert.match(panel.find((el) => el.classList.contains("memory-sleep-meta")).textContent, /기억 동기화를 켜면/);
+  assert.equal(panel.find((el) => el.classList.contains("memory-sleep-run-btn")).disabled, false);
+  assert.match(panel.find((el) => el.classList.contains("memory-sleep-meta")).textContent, /매일 04:00 자동 정리.*이 PC.*Codex CLI/);
 
   // 내 기억 탭으로 전환하면 프로젝트 공유 배지는 숨김
   const userTab = panel.find((el) => el.classList.contains("memory-scope-btn") && el.dataset.scope === "user");

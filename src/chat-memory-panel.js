@@ -680,9 +680,8 @@
     function updateSleepBar() {
       sleepBar.hidden = !sleepSupported;
       if (!sleepSupported) return;
-      const syncReady = sleepSyncEnabled !== false;
       const canConfigure = !readOnly && !sleepSaving && typeof sleepConfigureApi() === "function";
-      const canRun = !readOnly && syncReady && !sleepRunning && typeof sleepRunApi() === "function";
+      const canRun = !readOnly && !sleepRunning && typeof sleepRunApi() === "function";
       sleepToggle.checked = sleepEnabled;
       sleepToggle.disabled = !canConfigure;
       sleepTimeInput.value = sleepTime;
@@ -692,11 +691,9 @@
       sleepRunBtn.classList.toggle("is-running", sleepRunning);
 
       const metaParts = [];
-      if (!syncReady) {
-        metaParts.push(uiText("기억 동기화를 켜면 자동 정리를 쓸 수 있어요."));
-      } else {
-        metaParts.push(sleepEnabled ? uiText`매일 ${sleepTime} 자동 정리` : uiText("매일 자동 정리 꺼짐"));
-      }
+      metaParts.push(sleepEnabled ? uiText`매일 ${sleepTime} 자동 정리` : uiText("매일 자동 정리 꺼짐"));
+      if (sleepSyncEnabled === false) metaParts.push(uiText("일정과 내역은 이 PC에만 저장해요."));
+      metaParts.push(uiText("AI 정리 시 후보 기억을 Codex CLI에 보내요."));
       if (sleepReport?.date) {
         metaParts.push(uiText`최근 정리 ${sleepReport.date}`);
       }
@@ -1458,7 +1455,7 @@
         sleepRunning = false;
         await load({ keepStatus: true });
         if (!disposed) {
-          setStatus(uiText("기억 정리를 완료했어요."));
+          setStatus(sleepError || uiText("기억 정리를 완료했어요."), Boolean(sleepError));
           render();
         }
       } catch (error) {

@@ -5,7 +5,7 @@ const FUTURE = /(?:완료|성공|출시|배포)\s*(?:하면|되면|시점|예정
 const DONE = /(?<!미)완료|마쳤|마무리했|끝냈|끝났|성공했|(?:배포|출시|릴리스|릴리즈|게시|업로드|반영|서명|푸시|병합|머지|설치)(?:했|됐|되었|함|됨)|올렸|\b(?:done|released|shipped|deployed|merged|completed)\b/iu;
 const OK_NEG = /(?:실패|오류|에러|문제)(?:가|는)?\s*(?:없이|없었|없고|하지\s*않|0\s*개)|\b0\s+(?:failed|blocked)\b/giu;
 const WORK = /배포|빌드|서명|출시|릴리스|릴리즈|푸시|커밋|병합|머지|업로드|설치|테스트|검증|마이그레이션|apk|\b(?:release|build|deploy|publish)\b/iu;
-const EXTRA_PENDING = /남은\s*(?:작업|단계|일)|대기\s*중|진행\s*중|예정|미정|해야\s*(?:함|한다|해요|합니다)|\btodo\b/iu;
+const EXTRA_PENDING = /남은\s*(?:작업|단계|일)|대기\s*중|진행\s*중|예정|미정|해야\s*(?:함|한다|해요|합니다)|\b(?:todo|pending|unfinished|remaining)\b/iu;
 // 작업 동사·시간 표현은 주제가 아닙니다. 예: "푸시 완료"는 "APK 배포"와 같은 주제가 아닙니다.
 const GENERIC = new Set(["배포", "출시", "릴리스", "릴리즈", "서명", "빌드", "푸시", "커밋", "병합", "머지", "완료", "작업", "테스트",
   "검증", "업로드", "게시", "반영", "설치", "실패", "보류", "구상", "예정", "오늘", "내일", "다시", "아직", "모두", "전부",
@@ -63,7 +63,49 @@ function isPendingMemory(entry) {
   if (/구상\s*중/u.test(text)) return true;
   if (!["fact", "error"].includes(entry.type)) return false;
   if (/(?:서명|출시|릴리즈|배포)\s*전(?:[.,\s]|$)|(?:빌드|배포|서명|테스트)\s*실패(?!\s*없이)/u.test(text) || BLOCKED.test(text)) return true;
-  return EXTRA_PENDING.test(text) && !DONE.test(text);
+  return EXTRA_PENDING.test(text) && !/(?:남은\s*(?:작업|단계|일)(?:이|은)?\s*없|nothing remaining|no pending)/iu.test(text);
+}
+
+const FINISHED_WORK = /(?<!미)완료|해결했|해결됨|마쳤|끝냈|수정했|고쳤|(?:커밋|배포|출시|반영|푸시|병합|구현)(?:했|됐|되었|함|됨)|\b(?:completed|fixed|merged|committed|pushed|released|deployed|shipped|resolved)\b/iu;
+const REVISION = /\b[0-9a-f]{7,40}\b/giu;
+const WORK_STAGES = [
+  /푸시|\bpush(?:ed)?\b/iu,
+  /릴리[스즈]|배포|출시|\b(?:released?|deploy(?:ed)?|ship(?:ped)?)\b/iu,
+  /서명|\bsign(?:ed|ing)?\b/iu,
+  /실(?:기기|물|사용)|실제\s*(?:기기|장치|폰|휴대폰|PC)|\b(?:real|physical)[ -]device\b/iu,
+];
+
+function revisionRefs(text) {
+  return [...new Set(text.match(REVISION) || [])];
+}
+
+function preservesWorkResult(targets, summary) {
+  const source = targets.map(entry => entry.text).join("\n");
+  const refs = new Set(revisionRefs(source.toLowerCase()));
+  const kept = revisionRefs(summary.toLowerCase());
+  return summary.length < targets.reduce((total, entry) => total + entry.text.length, 0) && !isPendingMemory({ type: "fact", text: summary })
+    && refs.size === kept.length && kept.every(hash => refs.has(hash))
+    && WORK_STAGES.every(stage => stage.test(source) === stage.test(summary));
+}
+
+function completedWork(entry) {
+  return ["fact", "error"].includes(entry.type) && !entry.pinned && !(entry.importance >= 4)
+    && !isPendingMemory(entry) && !FUTURE.test(entry.text) && FINISHED_WORK.test(entry.text)
+    && !/(?:아직|필요|보류|제외|미확인|해야|예외|단,|다만|\b(?:not|except|unless|still|needs?|must|but)\b)/iu.test(entry.text);
+}
+
+// Extract whole outcome sentences. The stored text, provenance and revision never change.
+function workSummary(entry) {
+  if (entry.text.length < 60 || !completedWork(entry)) return null;
+  const parts = entry.text.split(/(?<=[.!?。])\s+|(?<=[。！？])|\n+/u);
+  const outcome = parts.find(part => FINISHED_WORK.test(part));
+  if (!outcome || parts.length < 2) return null;
+  const keep = parts.filter(part => part === outcome || WORK_STAGES.some(stage => stage.test(part)));
+  if (!entry.key && outcome !== parts[0]) keep.unshift(parts[0]);
+  const line = [...new Set(keep)].join(" ");
+  const refs = revisionRefs(entry.text).filter(hash => !line.includes(hash));
+  const summary = refs.length ? `${line} (${refs.join(", ")})` : line;
+  return summary.length <= entry.text.length * 0.75 ? summary : null;
 }
 
 function entryTopics(entry) {
@@ -110,4 +152,4 @@ function checkMemoryFinish({ entries, responseText, userText, sessionId, updates
   return result;
 }
 
-module.exports = { checkMemoryFinish, isPendingMemory, isWorkFollowUp };
+module.exports = { checkMemoryFinish, completedWork, isPendingMemory, isWorkFollowUp, preservesWorkResult, revisionRefs, workSummary };

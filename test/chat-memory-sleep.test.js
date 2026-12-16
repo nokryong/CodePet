@@ -12,6 +12,114 @@ const { readMetadata } = require("../src/chat/chat-memory-sync-metadata");
 
 const account = { id: 8, login: "penguin", mode: "existing" };
 
+function localScheduler(t, store, now, invoke, options = {}) {
+  const sync = { status: () => ({ enabled: false }), allows: () => true };
+  const plan = createMemorySleepPlan({ store, sync, invoke,
+    projectForScope: (key, includeLocal) => store.resolveScope(key, { includeLocal }) });
+  const sleep = createMemorySleep({ store, sync, ...plan, now, autoStart: false, ...options });
+  t.after(() => sleep.close());
+  return sleep;
+}
+
+test("local schedule, work summaries and undo survive restart without a sync transport", async t => {
+  let at = +new Date(2026, 11, 11, 3);
+  const now = () => at;
+  const { store } = device(t, repository(), "home", now);
+  const one = store.remember("local", { type: "fact", key: "설정창", text: "설정창 멈춤 수정 완료. 렌더러의 회색 줄무늬도 제거했다. 커밋 abc124e." }).memory;
+  const two = store.remember("local", { type: "fact", key: "화면 수정", text: "화면 정지 버그를 고쳤다. abc124e 커밋을 푸시했다." }).memory;
+  let calls = 0;
+  const invoke = async prompt => {
+    calls++;
+    assert.ok(prompt.includes(one.id) && prompt.includes(two.id));
+    const merge = text => `[[CODEPET_MEMORY:${JSON.stringify({ op: "merge", ids: [one.id, two.id], evidence: one.id, text })}]]`;
+    return [merge("설정창 수정 완료"), merge("설정창 수정 완료 deadbee"), merge("설정창 정지 해결 완료, abc124e 푸시함")].join("\n");
+  };
+  const first = localScheduler(t, store, now, invoke);
+  assert.equal(first.status().enabled, false);
+  await first.configure({ enabled: true, time: "03:30" });
+  await first.tick();
+  assert.equal(calls, 0);
+  await first.close();
+  at += 3600000;
+  const second = localScheduler(t, store, now, invoke);
+  assert.equal(second.status().time, "03:30");
+  await Promise.all([second.tick(), second.runNow()]);
+  assert.equal(calls, 1);
+  const result = second.status();
+  assert.equal(result.error, null);
+  assert.equal(result.history[0].operations[0].scopeKey, "local-local");
+  assert.equal(result.syncEnabled, false);
+  const [summary] = store.list("local");
+  assert.equal(store.list("local").length, 1);
+  assert.equal(summary.text, "설정창 정지 해결 완료, abc124e 푸시함");
+  assert.equal(store.history("local", summary.id).length, 3);
+  assert.equal(store.snapshot("local", { query: "줄무늬" }).memories[0].text, one.text);
+  assert.equal(store.snapshot("local", { query: "설정창" }).memories[0].text, summary.text);
+  const runAt = at;
+  at += 365 * 86400000;
+  assert.equal(store.snapshot("local", { query: "줄무늬 원문" }).memories[0].text, one.text);
+  assert.equal(store.snapshot("local", { query: "abc124e" }).memories[0].text, summary.text);
+  at = runAt;
+  assert.deepEqual(store.syncableScopes().filter(scope => scope.startsWith("local-")), []);
+  await second.close();
+  store.reload();
+  const third = localScheduler(t, store, now, invoke);
+  await third.runNow();
+  assert.equal(calls, 1);
+  const undo = await third.undo({ date: result.history[0].date });
+  assert.equal(undo.history[0].skipped, 0);
+  assert.deepEqual(new Set(store.list("local").map(item => item.id)), new Set([one.id, two.id]));
+});
+
+test("local maintenance protects unfinished tasks and still archives when the CLI fails", async t => {
+  let at = +new Date(2026, 11, 10, 5);
+  const now = () => at;
+  const { store } = device(t, repository(), "home", now);
+  const pending = store.remember("app", { type: "fact", text: "빌드 완료. APK 검증 예정." }).memory;
+  const old = store.remember("app", { type: "fact", text: "오래된 기록" }).memory;
+  at += 365 * 86400000;
+  store.remember("app", { type: "fact", text: "설정 화면에서 테마 색상을 변경" });
+  store.remember("app", { type: "fact", text: "설정 화면에서 테마 색상을 변경할 수 있다" });
+  let calls = 0;
+  const sleep = localScheduler(t, store, now, async prompt => {
+    assert.ok(!prompt.includes(pending.id));
+    calls++;
+    throw new Error("CLI unavailable");
+  });
+  await sleep.configure({ enabled: true, time: "05:00" });
+  const result = await sleep.runNow();
+  assert.equal(result.error, "CLI unavailable");
+  assert.equal(result.history[0].status, "failed");
+  assert.equal(store.get("app", old.id).archived, true);
+  assert.ok(!store.get("app", pending.id).archived);
+  at += 61000;
+  await sleep.tick();
+  assert.equal(calls, 1);
+  await sleep.undo({ date: result.history[0].date });
+  assert.ok(!store.get("app", old.id).archived);
+});
+
+test("local and synced schedules stay separate and a mode switch invalidates the lease", async t => {
+  const now = () => +new Date(2026, 11, 10, 5);
+  const { store } = device(t, repository(), "home", now);
+  let enabled = false;
+  const sync = { status: () => ({ enabled }), sleepMetadata: () => new Map(), allows: () => true };
+  let allowed;
+  const sleep = localScheduler(t, store, now, null, { sync, run: async ({ permit }) => {
+    enabled = true;
+    allowed = await permit();
+    if (!allowed) throw new Error("lease expired");
+  } });
+  await sleep.configure({ enabled: true, time: "05:00" });
+  await sleep.runNow();
+  assert.equal(allowed, false);
+  assert.equal(sleep.status().enabled, false);
+  assert.deepEqual(sleep.status().history, []);
+  enabled = false;
+  assert.equal(sleep.status().enabled, true);
+  assert.equal(sleep.status().history[0].status, "failed");
+});
+
 function repository() {
   let files = new Map();
   let revision = 0;

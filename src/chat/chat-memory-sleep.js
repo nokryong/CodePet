@@ -35,10 +35,37 @@ function history(entries) {
   }).sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, formatStatus = value => value,
+// The chat store already has a single writer. Keep this device's schedule and
+// leases separate from GitHub, even when sync is enabled again mid-run.
+function localSleepMetadata(file) {
+  const sleepMetadata = () => {
+    const entries = new Map(Object.entries(readJson(file, {})));
+    for (const [key, entry] of entries) {
+      if (key === CONFIG) continue;
+      if (!DATE.test(entry?.date) || key !== `sleep/${entry.date}.json` || !Array.isArray(entry.operations)
+        || entry.operations.some(op => !Array.isArray(op?.before) || !Array.isArray(op?.after) || !op.after[0]?.id)) {
+        throw new Error("Invalid local sleep history.");
+      }
+    }
+    return entries;
+  };
+  return {
+    sleepMetadata,
+    async updateSleepMetadata(update) {
+      const entries = sleepMetadata();
+      const result = update(entries);
+      writeJson(file, Object.fromEntries(entries));
+      return result;
+    },
+  };
+}
+
+function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, onChanged = () => {}, formatStatus = value => value,
   idle = () => true, now = Date.now, autoStart = true }) {
   const device = store.deviceId();
-  const journal = path.join(store.memoryRoot(), "sleep", `${device}.pending`);
+  const dir = path.join(store.memoryRoot(), "sleep");
+  const local = localSleepMetadata(path.join(dir, `${device}.local.json`));
+  const backend = () => sync.status().enabled ? sync : local;
   const compactionState = path.join(store.memoryRoot(), "sleep", `${device}.compacted`);
   let pending = null;
   let stopped = false;
@@ -46,28 +73,33 @@ function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, format
   let controller = null;
   let attemptedAt = -Infinity;
   let compactedDay;
-  const readConfig = () => sleepConfig(sync.sleepMetadata().get(CONFIG));
-  const status = () => formatStatus({ ...readConfig(), running: Boolean(pending), syncEnabled: sync.status().enabled, error,
-    history: history(sync.sleepMetadata()).slice(0, HISTORY_LIMIT).map(({ token, leaseUntil, ...entry }) => entry) });
+  const status = () => {
+    const storage = backend();
+    let entries;
+    try { entries = storage.sleepMetadata(); }
+    catch (failure) { return { ...DEFAULT, running: false, syncEnabled: storage === sync, error: failure.message, history: [] }; }
+    return formatStatus({ ...sleepConfig(entries.get(CONFIG)), running: Boolean(pending), syncEnabled: storage === sync, error,
+      history: history(entries).slice(0, HISTORY_LIMIT).map(({ token, leaseUntil, ...entry }) => entry) });
+  };
 
   function configure(input) {
     if (typeof input?.enabled !== "boolean" || typeof input.time !== "string" || !TIME.test(input.time)) {
       throw new Error("Invalid memory sleep schedule.");
     }
-    return sync.updateSleepMetadata(entries => {
+    return backend().updateSleepMetadata(entries => {
       const previous = sleepConfig(entries.get(CONFIG));
       entries.set(CONFIG, { enabled: input.enabled, time: input.time, enabledAt: input.enabled && !previous.enabled ? now() : previous.enabledAt });
     }).then(() => { onStatus(status()); return status(); });
   }
 
-  function compactCompletedRun() {
-    const completed = history(sync.sleepMetadata()).find(entry => entry.status === "done");
+  function compactCompletedRun(storage, entries = storage.sleepMetadata()) {
+    const completed = history(entries).find(entry => entry.status === "done");
     if (!completed) return;
     try {
       compactedDay ??= readJson(compactionState, "");
       if (compactedDay >= completed.date) return;
       const results = store.compactAll();
-      if (Object.values(results).some(({ before, after }) => after < before)) sync.schedule();
+      if (storage === sync && Object.values(results).some(({ before, after }) => after < before)) sync.schedule();
       writeJson(compactionState, completed.date);
       compactedDay = completed.date;
     } catch {
@@ -76,9 +108,9 @@ function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, format
     }
   }
 
-  async function finish(record) {
+  async function finish(storage, journal, record) {
     const key = `sleep/${record.date}.json`;
-    const saved = await sync.updateSleepMetadata(entries => {
+    const saved = await storage.updateSleepMetadata(entries => {
       if (entries.get(key)?.token !== record.token) return false;
       entries.set(key, record);
       for (const old of history(entries).slice(HISTORY_LIMIT)) {
@@ -91,15 +123,17 @@ function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, format
   }
 
   async function execute(date, isUndo, manual) {
+    const storage = backend();
+    const journal = path.join(dir, `${device}${storage === local ? ".local" : ""}.pending`);
     const unfinished = readJson(journal, null);
     if (unfinished && DATE.test(unfinished.date) && typeof unfinished.token === "string" && unfinished.device === store.deviceId()) {
-      const saved = await finish(unfinished);
+      const saved = await finish(storage, journal, unfinished);
       if (saved && unfinished.date === date && (isUndo ? unfinished.undoneAt : unfinished.status === "done")) return;
     }
     const key = `sleep/${date}.json`;
     const token = randomUUID();
     const timestamp = now();
-    const claim = await sync.updateSleepMetadata(entries => {
+    const claim = await storage.updateSleepMetadata(entries => {
       if (!manual && !isUndo && !sleepConfig(entries.get(CONFIG)).enabled) return null;
       const before = entries.get(key);
       const occupied = ["running", "undoing"].includes(before?.status) && before.leaseUntil > timestamp;
@@ -113,30 +147,32 @@ function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, format
     });
     if (!claim) return;
     onStatus(status());
-    const permit = () => !stopped && !controller.signal.aborted && sync.updateSleepMetadata(entries => {
+    const permit = async () => !stopped && !controller.signal.aborted && storage === backend() && await storage.updateSleepMetadata(entries => {
       const current = entries.get(key);
       return !stopped && !controller.signal.aborted && current?.token === token && current.leaseUntil > now();
-    });
+    }) && storage === backend();
     let result;
     let failure;
     const operations = [...claim.operations];
     try {
-      result = isUndo ? await undo(claim.operations, { permit, signal: controller.signal })
-        : await run({ date, permit, signal: controller.signal, report: operation => operations.push(operation) });
+      const access = { permit, signal: controller.signal, localOnly: storage === local };
+      result = isUndo ? await undo(claim.operations, access)
+        : await run({ ...access, date, report: operation => operations.push(operation) });
     } catch (caught) { failure = caught; }
     const { leaseUntil, ...settled } = claim;
     const record = { ...settled, status: isUndo || !failure ? "done" : "failed",
       finishedAt: isUndo ? claim.finishedAt : now(), operations,
       ...(isUndo && !failure ? { undoneAt: now(), skipped: result?.skipped || 0 } : {}) };
     writeJson(journal, record);
-    if (!await finish(record) && record.operations.length) throw new Error("Memory sleep changed on another PC.");
+    if (storage === local && operations.length) onChanged();
+    if (!await finish(storage, journal, record) && record.operations.length) throw new Error("Memory sleep changed on another PC.");
     if (failure) throw failure;
-    if (!stopped && !isUndo) compactCompletedRun();
+    if (!stopped && !isUndo) compactCompletedRun(storage);
   }
 
   function start(date, isUndo = false, manual = false) {
     if (pending) return pending;
-    if (stopped || !DATE.test(date) || !sync.status().enabled) return Promise.resolve(status());
+    if (stopped || !DATE.test(date)) return Promise.resolve(status());
     attemptedAt = now();
     error = null;
     controller = new AbortController();
@@ -150,16 +186,21 @@ function createMemorySleep({ sync, store, run, undo, onStatus = () => {}, format
   }
 
   function tick() {
-    if (stopped || pending || !sync.status().enabled || !idle()) return;
-    compactCompletedRun();
+    if (stopped || pending || !idle()) return;
+    const storage = backend();
     if (now() - attemptedAt < TICK_MS) return;
-    const config = readConfig();
+    let entries;
+    try { entries = storage.sleepMetadata(); }
+    catch (failure) { error = failure.message; return; }
+    compactCompletedRun(storage, entries);
+    const config = sleepConfig(entries.get(CONFIG));
     if (!config.enabled) return;
     const date = lastDue(now(), config);
     if (!date) return;
-    const latest = sync.sleepMetadata().get(`sleep/${date}.json`);
-    if (latest?.status === "done" || (["running", "undoing"].includes(latest?.status) && latest.leaseUntil > now())) return;
-    void start(date);
+    const latest = entries.get(`sleep/${date}.json`);
+    if (latest?.status === "done" || (latest?.status === "failed" && now() - latest.finishedAt < 60 * TICK_MS)
+      || (["running", "undoing"].includes(latest?.status) && latest.leaseUntil > now())) return;
+    return start(date);
   }
 
   const timer = autoStart ? setInterval(tick, TICK_MS) : null;
