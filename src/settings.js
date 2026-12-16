@@ -461,15 +461,18 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       identityPair.append(nameInput, mentionInput);
 
       const petCell = createElement("div", "agent-defaults-pet-cell");
-      const petSelect = createElement("select");
+      const artwork = globalThis.codepetChatArtwork;
+      const portrait = createElement("img", "character-preview");
+      portrait.alt = "";
+      const petSelect = artwork.characterSelect(identity.character, uiText("기본 프로필"), uiText);
       petSelect.dataset.chatPetProvider = id;
-      petSelect.setAttribute("aria-label", uiText`${name} 채팅 펫`);
-      const options = [new Option(uiText("기본 프로필"), ""), ...state.pets.map(({ key, label }) => new Option(label, key))];
-      const saved = state.chatPetKeys?.[id];
-      const selected = state.pets.some((pet) => pet.key === saved) ? saved : "";
-      replaceOptions(petSelect, options, selected);
-      petSelect.dataset.savedValue = selected;
-      petCell.append(petSelect);
+      petSelect.setAttribute("aria-label", name + " · " + uiText("프로필과 이모티콘"));
+      const petGroup = createElement("optgroup");
+      petGroup.label = uiText("채팅 펫");
+      for (const { key, label } of state.pets) petGroup.append(new Option(label, "pet:" + key));
+      if (petGroup.children.length) petSelect.append(petGroup);
+      petCell.append(portrait, petSelect);
+      syncProviderArtwork(petSelect, id);
 
       const modelPair = createElement("div", "agent-defaults-model-pair");
       const modelSelect = createElement("select");
@@ -521,7 +524,12 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
         queueSettingsSave({ chatAgentDefaults: { [id]: { mention: mentionInput.value } } });
       });
       petSelect.addEventListener("change", () => {
-        queueSettingsSave({ chatPetKeys: { [id]: petSelect.value } });
+        const value = petSelect.value;
+        previewProviderArtwork(petSelect, id);
+        queueSettingsSave({
+          chatPetKeys: { [id]: value.startsWith("pet:") ? value.slice(4) : "" },
+          chatAgentDefaults: { [id]: { character: artwork.isCharacter(value) ? value : "" } },
+        });
       });
       modelSelect.addEventListener("change", () => {
         const model = modelSelect.value;
@@ -538,12 +546,28 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#chat-pets").replaceChildren(...groups);
   }
 
+  function syncProviderArtwork(select, id) {
+    const character = state.chatAgentDefaults?.[id]?.character;
+    const pet = state.chatPetKeys?.[id];
+    select.value = globalThis.codepetChatArtwork.isCharacter(character) ? character
+      : state.pets.some(item => item.key === pet) ? "pet:" + pet : "";
+    previewProviderArtwork(select, id);
+  }
+
+  function previewProviderArtwork(select, id) {
+    const portrait = select.parentElement.querySelector("img");
+    const art = globalThis.codepetChatArtwork.avatarArtwork(select.value || id);
+    portrait.hidden = !art;
+    if (art) portrait.src = art.src;
+  }
+
   function renderArtworkPreview() {
     const artwork = globalThis.codepetChatArtwork;
     const character = artwork.localCharacter($("#local-character").value);
     const avatar = artwork.avatarArtwork(character);
     const preview = $("#local-character-preview");
     preview.src = avatar.src;
+    modelCharacterPreview.dataset.modelCharacter = modelCharacter.value;
     for (const image of $$("[data-model-character]")) {
       const art = artwork.avatarArtwork(image.dataset.modelCharacter || character);
       image.src = art.src;
@@ -830,6 +854,11 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   const localClearKeyRow = $("#local-model-clear-key-row");
   const localClearKey = $("#local-model-clear-key");
   const localEditor = $("#local-model-form");
+  const modelCharacter = globalThis.codepetChatArtwork.characterSelect("", uiText("기본 캐릭터 사용"), uiText);
+  const modelCharacterPreview = createElement("img", "character-preview");
+  modelCharacterPreview.alt = "";
+  modelCharacter.name = "character";
+  modelCharacter.className = "compact-select";
   const localChoices = $("#local-model-choices");
   const localAddSelected = $("#local-model-add-selected");
   const localStatus = $("#local-model-status");
@@ -894,7 +923,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       : localCatalog?.suggested
         ? uiText("추천 모델 (연결 확인으로 전체 조회)")
         : uiText("등록할 모델");
-    const selected = new Set([...localChoices.querySelectorAll("input:checked:not(:disabled)")].map(input => input.value));
+    const selected = new Map([...localChoices.querySelectorAll("input:checked:not(:disabled)")].map(input =>
+      [input.value, input.closest(".model-choice")?.querySelector("select")?.value || ""]));
     localChoices.replaceChildren();
     if (!localCatalog) return;
     const registered = new Set((state.localModels || [])
@@ -911,7 +941,19 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       input.checked = !input.disabled && (editing ? localEditor.elements.model.value === model : selected.has(model));
       row.append(input, createElement("span", "", model));
       if (input.disabled) row.append(createElement("small", "", uiText("등록됨")));
-      rows.append(row);
+      const choice = createElement("div", "model-choice");
+      choice.append(row);
+      if (!editing && !input.disabled) {
+        const picker = globalThis.codepetChatArtwork.characterSelect(selected.get(model), uiText("기본 캐릭터 사용"), uiText);
+        picker.className = "compact-select";
+        picker.setAttribute("aria-label", model + " · " + uiText("프로필과 이모티콘"));
+        picker.addEventListener("change", () => {
+          input.checked = true;
+          updateLocalSelection();
+        });
+        choice.append(picker);
+      }
+      rows.append(choice);
     }
     localChoices.append(rows);
     updateLocalSelection();
@@ -928,6 +970,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
   function editLocalModel(profile) {
     localEditor.reset();
+    modelCharacter.value = profile?.character || "";
+    renderArtworkPreview();
     localEditor.dataset.key = profile?.key || "";
     if (localApiKey) localApiKey.value = "";
     if (localClearKey) localClearKey.checked = false;
@@ -950,8 +994,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   async function checkLocalServer(event) {
     event.preventDefault();
     if (!state || !localServer.reportValidity()) return;
-    clearLocalLookup();
-    const request = localLookup;
+    // Keep the selected suggestions and their characters while refreshing the same server.
+    const request = ++localLookup;
     const button = localServer.querySelector("button");
     button.disabled = true;
     button.textContent = uiText("확인 중…");
@@ -1042,6 +1086,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       picker.addEventListener("change", async () => {
         await changeLocalModel({ action: "character", key: profile.key, character: picker.value }, picker);
         if (picker.isConnected) picker.value = profile.character || "";
+        else if (localEditor.dataset.key === profile.key) {
+          modelCharacter.value = picker.value;
+          renderArtworkPreview();
+        }
       });
       const preview = createElement("img", "character-preview");
       preview.alt = "";
@@ -1054,6 +1102,12 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   }
 
   function registerLocalModelControls() {
+    const field = createElement("label", "local-model-field model-character-field");
+    const control = createElement("span", "model-character-control");
+    control.append(modelCharacterPreview, modelCharacter);
+    field.append(createElement("span", "local-model-field-label", uiText("프로필과 이모티콘")), control);
+    localEditor.querySelector(".connection-instructions").before(field);
+    modelCharacter.addEventListener("change", renderArtworkPreview);
     localServer.addEventListener("submit", checkLocalServer);
     localPreset?.addEventListener("change", () => {
       if (localEditor.dataset.key) {
@@ -1079,7 +1133,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     });
     localAddSelected.addEventListener("click", () => {
       if (!localCatalog || localEditor.dataset.key) return;
-      const models = [...localChoices.querySelectorAll("input:checked:not(:disabled)")].map(input => input.value);
+      const models = [...localChoices.querySelectorAll("input:checked:not(:disabled)")].map(input => ({
+        model: input.value, character: input.closest(".model-choice").querySelector("select").value,
+      }));
       if (models.length) {
         void changeLocalModel({
           action: "addMany",
@@ -1315,10 +1371,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
         if (hasPendingKey("chatPetKeys", providerId)) continue;
         const select = $$(`[data-chat-pet-provider]`).find((item) => item.dataset.chatPetProvider === providerId);
         if (!select) continue;
-        const saved = state.chatPetKeys?.[providerId];
-        const selected = (state.pets || []).some((pet) => pet.key === saved) ? saved : "";
-        select.value = selected;
-        select.dataset.savedValue = selected;
+        syncProviderArtwork(select, providerId);
       }
     }
     if (Object.hasOwn(batch, "chatAgentDefaults")) {

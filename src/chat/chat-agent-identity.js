@@ -1,4 +1,5 @@
 const { t: uiText } = require("../ui-i18n");
+const { isCharacter } = require("../chat-artwork");
 const GROUP_ALIASES = Object.freeze(["all", "everyone", "모두", "전원", "얘들아"]);
 
 function agentMention(agent) {
@@ -44,7 +45,13 @@ function updateDefaultIdentities(saved, changes, providers) {
       const next = { ...defaults[id], ...identityPatch(changes[id], id, providers) };
       if (changes[id]?.hidden === true) next.hidden = true;
       else if (changes[id]?.hidden === false) delete next.hidden;
-      if (next.name || next.mention || next.hidden) defaults[id] = next;
+      if (Object.hasOwn(changes[id] || {}, "character")) {
+        const character = changes[id].character;
+        if (character === "") delete next.character;
+        else if (isCharacter(character)) next.character = character;
+        else throw new Error(uiText("캐릭터를 선택해 주세요."));
+      }
+      if (next.name || next.mention || next.hidden || next.character) defaults[id] = next;
       else delete defaults[id];
     } catch (error) {
       throw new Error(`${name} · ${error.message}`);

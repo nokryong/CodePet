@@ -16,6 +16,22 @@ const {
   saveApiModelKey,
 } = require("../src/chat/local-models");
 
+test("manual and multi-model registration persist each character and support old ID lists", () => {
+  const baseUrl = "http://localhost:11434/v1";
+  const one = changeLocalModels([], { action: "add", baseUrl, model: "first", character: "pepper" });
+  const all = changeLocalModels(one, { action: "addMany", baseUrl, models: [
+    { model: "first", character: "claude" }, { model: "second", character: "songyi" },
+    "legacy", { model: "third", character: "deepseek" },
+  ] });
+  assert.deepEqual(all.map(m => m.character), ["pepper", "songyi", undefined, "deepseek"]);
+  const update = { action: "update", key: one[0].key };
+  assert.equal(changeLocalModels(all, { ...update, label: "renamed" })[0].character, "pepper");
+  assert.equal(changeLocalModels(all, { ...update, character: "nokryong" })[0].character, "nokryong");
+  assert.equal(changeLocalModels(all, { ...update, character: "" })[0].character, undefined);
+  assert.throws(() => changeLocalModels(all, { ...update, character: "invalid" }));
+  assert.throws(() => changeLocalModels([], { action: "addMany", baseUrl, models: [{ model: "bad", character: "../bad" }] }));
+});
+
 function sseResponse(events) {
   const encoder = new TextEncoder();
   const body = new ReadableStream({

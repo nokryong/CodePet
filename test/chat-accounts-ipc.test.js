@@ -51,7 +51,12 @@ test("saved account participants keep their models, mentions, traces and CLI ide
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex-2", patch: { model: "model-b" } })).ok, false);
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex-2", patch: { model: "model-a", effort: "high" } })).ok, true);
   const rename = (agentId, patch) => invoke("chat:agent:configure", { sessionId, agentId, patch });
-  assert.equal((await rename("codex", { character: "songyi" })).ok, false);
+  assert.equal((await rename("codex", { character: "../gpt" })).ok, false);
+  assert.equal((await rename("codex", { character: "songyi" })).ok, true);
+  const characters = async () => (await invoke("chat:state")).session.agents.map(agent => agent.character);
+  assert.deepEqual(await characters(), ["songyi", "pepper", undefined]);
+  assert.equal((await rename("codex", { character: "" })).ok, true);
+  assert.deepEqual(await characters(), [undefined, "pepper", undefined]);
   assert.equal((await rename("codex-2", { character: "../gpt" })).ok, false);
   assert.equal((await rename("codex-2", { character: "songyi" })).ok, true);
   assert.equal((await invoke("chat:state")).session.agents.find(agent => agent.id === "codex-2").character, "songyi");

@@ -694,7 +694,7 @@
             <div class="section-title-row">
               <div>
                 <h2 id="chat-pets-title" tabindex="-1">CLI별 기본값</h2>
-                <p class="section-help">새 스레드에 적용할 표시 이름, 호출명, 펫, 모델과 고속 모드를 한눈에 설정합니다.</p>
+                <p class="section-help">새 스레드에 사용할 표시 이름, 호출명, 캐릭터나 펫, 모델과 고속 모드를 설정합니다.</p>
               </div>
               <button class="text-button" id="refresh-chat-models" type="button">모델 새로고침</button>
             </div>
@@ -703,7 +703,7 @@
               <div class="agent-defaults-head" aria-hidden="true">
                 <span>채팅에 표시</span>
                 <span>이름 / 호출명</span>
-                <span>채팅 펫</span>
+                <span>캐릭터</span>
                 <span>모델 / 추론</span>
                 <span class="col-fast">고속</span>
               </div>
@@ -757,60 +757,91 @@
           <fieldset class="setting-section">
             <legend>로컬 · API 모델</legend>
             <p class="section-help">서버에 맞는 API 형식을 선택하고 기본 주소와 모델 ID를 입력하세요. 키는 운영체제 보안 저장소에 보관해요. 채팅방에서 추가하면 대화와 허용된 작업 내용이 해당 서버로 전송돼요.</p>
-            <div class="settings-row">
-              <label for="local-character" class="row-copy">
-                <strong>로컬 · API 모델 기본 캐릭터</strong>
-                <small>채팅 프로필과 이모티콘에 사용할 캐릭터를 고르세요</small>
-              </label>
-              <div class="row-control artwork-control">
-                <img id="local-character-preview" class="character-preview" alt="" />
-                <select id="local-character" class="compact-select">
-                  <option value="codex">GPT</option>
-                  <option value="claude">Claude</option>
-                  <option value="agy">Gemini</option>
-                </select>
+            <div class="settings-card local-model-card">
+              <div class="settings-row">
+                <label for="local-character" class="row-copy">
+                  <strong>로컬 · API 모델 기본 캐릭터</strong>
+                  <small>모델을 추가할 때나 등록한 모델 목록에서 캐릭터를 각각 바꿀 수 있어요.</small>
+                </label>
+                <div class="row-control artwork-control">
+                  <img id="local-character-preview" class="character-preview" alt="" />
+                  <select id="local-character" class="compact-select">
+                    <option value="codex">GPT</option>
+                    <option value="claude">Claude</option>
+                    <option value="agy">Gemini</option>
+                    <option value="deepseek">DeepSeek</option>
+                    <option value="exaone">EXAONE</option>
+                    <option value="nokryong">녹용</option>
+                    <option value="pepper">후추</option>
+                    <option value="songyi">송이</option>
+                  </select>
+                </div>
+              </div>
+              <ul id="local-model-list" class="local-model-list"></ul>
+              <div class="settings-row settings-row-stack local-model-connect">
+                <form id="local-model-server" class="local-model-server">
+                  <div class="local-model-server-row">
+                    <label class="local-model-field">
+                      <span class="local-model-field-label">연결 프리셋</span>
+                      <select id="local-model-preset" name="preset" class="compact-select">
+                        <option value="local">로컬 서버 (Ollama · LM Studio)</option>
+                        <option value="custom">OpenAI Chat Completions</option>
+                        <option value="responses">OpenAI Responses</option>
+                        <option value="anthropic">Claude Messages</option>
+                        <option value="gemini">Gemini GenerateContent</option>
+                        <option value="deepseek">DeepSeek API</option>
+                        <option value="exaone">EXAONE API</option>
+                        <option value="openrouter">OpenRouter</option>
+                      </select>
+                    </label>
+                    <label class="local-model-field">
+                      <span class="local-model-field-label">서버 주소</span>
+                      <input name="baseUrl" type="url" value="http://localhost:11434/v1" placeholder="http://localhost:1234/v1" spellcheck="false" required />
+                    </label>
+                  </div>
+                  <div class="local-model-key-row">
+                    <label class="local-model-field">
+                      <span class="local-model-field-label">API 키</span>
+                      <input id="local-model-api-key" name="apiKey" type="password" placeholder="로컬 서버는 비워 두세요" autocomplete="off" spellcheck="false" />
+                    </label>
+                    <button type="submit" class="button">연결 확인</button>
+                  </div>
+                </form>
+                <label id="local-model-clear-key-row" class="local-model-clear-key" hidden>
+                  <input id="local-model-clear-key" type="checkbox" />
+                  <span>저장된 API 키 삭제</span>
+                </label>
+                <div id="local-model-results" class="local-model-results" hidden>
+                  <fieldset class="local-model-picker">
+                    <legend>등록할 모델</legend>
+                    <div id="local-model-choices"></div>
+                  </fieldset>
+                  <button id="local-model-add-selected" type="button" class="button button-primary" disabled>선택한 모델 추가</button>
+                </div>
+                <details id="local-model-manual">
+                  <summary>모델 ID 직접 입력</summary>
+                  <form id="local-model-form" class="local-model-form">
+                    <label class="local-model-field">
+                      <span class="local-model-field-label">모델 ID</span>
+                      <input type="text" name="model" placeholder="예: qwen3:8b" maxlength="256" spellcheck="false" required />
+                    </label>
+                    <label class="local-model-field">
+                      <span class="local-model-field-label">표시 이름 (선택)</span>
+                      <input type="text" name="label" maxlength="40" />
+                    </label>
+                    <label class="local-model-field connection-instructions">
+                      <span class="local-model-field-label">지침 (선택)</span>
+                      <textarea name="instructions" rows="4" maxlength="16000" placeholder="이 연결에만 적용할 지침을 입력하세요." spellcheck="false"></textarea>
+                    </label>
+                    <div class="local-model-actions">
+                      <button type="submit" class="button button-primary">모델 추가</button>
+                      <button id="local-model-cancel" type="button" class="text-button" hidden>취소</button>
+                    </div>
+                  </form>
+                </details>
+                <p id="local-model-status" class="section-help" role="status"></p>
               </div>
             </div>
-            <ul id="local-model-list" class="local-model-list"></ul>
-            <form id="local-model-server" class="local-model-server">
-              <label>연결 프리셋<select id="local-model-preset" name="preset">
-                <option value="local">로컬 서버 (Ollama · LM Studio)</option>
-                <option value="custom">OpenAI Chat Completions</option>
-                <option value="responses">OpenAI Responses</option>
-                <option value="anthropic">Claude Messages</option>
-                <option value="gemini">Gemini GenerateContent</option>
-                <option value="deepseek">DeepSeek API</option>
-                <option value="exaone">EXAONE API</option>
-                <option value="openrouter">OpenRouter</option>
-              </select></label>
-              <label>서버 주소<input name="baseUrl" type="url" value="http://localhost:11434/v1" placeholder="http://localhost:1234/v1" spellcheck="false" required /></label>
-              <label>API 키<input id="local-model-api-key" name="apiKey" type="password" placeholder="로컬 서버는 비워 두세요" autocomplete="off" spellcheck="false" /></label>
-              <button type="submit" class="button">연결 확인</button>
-            </form>
-            <label id="local-model-clear-key-row" class="local-model-clear-key" hidden>
-              <input id="local-model-clear-key" type="checkbox" />
-              <span>저장된 API 키 삭제</span>
-            </label>
-            <div id="local-model-results" hidden>
-              <fieldset class="local-model-picker">
-                <legend>등록할 모델</legend>
-                <div id="local-model-choices"></div>
-              </fieldset>
-              <button id="local-model-add-selected" type="button" class="button button-primary" disabled>선택한 모델 추가</button>
-            </div>
-            <details id="local-model-manual">
-              <summary>모델 ID 직접 입력</summary>
-              <form id="local-model-form" class="local-model-form">
-                <label>모델 ID<input type="text" name="model" placeholder="예: qwen3:8b" maxlength="256" spellcheck="false" required /></label>
-                <label>표시 이름 (선택)<input type="text" name="label" maxlength="40" /></label>
-                <label class="connection-instructions">지침 (선택)<textarea name="instructions" rows="4" maxlength="16000" placeholder="이 연결에만 적용할 지침을 입력하세요." spellcheck="false"></textarea></label>
-                <div class="local-model-actions">
-                  <button type="submit" class="button">모델 추가</button>
-                  <button id="local-model-cancel" type="button" class="text-button" hidden>취소</button>
-                </div>
-              </form>
-            </details>
-            <p id="local-model-status" class="section-help" role="status"></p>
           </fieldset>
 
           <fieldset class="setting-section">

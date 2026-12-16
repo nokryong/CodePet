@@ -31,7 +31,7 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
   const hidden = signedOut || record.status === "absent" || record.status === "gui-only";
   const available = !hidden && record.status === "cli" && modeSupported && !invalidSelection;
   const fastModeSupported = available && Boolean(fastModeOption(record, model));
-  const character = config.profileKey && (config.character || record.profileCharacter);
+  const character = config.character || record.profileCharacter;
   return {
     id: record.id,
     ...(isCharacter(character) ? { character } : {}),
@@ -78,6 +78,7 @@ function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode 
       agent.reason = uiText("설정에서 숨긴 기본 계정입니다.");
     }
     const override = sessionAgents[agent.id];
+    if (!agent.character && isCharacter(fallback.character)) agent.character = fallback.character;
     if (!override?.name && fallback.name) agent.name = fallback.name;
     if (!override?.mention && fallback.mention) {
       const key = aliasKey(fallback.mention);

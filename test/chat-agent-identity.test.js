@@ -52,6 +52,16 @@ test("default identities permit swapping aliases and reject reserved and duplica
   assert.equal(saved.codex.mention, "작성");
 });
 
+test("character defaults are independent, with room overrides and an explicit reset", () => {
+  const records = [{ id: "codex" }, { id: "agy" }, { id: "codex-2", providerId: "codex" }];
+  const defaults = updateDefaultIdentities({}, { codex: { character: "pepper" }, agy: { character: "songyi" } }, records);
+  const characters = (agents) => roomAgentsFromCapabilities(records, agents, "chat", defaults).map(agent => agent.character);
+  assert.deepEqual(characters({}), ["pepper", "songyi", undefined]);
+  assert.deepEqual(characters({ codex: { character: "exaone" } }), ["exaone", "songyi", undefined]);
+  assert.deepEqual(updateDefaultIdentities(defaults, { codex: { character: "" } }, records), { agy: { character: "songyi" } });
+  assert.throws(() => updateDefaultIdentities(defaults, { agy: { character: "../bad" } }, records));
+});
+
 test("room overrides and existing aliases take precedence over inherited CLI defaults", () => {
   const records = [
     { id: "codex", name: "Codex", aliases: ["codex"] },

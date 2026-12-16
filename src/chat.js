@@ -3526,18 +3526,16 @@ function openAgentPopover(anchor, agentId) {
     });
     root.append(identityForm);
 
-    if (config.profileKey) {
-      const picker = chatArtwork.characterSelect(config.character, uiText("기본 캐릭터 사용"), uiText);
-      picker.addEventListener("change", async () => {
-        if (activeSessionId !== sessionId) return;
-        picker.disabled = true;
-        const result = await configureAgent(agentId, { character: picker.value });
-        picker.disabled = false;
-        if (result && sessionId === activeSessionId) updateAgentAvatarPet(dot);
-        else picker.value = sessionMeta?.agents?.[agentId]?.character || "";
-      });
-      root.append(makeField(uiText("프로필과 이모티콘"), picker));
-    }
+    const picker = chatArtwork.characterSelect(config.character, uiText("기본 캐릭터 사용"), uiText);
+    picker.addEventListener("change", async () => {
+      if (activeSessionId !== sessionId) return;
+      picker.disabled = true;
+      const result = await configureAgent(agentId, { character: picker.value });
+      picker.disabled = false;
+      if (result && sessionId === activeSessionId) updateAgentAvatarPet(dot);
+      else picker.value = sessionMeta?.agents?.[agentId]?.character || "";
+    });
+    root.append(makeField(uiText("프로필과 이모티콘"), picker));
 
     // 참가 토글
     const enableToggle = document.createElement("input");

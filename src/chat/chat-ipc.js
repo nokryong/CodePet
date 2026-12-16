@@ -1453,7 +1453,7 @@ function createChatFeature(options) {
     const next = { ...current };
     Object.assign(next, identityPatch(patch, agentId, buildRoomAgents(meta)));
     if (Object.hasOwn(patch || {}, "character")) {
-      if (!current.profileKey || (patch.character !== "" && !isCharacter(patch.character))) {
+      if (patch.character !== "" && !isCharacter(patch.character)) {
         throw new Error(uiText("캐릭터를 선택해 주세요."));
       }
       if (patch.character) next.character = patch.character;

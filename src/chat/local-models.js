@@ -177,6 +177,12 @@ async function deleteApiModelKey(profileKey, store = credentialStore) {
   } catch {}
 }
 
+function characterFields(character = "") {
+  if (character === "") return {};
+  if (!isCharacter(character)) throw new Error(uiText("캐릭터를 선택해 주세요."));
+  return { character };
+}
+
 function profileFields(input, existing = null) {
   const model = normalizedModelId(input.model);
   const label = typeof input.label === "string" ? input.label.trim() : "";
@@ -197,6 +203,7 @@ function profileFields(input, existing = null) {
     baseUrl,
     model,
     label: label || model.slice(0, 40),
+    ...characterFields(input.character),
     kind,
     preset,
     ...(instructions ? { instructions } : {}),
@@ -227,13 +234,20 @@ function changeLocalModels(profiles, input) {
     const preset = inferPreset(baseUrl, input.preset);
     const hasApiKey = Boolean(input.hasApiKey);
     const registered = new Set(entries.filter(entry => entry.baseUrl === baseUrl).map(entry => entry.model));
-    const models = new Set(input.models.map(normalizedModelId));
-    if (models.has("")) throw new Error(uiText("추가할 모델 ID를 확인해 주세요."));
-    const additions = [...models].filter(model => !registered.has(model));
+    // Older clients send IDs. Each new row carries its own selection, keyed by model rather than list position.
+    const additions = [];
+    for (const item of input.models) {
+      const model = normalizedModelId(typeof item === "string" ? item : item?.model);
+      if (!model) throw new Error(uiText("추가할 모델 ID를 확인해 주세요."));
+      if (registered.has(model)) continue;
+      registered.add(model);
+      additions.push({ model, ...characterFields(item?.character) });
+    }
     return [
       ...entries,
-      ...additions.map(model => ({
+      ...additions.map(({ model, ...character }) => ({
         key: randomUUID(),
+        ...character,
         baseUrl,
         model,
         label: model.slice(0, 40),
@@ -252,6 +266,7 @@ function changeLocalModels(profiles, input) {
   }
   if (existing) {
     const next = { ...existing, ...fields };
+    if (!fields.character) delete next.character;
     if (!fields.hasApiKey) delete next.hasApiKey;
     if (!fields.instructions) delete next.instructions;
     return entries.map(profile => profile.key === existing.key ? next : profile);

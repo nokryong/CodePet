@@ -98,7 +98,7 @@ const {
   readApiModelKey,
   saveApiModelKey,
 } = require("./chat/local-models");
-const { localCharacter } = require("./chat-artwork");
+const { localCharacter, isCharacter } = require("./chat-artwork");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { badgeBitmap, badgeLabel, withAttentionDot } = require("./chat-attention-badge");
 const { createLiveFeature } = require("./live/live-feature");
@@ -3558,7 +3558,7 @@ function registerIpcHandlers() {
     const patch = {};
 
     const previousSettings = readSettings();
-    if (["codex", "claude", "agy"].includes(next.localCharacter)) patch.localCharacter = next.localCharacter;
+    if (isCharacter(next.localCharacter)) patch.localCharacter = next.localCharacter;
     if (typeof next.workMode === "boolean") {
       patch.workMode = next.workMode;
       if (next.workMode && !previousSettings.workMode) {
