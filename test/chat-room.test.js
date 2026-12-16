@@ -68,7 +68,10 @@ test("동시 수신한 답변은 완료 순서대로 표시하고 토론은 모�
   const calls = [];
   const room = new ChatRoom({ agents: makeAgents(), runAgent: ({ agent, prompt }) => {
     calls.push(agent.id);
-    if (prompt.includes("자율 토론")) return { promise: Promise.resolve({ ok: true, text: "결론 [[CODEPET_DISCUSSION:CONCLUDE]]" }), cancel() {} };
+    if (prompt.includes("자율 토론")) {
+      const text = agent.id === "claude" ? "결론 [[CODEPET_DISCUSSION:CONCLUDE]]" : "동의 [[CODEPET_DISCUSSION:AGREE]]";
+      return { promise: Promise.resolve({ ok: true, text }), cancel() {} };
+    }
     return { promise: new Promise((resolve) => releases.set(agent.id, resolve)), cancel() {} };
   } });
   room.sendUserMessage("@모두 작업해");
@@ -669,11 +672,14 @@ test("토론 답변의 @멘션은 자체 턴 외 추가 호출을 만들지 않�
     agents: makeAgents(),
     runAgent: fakeRunner({
       claude: [{ ok: true, text: "@codex 확인해줘\n[[CODEPET_DISCUSSION:CONCLUDE]]" }],
+      codex: [{ ok: true, text: "동의해요.\n[[CODEPET_DISCUSSION:AGREE]]" }],
     }, calls),
   });
   await room.startDiscussion();
   await settle(room);
-  assert.deepEqual(calls.map((call) => call.agentId), ["claude"]);
+  // codex는 자기 토론 차례에 한 번만 말하고, 멘션 때문에 따로 불리지 않는다.
+  assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex"]);
+  assert.ok(calls.every((call) => /자율 토론/.test(call.prompt)));
   assert.match(calls[0].prompt, /추가 호출할 수 없습니다/);
 });
 
@@ -708,12 +714,15 @@ test("멘션 호출도 비활성·미설치 에이전트는 건너뛴다", async
   assert.deepEqual(calls.map((call) => call.agentId), ["claude"]);
 });
 
-test("자율 토론은 차례로 말하고 결론 신호에서 즉시 끝난다", async () => {
+test("자율 토론의 결론 제안은 나머지 전원이 동의해야 끝난다", async () => {
   const calls = [];
   const room = new ChatRoom({
     agents: makeAgents(),
     runAgent: fakeRunner({
-      claude: [{ ok: true, text: "첫 의견\n[[CODEPET_DISCUSSION:CONTINUE]]" }],
+      claude: [
+        { ok: true, text: "첫 의견\n[[CODEPET_DISCUSSION:CONTINUE]]" },
+        { ok: true, text: "제안에 동의해요.\n[[CODEPET_DISCUSSION:AGREE]]" },
+      ],
       codex: [{ ok: true, text: "최종 결론\n[[CODEPET_DISCUSSION:CONCLUDE]]" }],
     }, calls),
   });
@@ -721,29 +730,109 @@ test("자율 토론은 차례로 말하고 결론 신호에서 즉시 끝난다"
   await settle(room);
 
   assert.equal(result.ok, true);
-  assert.deepEqual(
-    calls.map((call) => call.agentId),
-    ["claude", "codex"]
-  );
+  assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex", "claude"]);
   assert.match(calls[0].prompt, /자율 토론 1턴/);
+  assert.doesNotMatch(calls[1].prompt, /결론 제안이 동의를 기다립니다/);
+  assert.match(calls[2].prompt, /결론 제안이 동의를 기다립니다/);
   assert.equal(result.concluded, true);
+  assert.equal(result.noConsensus, false);
   const notices = room.messages.filter((message) => message.authorType === "system");
   assert.match(notices[0].text, /토론 시작/);
   assert.match(notices.at(-1).text, /합의하거나 결론/);
 });
 
-test("모든 참가자가 새 내용 없이 동의/패스하면 토론을 끝낸다", async () => {
+test("첫 턴의 결론 제안만으로는 다른 참가자가 말하기 전에 토론이 끝나지 않는다", async () => {
+  const calls = [];
+  const room = new ChatRoom({
+    agents: makeAgents(),
+    runAgent: fakeRunner({
+      claude: [
+        { ok: true, text: "혼자 정리한 결론\n[[CODEPET_DISCUSSION:CONCLUDE]]" },
+        { ok: true, text: "반론을 반영했어요.\n[[CODEPET_DISCUSSION:CONCLUDE]]" },
+      ],
+      codex: [
+        { ok: true, text: "2번은 동의할 수 없어요.\n[[CODEPET_DISCUSSION:CONTINUE]]" },
+        { ok: true, text: "이제 동의해요.\n[[CODEPET_DISCUSSION:AGREE]]" },
+      ],
+    }, calls),
+  });
+  const result = await room.startDiscussion();
+  await settle(room);
+
+  assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex", "claude", "codex"]);
+  assert.equal(result.concluded, true);
+});
+
+test("전원이 명시적으로 동의하면 결론 제안 없이도 토론을 끝낸다", async () => {
   const calls = [];
   const room = new ChatRoom({
     agents: makeAgents(),
     runAgent: fakeRunner({
       claude: [{ ok: true, text: "동의합니다.\n[[CODEPET_DISCUSSION:AGREE]]" }],
-      codex: [{ ok: true, text: "[[CODEPET_DISCUSSION:PASS]]" }],
+      codex: [{ ok: true, text: "저도 동의해요.\n[[CODEPET_DISCUSSION:AGREE]]" }],
     }, calls),
   });
   const result = await room.startDiscussion();
   assert.equal(result.concluded, true);
   assert.equal(calls.length, 2);
+});
+
+test("PASS는 동의로 세지 않아 결론 제안에 기권만 있으면 결론 없이 끝난다", async () => {
+  const calls = [];
+  const room = new ChatRoom({
+    agents: makeAgents(),
+    runAgent: fakeRunner({
+      claude: [
+        { ok: true, text: "결론 제안\n[[CODEPET_DISCUSSION:CONCLUDE]]" },
+        { ok: true, text: "[[CODEPET_DISCUSSION:AGREE]]" },
+      ],
+      codex: [{ ok: true, text: "[[CODEPET_DISCUSSION:PASS]]" }],
+    }, calls),
+  });
+  const result = await room.startDiscussion();
+  await settle(room);
+
+  assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex", "claude"]);
+  assert.equal(result.concluded, false);
+  assert.equal(result.noConsensus, true);
+  assert.match(room.messages.at(-1).text, /결론 없이 토론을 마쳤습니다/);
+});
+
+test("한 바퀴 내내 전원이 기권하면 결론 없이 끝난다", async () => {
+  const calls = [];
+  const room = new ChatRoom({
+    agents: makeAgents(),
+    runAgent: fakeRunner({
+      claude: [{ ok: true, text: "[[CODEPET_DISCUSSION:PASS]]" }],
+      codex: [{ ok: true, text: "[[CODEPET_DISCUSSION:PASS]]" }],
+    }, calls),
+  });
+  const result = await room.startDiscussion();
+  assert.equal(calls.length, 2);
+  assert.equal(result.concluded, false);
+  assert.equal(result.noConsensus, true);
+});
+
+test("새 기여가 나오면 앞선 동의는 무효가 되어 다시 동의를 받아야 한다", async () => {
+  const calls = [];
+  const room = new ChatRoom({
+    agents: makeAgents(),
+    runAgent: fakeRunner({
+      claude: [
+        { ok: true, text: "동의\n[[CODEPET_DISCUSSION:AGREE]]" },
+        { ok: true, text: "[[CODEPET_DISCUSSION:PASS]]" },
+      ],
+      codex: [
+        { ok: true, text: "새 근거 추가\n[[CODEPET_DISCUSSION:CONTINUE]]" },
+        { ok: true, text: "동의\n[[CODEPET_DISCUSSION:AGREE]]" },
+      ],
+    }, calls),
+  });
+  const result = await room.startDiscussion();
+  // claude의 첫 동의는 codex의 새 근거 앞의 일이라 무효다. 새 근거 뒤에는 claude가 기권만 했으므로 합의가 아니다.
+  assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex", "claude", "codex"]);
+  assert.equal(result.concluded, false);
+  assert.equal(result.noConsensus, true);
 });
 
 test("토론은 9턴을 넘어도 결론이 나올 때까지 이어진다", async () => {
@@ -752,9 +841,10 @@ test("토론은 9턴을 넘어도 결론이 나올 때까지 이어진다", asyn
     agents: makeAgents(),
     runAgent: ({ agent }) => {
       calls.push(agent.id);
-      return { promise: Promise.resolve({ ok: true, text: calls.length === 15
-        ? "결론 [[CODEPET_DISCUSSION:CONCLUDE]]"
-        : "검토 중 [[CODEPET_DISCUSSION:CONTINUE]]" }), cancel() {} };
+      const text = calls.length === 15 ? "결론 [[CODEPET_DISCUSSION:CONCLUDE]]"
+        : calls.length > 15 ? "동의 [[CODEPET_DISCUSSION:AGREE]]"
+          : "검토 중 [[CODEPET_DISCUSSION:CONTINUE]]";
+      return { promise: Promise.resolve({ ok: true, text }), cancel() {} };
     },
   });
   const result = await room.startDiscussion({ rounds: 2 });
@@ -762,7 +852,7 @@ test("토론은 9턴을 넘어도 결론이 나올 때까지 이어진다", asyn
 
   assert.equal(result.truncated, false);
   assert.equal(result.concluded, true);
-  assert.equal(calls.length, 15);
+  assert.equal(calls.length, 16);
   const budgetNotice = room.messages.find(
     (message) => message.authorType === "system" && /예산/.test(message.text)
   );
@@ -821,6 +911,7 @@ test("토론 종료 표기는 이모티콘 위치 데이터나 화면 본문에 
         ok: true,
         text: "결론입니다.\n[[CODEPET_EMOTE:검토완료]]\n[[CODEPET_DISCUSSION:CONCLUDE]]",
       }],
+      codex: [{ ok: true, text: "동의해요.\n[[CODEPET_DISCUSSION:AGREE]]" }],
     }),
   });
   await room.startDiscussion();
@@ -847,9 +938,8 @@ test("토론 중 예약된 일반 응답은 토론이 끝날 때까지 발언하
           cancel: () => {},
         };
       }
-      const text = /자율 토론/.test(prompt)
-        ? "토론 결론\n[[CODEPET_DISCUSSION:CONCLUDE]]"
-        : "별도 질문 답변";
+      const discussionText = agent.id === "codex" ? "토론 결론\n[[CODEPET_DISCUSSION:CONCLUDE]]" : "동의\n[[CODEPET_DISCUSSION:AGREE]]";
+      const text = /자율 토론/.test(prompt) ? discussionText : "별도 질문 답변";
       return { promise: Promise.resolve({ ok: true, text }), cancel: () => {} };
     },
   });
@@ -864,6 +954,7 @@ test("토론 중 예약된 일반 응답은 토론이 끝날 때까지 발언하
   assert.deepEqual(calls, [
     { agentId: "claude", discussion: true },
     { agentId: "codex", discussion: true },
+    { agentId: "claude", discussion: true },
     { agentId: "codex", discussion: false },
   ]);
 });
@@ -1382,12 +1473,13 @@ test("commentary queues a busy target behind its current run and skips dispatch 
     runAgent: ({ agent, emitEvent }) => {
       discussionCalls.push(agent.id);
       if (agent.id === "claude") emitEvent({ kind: "commentary", text: "@codex 확인해봐" });
+      const firstClaude = discussionCalls.filter((id) => id === "claude").length === 1;
       return {
         promise: Promise.resolve({
           ok: true,
-          text: agent.id === "claude"
-            ? "의견 공유해요.\n[[CODEPET_DISCUSSION:CONTINUE]]"
-            : "결론입니다.\n[[CODEPET_DISCUSSION:CONCLUDE]]",
+          text: agent.id !== "claude" ? "결론입니다.\n[[CODEPET_DISCUSSION:CONCLUDE]]"
+            : firstClaude ? "의견 공유해요.\n[[CODEPET_DISCUSSION:CONTINUE]]"
+              : "동의해요.\n[[CODEPET_DISCUSSION:AGREE]]",
         }),
         cancel: () => {},
       };
@@ -1395,7 +1487,7 @@ test("commentary queues a busy target behind its current run and skips dispatch 
   });
   await discussionRoom.startDiscussion({ agentIds: ["claude", "codex"] });
   await settle(discussionRoom);
-  assert.deepEqual(discussionCalls, ["claude", "codex"]);
+  assert.deepEqual(discussionCalls, ["claude", "codex", "claude"]);
 });
 
 test("첨부가 있는 사용자 메시지는 첨부 메타와 함께 저장되고 러너로 전달된다", async () => {

@@ -1065,6 +1065,7 @@
   "참가자 삭제": ["Remove participant", "参加者を除外", "移除参与者", "移除參與者"],
   "참가자 실행이 완료되지 않아 토론을 멈췄습니다.": ["The discussion stopped because a participant's run did not finish.", "参加者の実行が完了しなかったため、討論を停止しました。", "参与者的运行未完成，讨论已停止。", "參與者的執行未完成，討論已停止。"],
   "참가자 이름 (선택)": ["Participant name (optional)", "参加者名（任意）", "参与者名称（可选）", "參與者名稱（可選）"],
+  "새 의견 없이 한 바퀴가 지났지만 전원이 동의하지 않아 결론 없이 토론을 마쳤습니다.": ["A full round passed without new input and not everyone agreed, so the discussion ended without a conclusion.", "新しい意見がないまま一巡しましたが、全員の同意が得られなかったため、結論なしで討論を終了しました。", "一轮下来没有新意见，且并非所有人都同意，讨论在没有结论的情况下结束。", "一輪下來沒有新意見，且並非所有人都同意，討論在沒有結論的情況下結束。"],
   "참가자들이 합의하거나 결론에 도달해 토론을 마쳤습니다.": ["The discussion ended because the participants reached agreement or a conclusion.", "参加者が合意または結論に達したため、討論を終了しました。", "参与者已达成共识或得出结论，讨论结束。", "參與者已達成共識或得出結論，討論結束。"],
   "참여 중인 에이전트": ["Participating agents", "参加中のエージェント", "参与的智能体", "參與的代理程式"],
   "참여 중인 에이전트가 사용하는 모델에서 고속 모드를 확인할 수 없습니다.": ["Fast mode could not be verified for the models used by the participating agents.", "参加中のエージェントが使うモデルで高速モードを確認できません。", "无法确认参与的智能体所用模型是否支持快速模式。", "無法確認參與的代理程式所用模型是否支援快速模式。"],

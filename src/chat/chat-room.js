@@ -1152,7 +1152,7 @@ class ChatRoom extends EventEmitter {
     return true;
   }
 
-  // 자율 토론: 차례대로 말하되 합의/패스/결론 신호에 따라 일찍 끝냅니다.
+  // 자율 토론: 차례대로 말하고, 전원이 명시적으로 동의하면 끝냅니다. CONCLUDE는 결론 제안입니다.
   async startDiscussion(options = {}) {
     let pool = this.enabledAgents();
     if (Array.isArray(options.agentIds) && options.agentIds.length > 0) {
@@ -1180,10 +1180,15 @@ class ChatRoom extends EventEmitter {
 
     const generation = this.generation;
     let completed = 0;
-    const settled = new Set();
+    // 마지막 기여(CONTINUE·CONCLUDE) 뒤에 명시적으로 동의한 참가자입니다. 결론을 제안한 사람은 동의한 것으로 칩니다.
+    // PASS는 기권이라 동의로 세지 않습니다. 한 명이 CONCLUDE를 붙여도 나머지 전원이 AGREE해야 끝납니다.
+    let agreed = new Set();
+    let proposal = false;
+    let quietTurns = 0;
     let nextParticipant = 0;
     let tooFewParticipants = false;
     let concluded = false;
+    let noConsensus = false;
     let failed = false;
     try {
       for (let turn = 1; ; turn += 1) {
@@ -1191,23 +1196,30 @@ class ChatRoom extends EventEmitter {
         if (this.discussionInterrupted) { concluded = true; break; }
         const agent = pool[nextParticipant];
         const outcome = await this.scheduleResponse(agent, {
-          discussion: { turn, participantIds: pool.map(member => member.id) },
+          discussion: { turn, participantIds: pool.map(member => member.id), proposal },
         });
         completed += 1;
         if (generation !== this.generation) break;
         if (!outcome?.ok) { failed = true; break; }
         const signal = outcome?.discussionSignal || "CONTINUE";
-        if (signal === "CONCLUDE") { concluded = true; break; }
         const speakerId = outcome.delegateId || agent.id;
         if (outcome.delegateId) {
           pool = pool.filter(member => member.id !== agent.id);
-          settled.delete(agent.id);
+          agreed.delete(agent.id);
           if (pool.length < 2) { tooFewParticipants = true; break; }
         }
         nextParticipant = (pool.findIndex(member => member.id === speakerId) + 1) % pool.length;
-        if (signal === "AGREE" || signal === "PASS") settled.add(speakerId);
-        else settled.clear();
-        if (settled.size >= pool.length) { concluded = true; break; }
+        if (signal === "CONTINUE" || signal === "CONCLUDE") {
+          proposal = signal === "CONCLUDE";
+          agreed = new Set(proposal ? [speakerId] : []);
+          quietTurns = 0;
+        } else {
+          if (signal === "AGREE") agreed.add(speakerId);
+          quietTurns += 1;
+        }
+        if (pool.every(member => agreed.has(member.id))) { concluded = true; break; }
+        // 새 기여 없이 한 바퀴가 지났는데 전원이 동의하지 않았다면 더 이어 가도 결론이 바뀌지 않습니다.
+        if (quietTurns >= pool.length) { noConsensus = true; break; }
       }
 
       if (generation === this.generation) {
@@ -1217,6 +1229,8 @@ class ChatRoom extends EventEmitter {
           this.appendSystem(uiText("참가자 실행이 완료되지 않아 토론을 멈췄습니다."));
         } else if (tooFewParticipants) {
           this.appendSystem(uiText("사용 한도로 토론을 이어갈 참가자가 한 명만 남아 토론을 마쳤습니다."));
+        } else if (noConsensus) {
+          this.appendSystem(uiText("새 의견 없이 한 바퀴가 지났지만 전원이 동의하지 않아 결론 없이 토론을 마쳤습니다."));
         } else {
           this.appendSystem(uiText("참가자들이 합의하거나 결론에 도달해 토론을 마쳤습니다."));
         }
@@ -1231,7 +1245,7 @@ class ChatRoom extends EventEmitter {
         this.pumpTurnQueue();
       }
     }
-    return { ok: !failed, completed, truncated: false, concluded };
+    return { ok: !failed, completed, truncated: false, concluded, noConsensus };
   }
 
   stopAll() {

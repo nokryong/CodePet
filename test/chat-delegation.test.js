@@ -134,7 +134,7 @@ test("discussion hand-off stays within the selected roster and never counts one 
 
 test("discussion continues in speaker order after a participant hits a quota error", async () => {
   const { instance, calls } = room({ quota: { claude: 40, codex: 90, agy: 60 },
-    replies: { claude: [{ ok: false, error: "HTTP 429" }], codex: [{ ok: true, text: "[[CODEPET_DISCUSSION:PASS]]" }],
+    replies: { claude: [{ ok: false, error: "HTTP 429" }], codex: [{ ok: true, text: "[[CODEPET_DISCUSSION:AGREE]]" }],
       agy: [{ ok: true, text: "[[CODEPET_DISCUSSION:AGREE]]" }] } });
   const result = await instance.startDiscussion();
   assert.deepEqual(calls.map(call => call.agentId), ["claude", "codex", "agy"]);

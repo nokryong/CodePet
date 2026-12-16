@@ -123,7 +123,9 @@ function groupInstructions({
       `- 지금은 자율 토론 ${discussion.turn}턴입니다. 앞선 답변을 검토해 새 근거가 있을 때만 짧게 기여하세요.`
     );
     lines.push("- 응답 마지막 줄에 반드시 다음 중 하나만 붙이세요: [[CODEPET_DISCUSSION:CONTINUE]], [[CODEPET_DISCUSSION:AGREE]], [[CODEPET_DISCUSSION:PASS]], [[CODEPET_DISCUSSION:CONCLUDE]].");
-    lines.push("- 새 기여는 CONTINUE, 새 내용 없이 동의하면 AGREE, 할 말이 없으면 PASS, 충분한 최종 결론을 제시하면 CONCLUDE를 선택하세요.");
+    lines.push("- 새 근거·반론은 CONTINUE, 지금까지의 결론에 명시적으로 동의하면 AGREE, 할 말이 없으면 PASS(동의로 세지 않음), 최종 결론을 정리해 제안하면 CONCLUDE를 쓰세요.");
+    lines.push("- CONCLUDE는 제안일 뿐이며 다른 참가자 전원이 AGREE해야 끝납니다. 동의받지 않은 내용을 합의라고 쓰지 마세요.");
+    if (discussion.proposal) lines.push("- 결론 제안이 동의를 기다립니다. 전부 동의하면 AGREE, 고칠 점이 있으면 CONTINUE를 쓰세요.");
   }
   return lines;
 }
