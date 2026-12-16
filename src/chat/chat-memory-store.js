@@ -32,6 +32,11 @@ const DEFAULT_SEARCH_LIMIT = 8;
 const DEFAULT_SNAPSHOT_LIMIT = 12;
 const DEFAULT_SNAPSHOT_CHARS = 2400;
 const DEFAULT_CORE_LIMIT = 3;
+// 잠든 기억을 더듬어 꺼내는 칸과 연상으로 함께 붙이는 칸입니다.
+const RECALL_LIMIT = 2;
+const LINK_LIMIT = 2;
+// 같은 방에서 이 시간 안에 생긴 기억은 같은 사건으로 봅니다.
+const LINK_WINDOW_MS = 30 * 60 * 1000;
 const LOCAL_KEY_RETRY_MS = 60_000;
 const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const SCOPE_KEY = /^(?:user|git-[0-9a-f]{40,64}|shared-[0-9a-f]{32}|local-[A-Za-z0-9][A-Za-z0-9_-]{0,127})$/;
@@ -148,6 +153,16 @@ function parentIds(record) {
 
 function sourceTs(record) {
   return Number.isFinite(record?.source?.ts) ? record.source.ts : record?.createdAt || 0;
+}
+
+// 같은 사용자 발언에서 나왔거나, 같은 방에서 거의 같은 때 생긴 기억은 서로 연상됩니다.
+function linkedMemories(a, b) {
+  if (!a || !b || a.id === b.id) return false;
+  const left = a.source || {};
+  const right = b.source || {};
+  if (!left.sessionId || left.sessionId !== right.sessionId) return false;
+  if (left.messageId && left.messageId === right.messageId) return true;
+  return Math.abs(sourceTs(a) - sourceTs(b)) <= LINK_WINDOW_MS;
 }
 
 // 같은 기록의 여러 버전 중 하나를 고릅니다. 상태는 active → superseded → deleted
@@ -355,9 +370,9 @@ class ChatMemoryStore {
   }
 
   // 화면에 보여 줄 기억에 선명도와 사용 기록을 붙입니다.
-  weighted(data, record, totals, now = this.now()) {
+  weighted(data, record, totals, now = this.now(), episodes = memoryWeight.episodeClock(data.memories)) {
     const usage = this.usageFor(data, record, totals);
-    return { ...publicMemory(record), score: memoryWeight.score(record, usage, now), usage };
+    return { ...publicMemory(record), score: memoryWeight.score(record, usage, now, episodes), usage };
   }
 
   static forChatStore(store) {
@@ -843,12 +858,13 @@ class ChatMemoryStore {
     if (!state) return [];
     const totals = withWeight ? usage || this.usageSource() || {} : null;
     const now = this.now();
+    const episodes = withWeight ? memoryWeight.episodeClock(state.data.memories) : null;
     return state.data.memories
       .filter((record) => record.status === "active" || (includeHistory && record.status === "superseded"))
       .filter((record) => includeArchived || !record.archivedAt)
       .filter((record) => !type || record.type === type)
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map(record => withWeight ? this.weighted(state.data, record, totals, now) : publicMemory(record));
+      .map(record => withWeight ? this.weighted(state.data, record, totals, now, episodes) : publicMemory(record));
   }
 
   // 잠든 기억으로 옮기거나 깨웁니다. 상태 값은 active 그대로 두고 archivedAt만 바꿔서
@@ -878,6 +894,7 @@ class ChatMemoryStore {
     if (!state || !this.writable(state)) return { archived: [], restored: [] };
     const totals = this.usageSource() || {};
     const now = this.now();
+    const episodes = memoryWeight.episodeClock(state.data.memories);
     const archived = [];
     const restored = [];
     const changed = [];
@@ -886,7 +903,7 @@ class ChatMemoryStore {
       if (memoryWeight.shouldRestore(record, usage)) {
         changed.push({ ...record, archivedAt: null, rev: record.rev + 1, updatedAt: now });
         restored.push(record.id);
-      } else if (memoryWeight.shouldArchive(record, usage, now)) {
+      } else if (memoryWeight.shouldArchive(record, usage, now, episodes)) {
         changed.push({ ...record, archivedAt: now, rev: record.rev + 1, updatedAt: now });
         archived.push(record.id);
       }
@@ -907,29 +924,34 @@ class ChatMemoryStore {
     const excluded = new Set(excludeKeys.map(foldText));
     const totals = usage || this.usageSource() || {};
     const now = this.now();
+    const episodes = memoryWeight.episodeClock(state.data.memories);
     const scored = [];
     for (const record of state.data.memories) {
-      if (record.status !== "active" || (!includeArchived && record.archivedAt) || (type && record.type !== type) ||
-        excluded.has(foldText(record.key))) continue;
+      if (record.status !== "active" || (type && record.type !== type) || excluded.has(foldText(record.key))) continue;
+      const used = this.usageFor(state.data, record, totals);
+      const dormant = memoryWeight.isDormant(record, used, now, episodes);
+      if (!includeArchived && dormant) continue;
       const text = foldText(`${record.key || ""} ${record.text}`);
       const words = new Set(queryTerms(text));
       const matches = term => words.has(term) || (term.length >= 3 && text.includes(term));
       const matched = terms.filter(matches);
       const contextScore = recent.filter(matches).length;
       if (matched.length || (contextScore && FOLLOW_UP.test(query))) {
-        scored.push({ record, matched, contextScore, weight: memoryWeight.score(record, this.usageFor(state.data, record, totals), now) });
+        scored.push({ record, matched, contextScore, dormant, weight: memoryWeight.score(record, used, now, episodes) });
       }
     }
     if (!scored.length) return empty;
-    // 같은 만큼 맞으면 더 선명한 기억이 앞섭니다.
-    scored.sort((a, b) => b.matched.length - a.matched.length || b.contextScore - a.contextScore ||
+    // 맞은 검색어 수에 선명도를 곱해 순서를 정합니다. 흐려진 기억은 검색어가 하나 더 맞아야 선명한 기억을 앞섭니다.
+    const relevance = item => item.matched.length * (0.5 + item.weight);
+    scored.sort((a, b) => relevance(b) - relevance(a) || b.contextScore - a.contextScore ||
       b.weight - a.weight || b.record.updatedAt - a.record.updatedAt);
     const top = scored.slice(0, limit);
     const covered = new Set(top.flatMap((item) => item.matched));
     const uncoveredTerms = terms.filter((term) => !covered.has(term));
     return {
       status: uncoveredTerms.length ? "partial" : "found",
-      results: top.map((item) => ({ ...publicMemory(item.record), score: item.weight, matchedTerms: item.matched })),
+      results: top.map((item) => ({ ...publicMemory(item.record), score: item.weight, matchedTerms: item.matched,
+        ...(item.dormant ? { dormant: true } : {}) })),
       uncoveredTerms,
     };
   }
@@ -971,15 +993,29 @@ class ChatMemoryStore {
         add(record, "pending");
       }
     }
-    const matches = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length, includeArchived: false, usage }).results;
-    for (const match of matches) add(this.find(data, match.id) || match, "match");
+    const found = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length + RECALL_LIMIT, usage }).results;
+    for (const match of found.filter(result => !result.dormant)) add(this.find(data, match.id) || match, "match");
+    // 잠든 기억도 질문과 아주 잘 맞으면 더듬어 꺼냅니다. 사용 횟수는 세지 않아 저절로 깨어나지는 않습니다.
+    const best = Math.max(0, ...found.map(result => result.matchedTerms.length));
+    found.filter(result => result.dormant && result.matchedTerms.length >= 2 && result.matchedTerms.length === best)
+      .slice(0, RECALL_LIMIT).forEach(result => add(this.find(data, result.id), "recall"));
     const totals = usage || this.usageSource() || {};
     const now = this.now();
+    const episodes = memoryWeight.episodeClock(data.memories);
+    // 꺼낸 기억과 같은 발언·같은 자리에서 생긴 잠든 기억을 연상으로 함께 붙입니다.
+    // 평소엔 잊힌 세부도 중요한 사건이 떠오르면 같이 떠오르게 하려는 것입니다.
+    const anchors = picked.filter(({ selectedBy }) => selectedBy === "match" || selectedBy === "recall").map(({ record }) => record);
+    data.memories
+      .filter(record => !picked.some(item => item.record.id === record.id) && anchors.some(anchor => linkedMemories(anchor, record)) &&
+        memoryWeight.isDormant(record, this.usageFor(data, record, totals), now, episodes))
+      .sort((a, b) => sourceTs(b) - sourceTs(a))
+      .slice(0, LINK_LIMIT)
+      .forEach(record => add(record, "linked"));
     const core = data.memories
       .filter(record => record.status === "active" && !record.archivedAt && record.pinned !== true)
       .map(record => {
         const used = this.usageFor(data, record, totals);
-        return { record, used, weight: memoryWeight.score(record, used, now) };
+        return { record, used, weight: memoryWeight.score(record, used, now, episodes) };
       })
       .filter(({ record, used, weight }) => memoryWeight.isCore(record, weight, used))
       .sort((a, b) => b.weight - a.weight || b.record.updatedAt - a.record.updatedAt)

@@ -204,3 +204,43 @@ test("consolidation applies candidate revisions only and ignores unsupported mod
   assert.deepEqual(await plan.undo(operations, access), { skipped: 1 });
   assert.deepEqual(store.list("app"), []);
 });
+
+test("consolidation merges different types only when they came from the same user message", async t => {
+  const at = +new Date(2026, 11, 10);
+  const { store } = device(t, repository(), "home", () => at);
+  const said = { sessionId: "room-a", messageId: "m-1", author: "user", ts: at - 10 };
+  const one = store.remember("app", { key: "기억 관리 방향", type: "decision", text: "기억은 무엇을 잊을지가 핵심이다", source: said }).memory;
+  const two = store.remember("app", { key: "기억 관리 고도화", type: "preference", text: "완료된 작업 기억은 점점 축약한다", source: said }).memory;
+  const other = store.remember("app", { key: "기억 관리 메모", type: "fact", text: "기억은 무엇을 잊을지가 핵심이다 메모",
+    source: { ...said, messageId: "m-2" } }).memory;
+  const control = value => `[[CODEPET_MEMORY:${JSON.stringify(value)}]]`;
+  let prompt = "";
+  const plan = createMemorySleepPlan({ store, sync: { allows: () => true }, projectForScope: key => key === "user" ? key : "app",
+    invoke: async text => {
+      prompt = text;
+      return [control({ op: "merge", ids: [one.id, other.id], type: "decision", text: "다른 발언까지 합침", evidence: one.id }),
+        control({ op: "merge", ids: [one.id, two.id], type: "fact", text: "종류 밖 합침", evidence: one.id }),
+        control({ op: "merge", ids: [one.id, two.id], type: "decision", text: "기억은 무엇을 잊을지가 핵심이고, 완료된 작업은 점점 축약한다",
+          evidence: one.id })].join("\n");
+    } });
+  const operations = [];
+  await plan.run({ signal: new AbortController().signal, permit: async () => true, report: operation => operations.push(operation) });
+  assert.match(prompt, /Types may differ/);
+  assert.equal(operations.length, 1);
+  assert.deepEqual(operations[0].before.map(memory => memory.id), [one.id, two.id]);
+  const merged = store.list("app").find(memory => memory.id === operations[0].after[0].id);
+  assert.equal(merged.type, "decision");
+  assert.ok(store.get("app", other.id));
+});
+
+test("merge candidates group memories saved from the same message even when worded differently", () => {
+  const { findMergeCandidates } = require("../src/chat/chat-memory-consolidate");
+  const said = { sessionId: "room-a", messageId: "m-1", author: "user", ts: 1 };
+  const groups = findMergeCandidates([
+    { id: "a", key: "에이전트 표시", text: "로그인한 참가자만 띄운다", source: said },
+    { id: "b", key: "칩 노출", text: "Claude 칩은 숨긴다", source: { ...said, author: "codex" } },
+    { id: "c", key: "칩 노출", text: "Claude 칩은 숨긴다", source: { ...said, messageId: "m-2" }, scope: "user" },
+    { id: "d", key: "점심", text: "김치찌개", source: { ...said, messageId: "m-3" } },
+  ]);
+  assert.deepEqual(groups, [{ scope: "project", ids: ["a", "b"] }]);
+});

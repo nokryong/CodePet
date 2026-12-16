@@ -409,7 +409,10 @@ test("faded memories sleep instead of being deleted, stay searchable, and wake w
   assert.deepEqual(first.archived, [old.id]);
   assert.equal(store.get(PROJECT, old.id).archived, true);
   assert.equal(store.get(PROJECT, kept.id).archived, undefined);
-  assert.ok(!store.snapshot(PROJECT, { query: "빌드 캐시 오류" }).ids.includes(old.id));
+  // 잠든 기억은 평소 매칭에서 빠지지만, 질문과 여러 낱말이 맞으면 더듬어 꺼냅니다.
+  assert.ok(!store.snapshot(PROJECT, { query: "빌드 속도" }).ids.includes(old.id));
+  const recalled = store.snapshot(PROJECT, { query: "빌드 캐시 오류" }).memories.find(memory => memory.id === old.id);
+  assert.equal(recalled?.selectedBy, "recall");
   assert.equal(store.search(PROJECT, "빌드 캐시 오류").results[0].id, old.id);
   assert.equal(store.list(PROJECT, { includeArchived: false }).some(memory => memory.id === old.id), false);
   const weighted = store.list(PROJECT, { withWeight: true }).find(memory => memory.id === old.id);
@@ -445,6 +448,67 @@ test("snapshots add well-used core memories but only count query matches as use"
   const used = store.snapshot(PROJECT, { query: "원격 연결", usage: { [agent.id]: { count: 5, lastUsedAt: now() } } });
   assert.ok(used.ids.includes(agent.id));
   assert.equal(used.memories.find(memory => memory.id === agent.id).selectedBy, "core");
+});
+
+test("older work results fade as later work piles up, but unfinished work and lasting user rules stay", () => {
+  const { score, shouldArchive, episodeClock } = require("../src/chat/chat-memory-weight");
+  const day = 24 * 60 * 60 * 1000;
+  const now = 30 * day;
+  const work = ts => ({ status: "active", type: "fact", createdAt: ts, updatedAt: ts, source: { author: "claude", ts } });
+  const first = work(day);
+  const later = Array.from({ length: 30 }, (_, index) => work(day + (index + 1) * 1000));
+  const episodes = episodeClock([first, ...later]);
+  // 같은 나이라도 뒤에 다른 작업이 많이 쌓이면 먼저 끝난 작업이 더 흐려집니다.
+  assert.ok(score(first, null, now, episodes) < score(later.at(-1), null, now, episodes));
+  assert.ok(score(first, null, now, episodes) < score(first, null, now));
+  assert.equal(shouldArchive(first, null, now, episodes), true);
+  // 다시 쓰인 뒤로는 그 뒤에 쌓인 작업만 셉니다.
+  assert.equal(shouldArchive(first, { count: 1, lastUsedAt: now - 1000 }, now, episodes), false);
+  // 아직 남은 작업은 다른 작업이 쌓여도 끝날 때까지 추가로 흐려지지 않습니다.
+  const pending = { ...first, text: "Android APK 서명은 아직 못 했다" };
+  assert.equal(score(pending, null, now, episodes), score(pending, null, now));
+  // 직접 말한 선호는 오래 지나도 잠들지 않고, 에이전트가 남긴 결정은 결국 잠듭니다.
+  const old = 3650 * day;
+  const told = { ...work(0), type: "preference", source: { author: "user", ts: 0 } };
+  assert.equal(shouldArchive(told, null, old), false);
+  assert.equal(shouldArchive({ ...work(0), type: "decision" }, null, old), true);
+  assert.equal(shouldArchive({ ...work(0), type: "decision", importance: 5 }, null, old), false);
+});
+
+test("faded memories stay out of snapshots without a sleep run and bring linked details when recalled", t => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = clock(1_000);
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now });
+  const event = { sessionId: "room-x", messageId: "m-launch", author: "user", ts: 1_000 };
+  const launch = store.remember(PROJECT, { key: "첫 출시", type: "decision", text: "첫 출시는 금요일 저녁 데모로 진행한다",
+    source: event }).memory;
+  const lunch = store.remember(PROJECT, { key: "출시 점심", type: "fact", text: "그날 팀 점심은 김치찌개였다",
+    source: { ...event, author: "claude", messageId: "m-lunch", ts: 2_000 } }).memory;
+  const stranger = store.remember(PROJECT, { key: "다른 방", type: "fact", text: "다른 방 메모",
+    source: { sessionId: "room-y", messageId: "m-other", author: "claude", ts: 2_000 } }).memory;
+  now.advance(400 * day);
+
+  // 수면 정리를 돌리지 않아도 흐려진 기억은 평소 매칭에서 빠집니다.
+  assert.equal(store.get(PROJECT, lunch.id).archived, undefined);
+  assert.ok(!store.snapshot(PROJECT, { query: "점심" }).ids.includes(lunch.id));
+  assert.equal(store.search(PROJECT, "점심", { includeArchived: false }).results.length, 0);
+  assert.equal(store.search(PROJECT, "점심").results[0].dormant, true);
+
+  // 같은 자리에서 생긴 중요한 사건이 떠오르면 잊힌 세부도 함께 떠오릅니다.
+  const recalled = store.snapshot(PROJECT, { query: "첫 출시 데모" });
+  assert.equal(recalled.memories.find(memory => memory.id === launch.id).selectedBy, "match");
+  assert.equal(recalled.memories.find(memory => memory.id === lunch.id)?.selectedBy, "linked");
+  assert.ok(!recalled.ids.includes(stranger.id));
+});
+
+test("search ranks a sharper memory above a faded one that matches the same words", t => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = clock(1_000);
+  const store = new ChatMemoryStore({ root: temporaryRoot(t), now });
+  const old = store.remember(PROJECT, { key: "빌드 방법", type: "fact", text: "예전 빌드는 Go 없이 했다", source: source(1_000) }).memory;
+  now.advance(100 * day);
+  const fresh = store.remember(PROJECT, { key: "빌드 방법 새", type: "fact", text: "지금 빌드는 Go 임시 폴더로 한다", source: source(now()) }).memory;
+  assert.deepEqual(store.search(PROJECT, "빌드 방법").results.map(memory => memory.id), [fresh.id, old.id]);
 });
 
 test("compaction keeps one current line per memory in my own log and changes nothing else", t => {

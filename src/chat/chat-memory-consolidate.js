@@ -12,6 +12,13 @@ function bigrams(value) {
   return grams;
 }
 
+// 같은 발언에서 나온 기억은 표현이 달라도 먼저 비교합니다. 셋이 같은 말을 각자 저장하면 여기서 묶입니다.
+function sameUtterance(a, b) {
+  const left = a?.source;
+  const right = b?.source;
+  return Boolean(left?.sessionId && left.messageId && left.sessionId === right?.sessionId && left.messageId === right?.messageId);
+}
+
 // 짧은 쪽 기준으로 얼마나 겹치는지 봅니다. 한쪽이 다른 쪽을 요약한 경우도 잡힙니다.
 function overlap(a, b) {
   if (!a.size || !b.size) return 0;
@@ -29,7 +36,7 @@ function findMergeCandidates(entries, { minOverlap = MIN_OVERLAP, maxGroups = MA
   for (let i = 0; i < items.length; i += 1) {
     for (let j = i + 1; j < items.length; j += 1) {
       if (items[i].scope !== items[j].scope) continue;
-      if (overlap(items[i].grams, items[j].grams) >= minOverlap) parent[root(j)] = root(i);
+      if (sameUtterance(items[i].entry, items[j].entry) || overlap(items[i].grams, items[j].grams) >= minOverlap) parent[root(j)] = root(i);
     }
   }
   const groups = new Map();
@@ -49,9 +56,9 @@ function consolidationHint(entries) {
   const groups = findMergeCandidates(entries);
   if (!groups.length) return "";
   return [
-    "통합 후보: 아래 묶음은 같은 주제로 보이는 기억입니다. 실제로 같은 내용이면 이번 답변 끝에 merge로 한 문장에 합치고, 서로 다른 결정이면 그대로 두세요.",
+    "통합 후보: 아래 묶음은 같은 주제이거나 같은 발언에서 나온 기억입니다. 종류(type)가 달라도 실제로 같은 내용이면 이번 답변 끝에 merge로 한 문장에 합치고, 서로 다른 결정이면 그대로 두세요.",
     ...groups.map(group => `- ${JSON.stringify(group.ids)}`),
   ].join("\n");
 }
 
-module.exports = { consolidationHint, findMergeCandidates };
+module.exports = { consolidationHint, findMergeCandidates, sameUtterance };
