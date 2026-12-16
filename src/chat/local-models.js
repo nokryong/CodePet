@@ -34,35 +34,35 @@ const API_PRESETS = Object.freeze([
   })),
   Object.freeze({
     id: "deepseek",
+    fixedEndpoint: true,
     label: "DeepSeek API",
     kind: "api",
     baseUrl: "https://api.deepseek.com/v1",
     requiresKey: true,
     color: "#4d6bfe",
-    placeholderModel: "deepseek-chat",
-    suggestedModels: Object.freeze(["deepseek-chat", "deepseek-reasoner"]),
+    placeholderModel: "deepseek-flash",
+    suggestedModels: Object.freeze(["deepseek-flash", "deepseek-v4-pro"]),
   }),
   Object.freeze({
     id: "exaone",
+    fixedEndpoint: true,
     label: "EXAONE API",
     kind: "api",
-    baseUrl: "https://api.friendli.ai/serverless/v1",
+    baseUrl: "https://api.exaone.ai/v1",
     requiresKey: true,
     color: "#a50034",
-    placeholderModel: "LGAI-EXAONE/EXAONE-3.5-32B-Instruct",
-    suggestedModels: Object.freeze([
-      "LGAI-EXAONE/EXAONE-3.5-32B-Instruct",
-      "LGAI-EXAONE/EXAONE-Deep-32B",
-    ]),
+    placeholderModel: "k-exaone",
+    suggestedModels: Object.freeze(["k-exaone"]),
   }),
   Object.freeze({
     id: "openrouter",
+    fixedEndpoint: true,
     label: "OpenRouter",
     kind: "api",
     baseUrl: "https://openrouter.ai/api/v1",
     requiresKey: true,
     color: "#6366f1",
-    placeholderModel: "deepseek/deepseek-chat",
+    placeholderModel: "deepseek/deepseek-v4.1-flash",
     suggestedModels: Object.freeze([]),
   }),
 ]);
@@ -91,11 +91,20 @@ function inferPreset(baseUrl, requested) {
   if (isLocalEndpoint(baseUrl)) return "local";
   try {
     const host = new URL(baseUrl).hostname.toLowerCase();
-    if (host.includes("deepseek")) return "deepseek";
-    if (host.includes("friendli") || host.includes("exaone") || host.includes("lgresearch")) return "exaone";
-    if (host.includes("openrouter")) return "openrouter";
+    if (host === "api.deepseek.com") return "deepseek";
+    if (host === "api.exaone.ai") return "exaone";
+    if (host === "openrouter.ai") return "openrouter";
   } catch {}
   return "custom";
+}
+
+// A named provider must never send an existing key to a different service.
+// In particular, older EXAONE profiles pointed at FriendliAI. Do not migrate their secrets.
+function checkProvider(base, preset) {
+  const provider = PRESET_BY_ID.get(preset);
+  if (provider?.fixedEndpoint && base !== provider.baseUrl) {
+    throw new Error(uiText("프리셋과 서버 주소가 다릅니다. 프리셋을 다시 선택하고 해당 서비스의 키를 입력해 주세요."));
+  }
 }
 
 function endpointBaseUrl(value, { allowRemote = true } = {}) {
@@ -192,6 +201,7 @@ function profileFields(input, existing = null) {
   const baseUrl = endpointBaseUrl(input.baseUrl);
   const kind = endpointKind(baseUrl);
   const preset = inferPreset(baseUrl, input.preset);
+  checkProvider(baseUrl, preset);
   const instructions = typeof input.instructions === "string" ? input.instructions.trim() : "";
   if (instructions.length > 16000) throw new Error(uiText("연결 지침은 16,000자 이내로 입력해 주세요."));
   const hasApiKey = input.clearApiKey === true
@@ -232,6 +242,7 @@ function changeLocalModels(profiles, input) {
     const baseUrl = endpointBaseUrl(input.baseUrl);
     const kind = endpointKind(baseUrl);
     const preset = inferPreset(baseUrl, input.preset);
+    checkProvider(baseUrl, preset);
     const hasApiKey = Boolean(input.hasApiKey);
     const registered = new Set(entries.filter(entry => entry.baseUrl === baseUrl).map(entry => entry.model));
     // Older clients send IDs. Each new row carries its own selection, keyed by model rather than list position.
@@ -285,15 +296,22 @@ async function listLocalModels(baseUrl, optionsOrFetch = fetch) {
   const fetchImpl = options.fetchImpl || fetch;
   const apiKey = normalizeApiKey(options.apiKey || "");
   const normalizedUrl = endpointBaseUrl(baseUrl);
-  const endpoint = normalizedUrl + "/models";
+  const preset = inferPreset(normalizedUrl, options.preset);
+  checkProvider(normalizedUrl, preset);
+  const official = PRESET_BY_ID.get(preset);
+  if (!apiKey && official.requiresKey && normalizedUrl === official.baseUrl) {
+    throw new Error(uiText("API 키를 입력해 주세요."));
+  }
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
-  try {
-    const response = await fetchImpl(endpoint, {
-      method: "GET",
+  const timeout = setTimeout(() => controller.abort(), preset === "exaone" ? 30000 : 10000);
+  let remaining = 2 * 1024 * 1024;
+  async function request(path, body, key = apiKey) {
+    const response = await fetchImpl(normalizedUrl + path, {
+      method: body ? "POST" : "GET",
+      ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: "error",
       signal: controller.signal,
-      headers: { ...apiHeaders(options.preset, apiKey), Accept: "application/json" },
+      headers: { ...apiHeaders(preset, key), Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -304,10 +322,9 @@ async function listLocalModels(baseUrl, optionsOrFetch = fetch) {
     }
     if (!response.body) throw new Error(uiText("서버가 빈 응답을 보냈습니다."));
     const chunks = [];
-    let size = 0;
     for await (const chunk of response.body) {
-      size += chunk.length;
-      if (size > 2 * 1024 * 1024) {
+      remaining -= chunk.length;
+      if (remaining < 0) {
         controller.abort();
         throw new Error(uiText("모델 목록 응답이 너무 큽니다."));
       }
@@ -316,11 +333,52 @@ async function listLocalModels(baseUrl, optionsOrFetch = fetch) {
     let result;
     try { result = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
     catch { throw new Error(uiText("서버의 모델 목록 응답이 올바른 JSON이 아닙니다.")); }
-    const list = options.preset === "gemini" && Array.isArray(result?.models)
-      ? result.models.map(entry => entry?.name?.replace(/^models\//, ""))
-      : Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : null;
-    if (!list) throw new Error(uiText("서버의 모델 목록 응답에 data 배열이 없습니다."));
-    return [...new Set(list.map(entry => normalizedModelId(typeof entry === "string" ? entry : entry?.id)).filter(Boolean))];
+    if (result?.error) throw new Error(uiText("API 응답을 확인할 수 없습니다. 키와 서버 주소를 확인해 주세요."));
+    return result;
+  }
+  try {
+    // LG documents chat completions, not model discovery. Only the explicit
+    // connection check sends this fixed, minimal prompt, never user content.
+    if (preset === "exaone") {
+      const result = await request("/chat/completions", {
+        model: official.placeholderModel, messages: [{ role: "user", content: "Hi" }],
+        stream: false, max_tokens: 1, reasoning_effort: "low",
+      });
+      if (result?.model !== official.placeholderModel || !result?.choices?.[0]?.message) {
+        throw new Error(uiText("API 응답을 확인할 수 없습니다. 키와 서버 주소를 확인해 주세요."));
+      }
+      return [official.placeholderModel];
+    }
+    // OpenRouter's public model catalog succeeds even without valid credentials.
+    if (preset === "openrouter") {
+      const info = await request("/key");
+      if (typeof info?.data?.label !== "string") {
+        throw new Error(uiText("API 응답을 확인할 수 없습니다. 키와 서버 주소를 확인해 주세요."));
+      }
+    }
+    const models = new Set();
+    const pages = new Set();
+    let path = "/models";
+    while (path) {
+      if (pages.has(path) || pages.size >= 32) throw new Error(uiText("모델 목록 응답이 너무 큽니다."));
+      pages.add(path);
+      const result = await request(path, null, preset === "openrouter" ? "" : apiKey);
+      const list = preset === "gemini" && Array.isArray(result?.models)
+        ? result.models.filter(entry => !Array.isArray(entry?.supportedGenerationMethods)
+          || entry.supportedGenerationMethods.includes("generateContent")).map(entry => entry?.name?.replace(/^models\//, ""))
+        : Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : null;
+      if (!list) throw new Error(uiText("서버의 모델 목록 응답에 data 배열이 없습니다."));
+      for (const entry of list) {
+        const outputs = entry?.architecture?.output_modalities;
+        if (preset === "openrouter" && Array.isArray(outputs) && !outputs.includes("text")) continue;
+        const id = normalizedModelId(typeof entry === "string" ? entry : entry?.id);
+        if (id) models.add(id);
+      }
+      path = "";
+      if (preset === "gemini" && result.nextPageToken) path = "/models?pageToken=" + encodeURIComponent(result.nextPageToken);
+      if (preset === "anthropic" && result.has_more && result.last_id) path = "/models?after_id=" + encodeURIComponent(result.last_id);
+    }
+    return [...models];
   } catch (error) {
     if (controller.signal.aborted && error.name === "AbortError") {
       throw new Error(uiText("모델 서버 연결 시간이 초과됐어요. 서버 주소와 네트워크 상태를 확인해 주세요."));
@@ -532,6 +590,8 @@ function runLocalModel(profile, messages, deliveries, optionsOrFetch = fetch) {
   const promise = (async () => {
     let apiKey = typeof options.apiKey === "string" ? options.apiKey.trim() : "";
     try {
+      const base = endpointBaseUrl(profile.baseUrl);
+      checkProvider(base, profile.preset);
       if (!apiKey && typeof options.getApiKey === "function") {
         apiKey = String((await options.getApiKey()) || "").trim();
       }
@@ -539,7 +599,6 @@ function runLocalModel(profile, messages, deliveries, optionsOrFetch = fetch) {
       if (controller.signal.aborted) {
         return { ok: false, status: "cancelled", cancelled: true };
       }
-      const base = endpointBaseUrl(profile.baseUrl);
       const native = isNative(profile.preset);
       const conversation = messages.map(msg => ({ ...msg }));
       if (profile.instructions) {
@@ -668,6 +727,7 @@ module.exports = {
   API_PRESETS,
   apiKeyCredentialTarget,
   changeLocalModels,
+  checkProvider,
   deleteApiModelKey,
   endpointBaseUrl,
   endpointKind,

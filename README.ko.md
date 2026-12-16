@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.22](https://github.com/nokryong/CodePet/releases/tag/v1.8.22) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.8.23](https://github.com/nokryong/CodePet/releases/tag/v1.8.23) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫이자 멀티 에이전트 작업 공간입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 협업할 수 있습니다.
 
@@ -47,6 +47,7 @@ Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫�
 
 ## 최근 업데이트
 
+- **1.8.23** EXAONE을 LG 공식 API로 연결합니다. 이전 프리셋에 LG 키를 사용했다면 키를 폐기하고 재발급받으세요.
 - **1.8.22**에서 에이전트별 캐릭터 선택과 바탕화면 펫만 숨기는 설정을 추가했습니다. 한국어 기억 검색을 개선하고 토론 중 한 사람이 결론을 확정하던 문제를 수정했습니다.
 - **1.8.21**에서 외부 API 에이전트와 이모티콘 팩 5종을 추가하고 기억을 저장한 기기를 표시합니다. Antigravity 탐색과 Windows 업데이트 파일 정리를 개선하고 Android 시스템 테마를 수정했습니다.
 - **1.8.20**에서 선택형 경쟁 모드와 충돌 감지, Shiki 문법 강조가 적용된 좌우 코드 비교, 내장 브라우저 요소 선택·캡처, 최근 90일 로컬 사용량 통계 대시보드와 히트맵, 터미널·전체 코드 내용 검색, 프로젝트 폴더·스레드 보관, AGY 한도 그룹 구분, 중간 메시지 즉시 `@멘션` 전달을 추가했습니다.

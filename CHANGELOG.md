@@ -1,5 +1,42 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.23 — 2026-12-16
+
+### 한국어
+
+- **보안 안내** — 이전 EXAONE 프리셋으로 연결 확인이나 채팅을 했다면 입력한 키가 FriendliAI로 전송됐을 수 있습니다. LG에서 발급한 키를 사용했다면 기존 키를 폐기하고 새 키를 발급받으세요. 기존 연결은 차단되며 저장된 키는 자동으로 이전하지 않습니다.
+- 설정 → 에이전트에서 기존 EXAONE 연결을 수정하거나 새로 등록하세요. [LG 공식 API](https://docs.exaone.ai/ko/docs/k-exaone)의 `k-exaone`을 사용하며 연결 확인은 짧은 테스트 요청을 보냅니다.
+- OpenRouter는 키를 먼저 검증합니다. DeepSeek 추천 모델을 갱신하고 Claude·Gemini의 여러 페이지에 걸친 모델 조회를 개선했습니다.
+- Android 앱은 변경이 없습니다. [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### English
+
+- **Security notice** — Checking a connection or chatting with the previous EXAONE preset may have sent your key to FriendliAI. If you used an LG key, revoke it and issue a new one. Old connections are blocked and saved keys are never transferred automatically.
+- Edit or add an EXAONE connection under Settings → Agents. It now uses `k-exaone` on [LG’s official API](https://docs.exaone.ai/en/docs/k-exaone). Checking the connection sends a short test request.
+- OpenRouter verifies the key first. Updated DeepSeek suggestions and improved pagination for Claude and Gemini model lists.
+- The Android app is unchanged. [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 日本語
+
+- **セキュリティに関するお知らせ** — 以前の EXAONE プリセットで接続確認やチャットを行った場合、キーが FriendliAI に送信された可能性があります。LG のキーを使用した場合は失効させて再発行してください。以前の接続はブロックされ、保存済みのキーは自動移行されません。
+- 設定 → エージェントで EXAONE 接続を編集または追加してください。[LG 公式 API](https://docs.exaone.ai/en/docs/k-exaone) の `k-exaone` を使用し、接続確認時には短いテストリクエストを送信します。
+- OpenRouter では最初にキーを検証します。DeepSeek の推奨モデルを更新し、Claude と Gemini のモデル一覧を複数ページにわたって取得できるようにしました。
+- Android アプリに変更はありません。[CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 简体中文
+
+- **安全提示** — 使用旧 EXAONE 预设检查连接或聊天时，密钥可能已发送到 FriendliAI。如果使用的是 LG 密钥，请撤销并重新生成。旧连接已被阻止，已保存的密钥不会自动迁移。
+- 请在设置 → 智能体中编辑或添加 EXAONE 连接。现使用 [LG 官方 API](https://docs.exaone.ai/en/docs/k-exaone) 的 `k-exaone`，检查连接时会发送简短的测试请求。
+- OpenRouter 会先验证密钥。更新了 DeepSeek 推荐模型，改进了 Claude 和 Gemini 模型列表的分页加载。
+- Android 应用没有变化。[CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 繁體中文
+
+- **安全提示** — 使用舊 EXAONE 預設檢查連線或聊天時，金鑰可能已傳送至 FriendliAI。若使用 LG 金鑰，請撤銷並重新產生。舊連線已遭封鎖，已儲存的金鑰不會自動移轉。
+- 請在設定 → 代理程式中編輯或新增 EXAONE 連線。現使用 [LG 官方 API](https://docs.exaone.ai/en/docs/k-exaone) 的 `k-exaone`，檢查連線時會傳送簡短的測試請求。
+- OpenRouter 會先驗證金鑰。更新了 DeepSeek 推薦模型，改善了 Claude 和 Gemini 模型清單的分頁載入。
+- Android 應用程式沒有變更。[CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
 ## 1.8.22 — 2026-12-16
 
 ### 한국어

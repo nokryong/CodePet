@@ -878,17 +878,20 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   let localLookup = 0;
   let savingLocalModels = false;
 
-  const FALLBACK_API_PRESETS = [
-    { id: "local", baseUrl: "http://localhost:11434/v1", requiresKey: false, placeholderModel: "qwen3:8b", suggestedModels: [] },
-    { id: "deepseek", baseUrl: "https://api.deepseek.com/v1", requiresKey: true, placeholderModel: "deepseek-chat", suggestedModels: ["deepseek-chat", "deepseek-reasoner"] },
-    { id: "exaone", baseUrl: "https://api.friendli.ai/serverless/v1", requiresKey: true, placeholderModel: "LGAI-EXAONE/EXAONE-3.5-32B-Instruct", suggestedModels: ["LGAI-EXAONE/EXAONE-3.5-32B-Instruct", "LGAI-EXAONE/EXAONE-Deep-32B"] },
-    { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", requiresKey: true, placeholderModel: "deepseek/deepseek-chat", suggestedModels: [] },
-    { id: "custom", baseUrl: "https://api.openai.com/v1", requiresKey: true, placeholderModel: "gpt-4.1-mini", suggestedModels: [] },
-  ];
-
+  // The main process owns all provider addresses, including during edits.
   function apiPresetById(id) {
-    const presets = Array.isArray(state?.apiPresets) && state.apiPresets.length ? state.apiPresets : FALLBACK_API_PRESETS;
-    return presets.find(preset => preset.id === id) || presets[0];
+    return state?.apiPresets?.find(preset => preset.id === id);
+  }
+
+  function resetCheckButton() {
+    const button = localServer.querySelector("button");
+    button.disabled = false;
+    button.textContent = uiText("연결 확인");
+  }
+
+  function needsProviderUpdate(profile) {
+    const preset = apiPresetById(profile?.preset);
+    return preset?.id === "exaone" && profile.baseUrl !== preset.baseUrl;
   }
 
   function updateApiKeyHint(editingProfile = null) {
@@ -896,8 +899,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     if (localEditor?.elements?.model && preset?.placeholderModel) {
       localEditor.elements.model.placeholder = uiText`예: ${preset.placeholderModel}`;
     }
+    localServer.elements.baseUrl.readOnly = Boolean(preset?.fixedEndpoint);
+    $("#local-model-check-note").hidden = preset?.id !== "exaone";
     if (!localApiKey) return;
-    if (editingProfile?.hasApiKey) {
+    if (editingProfile?.hasApiKey && editingProfile.preset === preset?.id && editingProfile.baseUrl === localServer.elements.baseUrl.value) {
       localApiKey.placeholder = uiText("저장됨 (변경할 때만 입력)");
       if (localClearKeyRow) localClearKeyRow.hidden = false;
     } else {
@@ -912,7 +917,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     if (!preset) return;
     localServer.elements.baseUrl.value = preset.baseUrl;
     if (localApiKey) localApiKey.value = "";
-    updateApiKeyHint(null);
+    if (preset.id === "exaone") localEditor.elements.model.value = preset.placeholderModel;
+    else localEditor.elements.model.value = "";
+    updateApiKeyHint(state?.localModels?.find(entry => entry.key === localEditor.dataset.key));
     clearLocalLookup();
     if (preset.suggestedModels?.length) {
       localCatalog = { baseUrl: preset.baseUrl, models: [...preset.suggestedModels], suggested: true };
@@ -933,7 +940,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#local-model-results legend").textContent = editing
       ? uiText("사용할 모델")
       : localCatalog?.suggested
-        ? uiText("추천 모델 (연결 확인으로 전체 조회)")
+        ? uiText("추천 모델 (연결 확인 전)")
         : uiText("등록할 모델");
     const selected = new Map([...localChoices.querySelectorAll("input:checked:not(:disabled)")].map(input =>
       [input.value, input.closest(".model-choice")?.querySelector("select")?.value || ""]));
@@ -975,9 +982,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     localLookup++;
     localCatalog = null;
     renderLocalChoices();
-    const button = localServer.querySelector("button");
-    button.disabled = false;
-    button.textContent = uiText("연결 확인");
+    resetCheckButton();
   }
 
   function editLocalModel(profile) {
@@ -989,10 +994,16 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     if (localClearKey) localClearKey.checked = false;
     if (profile) {
       if (localPreset) localPreset.value = profile.preset || (profile.kind === "api" ? "custom" : "local");
-      localServer.elements.baseUrl.value = profile.baseUrl;
-      localEditor.elements.model.value = profile.model;
-      localEditor.elements.label.value = profile.label;
+      const replacement = needsProviderUpdate(profile) ? apiPresetById(profile.preset) : null;
+      localServer.elements.baseUrl.value = replacement?.baseUrl || profile.baseUrl;
+      localEditor.elements.model.value = replacement?.placeholderModel || profile.model;
+      localEditor.elements.label.value = replacement && profile.label === profile.model ? replacement.placeholderModel : profile.label;
+      if (replacement) localStatus.textContent = uiText("이전 EXAONE 연결이 차단됐어요. LG에서 키를 재발급받아 입력하고 저장해 주세요.");
       localEditor.elements.instructions.value = profile.instructions || "";
+    }
+    if (!profile && localPreset && apiPresetById("local")) {
+      localPreset.value = "local";
+      localServer.elements.baseUrl.value = apiPresetById("local").baseUrl;
     }
     updateApiKeyHint(profile || null);
     $("#local-model-manual").open = Boolean(profile);
@@ -1024,16 +1035,15 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       if (!result?.ok) throw new Error(result?.error || uiText("모델 목록을 불러오지 못했습니다."));
       localCatalog = result;
       renderLocalChoices();
-      localStatus.textContent = result.models.length
-        ? uiText`서버에 연결됐어요. 모델 ${result.models.length}개를 찾았습니다.`
-        : uiText("서버에 연결됐어요. 모델 목록이 비어 있습니다.");
+      localStatus.textContent = localPreset.value === "exaone"
+        ? uiText("K-EXAONE 테스트 요청에 성공했어요.")
+        : result.models.length
+          ? uiText`모델 목록에서 ${result.models.length}개를 찾았습니다.`
+          : uiText("서버에 연결됐어요. 모델 목록이 비어 있습니다.");
     } catch (error) {
       if (request === localLookup) localStatus.textContent = error.message;
     } finally {
-      if (request === localLookup) {
-        button.disabled = false;
-        button.textContent = uiText("연결 확인");
-      }
+      if (request === localLookup) resetCheckButton();
     }
   }
 
@@ -1075,7 +1085,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       const name = createElement("span", "", profile.label);
       const isApi = profile.kind === "api";
       name.append(createElement("span", "local-model-badge", isApi ? "API" : uiText("로컬")));
-      if (profile.hasApiKey) name.append(createElement("span", "local-model-badge", uiText("키 저장됨")));
+      if (needsProviderUpdate(profile)) name.append(createElement("small", "", uiText("이전 EXAONE 연결이 차단됐어요. LG에서 키를 재발급받아 입력하고 저장해 주세요.")));
+      else if (profile.hasApiKey) name.append(createElement("span", "local-model-badge", uiText("키 저장됨")));
       if (profile.instructions) name.append(createElement("span", "local-model-badge", uiText("지침")));
       const detail = profile.label === profile.model ? profile.baseUrl : `${profile.model} · ${profile.baseUrl}`;
       name.append(createElement("small", "", detail));
@@ -1121,18 +1132,22 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     localEditor.querySelector(".connection-instructions").before(field);
     modelCharacter.addEventListener("change", renderArtworkPreview);
     localServer.addEventListener("submit", checkLocalServer);
-    localPreset?.addEventListener("change", () => {
-      if (localEditor.dataset.key) {
-        clearLocalLookup();
-        if (localApiKey) localApiKey.value = "";
-        updateApiKeyHint((state.localModels || []).find(entry => entry.key === localEditor.dataset.key) || null);
-        return;
-      }
+    localPreset.disabled = true;
+    localPreset.addEventListener("change", () => {
       localStatus.textContent = "";
       applyApiPreset(localPreset.value);
     });
+    function invalidateKeyCheck() {
+      localStatus.textContent = "";
+      if (!localCatalog?.suggested) return clearLocalLookup();
+      localLookup++;
+      resetCheckButton();
+    }
+    localApiKey.addEventListener("input", invalidateKeyCheck);
+    localClearKey.addEventListener("change", invalidateKeyCheck);
     localServer.elements.baseUrl.addEventListener("input", () => {
       if (localApiKey) localApiKey.value = "";
+      updateApiKeyHint(state?.localModels?.find(entry => entry.key === localEditor.dataset.key));
       clearLocalLookup();
       localStatus.textContent = "";
     });
@@ -2073,6 +2088,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
         throw new Error(responseError(settingsResponse, uiText("설정을 불러오지 못했습니다.")));
       }
       state = settingsResponse.data;
+      localPreset.disabled = !state.apiPresets?.length;
+      updateApiKeyHint(null);
       selectedFont = resolveInstalledFontFamily(state.appearance.fontFamily);
       selectedFontSize = Number(state.appearance.fontSize) || 12;
       renderAll({ resetAppearance: true });

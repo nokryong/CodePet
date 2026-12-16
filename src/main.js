@@ -91,6 +91,7 @@ const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
 const {
   API_PRESETS,
   changeLocalModels,
+  checkProvider,
   deleteApiModelKey,
   listLocalModels,
   localBaseUrl,
@@ -3543,17 +3544,24 @@ function registerIpcHandlers() {
       const existing = previous.find(item => item.key === input?.key);
       if (input?.action === "list") {
         const baseUrl = localBaseUrl(input.baseUrl);
+        checkProvider(baseUrl, input.preset);
         let apiKey = normalizeApiKey(input.apiKey);
-        if (!apiKey && existing?.hasApiKey && existing.baseUrl === baseUrl) {
+        if (!apiKey && existing?.hasApiKey && existing.baseUrl === baseUrl && existing.preset === input.preset) {
           apiKey = await readApiModelKey(existing.key, undefined, baseUrl);
         }
         return { ok: true, baseUrl, models: await listLocalModels(baseUrl, { apiKey, preset: input.preset }) };
       }
       const apiKey = normalizeApiKey(input?.apiKey);
       const clearApiKey = input?.clearApiKey === true;
-      if (existing?.hasApiKey && input.action === "update" && !apiKey && !clearApiKey
-        && localBaseUrl(input.baseUrl ?? existing.baseUrl) !== existing.baseUrl) {
-        throw new Error(uiText("서버 주소를 바꾸려면 API 키를 다시 입력하거나 저장된 키를 삭제해 주세요."));
+      if (existing && input.action === "update") {
+        const changedServer = localBaseUrl(input.baseUrl ?? existing.baseUrl) !== existing.baseUrl;
+        const changedPreset = existing.preset && input.preset && input.preset !== existing.preset;
+        if (changedServer && (input.preset ?? existing.preset) === "exaone" && (!apiKey || clearApiKey)) {
+          throw new Error(uiText("API 키를 입력해 주세요."));
+        }
+        if (existing.hasApiKey && !apiKey && !clearApiKey && (changedServer || changedPreset)) {
+          throw new Error(uiText("서버 주소를 바꾸려면 API 키를 다시 입력하거나 저장된 키를 삭제해 주세요."));
+        }
       }
       const sanitizedInput = {
         ...input,

@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.22](https://github.com/nokryong/CodePet/releases/tag/v1.8.22) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.23](https://github.com/nokryong/CodePet/releases/tag/v1.8.23) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.23** 改用 LG 官方 EXAONE API。请撤销并重新生成在旧预设中使用过的 LG 密钥。
 - **1.8.22** 支持为每个智能体单独选择角色及仅隐藏桌面宠物，改进了韩语记忆搜索和讨论结束规则。
 - **1.8.21** 新增可配置的 API 智能体、五套表情和记忆来源设备信息，优化了 Antigravity 扫描和 Windows 更新文件清理，并修复了 Android 系统主题。
 - **1.8.20** 新增可选多智能体竞争模式与冲突检测、支持 Shiki 语法高亮的左右分栏对比、内置浏览器元素选择与截图、最近 90 天本地用量统计仪表盘与热力图、终端与全文内容搜索、项目文件夹与归档、AGY 限额分组优化以及中途进度消息即时 `@提及` 传达。

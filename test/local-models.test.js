@@ -9,6 +9,7 @@ const {
   apiKeyCredentialTarget,
   changeLocalModels,
   deleteApiModelKey,
+  inferPreset,
   listLocalModels,
   localModelRecord,
   readApiModelKey,
@@ -72,17 +73,134 @@ test("local and HTTPS remote API registrations have stable keys and reject plain
 
   const exaone = changeLocalModels([], {
     action: "add",
-    baseUrl: "https://api.friendli.ai/serverless/v1/",
-    model: "LGAI-EXAONE/EXAONE-3.5-32B-Instruct",
+    baseUrl: "https://api.exaone.ai/v1/",
+    model: "k-exaone",
     preset: "exaone",
     hasApiKey: true,
   });
-  assert.equal(exaone[0].baseUrl, "https://api.friendli.ai/serverless/v1");
+  assert.equal(exaone[0].baseUrl, "https://api.exaone.ai/v1");
   assert.equal(exaone[0].kind, "api");
   assert.equal(exaone[0].preset, "exaone");
   assert.equal(localModelRecord(exaone[0]).permissions["workspace-write"].enforcement, "tool-policy");
   assert.ok(API_PRESETS.some(p => p.id === "deepseek"));
   assert.ok(API_PRESETS.some(p => p.id === "exaone"));
+});
+
+test("named services use official endpoints and IDs, never substring matches", () => {
+  const byId = Object.fromEntries(API_PRESETS.map(p => [p.id, p]));
+  assert.deepEqual(byId.exaone.suggestedModels, ["k-exaone"]);
+  assert.deepEqual(byId.deepseek.suggestedModels, ["deepseek-flash", "deepseek-v4-pro"]);
+  for (const [id, url] of Object.entries({
+    exaone: "https://api.exaone.ai/v1", deepseek: "https://api.deepseek.com/v1",
+    openrouter: "https://openrouter.ai/api/v1", custom: "https://api.openai.com/v1",
+    responses: "https://api.openai.com/v1", anthropic: "https://api.anthropic.com/v1",
+    gemini: "https://generativelanguage.googleapis.com/v1beta", local: "http://localhost:11434/v1",
+  })) assert.equal(byId[id].baseUrl, url);
+  assert.equal(inferPreset(byId.exaone.baseUrl), "exaone");
+  for (const host of ["api.friendli.ai", "api.exaone.ai.example.com", "mydeepseek.example", "openrouter.ai.example"]) {
+    assert.equal(inferPreset("https://" + host), "custom");
+  }
+});
+
+test("old EXAONE profiles cannot fetch, save or run against Friendli, even with a stored key", async () => {
+  const profile = { key: "old", preset: "exaone", baseUrl: "https://api.friendli.ai/serverless/v1", model: "old", hasApiKey: true };
+  let calls = 0;
+  const forbidden = () => { calls++; throw new Error("unexpected access"); };
+  await assert.rejects(listLocalModels(profile.baseUrl, { ...profile, apiKey: "test", fetchImpl: forbidden }), /프리셋/);
+  for (const action of ["add", "addMany", "update"]) {
+    assert.throws(() => changeLocalModels([profile], { ...profile, action, models: ["other"] }), /프리셋/);
+  }
+  const run = await runLocalModel(profile, [], [], { getApiKey: forbidden, fetchImpl: forbidden }).promise;
+  assert.equal(run.ok, false);
+  assert.match(run.error, /프리셋/);
+  assert.equal(calls, 0);
+  const [fixed] = changeLocalModels([profile], { action: "update", key: profile.key, baseUrl: "https://api.exaone.ai/v1", model: "k-exaone" });
+  assert.equal(fixed.key, profile.key);
+  assert.equal(profile.baseUrl, "https://api.friendli.ai/serverless/v1");
+});
+
+test("settings IPC isolates stored credentials when repairing an old EXAONE connection", async () => {
+  const source = await fs.readFile(path.join(__dirname, "../src/main.js"), "utf8");
+  const start = source.indexOf('  ipcMain.handle("settings:local-model"');
+  const end = source.indexOf('  ipcMain.handle("settings:save"', start);
+  const old = { key: "existing", preset: "exaone", baseUrl: "https://api.friendli.ai/serverless/v1", model: "old", hasApiKey: true };
+  let handler, reads = 0, writes = [], saved;
+  require("node:vm").runInNewContext(source.slice(start, end), {
+    ...require("../src/chat/local-models"),
+    ipcMain: { handle(_name, fn) { handler = fn; } }, uiText: s => s,
+    readSettings: () => ({ localModels: [old] }), writeSettings: next => saved = next.localModels,
+    readApiModelKey: async () => { reads++; return "old"; },
+    saveApiModelKey: async (key, value, _store, base) => writes.push([key, value, base]),
+    chatFeature: { refreshAgents() {} },
+  });
+  const fix = { ...old, baseUrl: "https://api.exaone.ai/v1", model: "k-exaone" };
+  for (const [action, profile] of [["list", old], ["list", fix], ["update", fix], ["update", { ...old, preset: "custom" }]]) {
+    assert.equal((await handler(null, { ...profile, action })).ok, false);
+  }
+  assert.equal(reads, 0);
+  assert.deepEqual(writes, []);
+  assert.equal(saved, undefined);
+  assert.equal((await handler(null, { ...fix, action: "update", apiKey: "new" })).ok, true);
+  assert.deepEqual(writes, [[old.key, "new", fix.baseUrl]]);
+  assert.equal(saved[0].model, "k-exaone");
+  assert.equal(saved[0].apiKey, undefined);
+});
+
+test("EXAONE checks the documented chat endpoint and rejects empty keys, unrelated catalogs and errors", async () => {
+  const url = "https://api.exaone.ai/v1";
+  const opts = { preset: "exaone", apiKey: "test" };
+  await assert.rejects(listLocalModels(url, { preset: "exaone", fetchImpl: assert.fail }), /키를 입력/);
+  const ids = await listLocalModels(url, { ...opts, fetchImpl: async (endpoint, init) => {
+    assert.equal(endpoint, url + "/chat/completions");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.Authorization, "Bearer test");
+    assert.equal(init.redirect, "error");
+    assert.deepEqual(JSON.parse(init.body), { model: "k-exaone", stream: false, max_tokens: 1,
+      reasoning_effort: "low", messages: [{ role: "user", content: "Hi" }] });
+    return Response.json({ model: "k-exaone", choices: [{ finish_reason: "length", message: { role: "assistant", content: "" } }] });
+  } });
+  assert.deepEqual(ids, ["k-exaone"]);
+  for (const response of [Response.json({ data: [{ id: "glm" }] }), Response.json({ error: { message: "oops" } }), new Response(null, { status: 401 })]) {
+    await assert.rejects(listLocalModels(url, { ...opts, fetchImpl: async () => response }), /API/);
+  }
+});
+
+test("OpenRouter verifies the key before browsing public text models without credentials", async () => {
+  const base = "https://openrouter.ai/api/v1";
+  const calls = [];
+  const opts = { preset: "openrouter", apiKey: "test" };
+  for (const response of [new Response(null, { status: 403 }), Response.json({ data: [] })]) {
+    await assert.rejects(listLocalModels(base, { ...opts, fetchImpl: async url => { calls.push(url); return response; } }));
+  }
+  const models = await listLocalModels(base, { ...opts, fetchImpl: async (url, init) => {
+    calls.push(url);
+    if (url === base + "/key") {
+      assert.equal(init.headers.Authorization, "Bearer test");
+      return Response.json({ data: { label: "test key" } });
+    }
+    assert.equal(init.headers.Authorization, undefined);
+    return Response.json({ data: [{ id: "text" }, { id: "music", architecture: { output_modalities: ["audio"] } }] });
+  } });
+  assert.deepEqual(calls, ["/key", "/key", "/key", "/models"].map(path => base + path));
+  assert.deepEqual(models, ["text"]);
+});
+
+test("Gemini and Claude follow same-origin paginated catalogs and Gemini skips embeddings", async () => {
+  for (const preset of ["gemini", "anthropic"]) {
+    const base = API_PRESETS.find(p => p.id === preset).baseUrl;
+    const gemini = preset === "gemini";
+    const paths = [];
+    const models = await listLocalModels(base, { apiKey: "test", preset, fetchImpl: async (url, init) => {
+      paths.push(url);
+      assert.equal(init.headers[gemini ? "x-goog-api-key" : "x-api-key"], "test");
+      if (paths.length > 1) return Response.json(gemini ? { models: [{ name: "models/b" }] } : { data: [{ id: "b" }] });
+      return Response.json(gemini ? { models: [{ name: "models/a", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/embed", supportedGenerationMethods: ["embedContent"] }], nextPageToken: "a/b" }
+        : { data: [{ id: "a" }], has_more: true, last_id: "a/b" });
+    } });
+    assert.deepEqual(paths, [base + "/models", base + "/models?" + (gemini ? "pageToken" : "after_id") + "=a%2Fb"]);
+    assert.deepEqual(models, ["a", "b"]);
+  }
 });
 
 test("API keys are stored only in credential store and never leak into profile objects", async () => {
@@ -258,7 +376,7 @@ test("runLocalModel falls back to chat mode when server rejects tool definitions
   let attempts = 0;
   const events = [];
   const run = runLocalModel(
-    { baseUrl: "https://api.friendli.ai/serverless/v1", model: "LGAI-EXAONE/EXAONE-3.5-32B-Instruct" },
+    { baseUrl: "https://api.exaone.ai/v1", model: "k-exaone", preset: "exaone" },
     [{ role: "user", content: "안녕" }],
     [],
     {

@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | **繁體中文**
 
-[v1.8.22](https://github.com/nokryong/CodePet/releases/tag/v1.8.22) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
+[v1.8.23](https://github.com/nokryong/CodePet/releases/tag/v1.8.23) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
 
 專為 Codex、Antigravity（AGY）、Claude Code 與本地模型打造的桌面寵物與多代理程式工作空間。隨時追蹤代理程式工作狀態、查看剩餘用量限額、切換帳號，並在共享聊天室中與已安裝的代理程式共同協作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.23** 改用 LG 官方 EXAONE API。請撤銷並重新產生在舊預設中使用過的 LG 金鑰。
 - **1.8.22** 支援為各代理程式選擇角色及僅隱藏桌面寵物，並改善韓文記憶搜尋和討論結束規則。
 - **1.8.21** 新增可設定的 API 代理程式、五組表情和記憶來源裝置資訊，改善 Antigravity 掃描和 Windows 更新檔案清理，並修正 Android 系統主題。
 - **1.8.20** 新增選用多代理程式競爭模式與衝突偵測、支援 Shiki 語法醒目提示的左右對照差異、內建瀏覽器元素選取與擷取、最近 90 天本機用量統計儀表板與熱力圖、終端機與全文內容搜尋、專案資料夾與封存、AGY 額度分組優化以及中途進度訊息即時 `@提及` 傳達。
