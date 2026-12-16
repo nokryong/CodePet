@@ -1,5 +1,42 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.24 — 2026-12-16
+
+### 한국어
+
+- 설정 → 일반 → 메인 에이전트에서 새 채팅방에 처음 참여할 CLI를 선택하세요. 자동으로 두면 로그인된 첫 번째 CLI가 참여합니다. 기존 방의 참가자와 대화 기록은 유지됩니다.
+- 멘션 없이 보내면 메인만 답합니다. 특정 참가자는 이름으로 부르고, 활성 참가자 전원에게 보내려면 `@모두` 또는 `@all`을 사용하세요.
+- 방마다 다른 CLI나 계정, 로컬·API 모델을 추가할 수 있습니다. 참가자 표시줄은 한 줄로 유지되며, 공간이 좁아지면 프로필 사진이나 `+N` 목록에서 참가자를 선택할 수 있습니다.
+- Android 앱은 변경이 없습니다. [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### English
+
+- Choose a main CLI under Settings → General → Main agent. New chats start with that CLI alone. Auto picks the first signed-in CLI. Existing rooms keep their participants and history.
+- Only the main agent replies to messages without a mention. Mention someone by name or use `@all` to reach all active participants.
+- Add other CLIs, accounts, local models, or API models to each room. The participant bar stays on one line. In narrow windows, select participants from their avatars or the `+N` menu.
+- The Android app is unchanged. [CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 日本語
+
+- 設定 → 一般 → メインエージェントで、新しいチャットに最初に参加する CLI を選べます。自動の場合はログイン済みの最初の CLI が参加します。既存のルームの参加者と履歴は保持されます。
+- メンションがない場合はメインエージェントだけが応答します。個別に呼び出すには名前を、有効な参加者全員を呼び出すには `@all` を使ってください。
+- ルームごとに他の CLI、アカウント、ローカルモデル、API モデルを追加できます。参加者の表示は 1 行に収まり、幅が狭い場合はアイコンや `+N` の一覧から参加者を選べます。
+- Android アプリに変更はありません。[CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 简体中文
+
+- 在设置 → 常规 → 主要智能体中选择新聊天室的初始 CLI。选择自动时，系统会使用第一个已登录的 CLI。已有聊天室的成员和聊天记录会保留。
+- 未提及任何成员时，只有主要智能体回复。可以按名称提及特定成员，或使用 `@all` 呼叫所有已启用的成员。
+- 可以为每个聊天室添加其他 CLI、账号、本地模型或 API 模型。成员栏始终保持单行，窗口较窄时可通过头像或 `+N` 菜单选择成员。
+- Android 应用没有变化。[CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
+### 繁體中文
+
+- 在設定 → 一般 → 主要代理程式中選擇新聊天室的初始 CLI。選擇自動時，系統會使用第一個已登入的 CLI。現有聊天室的成員和對話紀錄會保留。
+- 未提及任何成員時，只有主要代理程式回覆。可以用名稱提及特定成員，或使用 `@all` 呼叫所有已啟用的成員。
+- 可為各聊天室新增其他 CLI、帳號、本機模型或 API 模型。成員列維持單行，視窗較窄時可透過頭像或 `+N` 選單選擇成員。
+- Android 應用程式沒有變更。[CodePet Remote 1.8.21 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)
+
 ## 1.8.23 — 2026-12-16
 
 ### 한국어
