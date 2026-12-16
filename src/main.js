@@ -88,7 +88,16 @@ const {
 } = require("./providers/provider-capabilities");
 const { updateChatPetKeys, chatPetSprites } = require("./chat/chat-pets");
 const { updateDefaultIdentities } = require("./chat/chat-agent-identity");
-const { changeLocalModels, listLocalModels, localBaseUrl } = require("./chat/local-models");
+const {
+  API_PRESETS,
+  changeLocalModels,
+  deleteApiModelKey,
+  listLocalModels,
+  localBaseUrl,
+  normalizeApiKey,
+  readApiModelKey,
+  saveApiModelKey,
+} = require("./chat/local-models");
 const { localCharacter } = require("./chat-artwork");
 const { createChatFeature } = require("./chat/chat-ipc");
 const { badgeBitmap, badgeLabel, withAttentionDot } = require("./chat-attention-badge");
@@ -483,6 +492,7 @@ const chatFeature = createChatFeature({
   getGeneralSettings: readGeneralSettings,
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
   getLocalModels: () => readSettings().localModels || [],
+  getApiModelKey: (key) => readApiModelKey(key),
   getModelDefaults: () => readSettings().chatModelDefaults,
   getAutoDelegate: () => normalizeAutoDelegate(readSettings().chatAutoDelegate),
   loadAccountQuota: loadChatAccountQuota,
@@ -3505,12 +3515,37 @@ function registerIpcHandlers() {
     try {
       if (input?.action === "list") {
         const baseUrl = localBaseUrl(input.baseUrl);
-        return { ok: true, baseUrl, models: await listLocalModels(baseUrl) };
+        let apiKey = normalizeApiKey(input.apiKey);
+        if (!apiKey && typeof input.key === "string" && input.key.trim()) {
+          apiKey = await readApiModelKey(input.key);
+        }
+        return { ok: true, baseUrl, models: await listLocalModels(baseUrl, { apiKey }) };
       }
       const stored = readSettings().localModels;
       const previous = Array.isArray(stored) ? stored : [];
-      const localModels = changeLocalModels(previous, input);
-      if (!writeSettings({ localModels })) throw new Error(uiText("로컬 모델 설정을 저장하지 못했습니다."));
+      const apiKey = normalizeApiKey(input?.apiKey);
+      const clearApiKey = input?.clearApiKey === true;
+      const sanitizedInput = {
+        ...input,
+        ...(apiKey ? { hasApiKey: true } : {}),
+        ...(clearApiKey ? { clearApiKey: true, hasApiKey: false } : {}),
+      };
+      delete sanitizedInput.apiKey;
+      const localModels = changeLocalModels(previous, sanitizedInput);
+      const previousKeys = new Set(previous.map(entry => entry.key));
+      const addedKeys = localModels.filter(entry => !previousKeys.has(entry.key)).map(entry => entry.key);
+      if (input?.action === "add" || input?.action === "addMany") {
+        if (apiKey) {
+          for (const key of addedKeys) await saveApiModelKey(key, apiKey);
+        }
+      } else if (input?.action === "update") {
+        if (apiKey) await saveApiModelKey(input.key, apiKey);
+        else if (clearApiKey) await deleteApiModelKey(input.key);
+      }
+      if (!writeSettings({ localModels })) throw new Error(uiText("모델 설정을 저장하지 못했습니다."));
+      if (input?.action === "remove" && input.key) {
+        await deleteApiModelKey(input.key);
+      }
       chatFeature.refreshAgents();
       return { ok: true, localModels, addedCount: Math.max(0, localModels.length - previous.length) };
     } catch (error) { return { ok: false, error: error.message }; }
@@ -3975,6 +4010,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     chatModelDefaults: settings.chatModelDefaults || {},
     chatAutoDelegate: normalizeAutoDelegate(settings.chatAutoDelegate),
     localModels: settings.localModels || [],
+    apiPresets: API_PRESETS,
     chatPetProviders: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: isAutoLaunchEnabled(),

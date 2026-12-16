@@ -817,11 +817,21 @@ function createChatFeature(options) {
 
       if (providerId === "local") {
         const profile = options.getLocalModels?.().find((entry) => entry.key === config.profileKey);
-        if (!profile) throw new Error(uiText("등록된 로컬 모델을 찾지 못했습니다."));
-        const deliveries = buildDeliveries({ providerId, permissionMode: meta.permissionMode, attachments: enriched });
+        if (!profile) throw new Error(uiText("등록된 모델을 찾지 못했습니다."));
+        const permissionMode = meta.permissionMode || "chat";
+        const deliveries = buildDeliveries({ providerId, permissionMode, attachments: enriched });
         const lines = [...attachmentContextLines({ attachments: enriched, deliveries, attachmentsDir }),
           ...selectedSkillLines(sessionId, skills)];
-        const run = runLocalModel(profile, localChatMessages(promptContext, lines), deliveries);
+        const run = runLocalModel(profile, localChatMessages(promptContext, lines), deliveries, {
+          getApiKey: profile.hasApiKey && typeof options.getApiModelKey === "function"
+            ? () => options.getApiModelKey(profile.key)
+            : null,
+          permissionMode,
+          workspace: permissionMode === "chat" ? null : meta.workspace || null,
+          autoApprove: permissionMode === "workspace-write" && Boolean(config.autoApprove || autoApprove),
+          emitEvent,
+          onCommandApproval,
+        });
         pendingProcesses.add(run.promise);
         run.promise.finally(() => pendingProcesses.delete(run.promise));
         return run;

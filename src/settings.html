@@ -781,11 +781,11 @@
           </fieldset>
 
           <fieldset class="setting-section">
-            <legend>로컬 모델</legend>
-            <p class="section-help">Ollama·LM Studio 등에서 실행 중인 모델을 등록한 뒤, 채팅방의 에이전트 추가에서 불러오세요. 로컬 모델은 대화 전용입니다.</p>
+            <legend>로컬 · API 모델</legend>
+            <p class="section-help">Ollama·LM Studio 같은 로컬 서버나 DeepSeek·EXAONE·OpenRouter 등 OpenAI 호환 API를 등록한 뒤, 채팅방의 에이전트 추가에서 불러오세요. API 키는 OS 보안 저장소에 보관되며, 워크스페이스 권한 모드에서 승인을 거쳐 파일 수정과 명령 실행을 지원합니다.</p>
             <div class="settings-row">
               <label for="local-character" class="row-copy">
-                <strong>로컬 모델 기본 캐릭터</strong>
+                <strong>로컬 · API 모델 기본 캐릭터</strong>
                 <small>채팅 프로필과 이모티콘에 사용할 캐릭터를 고르세요</small>
               </label>
               <div class="row-control artwork-control">
@@ -799,9 +799,21 @@
             </div>
             <ul id="local-model-list" class="local-model-list"></ul>
             <form id="local-model-server" class="local-model-server">
+              <label>연결 프리셋<select id="local-model-preset" name="preset">
+                <option value="local">로컬 서버 (Ollama · LM Studio)</option>
+                <option value="deepseek">DeepSeek API</option>
+                <option value="exaone">EXAONE API</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="custom">OpenAI 호환 API</option>
+              </select></label>
               <label>서버 주소<input name="baseUrl" type="url" value="http://localhost:11434/v1" placeholder="http://localhost:1234/v1" spellcheck="false" required /></label>
+              <label>API 키<input id="local-model-api-key" name="apiKey" type="password" placeholder="로컬 서버는 비워 두세요" autocomplete="off" spellcheck="false" /></label>
               <button type="submit" class="button">연결 확인</button>
             </form>
+            <label id="local-model-clear-key-row" class="local-model-clear-key" hidden>
+              <input id="local-model-clear-key" type="checkbox" />
+              <span>저장된 API 키 삭제</span>
+            </label>
             <div id="local-model-results" hidden>
               <fieldset class="local-model-picker">
                 <legend>등록할 모델</legend>

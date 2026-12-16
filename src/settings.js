@@ -833,6 +833,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   }
 
   const localServer = $("#local-model-server");
+  const localPreset = $("#local-model-preset");
+  const localApiKey = $("#local-model-api-key");
+  const localClearKeyRow = $("#local-model-clear-key-row");
+  const localClearKey = $("#local-model-clear-key");
   const localEditor = $("#local-model-form");
   const localChoices = $("#local-model-choices");
   const localAddSelected = $("#local-model-add-selected");
@@ -840,6 +844,47 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   let localCatalog = null;
   let localLookup = 0;
   let savingLocalModels = false;
+
+  const FALLBACK_API_PRESETS = [
+    { id: "local", baseUrl: "http://localhost:11434/v1", requiresKey: false, placeholderModel: "qwen3:8b", suggestedModels: [] },
+    { id: "deepseek", baseUrl: "https://api.deepseek.com/v1", requiresKey: true, placeholderModel: "deepseek-chat", suggestedModels: ["deepseek-chat", "deepseek-reasoner"] },
+    { id: "exaone", baseUrl: "https://api.friendli.ai/serverless/v1", requiresKey: true, placeholderModel: "LGAI-EXAONE/EXAONE-3.5-32B-Instruct", suggestedModels: ["LGAI-EXAONE/EXAONE-3.5-32B-Instruct", "LGAI-EXAONE/EXAONE-Deep-32B"] },
+    { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", requiresKey: true, placeholderModel: "deepseek/deepseek-chat", suggestedModels: [] },
+    { id: "custom", baseUrl: "https://api.openai.com/v1", requiresKey: true, placeholderModel: "gpt-4.1-mini", suggestedModels: [] },
+  ];
+
+  function apiPresetById(id) {
+    const presets = Array.isArray(state?.apiPresets) && state.apiPresets.length ? state.apiPresets : FALLBACK_API_PRESETS;
+    return presets.find(preset => preset.id === id) || presets[0];
+  }
+
+  function updateApiKeyHint(editingProfile = null) {
+    const preset = apiPresetById(localPreset?.value || "local");
+    if (localEditor?.elements?.model && preset?.placeholderModel) {
+      localEditor.elements.model.placeholder = uiText`예: ${preset.placeholderModel}`;
+    }
+    if (!localApiKey) return;
+    if (editingProfile?.hasApiKey) {
+      localApiKey.placeholder = uiText("저장됨 (변경할 때만 입력)");
+      if (localClearKeyRow) localClearKeyRow.hidden = false;
+    } else {
+      localApiKey.placeholder = preset?.requiresKey ? uiText("sk-… API 키 입력") : uiText("로컬 서버는 비워 두세요");
+      if (localClearKeyRow) localClearKeyRow.hidden = true;
+      if (localClearKey) localClearKey.checked = false;
+    }
+  }
+
+  function applyApiPreset(presetId) {
+    const preset = apiPresetById(presetId);
+    if (!preset) return;
+    localServer.elements.baseUrl.value = preset.baseUrl;
+    updateApiKeyHint(null);
+    clearLocalLookup();
+    if (preset.suggestedModels?.length) {
+      localCatalog = { baseUrl: preset.baseUrl, models: [...preset.suggestedModels], suggested: true };
+      renderLocalChoices();
+    }
+  }
 
   function updateLocalSelection() {
     const count = localChoices.querySelectorAll("input:checked:not(:disabled)").length;
@@ -851,7 +896,11 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     const editing = localEditor.dataset.key;
     $("#local-model-results").hidden = !localCatalog?.models.length;
     localAddSelected.hidden = Boolean(editing);
-    $("#local-model-results legend").textContent = editing ? uiText("사용할 모델") : uiText("등록할 모델");
+    $("#local-model-results legend").textContent = editing
+      ? uiText("사용할 모델")
+      : localCatalog?.suggested
+        ? uiText("추천 모델 (연결 확인으로 전체 조회)")
+        : uiText("등록할 모델");
     const selected = new Set([...localChoices.querySelectorAll("input:checked:not(:disabled)")].map(input => input.value));
     localChoices.replaceChildren();
     if (!localCatalog) return;
@@ -887,11 +936,15 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   function editLocalModel(profile) {
     localEditor.reset();
     localEditor.dataset.key = profile?.key || "";
+    if (localApiKey) localApiKey.value = "";
+    if (localClearKey) localClearKey.checked = false;
     if (profile) {
+      if (localPreset) localPreset.value = profile.preset || (profile.kind === "api" ? "custom" : "local");
       localServer.elements.baseUrl.value = profile.baseUrl;
       localEditor.elements.model.value = profile.model;
       localEditor.elements.label.value = profile.label;
     }
+    updateApiKeyHint(profile || null);
     $("#local-model-manual").open = Boolean(profile);
     $("#local-model-manual summary").textContent = profile ? uiText`${profile.label} 수정` : uiText("모델 ID 직접 입력");
     localEditor.querySelector("[type=submit]").textContent = profile ? uiText("변경 저장") : uiText("모델 추가");
@@ -910,7 +963,12 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     button.textContent = uiText("확인 중…");
     localStatus.textContent = "";
     try {
-      const result = await api.localModel({ action: "list", baseUrl: localServer.elements.baseUrl.value });
+      const result = await api.localModel({
+        action: "list",
+        baseUrl: localServer.elements.baseUrl.value,
+        apiKey: localApiKey?.value || "",
+        ...(localEditor.dataset.key ? { key: localEditor.dataset.key } : {}),
+      });
       if (request !== localLookup) return;
       if (!result?.ok) throw new Error(result?.error || uiText("모델 목록을 불러오지 못했습니다."));
       localCatalog = result;
@@ -935,8 +993,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     button.setAttribute("aria-busy", "true");
     try {
       const response = await api.localModel(input);
-      if (!response?.ok) throw new Error(response?.error || uiText("로컬 모델 설정을 저장하지 못했습니다."));
+      if (!response?.ok) throw new Error(response?.error || uiText("모델 설정을 저장하지 못했습니다."));
       state.localModels = response.localModels;
+      if (localApiKey && input.action !== "remove") localApiKey.value = "";
+      if (localClearKey) localClearKey.checked = false;
       if (input.action === "update" || input.action === "add" || (input.action === "remove" && input.key === localEditor.dataset.key)) {
         editLocalModel(null);
       }
@@ -960,6 +1020,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     for (const profile of state.localModels || []) {
       const row = document.createElement("li");
       const name = createElement("span", "", profile.label);
+      const isApi = profile.kind === "api";
+      name.append(createElement("span", "local-model-badge", isApi ? "API" : uiText("로컬")));
+      if (profile.hasApiKey) name.append(createElement("span", "local-model-badge", uiText("키 저장됨")));
       const detail = profile.label === profile.model ? profile.baseUrl : `${profile.model} · ${profile.baseUrl}`;
       name.append(createElement("small", "", detail));
       const edit = createElement("button", "text-button", uiText("수정"));
@@ -982,6 +1045,14 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
   function registerLocalModelControls() {
     localServer.addEventListener("submit", checkLocalServer);
+    localPreset?.addEventListener("change", () => {
+      if (localEditor.dataset.key) {
+        updateApiKeyHint((state.localModels || []).find(entry => entry.key === localEditor.dataset.key) || null);
+        return;
+      }
+      localStatus.textContent = "";
+      applyApiPreset(localPreset.value);
+    });
     localServer.elements.baseUrl.addEventListener("input", () => {
       clearLocalLookup();
       localStatus.textContent = "";
@@ -996,7 +1067,15 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     localAddSelected.addEventListener("click", () => {
       if (!localCatalog || localEditor.dataset.key) return;
       const models = [...localChoices.querySelectorAll("input:checked:not(:disabled)")].map(input => input.value);
-      if (models.length) void changeLocalModel({ action: "addMany", baseUrl: localCatalog.baseUrl, models }, localAddSelected);
+      if (models.length) {
+        void changeLocalModel({
+          action: "addMany",
+          baseUrl: localCatalog.baseUrl,
+          preset: localPreset?.value || "local",
+          apiKey: localApiKey?.value || "",
+          models,
+        }, localAddSelected);
+      }
     });
     $("#local-model-cancel").addEventListener("click", () => {
       if (savingLocalModels) return;
@@ -1011,10 +1090,14 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
         ...Object.fromEntries(new FormData(localEditor)),
         action: key ? "update" : "add",
         baseUrl: localServer.elements.baseUrl.value,
+        preset: localPreset?.value || "local",
+        apiKey: localApiKey?.value || "",
+        clearApiKey: Boolean(key && localClearKey?.checked),
         key,
       };
       void changeLocalModel(input, localEditor.querySelector("[type=submit]"));
     });
+    updateApiKeyHint(null);
   }
 
   function renderAll(options = {}) {

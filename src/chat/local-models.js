@@ -1,20 +1,203 @@
 const { t: uiText } = require("../ui-i18n");
 const { randomUUID } = require("node:crypto");
+const { StringDecoder } = require("node:string_decoder");
+const credentialStore = require("../credential-store");
+const { createWorkspaceToolExecutor } = require("./api-model-tools");
+const { makeStep, finishStep } = require("./chat-run-steps");
+const { redactSensitiveText } = require("./chat-run-diagnostics");
 
-function localBaseUrl(value) {
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+const MAX_TOOL_ROUNDS = 20;
+const API_KEY_TARGET_PREFIX = "code-pet/api-model/";
+const PROFILE_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+const API_PRESETS = Object.freeze([
+  Object.freeze({
+    id: "local",
+    label: "로컬 서버 (Ollama · LM Studio)",
+    kind: "local",
+    baseUrl: "http://localhost:11434/v1",
+    requiresKey: false,
+    color: "#6372ae",
+    placeholderModel: "qwen3:8b",
+    suggestedModels: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: "deepseek",
+    label: "DeepSeek API",
+    kind: "api",
+    baseUrl: "https://api.deepseek.com/v1",
+    requiresKey: true,
+    color: "#4d6bfe",
+    placeholderModel: "deepseek-chat",
+    suggestedModels: Object.freeze(["deepseek-chat", "deepseek-reasoner"]),
+  }),
+  Object.freeze({
+    id: "exaone",
+    label: "EXAONE API",
+    kind: "api",
+    baseUrl: "https://api.friendli.ai/serverless/v1",
+    requiresKey: true,
+    color: "#a50034",
+    placeholderModel: "LGAI-EXAONE/EXAONE-3.5-32B-Instruct",
+    suggestedModels: Object.freeze([
+      "LGAI-EXAONE/EXAONE-3.5-32B-Instruct",
+      "LGAI-EXAONE/EXAONE-Deep-32B",
+    ]),
+  }),
+  Object.freeze({
+    id: "openrouter",
+    label: "OpenRouter",
+    kind: "api",
+    baseUrl: "https://openrouter.ai/api/v1",
+    requiresKey: true,
+    color: "#6366f1",
+    placeholderModel: "deepseek/deepseek-chat",
+    suggestedModels: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: "custom",
+    label: "OpenAI 호환 API",
+    kind: "api",
+    baseUrl: "https://api.openai.com/v1",
+    requiresKey: true,
+    color: "#6372ae",
+    placeholderModel: "gpt-4.1-mini",
+    suggestedModels: Object.freeze([]),
+  }),
+]);
+
+const PRESET_BY_ID = new Map(API_PRESETS.map(preset => [preset.id, preset]));
+
+function isLoopbackHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return host === "localhost" || host === "[::1]" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
+}
+
+function isLocalEndpoint(value) {
+  try {
+    return isLoopbackHost(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function endpointKind(baseUrl) {
+  return isLocalEndpoint(baseUrl) ? "local" : "api";
+}
+
+function inferPreset(baseUrl, requested) {
+  if (typeof requested === "string" && PRESET_BY_ID.has(requested)) return requested;
+  if (isLocalEndpoint(baseUrl)) return "local";
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    if (host.includes("deepseek")) return "deepseek";
+    if (host.includes("friendli") || host.includes("exaone") || host.includes("lgresearch")) return "exaone";
+    if (host.includes("openrouter")) return "openrouter";
+  } catch {}
+  return "custom";
+}
+
+function endpointBaseUrl(value, { allowRemote = true } = {}) {
   let url;
-  try { url = new URL(value); } catch { throw new Error(uiText("로컬 모델 서버의 기본 URL을 입력해 주세요.")); }
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash
-    || !(["localhost", "[::1]"].includes(url.hostname) || /^127\.\d+\.\d+\.\d+$/.test(url.hostname))) {
-    throw new Error(uiText("이 컴퓨터에서 실행 중인 서버의 localhost 또는 루프백 주소를 입력해 주세요."));
+  try { url = new URL(String(value || "").trim()); } catch {
+    throw new Error(uiText("모델 서버의 기본 URL을 입력해 주세요."));
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error(uiText("올바른 HTTP 또는 HTTPS 서버 주소를 입력해 주세요."));
+  }
+  const loopback = isLoopbackHost(url.hostname);
+  if (!loopback) {
+    if (!allowRemote) {
+      throw new Error(uiText("이 컴퓨터에서 실행 중인 서버의 localhost 또는 루프백 주소를 입력해 주세요."));
+    }
+    if (url.protocol !== "https:") {
+      throw new Error(uiText("외부 API 서버는 HTTPS 주소만 사용할 수 있습니다. 로컬 서버는 localhost 또는 루프백 주소를 입력해 주세요."));
+    }
   }
   if (url.pathname === "/") url.pathname = "/v1";
   return url.href.replace(/\/+$/, "");
 }
 
+// Keep localBaseUrl exported for callers and tests; remote HTTPS endpoints are now supported as well.
+function localBaseUrl(value, options) {
+  return endpointBaseUrl(value, options);
+}
+
 function normalizedModelId(value) {
   const id = typeof value === "string" ? value.trim() : "";
   return id.length <= 256 && !/[\p{Cc}\p{Cf}]/u.test(id) ? id : "";
+}
+
+function normalizeApiKey(value) {
+  if (value == null || value === "") return "";
+  if (typeof value !== "string") throw new Error(uiText("API 키 형식을 확인해 주세요."));
+  const trimmed = value.trim();
+  if (trimmed.length > 2048 || /[\r\n\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new Error(uiText("API 키 형식을 확인해 주세요."));
+  }
+  return trimmed;
+}
+
+function apiKeyCredentialTarget(profileKey) {
+  const key = String(profileKey || "").trim();
+  if (!PROFILE_KEY_PATTERN.test(key)) throw new Error(uiText("올바르지 않은 모델 프로필 키입니다."));
+  return `${API_KEY_TARGET_PREFIX}${key}`;
+}
+
+async function saveApiModelKey(profileKey, apiKey, store = credentialStore) {
+  const normalized = normalizeApiKey(apiKey);
+  if (!normalized) {
+    await deleteApiModelKey(profileKey, store);
+    return false;
+  }
+  await store.writeCredential(apiKeyCredentialTarget(profileKey), { apiKey: normalized }, "codepet");
+  return true;
+}
+
+async function readApiModelKey(profileKey, store = credentialStore) {
+  try {
+    const raw = await store.readCredential(apiKeyCredentialTarget(profileKey));
+    if (!raw) return "";
+    try {
+      const parsed = JSON.parse(raw);
+      return typeof parsed?.apiKey === "string" ? parsed.apiKey : "";
+    } catch {
+      return typeof raw === "string" ? raw.trim() : "";
+    }
+  } catch {
+    return "";
+  }
+}
+
+async function deleteApiModelKey(profileKey, store = credentialStore) {
+  try {
+    await store.deleteCredential(apiKeyCredentialTarget(profileKey));
+  } catch {}
+}
+
+function profileFields(input, existing = null) {
+  const model = normalizedModelId(input.model);
+  const label = typeof input.label === "string" ? input.label.trim() : "";
+  if (!model || label.length > 40 || /[\p{Cc}\p{Cf}]/u.test(label)) {
+    throw new Error(uiText("모델 ID와 40자 이내의 표시 이름을 확인해 주세요."));
+  }
+  const baseUrl = endpointBaseUrl(input.baseUrl);
+  const kind = endpointKind(baseUrl);
+  const preset = inferPreset(baseUrl, input.preset);
+  const hasApiKey = input.clearApiKey === true
+    ? false
+    : typeof input.hasApiKey === "boolean"
+      ? input.hasApiKey
+      : Boolean(existing?.hasApiKey);
+  return {
+    baseUrl,
+    model,
+    label: label || model.slice(0, 40),
+    kind,
+    preset,
+    ...(hasApiKey ? { hasApiKey: true } : {}),
+  };
 }
 
 function changeLocalModels(profiles, input) {
@@ -24,43 +207,75 @@ function changeLocalModels(profiles, input) {
     if (!Array.isArray(input.models) || !input.models.length) {
       throw new Error(uiText("추가할 모델을 선택해 주세요."));
     }
-    const baseUrl = localBaseUrl(input.baseUrl);
+    const baseUrl = endpointBaseUrl(input.baseUrl);
+    const kind = endpointKind(baseUrl);
+    const preset = inferPreset(baseUrl, input.preset);
+    const hasApiKey = Boolean(input.hasApiKey);
     const registered = new Set(entries.filter(entry => entry.baseUrl === baseUrl).map(entry => entry.model));
     const models = new Set(input.models.map(normalizedModelId));
     if (models.has("")) throw new Error(uiText("추가할 모델 ID를 확인해 주세요."));
     const additions = [...models].filter(model => !registered.has(model));
-    return [...entries, ...additions.map(model => ({ key: randomUUID(), baseUrl, model, label: model.slice(0, 40) }))];
+    return [
+      ...entries,
+      ...additions.map(model => ({
+        key: randomUUID(),
+        baseUrl,
+        model,
+        label: model.slice(0, 40),
+        kind,
+        preset,
+        ...(hasApiKey ? { hasApiKey: true } : {}),
+      })),
+    ];
   }
-  if (!["add", "update"].includes(input?.action)) throw new Error(uiText("지원하지 않는 로컬 모델 작업입니다."));
+  if (!["add", "update"].includes(input?.action)) throw new Error(uiText("지원하지 않는 모델 작업입니다."));
   const existing = input.action === "update" ? entries.find(profile => profile.key === input.key) : null;
-  if (input.action === "update" && !existing) throw new Error(uiText("수정할 로컬 모델을 찾지 못했습니다."));
-  const fields = localProfileFields({ ...existing, ...input });
+  if (input.action === "update" && !existing) throw new Error(uiText("수정할 모델을 찾지 못했습니다."));
+  const fields = profileFields({ ...existing, ...input }, existing);
   if (entries.some(entry => entry.key !== existing?.key && entry.baseUrl === fields.baseUrl && entry.model === fields.model)) {
     throw new Error(uiText("같은 서버의 모델이 이미 등록됐어요."));
   }
-  if (existing) return entries.map(profile => profile.key === existing.key ? { ...profile, ...fields } : profile);
+  if (existing) {
+    const next = { ...existing, ...fields };
+    if (!fields.hasApiKey) delete next.hasApiKey;
+    return entries.map(profile => profile.key === existing.key ? next : profile);
+  }
   return [...entries, { key: randomUUID(), ...fields }];
 }
 
-function localProfileFields(input) {
-  const model = normalizedModelId(input.model);
-  const label = typeof input.label === "string" ? input.label.trim() : "";
-  if (!model || label.length > 40 || /[\p{Cc}\p{Cf}]/u.test(label)) {
-    throw new Error(uiText("모델 ID와 40자 이내의 표시 이름을 확인해 주세요."));
-  }
-  return { baseUrl: localBaseUrl(input.baseUrl), model, label: label || model.slice(0, 40) };
+function authHeaders(apiKey, extra = {}) {
+  const headers = { ...extra };
+  const key = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (key) headers.Authorization = `Bearer ${key}`;
+  return headers;
 }
 
-async function listLocalModels(baseUrl, fetchImpl = fetch) {
-  const endpoint = localBaseUrl(baseUrl) + "/models";
+function sanitizeErrorText(text, apiKey) {
+  let clean = redactSensitiveText(String(text || ""));
+  if (apiKey && apiKey.length >= 6) clean = clean.split(apiKey).join("[REDACTED]");
+  return clean;
+}
+
+async function listLocalModels(baseUrl, optionsOrFetch = fetch) {
+  const options = typeof optionsOrFetch === "function" ? { fetchImpl: optionsOrFetch } : (optionsOrFetch || {});
+  const fetchImpl = options.fetchImpl || fetch;
+  const apiKey = normalizeApiKey(options.apiKey || "");
+  const normalizedUrl = endpointBaseUrl(baseUrl);
+  const endpoint = normalizedUrl + "/models";
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 10000);
   try {
     const response = await fetchImpl(endpoint, {
-      method: "GET", redirect: "error", signal: controller.signal, headers: { Accept: "application/json" },
+      method: "GET",
+      redirect: "error",
+      signal: controller.signal,
+      headers: authHeaders(apiKey, { Accept: "application/json" }),
     });
     if (!response.ok) {
       await response.body?.cancel();
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(uiText`API 키 인증에 실패했습니다(HTTP ${response.status}). API 키를 확인해 주세요.`);
+      }
       throw new Error(uiText`서버가 HTTP ${response.status}을 반환했습니다. 서버 주소와 모델 목록 API를 확인해 주세요.`);
     }
     if (!response.body) throw new Error(uiText("서버가 빈 응답을 보냈습니다."));
@@ -68,7 +283,7 @@ async function listLocalModels(baseUrl, fetchImpl = fetch) {
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.length;
-      if (size > 1024 * 1024) {
+      if (size > 2 * 1024 * 1024) {
         controller.abort();
         throw new Error(uiText("모델 목록 응답이 너무 큽니다."));
       }
@@ -77,56 +292,348 @@ async function listLocalModels(baseUrl, fetchImpl = fetch) {
     let result;
     try { result = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
     catch { throw new Error(uiText("서버의 모델 목록 응답이 올바른 JSON이 아닙니다.")); }
-    if (!Array.isArray(result?.data)) throw new Error(uiText("서버의 모델 목록 응답에 data 배열이 없습니다."));
-    return [...new Set(result.data.map(entry => normalizedModelId(entry?.id)).filter(Boolean))];
+    const list = Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : null;
+    if (!list) throw new Error(uiText("서버의 모델 목록 응답에 data 배열이 없습니다."));
+    return [...new Set(list.map(entry => normalizedModelId(typeof entry === "string" ? entry : entry?.id)).filter(Boolean))];
   } catch (error) {
-    if (controller.signal.aborted && error.name === "AbortError") throw new Error(uiText("로컬 모델 서버 연결 시간이 초과됐어요. 서버가 실행 중인지 확인해 주세요."));
-    if (error.cause?.code === "ECONNREFUSED") throw new Error(uiText("서버에 연결할 수 없습니다. 로컬 서버가 실행 중인지 주소와 포트를 확인해 주세요."));
-    throw new Error(uiText("모델 목록을 불러오지 못했습니다 · ") + (error.cause?.message || error.message));
+    if (controller.signal.aborted && error.name === "AbortError") {
+      throw new Error(uiText("모델 서버 연결 시간이 초과됐어요. 서버 주소와 네트워크 상태를 확인해 주세요."));
+    }
+    if (error.cause?.code === "ECONNREFUSED") {
+      throw new Error(uiText("서버에 연결할 수 없습니다. 로컬 서버가 실행 중인지 주소와 포트를 확인해 주세요."));
+    }
+    throw new Error(uiText("모델 목록을 불러오지 못했습니다 · ") + sanitizeErrorText(error.cause?.message || error.message, apiKey));
   } finally {
     clearTimeout(timeout);
   }
 }
 
+function profileColor(profile) {
+  const preset = PRESET_BY_ID.get(profile?.preset || inferPreset(profile?.baseUrl));
+  return preset?.color || "#6372ae";
+}
+
 function localModelRecord(profile) {
+  const kind = profile ? (profile.kind || endpointKind(profile.baseUrl)) : "local";
   return {
-    name: profile?.label || uiText("삭제된 로컬 모델"), color: "#6372ae", status: profile ? "cli" : "absent",
-    catalogStatus: profile ? "ready" : "unavailable", reason: profile ? "" : uiText("설정에서 삭제된 로컬 모델입니다."),
-    models: profile ? [profile.model] : [], modelOptions: profile ? [{ id: profile.model, label: profile.model, efforts: [], isDefault: true }] : [],
-    permissions: Object.fromEntries(["chat", "workspace-read", "workspace-write"].map(mode => [mode, { supported: true, enforcement: "chat-only" }])),
-    efforts: [], supportsImages: "unsupported",
+    name: profile?.label || uiText("삭제된 모델"),
+    color: profileColor(profile),
+    status: profile ? "cli" : "absent",
+    catalogStatus: profile ? "ready" : "unavailable",
+    reason: profile ? "" : uiText("설정에서 삭제된 모델입니다."),
+    kind,
+    preset: profile?.preset || (profile ? inferPreset(profile.baseUrl) : "local"),
+    hasApiKey: Boolean(profile?.hasApiKey),
+    models: profile ? [profile.model] : [],
+    modelOptions: profile ? [{ id: profile.model, label: profile.model, efforts: [], isDefault: true }] : [],
+    permissions: {
+      chat: { supported: true, enforcement: "chat-only" },
+      "workspace-read": { supported: true, enforcement: "tool-policy" },
+      "workspace-write": { supported: true, enforcement: "tool-policy" },
+    },
+    efforts: [],
+    supportsImages: "unsupported",
   };
 }
 
-function runLocalModel(profile, messages, deliveries, fetchImpl = fetch) {
+async function readStreamBody(response, limit = MAX_RESPONSE_BYTES) {
+  if (!response.body) return "";
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > limit) throw new Error(uiText("모델 응답이 너무 큽니다."));
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function mergeToolCallDelta(map, delta) {
+  const index = Number.isInteger(delta?.index) ? delta.index : map.size;
+  let entry = map.get(index);
+  if (!entry) {
+    entry = { id: "", type: "function", function: { name: "", arguments: "" } };
+    map.set(index, entry);
+  }
+  if (typeof delta?.id === "string" && delta.id) entry.id = delta.id;
+  if (typeof delta?.type === "string" && delta.type) entry.type = delta.type;
+  if (typeof delta?.function?.name === "string") entry.function.name += delta.function.name;
+  if (typeof delta?.function?.arguments === "string") entry.function.arguments += delta.function.arguments;
+}
+
+function finalizeToolCalls(rawList) {
+  return rawList
+    .filter(call => call?.function?.name)
+    .map((call, index) => ({
+      id: call.id || `call_${index + 1}`,
+      type: "function",
+      function: {
+        name: String(call.function.name),
+        arguments: typeof call.function.arguments === "string" ? call.function.arguments : JSON.stringify(call.function.arguments || {}),
+      },
+    }));
+}
+
+async function parseCompletionResponse(response, { emitEvent, roundIndex }) {
+  const contentType = String(response.headers?.get?.("content-type") || "").toLowerCase();
+  if (!contentType.includes("text/event-stream")) {
+    const raw = await readStreamBody(response);
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch { throw new Error(uiText("모델 서버의 응답이 올바른 JSON이 아닙니다.")); }
+    const message = parsed?.choices?.[0]?.message || {};
+    const content = typeof message.content === "string" ? message.content : "";
+    const reasoning = typeof message.reasoning_content === "string"
+      ? message.reasoning_content
+      : typeof message.reasoning === "string"
+        ? message.reasoning
+        : "";
+    const toolCalls = Array.isArray(message.tool_calls) ? finalizeToolCalls(message.tool_calls) : [];
+    if (content && !toolCalls.length) emitEvent?.({ kind: "delta", text: content });
+    return { content, reasoning, toolCalls, usage: parsed?.usage || null };
+  }
+
+  const decoder = new StringDecoder("utf8");
+  let buffer = "";
+  let totalBytes = 0;
+  let content = "";
+  let reasoning = "";
+  let usage = null;
+  let thinkingStep = null;
+  const toolCallsMap = new Map();
+
+  const startThinking = () => {
+    if (thinkingStep) return;
+    thinkingStep = makeStep({
+      id: `think-${roundIndex}`,
+      tool: "reasoning",
+      type: "think",
+      target: uiText("추론 중"),
+      status: "running",
+    });
+    if (thinkingStep) emitEvent?.({ kind: "step", step: thinkingStep });
+  };
+
+  const endThinking = () => {
+    if (!thinkingStep) return;
+    emitEvent?.({ kind: "step", step: finishStep(thinkingStep, { ok: true }) });
+    thinkingStep = null;
+  };
+
+  const handleDataLine = (payload) => {
+    const trimmed = payload.trim();
+    if (!trimmed || trimmed === "[DONE]") return;
+    let chunk;
+    try { chunk = JSON.parse(trimmed); } catch { return; }
+    if (chunk?.usage) usage = chunk.usage;
+    const choice = chunk?.choices?.[0];
+    const delta = choice?.delta;
+    if (!delta || typeof delta !== "object") return;
+    const reasoningDelta = typeof delta.reasoning_content === "string"
+      ? delta.reasoning_content
+      : typeof delta.reasoning === "string"
+        ? delta.reasoning
+        : "";
+    if (reasoningDelta) {
+      reasoning += reasoningDelta;
+      startThinking();
+    }
+    if (typeof delta.content === "string" && delta.content) {
+      endThinking();
+      content += delta.content;
+      emitEvent?.({ kind: "delta", text: delta.content });
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      endThinking();
+      for (const tc of delta.tool_calls) mergeToolCallDelta(toolCallsMap, tc);
+    }
+  };
+
+  for await (const chunk of response.body) {
+    totalBytes += chunk.length;
+    if (totalBytes > MAX_RESPONSE_BYTES) throw new Error(uiText("모델 응답이 너무 큽니다."));
+    buffer += decoder.write(chunk);
+    let newline;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline).replace(/\r$/, "");
+      buffer = buffer.slice(newline + 1);
+      if (line.startsWith("data:")) handleDataLine(line.slice(5));
+    }
+  }
+  buffer += decoder.end();
+  if (buffer.trim().startsWith("data:")) handleDataLine(buffer.trim().slice(5));
+  endThinking();
+
+  const orderedToolCalls = [...toolCallsMap.entries()].sort((a, b) => a[0] - b[0]).map(([, entry]) => entry);
+  return { content, reasoning, toolCalls: finalizeToolCalls(orderedToolCalls), usage };
+}
+
+function looksLikeToolsUnsupported(status, body) {
+  if (status !== 400 && status !== 422) return false;
+  return /tools?|function[_ -]?call|not support|unsupported|does not support/i.test(String(body || ""));
+}
+
+function runLocalModel(profile, messages, deliveries, optionsOrFetch = fetch) {
+  const options = typeof optionsOrFetch === "function" ? { fetchImpl: optionsOrFetch } : (optionsOrFetch || {});
+  const fetchImpl = options.fetchImpl || fetch;
+  const permissionMode = options.permissionMode || "chat";
+  const workspace = options.workspace || null;
+  const autoApprove = Boolean(options.autoApprove);
+  const emitEvent = typeof options.emitEvent === "function" ? options.emitEvent : null;
+  const onCommandApproval = typeof options.onCommandApproval === "function" ? options.onCommandApproval : null;
+  const maxToolRounds = Number.isInteger(options.maxToolRounds) && options.maxToolRounds > 0
+    ? options.maxToolRounds
+    : MAX_TOOL_ROUNDS;
+
   const controller = new AbortController();
+  const executor = createWorkspaceToolExecutor({
+    workspace,
+    permissionMode,
+    autoApprove,
+    onCommandApproval,
+    emitEvent,
+    signal: controller.signal,
+    commandRunner: options.commandRunner,
+  });
+
   const promise = (async () => {
+    let apiKey = typeof options.apiKey === "string" ? options.apiKey.trim() : "";
     try {
-      const response = await fetchImpl(localBaseUrl(profile.baseUrl) + "/chat/completions", {
-        method: "POST", redirect: "error", signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: profile.model, stream: false, messages }),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return { ok: false, status: "failed", httpStatus: response.status, error: uiText("로컬 모델 서버가 HTTP ") + response.status + uiText("을 반환했습니다. 서버의 모델 ID와 상태를 확인해 주세요.") };
+      if (!apiKey && typeof options.getApiKey === "function") {
+        apiKey = String((await options.getApiKey()) || "").trim();
       }
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of response.body) {
-        size += chunk.length;
-        if (size > 8 * 1024 * 1024) throw new Error(uiText("로컬 모델 응답이 너무 큽니다."));
-        chunks.push(chunk);
+      if (controller.signal.aborted) {
+        return { ok: false, status: "cancelled", cancelled: true };
       }
-      const text = JSON.parse(Buffer.concat(chunks).toString("utf8")).choices?.[0]?.message?.content;
-      if (typeof text !== "string" || !text.trim()) throw new Error(uiText("로컬 모델에서 텍스트 답변을 받지 못했습니다."));
-      return { ok: true, status: "completed", text, deliveries };
+      const endpoint = endpointBaseUrl(profile.baseUrl) + "/chat/completions";
+      const conversation = messages.map(msg => ({ ...msg }));
+      let useTools = executor.definitions.length > 0;
+      let finalText = "";
+
+      for (let round = 0; round < maxToolRounds; round += 1) {
+        if (controller.signal.aborted) {
+          return { ok: false, status: "cancelled", cancelled: true };
+        }
+        const requestBody = {
+          model: profile.model,
+          stream: true,
+          messages: conversation,
+          ...(useTools ? { tools: executor.definitions, tool_choice: "auto" } : {}),
+        };
+        const response = await fetchImpl(endpoint, {
+          method: "POST",
+          redirect: "error",
+          signal: controller.signal,
+          headers: authHeaders(apiKey, {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream, application/json",
+          }),
+          body: JSON.stringify(requestBody),
+        });
+
+        if (!response.ok) {
+          let errorBody = "";
+          try { errorBody = (await readStreamBody(response, 32 * 1024)).trim(); } catch {}
+          if (useTools && round === 0 && looksLikeToolsUnsupported(response.status, errorBody)) {
+            useTools = false;
+            emitEvent?.({ kind: "status", label: uiText("이 모델이 도구 호출을 지원하지 않아 대화 모드로 전환했어요.") });
+            round -= 1;
+            continue;
+          }
+          if (response.status === 401 || response.status === 403) {
+            return {
+              ok: false,
+              status: "failed",
+              httpStatus: response.status,
+              error: uiText`API 키 인증에 실패했습니다(HTTP ${response.status}). 설정에서 API 키를 확인해 주세요.`,
+            };
+          }
+          const detail = errorBody ? ` · ${sanitizeErrorText(errorBody.slice(0, 240), apiKey)}` : "";
+          return {
+            ok: false,
+            status: "failed",
+            httpStatus: response.status,
+            error: uiText`모델 서버가 HTTP ${response.status}을 반환했습니다. 모델 ID와 서버 상태를 확인해 주세요.${detail}`,
+          };
+        }
+
+        const parsed = await parseCompletionResponse(response, { emitEvent, roundIndex: round });
+
+        if (!parsed.toolCalls.length) {
+          finalText = parsed.content;
+          if (!finalText.trim()) throw new Error(uiText("모델에서 텍스트 답변을 받지 못했습니다."));
+          return {
+            ok: true,
+            status: "completed",
+            text: finalText,
+            deliveries,
+            sideEffectsPossible: executor.hasSideEffects(),
+          };
+        }
+
+        const assistantMessage = {
+          role: "assistant",
+          content: parsed.content || null,
+          tool_calls: parsed.toolCalls,
+          ...(parsed.reasoning ? { reasoning_content: parsed.reasoning } : {}),
+        };
+        conversation.push(assistantMessage);
+
+        for (const call of parsed.toolCalls) {
+          if (controller.signal.aborted) {
+            return { ok: false, status: "cancelled", cancelled: true, sideEffectsPossible: executor.hasSideEffects() };
+          }
+          const result = await executor.execute({
+            id: call.id,
+            name: call.function.name,
+            arguments: call.function.arguments,
+          });
+          if (controller.signal.aborted) {
+            return { ok: false, status: "cancelled", cancelled: true, sideEffectsPossible: executor.hasSideEffects() };
+          }
+          conversation.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: JSON.stringify(result),
+          });
+        }
+      }
+
+      return {
+        ok: false,
+        status: "failed",
+        error: uiText("도구 호출 횟수 한도에 도달해 응답을 마무리하지 못했습니다."),
+        sideEffectsPossible: executor.hasSideEffects(),
+      };
     } catch (error) {
-      if (controller.signal.aborted) return { ok: false, status: "cancelled", cancelled: true };
-      return { ok: false, status: "failed", error: uiText("로컬 모델 호출 실패 · ") + (error.cause?.message || error.message) };
+      if (controller.signal.aborted) {
+        return { ok: false, status: "cancelled", cancelled: true, sideEffectsPossible: executor.hasSideEffects() };
+      }
+      return {
+        ok: false,
+        status: "failed",
+        error: uiText("모델 호출 실패 · ") + sanitizeErrorText(error.cause?.message || error.message, apiKey),
+        sideEffectsPossible: executor.hasSideEffects(),
+      };
     }
   })();
   return { promise, cancel: () => controller.abort() };
 }
 
-module.exports = { changeLocalModels, listLocalModels, localBaseUrl, localModelRecord, runLocalModel };
+module.exports = {
+  API_PRESETS,
+  apiKeyCredentialTarget,
+  changeLocalModels,
+  deleteApiModelKey,
+  endpointBaseUrl,
+  endpointKind,
+  inferPreset,
+  isLocalEndpoint,
+  listLocalModels,
+  localBaseUrl,
+  localModelRecord,
+  normalizeApiKey,
+  readApiModelKey,
+  runLocalModel,
+  saveApiModelKey,
+};
