@@ -465,6 +465,11 @@ test("v2: agent emoticons become parts with asset urls, and tool steps stream", 
     contentParts: [{ type: "text", text: "확인" }, { type: "emoticon", key: "검토완료", folder: "pepper" }] });
   assert.match(saved.emoticons[0].url, /emoticons\/new\/pepper\//);
   assert.equal((await call("/" + saved.emoticons[0].url)).status, 200);
+  const oldHeart = await call("/v1/assets/emoticons/classic/pepper/하트.png");
+  assert.equal(oldHeart.headers.get("content-type"), "image/webp");
+  const newHeart = await call("/" + bridge.emoticonUrl("pepper", "하트.png"));
+  assert.equal(newHeart.status, 200);
+  assert.deepEqual(await oldHeart.arrayBuffer(), await newHeart.arrayBuffer());
 
   const stream = await call("/v1/events?turnSnapshot=1", { token });
   const pending = readEvents(stream, 6);

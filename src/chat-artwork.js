@@ -3,10 +3,14 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.codepetChatArtwork = api;
 })(globalThis, function createChatArtwork() {
-  const characterNames = Object.freeze({
-    codex: "GPT", claude: "Claude", agy: "Gemini", deepseek: "DeepSeek", exaone: "EXAONE",
+  const newOnlyCharacters = Object.freeze({
+    deepseek: "DeepSeek", exaone: "EXAONE",
     nokryong: "녹용", pepper: "후추", songyi: "송이",
   });
+  const characterNames = Object.freeze({
+    codex: "GPT", claude: "Claude", agy: "Gemini", ...newOnlyCharacters,
+  });
+  const isNewOnly = folder => Object.hasOwn(newOnlyCharacters, folder);
   const folders = Object.freeze({
     ...Object.fromEntries(Object.keys(characterNames).map(id => [id, id])),
     codex: "gpt", agy: "gemini", grok: "grok",
@@ -17,7 +21,7 @@
     claude: "inset(30% 24% 20% 26%)",
     gemini: "inset(26% 25% 21% 22%)",
   });
-  // The other images in the new pack are identical to the classic files.
+  // The three original characters share their other images with the classic pack.
   const newFiles = new Set(["검토완료", "내가볼게", "파일줘봐", "이건웃기네", "수정완료", "몰루", "주인님"]);
 
   function isCharacter(value) {
@@ -50,7 +54,7 @@
         || typeof file !== "string" || file.length > 100 || !/^[^\\/:*?"<>|\x00-\x1f]+\.png$/u.test(file)
         || file.includes("..")) return null;
     const key = file.slice(0, -4);
-    if (pack !== "classic" && folder !== "grok" && folder !== "default" && newFiles.has(key)) {
+    if (isNewOnly(folder) || (pack !== "classic" && Object.hasOwn(avatarCrops, folder) && newFiles.has(key))) {
       return `./chat-icon/emoticons/new/${folder}/${encodeURIComponent(key)}.webp`;
     }
     return `./chat-icon/emoticons/${folder}/${encodeURIComponent(file)}`;
@@ -63,5 +67,5 @@
     return { src: crop ? emoticonUrl(folder, "검토완료.png", pack) : `./chat-assets/${folder}.png`, crop };
   }
 
-  return { characterNames, avatarFolders, isCharacter, characterSelect, localCharacter, characterFor, emoticonFolder, emoticonUrl, avatarArtwork };
+  return { characterNames, avatarFolders, isCharacter, isNewOnly, characterSelect, localCharacter, characterFor, emoticonFolder, emoticonUrl, avatarArtwork };
 });

@@ -77,7 +77,7 @@ test("desktop mirror serves only packaged renderer assets and forwards the two v
   for (const id of ["deepseek", "exaone", "nokryong", "pepper", "songyi"]) {
     assert.equal((await call(`/chat/chat-assets/${id}.png`)).status, 200);
     assert.equal((await call(`/chat/chat-icon/emoticons/new/${id}/검토완료.webp`)).status, 200);
-    assert.equal((await call(`/chat/chat-icon/emoticons/${id}/하트.png`)).status, 200);
+    assert.equal((await call(`/chat/chat-icon/emoticons/new/${id}/하트.webp`)).status, 200);
   }
   for (const path of ["/chat/chat-preload.js", "/chat/settings.html", "/chat/chat-icon/emoticons/new/gpt/%2e%2e%2f..%2fmain.js", `${peer}/v4/other`]) {
     assert.equal((await call(path)).status, 404);

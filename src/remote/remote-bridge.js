@@ -4,7 +4,7 @@ const path = require("node:path");
 const { timingSafeEqual, randomUUID } = require("node:crypto");
 const { sniffImageMime } = require("../chat/chat-attachments");
 const { extractEmoticons, EMOTICON_KEYS } = require("../chat/chat-emoticons");
-const { avatarFolders, emoticonFolder } = require("../chat-artwork");
+const { avatarFolders, emoticonFolder, isNewOnly } = require("../chat-artwork");
 const { redactSensitiveText } = require("../chat/chat-run-diagnostics");
 const { methods: desktopMethods, events: desktopEvents } = require("./desktop-chat-contract");
 const { t: uiText } = require("../ui-i18n");
@@ -581,7 +581,9 @@ class RemoteBridge {
     if (parts[0] === "emoticons" && parts.length === 4 && ["new", "classic"].includes(parts[1]) && ART_FOLDERS.has(parts[2])) {
       const name = parts[3];
       if (/^[^\\/:*?"<>|\x00-\x1f]{1,100}\.(png|webp)$/u.test(name) && !name.includes("..")) {
-        file = parts[1] === "new" ? path.join(EMOTICON_ROOT, "new", parts[2], name) : path.join(EMOTICON_ROOT, parts[2], name);
+        // Older clients may still have classic PNG URLs in saved messages.
+        if (isNewOnly(parts[2])) file = path.join(EMOTICON_ROOT, "new", parts[2], name.replace(/\.png$/, ".webp"));
+        else file = parts[1] === "new" ? path.join(EMOTICON_ROOT, "new", parts[2], name) : path.join(EMOTICON_ROOT, parts[2], name);
       }
     } else if (parts[0] === "avatars" && parts.length === 2 && avatarFolders.some(folder => parts[1] === folder + ".png")) {
       file = path.join(AVATAR_ROOT, parts[1]);

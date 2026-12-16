@@ -387,6 +387,12 @@ test("v2 이모티콘 경로 생성과 도구 단계(step.updated) 상태 스토
     "v1/assets/emoticons/classic/claude/test.png"
   );
   assert.equal(emoticonAssetPath({ folder: "claude", file: "../secret.png" }), null);
+  for (const folder of ["deepseek", "exaone", "nokryong", "pepper", "songyi"]) {
+    for (const pack of ["classic", "new"]) {
+      assert.equal(emoticonAssetPath({ folder, pack, file: "하트.png" }),
+        `v1/assets/emoticons/new/${folder}/${encodeURIComponent("하트.webp")}`);
+    }
+  }
 
   const store = createRemoteState();
   store.applyEvent({
@@ -479,6 +485,11 @@ test("v2 E2E: 프로젝트·방 생성/설정·이미지 업로드·답장·기�
   const emotePath = emoticonAssetPath({ folder: "gemini", file: "검토완료.png" });
   const emoteRes = await fetch(`${info.url}/${emotePath}`);
   assert.equal(emoteRes.status, 200);
+  const extraAvatar = await fetch(`${info.url}/v1/assets/avatars/nokryong.png`);
+  assert.equal(extraAvatar.status, 200);
+  const heart = emoticonAssetPath({ folder: "nokryong", file: "하트.png", pack: "classic" });
+  const extraEmote = await fetch(`${info.url}/${heart}`);
+  assert.equal(extraEmote.headers.get("content-type"), "image/webp");
 });
 
 test("멀티 PC 레지스트리는 기존 단일 세션을 마이그레이션하고 여러 PC 추가·전환·삭제를 유지한다", () => {

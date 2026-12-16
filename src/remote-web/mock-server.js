@@ -2,6 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomBytes, randomUUID } = require("node:crypto");
+const { avatarFolders, isNewOnly } = require("../chat-artwork");
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_UPLOAD_BODY_BYTES = 8 * 1024 * 1024;
@@ -11,7 +12,7 @@ const MAX_EVENT_HISTORY = 500;
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const PERMISSION_MODES = new Set(["chat", "workspace-read", "workspace-write"]);
-const ART_FOLDERS = new Set(["gpt", "claude", "gemini", "grok", "default"]);
+const ART_FOLDERS = new Set([...avatarFolders, "default"]);
 
 const MIME_TYPES = Object.freeze({
   ".html": "text/html; charset=utf-8",
@@ -394,9 +395,10 @@ function createMockRemoteServer({
     if (parts[0] === "emoticons" && parts.length === 4 && ["new", "classic"].includes(parts[1]) && ART_FOLDERS.has(parts[2])) {
       const name = parts[3];
       if (/^[^\\/:*?"<>|\x00-\x1f]{1,100}\.(png|webp)$/u.test(name) && !name.includes("..")) {
-        file = parts[1] === "new" ? path.join(emoticonRoot, "new", parts[2], name) : path.join(emoticonRoot, parts[2], name);
+        if (isNewOnly(parts[2])) file = path.join(emoticonRoot, "new", parts[2], name.replace(/\.png$/, ".webp"));
+        else file = parts[1] === "new" ? path.join(emoticonRoot, "new", parts[2], name) : path.join(emoticonRoot, parts[2], name);
       }
-    } else if (parts[0] === "avatars" && parts.length === 2 && /^(gpt|claude|gemini|grok)\.png$/.test(parts[1])) {
+    } else if (parts[0] === "avatars" && parts.length === 2 && avatarFolders.some(folder => parts[1] === folder + ".png")) {
       file = path.join(avatarRoot, parts[1]);
     }
     let real = null;

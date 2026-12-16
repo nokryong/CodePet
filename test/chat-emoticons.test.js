@@ -41,7 +41,7 @@ test("모든 이모티콘 키에 구체적인 사용 의미가 정의되어 있�
 test("캐릭터별로 사용 가능한 이모티콘을 정사각형 RGBA PNG로 제공한다", () => {
   const assetRoot = path.join(__dirname, "..", "src", "chat-icon", "emoticons");
 
-  for (const folder of ["gpt", "claude", "gemini", "grok", ...additional]) {
+  for (const folder of ["gpt", "claude", "gemini", "grok"]) {
     const folderPath = path.join(assetRoot, folder);
     const keys = folder === "grok" ? legacyKeys : EMOTICON_KEYS;
     const expectedFiles = keys.map((key) => manifest[key]).sort();
@@ -59,8 +59,30 @@ test("캐릭터별로 사용 가능한 이모티콘을 정사각형 RGBA PNG로 
   }
 });
 
+test("추가 캐릭터는 new 폴더에만 25종을 두고 두 설정에서 같은 그림을 사용한다", () => {
+  const root = path.join(__dirname, "../src/chat-icon/emoticons");
+  for (const folder of additional) {
+    assert.equal(fs.existsSync(path.join(root, folder)), false);
+    const dir = path.join(root, "new", folder);
+    assert.deepEqual(fs.readdirSync(dir).sort(), EMOTICON_KEYS.map(key => key + ".webp").sort());
+    for (const key of EMOTICON_KEYS) {
+      const file = key + ".webp";
+      const url = "./chat-icon/emoticons/new/" + folder + "/" + encodeURIComponent(file);
+      for (const pack of ["classic", "new"]) assert.equal(artwork.emoticonUrl(folder, manifest[key], pack), url);
+      const bytes = fs.readFileSync(path.join(dir, file));
+      assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+      assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
+      // A lossless WebP stores width and height minus one in consecutive 14-bit fields.
+      assert.equal(bytes.toString("ascii", 12, 16), "VP8L");
+      const size = bytes.readUInt32LE(21);
+      assert.equal((size & 0x3fff) + 1, 312, file);
+      assert.equal(((size >>> 14) & 0x3fff) + 1, 312, file);
+    }
+  }
+});
+
 test("새 팩과 기존 팩의 모든 캐릭터 그림과 이전 대화의 공용 그림을 찾는다", () => {
-  for (const character of ["codex", "claude", "agy", ...additional]) {
+  for (const character of ["codex", "claude", "agy"]) {
     const folder = artwork.emoticonFolder(character);
     let replacements = 0;
     for (const file of Object.values(manifest)) {
@@ -104,7 +126,8 @@ test("새 팩의 프로필은 새 캐릭터 얼굴을 사용하고 기존 팩은
     assert.deepEqual(avatar, { src: `./chat-assets/${id}.png`, crop: "" });
     assert.deepEqual(avatar, artwork.avatarArtwork(id, "classic"));
     const png = fs.readFileSync(path.join(__dirname, "../src", avatar.src));
-    assert.equal(png.readUInt32BE(16), png.readUInt32BE(20));
+    assert.equal(png.readUInt32BE(16), 312);
+    assert.equal(png.readUInt32BE(20), 312);
     assert.equal(png[25], 6);
   }
 });
