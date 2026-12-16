@@ -1,5 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { avatarFolders } = require("../chat-artwork");
 const { t: uiText, rendererArguments } = require("../ui-i18n");
 
 const SCHEME = "codepet-remote";
@@ -68,8 +69,10 @@ function mirrorAsset(pathname) {
   if (!pathname.startsWith("/chat/")) return null;
   let relative;
   try { relative = decodeURIComponent(pathname.slice("/chat/".length)); } catch { return null; }
-  if (/^chat-assets\/(?:claude|gpt|gemini|grok)\.png$/u.test(relative)) return [relative, "image/png"];
-  if (/^chat-icon\/emoticons\/(?:new\/)?(?:claude|gpt|gemini|grok|default)\/[a-z\p{L}\p{N}_ -]+\.(?:png|webp)$/iu.test(relative)) {
+  const avatar = /^chat-assets\/([a-z]+)\.png$/u.exec(relative);
+  if (avatar && avatarFolders.includes(avatar[1])) return [relative, "image/png"];
+  const emote = /^chat-icon\/emoticons\/(?:new\/)?([a-z]+)\/[a-z\p{L}\p{N}_ -]+\.(?:png|webp)$/iu.exec(relative);
+  if (emote && (emote[1] === "default" || avatarFolders.includes(emote[1]))) {
     return [relative, relative.endsWith(".webp") ? "image/webp" : "image/png"];
   }
   return null;

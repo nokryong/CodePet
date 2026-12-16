@@ -458,6 +458,13 @@ test("v2: agent emoticons become parts with asset urls, and tool steps stream", 
   assert.equal(message.emoticons[0].key, "검토완료");
   assert.match(message.emoticons[0].url, /^v1\/assets\/emoticons\/(new|classic)\/claude\//);
   assert.equal((await call(`/${message.emoticons[0].url}`)).status, 200);
+  const room = bridge.roomView({ id: "s1", agents: [{ id: "codex-2", providerId: "codex", character: "pepper" }] });
+  assert.equal(room.agents[0].avatarUrl, "v1/assets/avatars/pepper.png");
+  assert.equal((await call("/" + room.agents[0].avatarUrl)).status, 200);
+  const saved = bridge.publicMessage("s1", { author: "codex-2", authorType: "agent", text: "확인",
+    contentParts: [{ type: "text", text: "확인" }, { type: "emoticon", key: "검토완료", folder: "pepper" }] });
+  assert.match(saved.emoticons[0].url, /emoticons\/new\/pepper\//);
+  assert.equal((await call("/" + saved.emoticons[0].url)).status, 200);
 
   const stream = await call("/v1/events?turnSnapshot=1", { token });
   const pending = readEvents(stream, 6);

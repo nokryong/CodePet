@@ -4,6 +4,7 @@ const { t: uiText } = require("../ui-i18n");
 // 이 모듈은 탐지 결과, CLI별 기본값, 세션별 설정을 방 참가자로 합칩니다.
 
 const { GROUP_ALIASES, aliasKey } = require("./chat-agent-identity");
+const { isCharacter } = require("../chat-artwork");
 const { selectionError, fastModeOption } = require("../providers/provider-model-catalog");
 const { inheritedModelSelection, requestedModelSelection, resolveModelSelection } = require("./chat-model-defaults");
 
@@ -30,8 +31,10 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
   const hidden = signedOut || record.status === "absent" || record.status === "gui-only";
   const available = !hidden && record.status === "cli" && modeSupported && !invalidSelection;
   const fastModeSupported = available && Boolean(fastModeOption(record, model));
+  const character = config.profileKey && (config.character || record.profileCharacter);
   return {
     id: record.id,
+    ...(isCharacter(character) ? { character } : {}),
     providerId: record.providerId || record.id,
     accountLabel: record.accountLabel || "",
     name: config.name || record.name,

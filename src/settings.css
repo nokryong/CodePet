@@ -494,6 +494,7 @@ input:disabled {
 .local-model-list li { display: flex; align-items: center; gap: 6px; padding: 6px 0; }
 .local-model-list li + li { border-top: 1px solid var(--line); }
 .local-model-list button { flex: none; }
+.local-model-list .compact-select { width: auto; max-width: 34%; min-width: 0; }
 .local-model-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .local-model-list small { display: block; color: var(--muted); }
 .local-model-badge {

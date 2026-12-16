@@ -284,12 +284,15 @@ test("local and API participants can join a room, answer separate mentions with 
       model: body.model,
       messages: body.messages,
     });
-    return Response.json({ choices: [{ message: { content: "답변 " + body.model } }] });
+    return Response.json({ choices: [{ message: { content: "답변 " + body.model + "\n[[CODEPET_EMOTE:검토완료]]" } }] });
   });
   let profiles = [];
   profiles = changeLocalModels(profiles, { action: "add", baseUrl: "http://127.0.0.1:11434/v1", model: "one" });
   profiles = changeLocalModels(profiles, { action: "add", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", hasApiKey: true });
   const keyMap = new Map([[profiles[1].key, "sk-stored-key"]]);
+  profiles = changeLocalModels(profiles, { action: "character", key: profiles[1].key, character: "deepseek" });
+  assert.equal(profiles[1].hasApiKey, true);
+  assert.throws(() => changeLocalModels(profiles, { action: "character", key: profiles[1].key, character: "grok" }));
 
   t.mock.method(capabilities, "createCapabilityService", () => ({ defs: [], getRecord: () => null, discover: async () => [] }));
   const modulePath = require.resolve("../src/chat/chat-ipc");
@@ -321,15 +324,28 @@ test("local and API participants can join a room, answer separate mentions with 
     ids.push(joined.session.agents.find(agent => agent.name === profile.label).id);
   }
   assert.equal((await invoke("agent:add", { sessionId, providerId: "local", profileKey: profiles[0].key })).ok, false);
+  assert.ok((await invoke("agent:configure", { sessionId, agentId: ids[0], patch: { character: "exaone" } })).ok);
   await feature.shutdown();
   feature = createChatFeature(options);
   feature.registerIpcHandlers();
+  const reopened = (await invoke("state")).session.agents;
+  assert.deepEqual(ids.map(id => reopened.find(agent => agent.id === id).character), ["exaone", "deepseek"]);
+  profiles = changeLocalModels(profiles, { action: "character", key: profiles[1].key, character: "nokryong" });
+  feature.refreshAgents();
+  assert.equal((await invoke("state")).session.agents.find(agent => agent.id === ids[1]).character, "nokryong");
   for (const [i, id] of ids.entries()) {
     const sent = await invoke("send", { sessionId, text: "@" + id + " 안녕" });
     assert.ok(sent.ok, sent.error);
     for (let n = 0; n < 200; n++) {
       const { session } = await invoke("state");
-      if (session.messages.some(m => m.author === id && m.text === "답변 " + profiles[i].model)) break;
+      const answer = session.messages.find(m => m.author === id && m.text === "답변 " + profiles[i].model);
+      if (answer) {
+        const character = ["exaone", "nokryong"][i];
+        assert.equal(answer.agentMeta.character, character);
+        assert.equal(answer.emoticons[0].folder, character);
+        assert.equal(answer.contentParts.at(-1).folder, character);
+        break;
+      }
       if (n === 199) assert.fail("모델 답변 미수신: " + JSON.stringify(session.messages.at(-1)));
       await new Promise(resolve => setTimeout(resolve, 10));
     }

@@ -342,12 +342,13 @@
 
   function createAvatarElement(providerId, displayName, { small = false, extraSmall = false, avatarUrl = null } = {}) {
     const ring = document.createElement("span");
-    const known = ["claude", "codex", "agy", "grok"].includes(providerId) ? ` avatar-${providerId}` : "";
+    const custom = avatarUrl && avatarUrl !== `v1/assets/avatars/${EMOTE_FOLDER_BY_AGENT[providerId]}.png`;
+    const known = !custom && ["claude", "codex", "agy", "grok"].includes(providerId) ? ` avatar-${providerId}` : "";
     const sizeCls = extraSmall ? " avatar-xs" : small ? " avatar-sm" : "";
     ring.className = `avatar-ring${known}${sizeCls}`;
     ring.setAttribute("aria-hidden", "true");
 
-    const bundled = BUNDLED_AVATARS[providerId];
+    const bundled = custom ? null : BUNDLED_AVATARS[providerId];
     if (bundled) {
       const img = document.createElement("img");
       img.src = bundled;
@@ -807,9 +808,7 @@
     const key = String(emote?.key || "").trim();
     const slug = BUNDLED_EMOTE_SLUGS[key];
     if (!slug) return null;
-    const folder = emote?.folder && ["claude", "gpt", "gemini"].includes(emote.folder)
-      ? emote.folder
-      : EMOTE_FOLDER_BY_AGENT[fallbackProvider];
+    const folder = emote?.folder || EMOTE_FOLDER_BY_AGENT[fallbackProvider];
     if (!folder || !["claude", "gpt", "gemini"].includes(folder)) return null;
     return `./emote-${folder}-${slug}.webp`;
   }
@@ -1529,8 +1528,9 @@
       const providerKey = agentKeyFor(msg.author, activeRoom);
       const authorLabel = msg.author === "user" ? uiText("나") : (msg.authorName || agentDisplayName(msg.author));
 
+      const participant = activeRoom?.agents?.find((a) => a.id === msg.author);
       if (roleClass === "is-agent") {
-        const agentMeta = activeRoom?.agents?.find((a) => a.id === msg.author || a.providerId === providerKey);
+        const agentMeta = participant || activeRoom?.agents?.find((a) => a.providerId === providerKey);
         li.append(createAvatarElement(providerKey, authorLabel, { avatarUrl: agentMeta?.avatarUrl }));
       }
 
@@ -1618,7 +1618,11 @@
       }
 
       if (emoticonParts.length > 0) {
-        for (const emote of emoticonParts) {
+        for (const saved of emoticonParts) {
+          const character = participant?.character;
+          const folder = EMOTE_FOLDER_BY_AGENT[character] || character;
+          const emote = folder && saved.folder !== "default" && saved.folder !== folder
+            ? { key: saved.key, file: saved.file, folder } : saved;
           const bundledSrc = resolveBundledEmoteSrc(emote, providerKey);
           const assetPath = emoticonAssetPath(emote);
           if (!bundledSrc && !assetPath) continue;

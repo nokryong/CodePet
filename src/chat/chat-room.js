@@ -9,7 +9,7 @@ const { extractEmoticons } = require("./chat-emoticons");
 const { repeatFailureNotice } = require("./chat-repeat-failure");
 const { extractMemoryUpdates, memoryEventFilter } = require("./chat-memory-protocol");
 const { MAX_STEPS_PER_RUN, settleSteps } = require("./chat-run-steps");
-const { localCharacter } = require("../chat-artwork");
+const { characterFor } = require("../chat-artwork");
 
 // 채팅방 오케스트레이션.
 // - 멘션이 없으면 세션 참가자 전체, 있으면 멘션된 참가자만 응답합니다.
@@ -158,6 +158,7 @@ class ChatRoom extends EventEmitter {
     return this.agents.filter(agent => !agent.hidden).map((agent) => ({
       id: agent.id,
       providerId: agent.providerId || agent.id,
+      ...(agent.character ? { character: agent.character } : {}),
       accountLabel: agent.accountLabel || "",
       name: agent.name,
       mention: agentMention(agent),
@@ -736,7 +737,7 @@ class ChatRoom extends EventEmitter {
 
     const promptAgents = this.enabledAgents();
     const providerId = agent.providerId || agent.id;
-    const characterId = providerId === "local" ? localCharacter(this.getLocalCharacter?.()) : providerId;
+    const characterId = characterFor(providerId, providerId === "local" ? this.getLocalCharacter?.() : undefined, agent.character);
     const recentMessages = context.promptMessages || this.promptMessages();
     const messages = context.userMessage && !recentMessages.some(message => message.id === context.userMessage.id)
       ? [context.userMessage, ...recentMessages] : recentMessages;
@@ -1047,6 +1048,7 @@ class ChatRoom extends EventEmitter {
       invocation: { ...source, id: invocationId },
       agentMeta: {
         providerId: agent.providerId || agent.id,
+        ...(characterId !== providerId ? { character: characterId } : {}),
         name: agent.name,
         mention: agentMention(agent),
         model: agent.model || "default",

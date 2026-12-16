@@ -7,7 +7,7 @@
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
   const PAIRING_CODE = /^[A-Z2-9]{8}$/;
   const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-  const ART_FOLDERS = new Set(["gpt", "claude", "gemini", "grok", "default"]);
+  const ART_FOLDERS = new Set(["gpt", "claude", "gemini", "grok", "default", "deepseek", "exaone", "nokryong", "pepper", "songyi"]);
   const NEW_EMOTE_KEYS = new Set(["검토완료", "내가볼게", "파일줘봐", "이건웃기네", "수정완료", "몰루", "주인님"]);
   const MAX_BLOB_CACHE = 160;
 

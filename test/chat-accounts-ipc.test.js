@@ -41,8 +41,9 @@ test("saved account participants keep their models, mentions, traces and CLI ide
   const first = await invoke("chat:state");
   const sessionId = first.activeSessionId;
   assert.equal((await invoke("chat:agent:add", { sessionId, profileKey: "../outside" })).ok, false);
-  const added = await invoke("chat:agent:add", { sessionId, profileKey: "a", name: "Codex A" });
+  const added = await invoke("chat:agent:add", { sessionId, profileKey: "a", name: "Codex A", character: "pepper" });
   assert.equal(added.ok, true);
+  assert.equal(added.session.agents.find(agent => agent.id === "codex-2").character, "pepper");
   assert.equal(added.session.agents.find((agent) => agent.id === "codex-2").providerId, "codex");
   assert.deepEqual(added.session.providers.find((provider) => provider.id === "codex-2").models, ["model-a"]);
   assert.equal((await invoke("chat:agent:add", { sessionId, profileKey: "a" })).ok, false);
@@ -50,6 +51,12 @@ test("saved account participants keep their models, mentions, traces and CLI ide
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex-2", patch: { model: "model-b" } })).ok, false);
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex-2", patch: { model: "model-a", effort: "high" } })).ok, true);
   const rename = (agentId, patch) => invoke("chat:agent:configure", { sessionId, agentId, patch });
+  assert.equal((await rename("codex", { character: "songyi" })).ok, false);
+  assert.equal((await rename("codex-2", { character: "../gpt" })).ok, false);
+  assert.equal((await rename("codex-2", { character: "songyi" })).ok, true);
+  assert.equal((await invoke("chat:state")).session.agents.find(agent => agent.id === "codex-2").character, "songyi");
+  assert.equal((await rename("codex-2", { character: "" })).ok, true);
+  assert.equal((await invoke("chat:state")).session.agents.find(agent => agent.id === "codex-2").character, undefined);
   assert.equal((await rename("codex", { name: "기본 담당", mention: "총괄" })).ok, true);
   assert.equal((await rename("codex-2", { name: "검토 담당", mention: "리뷰" })).ok, true);
   assert.equal((await rename("codex-3", { name: "바뀌면 안 됨", mention: "리뷰" })).ok, false);

@@ -3,7 +3,8 @@ const http = require("node:http");
 const path = require("node:path");
 const { timingSafeEqual, randomUUID } = require("node:crypto");
 const { sniffImageMime } = require("../chat/chat-attachments");
-const { extractEmoticons } = require("../chat/chat-emoticons");
+const { extractEmoticons, EMOTICON_KEYS } = require("../chat/chat-emoticons");
+const { avatarFolders, emoticonFolder } = require("../chat-artwork");
 const { redactSensitiveText } = require("../chat/chat-run-diagnostics");
 const { methods: desktopMethods, events: desktopEvents } = require("./desktop-chat-contract");
 const { t: uiText } = require("../ui-i18n");
@@ -19,7 +20,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const EMOTICON_ROOT = path.join(__dirname, "..", "chat-icon", "emoticons");
 const AVATAR_ROOT = path.join(__dirname, "..", "chat-assets");
-const ART_FOLDERS = new Set(["gpt", "claude", "gemini", "grok", "default"]);
+const ART_FOLDERS = new Set([...avatarFolders, "default"]);
 const PERMISSION_MODES = new Set(["chat", "workspace-read", "workspace-write"]);
 const MAX_TEXT_LENGTH = 16_000;
 const EVENT_BUFFER = 500;
@@ -440,7 +441,7 @@ class RemoteBridge {
       busy: Boolean(room.busy),
       unread: Boolean(room.unread),
       ...(Array.isArray(room.agents) ? { agents: room.agents.map(agent => ({
-        ...agent, avatarUrl: this.avatarUrl(agent.providerId || agent.id),
+        ...agent, avatarUrl: this.avatarUrl(agent.character || agent.providerId || agent.id),
       })) } : {}),
       ...(Array.isArray(room.providers) ? { providers: room.providers } : {}),
     };
@@ -582,7 +583,7 @@ class RemoteBridge {
       if (/^[^\\/:*?"<>|\x00-\x1f]{1,100}\.(png|webp)$/u.test(name) && !name.includes("..")) {
         file = parts[1] === "new" ? path.join(EMOTICON_ROOT, "new", parts[2], name) : path.join(EMOTICON_ROOT, parts[2], name);
       }
-    } else if (parts[0] === "avatars" && parts.length === 2 && /^(gpt|claude|gemini|grok)\.png$/.test(parts[1])) {
+    } else if (parts[0] === "avatars" && parts.length === 2 && avatarFolders.some(folder => parts[1] === folder + ".png")) {
       file = path.join(AVATAR_ROOT, parts[1]);
     }
     let real = null;
@@ -601,7 +602,7 @@ class RemoteBridge {
   }
 
   avatarUrl(providerId) {
-    const folder = { codex: "gpt", claude: "claude", agy: "gemini", gemini: "gemini", grok: "grok" }[providerId];
+    const folder = providerId === "gemini" ? "gemini" : emoticonFolder(providerId);
     return folder ? `v1/assets/avatars/${folder}.png` : null;
   }
 
@@ -638,9 +639,20 @@ class RemoteBridge {
       ts: Number.isFinite(message.ts) ? message.ts : 0,
       status: message.error ? "error" : "done",
     };
-    if (authorType === "agent" && raw.includes("[[CODEPET_EMOTE:")) {
+    const character = message.agentMeta?.character || message.agentMeta?.providerId || author;
+    if (authorType === "agent" && Array.isArray(message.contentParts)) {
+      const parts = [];
+      for (const part of message.contentParts) {
+        if (part?.type === "text") parts.push({ type: "text", text: part.text });
+        if (part?.type !== "emoticon" || !EMOTICON_KEYS.includes(part.key) || !ART_FOLDERS.has(part.folder)) continue;
+        const file = part.key + ".png";
+        parts.push({ type: "emoticon", key: part.key, file, folder: part.folder, url: this.emoticonUrl(part.folder, file) });
+      }
+      result.parts = parts;
+      result.emoticons = parts.filter(part => part.type === "emoticon");
+    } else if (authorType === "agent" && raw.includes("[[CODEPET_EMOTE:")) {
       try {
-        const extracted = extractEmoticons(raw, 1, author);
+        const extracted = extractEmoticons(raw, 1, character);
         const decorate = item => ({ ...item, url: this.emoticonUrl(item.folder, item.file) });
         result.text = extracted.text;
         result.parts = extracted.parts.map(part => (part.type === "emoticon" ? decorate(part) : part));

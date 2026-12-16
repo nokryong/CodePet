@@ -3,7 +3,15 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.codepetChatArtwork = api;
 })(globalThis, function createChatArtwork() {
-  const folders = Object.freeze({ codex: "gpt", claude: "claude", agy: "gemini", grok: "grok" });
+  const characterNames = Object.freeze({
+    codex: "GPT", claude: "Claude", agy: "Gemini", deepseek: "DeepSeek", exaone: "EXAONE",
+    nokryong: "녹용", pepper: "후추", songyi: "송이",
+  });
+  const folders = Object.freeze({
+    ...Object.fromEntries(Object.keys(characterNames).map(id => [id, id])),
+    codex: "gpt", agy: "gemini", grok: "grok",
+  });
+  const avatarFolders = Object.freeze(Object.values(folders));
   const avatarCrops = Object.freeze({
     gpt: "inset(23% 19% 23% 27%)",
     claude: "inset(30% 24% 20% 26%)",
@@ -12,12 +20,25 @@
   // The other images in the new pack are identical to the classic files.
   const newFiles = new Set(["검토완료", "내가볼게", "파일줘봐", "이건웃기네", "수정완료", "몰루", "주인님"]);
 
-  function localCharacter(value) {
-    return value === "claude" || value === "agy" ? value : "codex";
+  function isCharacter(value) {
+    return typeof value === "string" && Object.hasOwn(characterNames, value);
   }
 
-  function characterFor(providerId, selected) {
+  function localCharacter(value) {
+    return isCharacter(value) ? value : "codex";
+  }
+
+  function characterFor(providerId, selected, override) {
+    if (isCharacter(override)) return override;
     return providerId === "local" ? localCharacter(selected) : providerId;
+  }
+
+  function characterSelect(selected, inherited, translate) {
+    const select = document.createElement("select");
+    select.append(new Option(inherited, ""));
+    for (const [id, name] of Object.entries(characterNames)) select.append(new Option(translate(name), id));
+    select.value = isCharacter(selected) ? selected : "";
+    return select;
   }
 
   function emoticonFolder(character) {
@@ -25,7 +46,7 @@
   }
 
   function emoticonUrl(folder, file, pack = "new") {
-    if (!["gpt", "claude", "gemini", "grok", "default"].includes(folder)
+    if (!(folder === "default" || avatarFolders.includes(folder))
         || typeof file !== "string" || file.length > 100 || !/^[^\\/:*?"<>|\x00-\x1f]+\.png$/u.test(file)
         || file.includes("..")) return null;
     const key = file.slice(0, -4);
@@ -42,5 +63,5 @@
     return { src: crop ? emoticonUrl(folder, "검토완료.png", pack) : `./chat-assets/${folder}.png`, crop };
   }
 
-  return { localCharacter, characterFor, emoticonFolder, emoticonUrl, avatarArtwork };
+  return { characterNames, avatarFolders, isCharacter, characterSelect, localCharacter, characterFor, emoticonFolder, emoticonUrl, avatarArtwork };
 });

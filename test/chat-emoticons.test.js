@@ -19,6 +19,7 @@ const addedKeys = [
   "요이", "싸늘", "메롱", "그건말이죠", "별눈로우앵글",
 ];
 const legacyKeys = EMOTICON_KEYS.filter((key) => !addedKeys.includes(key));
+const additional = ["deepseek", "exaone", "nokryong", "pepper", "songyi"];
 
 test("기존 15개와 디시콘 10개의 이모티콘 키를 제공한다", () => {
   assert.equal(legacyKeys.length, 15);
@@ -40,7 +41,7 @@ test("모든 이모티콘 키에 구체적인 사용 의미가 정의되어 있�
 test("캐릭터별로 사용 가능한 이모티콘을 정사각형 RGBA PNG로 제공한다", () => {
   const assetRoot = path.join(__dirname, "..", "src", "chat-icon", "emoticons");
 
-  for (const folder of ["gpt", "claude", "gemini", "grok"]) {
+  for (const folder of ["gpt", "claude", "gemini", "grok", ...additional]) {
     const folderPath = path.join(assetRoot, folder);
     const keys = folder === "grok" ? legacyKeys : EMOTICON_KEYS;
     const expectedFiles = keys.map((key) => manifest[key]).sort();
@@ -59,7 +60,7 @@ test("캐릭터별로 사용 가능한 이모티콘을 정사각형 RGBA PNG로 
 });
 
 test("새 팩과 기존 팩의 모든 캐릭터 그림과 이전 대화의 공용 그림을 찾는다", () => {
-  for (const character of ["codex", "claude", "agy"]) {
+  for (const character of ["codex", "claude", "agy", ...additional]) {
     const folder = artwork.emoticonFolder(character);
     let replacements = 0;
     for (const file of Object.values(manifest)) {
@@ -94,6 +95,18 @@ test("새 팩의 프로필은 새 캐릭터 얼굴을 사용하고 기존 팩은
   }
   assert.deepEqual(artwork.avatarArtwork("grok"), { src: "./chat-assets/grok.png", crop: "" });
   assert.equal(artwork.avatarArtwork("unknown"), null);
+  for (const id of additional) {
+    assert.equal(artwork.characterFor("local", "claude", id), id);
+    assert.equal(artwork.characterFor("codex", "claude", id), id);
+    assert.deepEqual(availableEmoticonKeys(id), EMOTICON_KEYS);
+    assert.equal(extractEmoticons("[[CODEPET_EMOTE:주인님]]", 1, id).emoticons[0].folder, id);
+    const avatar = artwork.avatarArtwork(id);
+    assert.deepEqual(avatar, { src: `./chat-assets/${id}.png`, crop: "" });
+    assert.deepEqual(avatar, artwork.avatarArtwork(id, "classic"));
+    const png = fs.readFileSync(path.join(__dirname, "../src", avatar.src));
+    assert.equal(png.readUInt32BE(16), png.readUInt32BE(20));
+    assert.equal(png[25], 6);
+  }
 });
 
 test("투명 이모티콘은 흰 사각 배경 없이 contain으로 표시한다", () => {

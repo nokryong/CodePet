@@ -25,6 +25,7 @@ const { toDiagnostics } = require("../providers/provider-diagnostics");
 const { accountDiagnostic, probeAccountShell, probeAccountGeneralShell } = require("./chat-account-diagnostics");
 const { roomAgentsFromCapabilities } = require("./chat-agents");
 const { identityPatch, aliasKey, agentMention } = require("./chat-agent-identity");
+const { isCharacter, characterFor } = require("../chat-artwork");
 const { selectionError } = require("../providers/provider-model-catalog");
 const { inheritedModelSelection, resolveModelSelection, updateModelDefaults } = require("./chat-model-defaults");
 const { ChatRoom } = require("./chat-room");
@@ -240,7 +241,8 @@ function createChatFeature(options) {
     if (!config?.profileKey) return null;
     if (config.providerId === "local") {
       const profile = options.getLocalModels?.().find((entry) => entry.key === config.profileKey);
-      return { ...localModelRecord(profile), id, providerId: "local", aliases: [id], accountLabel: profile?.model || "" };
+      return { ...localModelRecord(profile), id, providerId: "local", aliases: [id], accountLabel: profile?.model || "",
+        profileCharacter: profile?.character };
     }
     const service = accountService(config.providerId);
     const provider = ensureCapabilityService().getRecord(config.providerId);
@@ -1203,8 +1205,8 @@ function createChatFeature(options) {
     room.on("agents", (agents) => {
       const meta = store.readMeta(sessionId);
       const agentSettings = Object.fromEntries(agents.map(({ id, autoApprove }) => {
-        const { model = "", effort = "" } = meta?.agents?.[id] || {};
-        return [id, { model, effort, autoApprove }];
+        const { model = "", effort = "", character = "" } = meta?.agents?.[id] || {};
+        return [id, { model, effort, autoApprove, character }];
       }));
       broadcast("chat:agents", { sessionId, agents, agentSettings, permissionMode: meta?.permissionMode });
     });
@@ -1450,6 +1452,13 @@ function createChatFeature(options) {
     const current = meta.agents?.[agentId] || {};
     const next = { ...current };
     Object.assign(next, identityPatch(patch, agentId, buildRoomAgents(meta)));
+    if (Object.hasOwn(patch || {}, "character")) {
+      if (!current.profileKey || (patch.character !== "" && !isCharacter(patch.character))) {
+        throw new Error(uiText("캐릭터를 선택해 주세요."));
+      }
+      if (patch.character) next.character = patch.character;
+      else delete next.character;
+    }
     if (typeof patch?.enabled === "boolean") next.enabled = patch.enabled;
     if (typeof patch?.model === "string" || typeof patch?.effort === "string") {
       for (const [key, limit] of [["model", 64], ["effort", 16]]) {
@@ -1506,8 +1515,10 @@ function createChatFeature(options) {
     const roomAgents = (sessionId, meta) => {
       const live = rooms.get(sessionId)?.publicAgents();
       const agents = live || (meta ? buildRoomAgents(meta) : []);
+      const localDefault = agents.some(agent => agent.providerId === "local") ? options.getAppearance?.()?.localCharacter : undefined;
       return agents.filter(agent => !agent.hidden).map(agent => ({
         id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id,
+        character: characterFor(agent.providerId || agent.id, localDefault, agent.character),
         enabled: agent.enabled !== false, available: Boolean(agent.available),
         model: agent.model || "default", effort: agent.effort || "default",
         defaultModel: agent.defaultModel || "default", defaultEffort: agent.defaultEffort || "default",
@@ -2977,7 +2988,8 @@ function createChatFeature(options) {
       return { accounts: [...local, ...candidates.filter((_profile, index) => available[index])] };
     }));
 
-    ipcMain.handle("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex" }) => {
+    ipcMain.handle("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex", character = "" }) => {
+      if (character !== "" && !isCharacter(character)) throw new Error(uiText("캐릭터를 선택해 주세요."));
       requireSession(sessionId);
       if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
       const service = accountService(providerId);
@@ -3002,6 +3014,7 @@ function createChatFeature(options) {
       const label = typeof name === "string" ? name.replace(/[\r\n\t]/g, " ").trim().slice(0, 40) : "";
       store.updateMeta(sessionId, { nextAccountAgentIndex: { ...latest.nextAccountAgentIndex, [providerId]: index + 1 }, agents: { ...latest.agents, [id]: {
         providerId, profileKey, name: label || localProfile?.label || `${record.name} ${index}`, enabled: true,
+        ...(character ? { character } : {}),
       } } });
       refreshRoomAgents(sessionId);
       return { session: sessionState(sessionId) };

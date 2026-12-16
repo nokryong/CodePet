@@ -388,23 +388,35 @@ const AGENT_AVATAR_BACKGROUNDS = Object.freeze({
   codex: "#d8f3ea",
   agy: "#dceaff",
   grok: "#f7e2c6",
+  deepseek: "#dbeaff",
+  exaone: "#f5dfec",
+  nokryong: "#f1e5d9",
+  pepper: "#d4f2e7",
+  songyi: "#fff0cf",
 });
 
 const chatArtwork = globalThis.codepetChatArtwork;
 
+function selectedCharacter(dataset) {
+  const agent = agentById(dataset.artworkAgent);
+  return agent ? agent.character : dataset.savedCharacter;
+}
+
 function updateMessageEmoticon(image) {
   const { emoticonProvider, emoticonFile } = image.dataset;
-  const character = chatArtwork.characterFor(emoticonProvider, currentAppearance?.localCharacter);
+  const character = chatArtwork.characterFor(emoticonProvider, currentAppearance?.localCharacter, selectedCharacter(image.dataset));
   const folder = emoticonProvider === "default" ? "default" : chatArtwork.emoticonFolder(character);
   const url = chatArtwork.emoticonUrl(folder, emoticonFile, currentAppearance?.emoticonPack);
   if (url && image.getAttribute("src") !== url) image.src = url;
   return Boolean(url);
 }
 
-function makeMessageEmoticon(providerId, emoticon) {
+function makeMessageEmoticon(providerId, emoticon, message) {
   const image = document.createElement("img");
   image.className = "message-emoticon";
   image.dataset.emoticonProvider = emoticon.folder === "default" ? "default" : providerId;
+  image.dataset.artworkAgent = message.author;
+  image.dataset.savedCharacter = message.agentMeta?.character || "";
   image.dataset.emoticonFile = emoticon.file || "";
   image.alt = emoticon.key || uiText("이모티콘");
   image.title = emoticon.key || "";
@@ -434,7 +446,7 @@ function renderAgentMessageContent(bubble, message) {
       continue;
     }
     if (part?.type !== "emoticon" || emoticonCount >= 1) continue;
-    const image = makeMessageEmoticon(providerId, part);
+    const image = makeMessageEmoticon(providerId, part, message);
     if (!image) continue;
     if (!emoticonRow) {
       emoticonRow = document.createElement("div");
@@ -690,19 +702,21 @@ function setAgentAvatarImage(avatar, src, crop = "") {
 
 function updateAgentAvatarPet(avatar) {
   const providerId = avatar.dataset.petProvider;
-  const character = chatArtwork.characterFor(providerId, currentAppearance?.localCharacter);
+  const selected = selectedCharacter(avatar.dataset);
+  const character = chatArtwork.characterFor(providerId, currentAppearance?.localCharacter, selected);
+  avatar.dataset.activeCharacter = selected || "";
   const artwork = chatArtwork.avatarArtwork(character, currentAppearance?.emoticonPack);
   const background = Object.hasOwn(AGENT_AVATAR_BACKGROUNDS, character) ? AGENT_AVATAR_BACKGROUNDS[character] : null;
   avatar.style.setProperty("--agent-bg", background || avatar.style.getPropertyValue("--agent-color"));
   avatar.classList.remove("has-pet-avatar");
   setAgentAvatarImage(avatar, artwork?.src, artwork?.crop);
-  const sprite = chatPetSprites[providerId];
+  const sprite = selected ? null : chatPetSprites[providerId];
   if (!sprite?.url) return;
   if (!petAvatarImages.has(sprite.url)) {
     petAvatarImages.set(sprite.url, extractPetAvatar(sprite).catch(() => null));
   }
   petAvatarImages.get(sprite.url).then((src) => {
-    if (!src || avatar.dataset.petProvider !== providerId || chatPetSprites[providerId] !== sprite) return;
+    if (!src || avatar.dataset.activeCharacter || avatar.dataset.petProvider !== providerId || chatPetSprites[providerId] !== sprite) return;
     avatar.classList.add("has-pet-avatar");
     setAgentAvatarImage(avatar, src);
   });
@@ -712,6 +726,8 @@ function makeAgentAvatar(agent, className = "avatar") {
   const avatar = document.createElement("span");
   avatar.className = className;
   avatar.dataset.petProvider = agent.providerId || agent.id;
+  avatar.dataset.artworkAgent = agent.id;
+  avatar.dataset.savedCharacter = agent.character || "";
   avatar.dataset.profileName = agent.name || agent.id || "?";
   avatar.dataset.initial = avatar.dataset.profileName.slice(0, 1).toUpperCase();
   avatar.style.setProperty("--agent-color", agent.color || "#52525b");
@@ -3513,6 +3529,19 @@ function openAgentPopover(anchor, agentId) {
     });
     root.append(identityForm);
 
+    if (config.profileKey) {
+      const picker = chatArtwork.characterSelect(config.character, uiText("기본 캐릭터 사용"), uiText);
+      picker.addEventListener("change", async () => {
+        if (activeSessionId !== sessionId) return;
+        picker.disabled = true;
+        const result = await configureAgent(agentId, { character: picker.value });
+        picker.disabled = false;
+        if (result && sessionId === activeSessionId) updateAgentAvatarPet(dot);
+        else picker.value = sessionMeta?.agents?.[agentId]?.character || "";
+      });
+      root.append(makeField(uiText("프로필과 이모티콘"), picker));
+    }
+
     // 참가 토글
     const enableToggle = document.createElement("input");
     enableToggle.type = "checkbox";
@@ -3751,7 +3780,9 @@ async function openAddAgentPopover(anchor) {
     name.placeholder = uiText("예: 검토 담당");
     const accountField = makeField(uiText("계정 또는 모델"), select);
     accountField.classList.add("account-picker");
-    root.append(accountField, makeField(uiText("참가자 이름 (선택)"), name));
+    const character = chatArtwork.characterSelect("", uiText("기본 캐릭터 사용"), uiText);
+    root.append(accountField, makeField(uiText("참가자 이름 (선택)"), name),
+      makeField(uiText("프로필과 이모티콘"), character));
     const add = document.createElement("button");
     add.className = "button button-primary";
     add.textContent = uiText("추가");
@@ -3759,7 +3790,7 @@ async function openAddAgentPopover(anchor) {
       add.disabled = true;
       add.textContent = uiText("모델 확인 중…");
       const account = accounts[Number(select.value)];
-      const added = await call(window.chatApi.agentAdd(sessionId, account.key, name.value, account.providerId || "codex"));
+      const added = await call(window.chatApi.agentAdd(sessionId, account.key, name.value, account.providerId || "codex", character.value));
       if (added && activeSessionId === sessionId) { closePopover(); applyFullState(added); }
       add.disabled = false;
       add.textContent = uiText("추가");
@@ -4364,9 +4395,10 @@ function refreshMessageLabels() {
       avatar.dataset.profileName = name;
       avatar.dataset.initial = name.slice(0, 1).toUpperCase();
       const providerId = agentMeta?.providerId || agent?.providerId || author;
-      if (avatar.dataset.petProvider !== providerId) {
+      if (avatar.dataset.petProvider !== providerId || avatar.dataset.activeCharacter !== (selectedCharacter(avatar.dataset) || "")) {
         avatar.dataset.petProvider = providerId;
         updateAgentAvatarPet(avatar);
+        for (const image of item.querySelectorAll(".message-emoticon")) updateMessageEmoticon(image);
       }
       const image = avatar.querySelector("img");
       if (image) image.alt = uiText`${name} 프로필`;
@@ -4542,7 +4574,7 @@ function renderMessage(message) {
     const source = window.ChatInvocations.provenance(message.invocation, activeSessionId);
     if (source) body.append(source);
     const providerId = message.agentMeta?.providerId || agent?.providerId;
-    const avatar = makeAgentAvatar({ id: message.author, providerId, name, color });
+    const avatar = makeAgentAvatar({ id: message.author, providerId, name, color, character: message.agentMeta?.character });
     item.append(avatar, body);
   } else {
     item.append(body);

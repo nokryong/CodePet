@@ -1,4 +1,5 @@
 const { t: uiText } = require("../ui-i18n");
+const { isCharacter } = require("../chat-artwork");
 const { randomUUID } = require("node:crypto");
 const { StringDecoder } = require("node:string_decoder");
 const credentialStore = require("../credential-store");
@@ -205,6 +206,17 @@ function profileFields(input, existing = null) {
 
 function changeLocalModels(profiles, input) {
   const entries = Array.isArray(profiles) ? profiles : [];
+  if (input?.action === "character") {
+    if (!entries.some(profile => profile.key === input.key)) throw new Error(uiText("수정할 모델을 찾지 못했습니다."));
+    if (input.character !== "" && !isCharacter(input.character)) throw new Error(uiText("캐릭터를 선택해 주세요."));
+    return entries.map(profile => {
+      if (profile.key !== input.key) return profile;
+      const next = { ...profile };
+      if (input.character) next.character = input.character;
+      else delete next.character;
+      return next;
+    });
+  }
   if (input?.action === "remove") return entries.filter((profile) => profile.key !== input.key);
   if (input?.action === "addMany") {
     if (!Array.isArray(input.models) || !input.models.length) {

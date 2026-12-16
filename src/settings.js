@@ -554,6 +554,11 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     const preview = $("#local-character-preview");
     preview.src = avatar.src;
     preview.style.objectViewBox = avatar.crop;
+    for (const image of $$("[data-model-character]")) {
+      const art = artwork.avatarArtwork(image.dataset.modelCharacter || character, pack);
+      image.src = art.src;
+      image.style.objectViewBox = art.crop;
+    }
   }
 
   function syncBubbleBgControl() {
@@ -998,14 +1003,16 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       const response = await api.localModel(input);
       if (!response?.ok) throw new Error(response?.error || uiText("모델 설정을 저장하지 못했습니다."));
       state.localModels = response.localModels;
-      if (localApiKey && input.action !== "remove") localApiKey.value = "";
-      if (localClearKey) localClearKey.checked = false;
+      if (input.action !== "character") {
+        if (localApiKey && input.action !== "remove") localApiKey.value = "";
+        if (localClearKey) localClearKey.checked = false;
+      }
       if (input.action === "update" || input.action === "add" || (input.action === "remove" && input.key === localEditor.dataset.key)) {
         editLocalModel(null);
       }
       renderLocalModels();
       if (input.action === "remove") localStatus.textContent = uiText("등록을 해제했습니다.");
-      else if (input.action === "update") localStatus.textContent = uiText("변경을 저장했어요. 기존 방에서 대화를 이어갈 수 있습니다.");
+      else if (input.action === "update" || input.action === "character") localStatus.textContent = uiText("변경을 저장했어요. 기존 방에서 대화를 이어갈 수 있습니다.");
       else localStatus.textContent = response.addedCount ? uiText`모델 ${response.addedCount}개를 추가했어요.` : uiText("이미 등록된 모델입니다.");
     } catch (error) {
       localStatus.textContent = error.message;
@@ -1041,9 +1048,21 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       remove.type = "button";
       remove.setAttribute("aria-label", profile.label + uiText(" 등록 해제"));
       remove.addEventListener("click", () => changeLocalModel({ action: "remove", key: profile.key }, remove));
-      row.append(name, edit, remove);
+      const artwork = globalThis.codepetChatArtwork;
+      const picker = artwork.characterSelect(profile.character, uiText("기본 캐릭터 사용"), uiText);
+      picker.className = "compact-select";
+      picker.setAttribute("aria-label", profile.label + " · " + uiText("프로필과 이모티콘"));
+      picker.addEventListener("change", async () => {
+        await changeLocalModel({ action: "character", key: profile.key, character: picker.value }, picker);
+        if (picker.isConnected) picker.value = profile.character || "";
+      });
+      const preview = createElement("img", "character-preview");
+      preview.alt = "";
+      preview.dataset.modelCharacter = artwork.isCharacter(profile.character) ? profile.character : "";
+      row.append(preview, name, picker, edit, remove);
       list.append(row);
     }
+    renderArtworkPreview();
     renderLocalChoices();
   }
 
