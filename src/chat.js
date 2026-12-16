@@ -387,7 +387,6 @@ const AGENT_AVATAR_BACKGROUNDS = Object.freeze({
   claude: "#f7d9c8",
   codex: "#d8f3ea",
   agy: "#dceaff",
-  grok: "#f7e2c6",
   deepseek: "#dbeaff",
   exaone: "#f5dfec",
   nokryong: "#f1e5d9",
@@ -405,8 +404,8 @@ function selectedCharacter(dataset) {
 function updateMessageEmoticon(image) {
   const { emoticonProvider, emoticonFile } = image.dataset;
   const character = chatArtwork.characterFor(emoticonProvider, currentAppearance?.localCharacter, selectedCharacter(image.dataset));
-  const folder = emoticonProvider === "default" ? "default" : chatArtwork.emoticonFolder(character);
-  const url = chatArtwork.emoticonUrl(folder, emoticonFile, currentAppearance?.emoticonPack);
+  const folder = chatArtwork.emoticonFolder(character);
+  const url = chatArtwork.emoticonUrl(folder, emoticonFile);
   if (url && image.getAttribute("src") !== url) image.src = url;
   return Boolean(url);
 }
@@ -414,10 +413,10 @@ function updateMessageEmoticon(image) {
 function makeMessageEmoticon(providerId, emoticon, message) {
   const image = document.createElement("img");
   image.className = "message-emoticon";
-  image.dataset.emoticonProvider = emoticon.folder === "default" ? "default" : providerId;
+  image.dataset.emoticonProvider = providerId;
   image.dataset.artworkAgent = message.author;
   image.dataset.savedCharacter = message.agentMeta?.character || "";
-  image.dataset.emoticonFile = emoticon.file || "";
+  image.dataset.emoticonFile = emoticon.folder === "default" ? `${emoticon.key}.webp` : emoticon.file || "";
   image.alt = emoticon.key || uiText("이모티콘");
   image.title = emoticon.key || "";
   image.loading = "lazy";
@@ -493,16 +492,15 @@ function applyAppearance(appearance) {
   const sprites = currentAppearance.chatPetSprites || {};
   const spritesChanged = JSON.stringify(sprites) !== JSON.stringify(chatPetSprites);
   const characterChanged = old?.localCharacter !== currentAppearance.localCharacter;
-  const packChanged = old?.emoticonPack !== currentAppearance.emoticonPack;
   if (spritesChanged) {
     chatPetSprites = sprites;
     petAvatarImages.clear();
   }
-  if (spritesChanged || packChanged || characterChanged) {
-    const selector = spritesChanged || packChanged ? "[data-pet-provider]" : '[data-pet-provider="local"]';
+  if (spritesChanged || characterChanged) {
+    const selector = spritesChanged ? "[data-pet-provider]" : '[data-pet-provider="local"]';
     for (const avatar of document.querySelectorAll(selector)) updateAgentAvatarPet(avatar);
   }
-  if (characterChanged || packChanged) {
+  if (characterChanged) {
     for (const image of messageList.querySelectorAll(".message-emoticon")) updateMessageEmoticon(image);
   }
   terminalView?.applyTheme?.(currentAppearance);
@@ -686,12 +684,11 @@ async function extractPetAvatar({ url, spriteVersionNumber }) {
   return data.some((value, index) => index % 4 === 3 && value > 0) ? canvas.toDataURL() : null;
 }
 
-function setAgentAvatarImage(avatar, src, crop = "") {
+function setAgentAvatarImage(avatar, src) {
   avatar.replaceChildren();
   if (src) {
     const image = document.createElement("img");
     image.src = src;
-    image.style.objectViewBox = crop;
     image.alt = uiText`${avatar.dataset.profileName} 프로필`;
     image.draggable = false;
     avatar.append(image);
@@ -705,11 +702,11 @@ function updateAgentAvatarPet(avatar) {
   const selected = selectedCharacter(avatar.dataset);
   const character = chatArtwork.characterFor(providerId, currentAppearance?.localCharacter, selected);
   avatar.dataset.activeCharacter = selected || "";
-  const artwork = chatArtwork.avatarArtwork(character, currentAppearance?.emoticonPack);
+  const artwork = chatArtwork.avatarArtwork(character);
   const background = Object.hasOwn(AGENT_AVATAR_BACKGROUNDS, character) ? AGENT_AVATAR_BACKGROUNDS[character] : null;
   avatar.style.setProperty("--agent-bg", background || avatar.style.getPropertyValue("--agent-color"));
   avatar.classList.remove("has-pet-avatar");
-  setAgentAvatarImage(avatar, artwork?.src, artwork?.crop);
+  setAgentAvatarImage(avatar, artwork?.src);
   const sprite = selected ? null : chatPetSprites[providerId];
   if (!sprite?.url) return;
   if (!petAvatarImages.has(sprite.url)) {

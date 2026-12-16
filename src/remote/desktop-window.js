@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { avatarFolders } = require("../chat-artwork");
+const { avatarFolders, emoticonFile } = require("../chat-artwork");
+const { BUNDLED_EMOTES } = require("../remote-web/protocol-client");
 const { t: uiText, rendererArguments } = require("../ui-i18n");
 
 const SCHEME = "codepet-remote";
@@ -34,13 +35,15 @@ const ASSETS = new Map([
   ...CHAT_STYLES.map(name => [`/chat/${name}.css`, [`${name}.css`, "text/css; charset=utf-8"]]),
   ...CHAT_SCRIPTS.map(name => [`/chat/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
   ...require("../chat-agent-room-scene").assets.map(name =>
-    [`/chat/chat-assets/agent-room/${name}.webp`, [`chat-assets/agent-room/${name}.webp`, "image/webp"]]),
+    [`/chat/agent-room-assets/${name}.webp`, [`agent-room-assets/${name}.webp`, "image/webp"]]),
   ...["desktop-chat-contract", "desktop-chat-legacy", "remote-chat-api"].map(name => [`/chat/${name}.js`, [`remote/${name}.js`, SCRIPT_TYPE]]),
   ...["app", "app-update", "protocol-client", "state", "markdown-lite"].map(name =>
     [`/${name}.js`, [`remote-web/${name}.js`, SCRIPT_TYPE]]),
   ...["ui-messages", "ui-i18n"].map(name => [`/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
-  ...[["claude", "검토완료"], ["gpt", "내가볼게"], ["gemini", "검토완료"]].map(([agent, emote]) =>
-    [`/avatar-${agent}.webp`, [`chat-icon/emoticons/new/${agent}/${emote}.webp`, "image/webp"]]),
+  ...["claude", "gpt", "gemini"].map(agent =>
+    [`/avatar-${agent}.png`, [`chat-assets/${agent}.png`, "image/png"]]),
+  ...BUNDLED_EMOTES.map(({ folder, key, file }) =>
+    ["/" + file, [`chat-icon/emoticons/new/${folder}/${key}.webp`, "image/webp"]]),
 ]);
 const REMOTE_TYPES = new Set([
   "application/json", "text/event-stream", "image/png", "image/jpeg", "image/gif", "image/webp",
@@ -71,9 +74,10 @@ function mirrorAsset(pathname) {
   try { relative = decodeURIComponent(pathname.slice("/chat/".length)); } catch { return null; }
   const avatar = /^chat-assets\/([a-z]+)\.png$/u.exec(relative);
   if (avatar && avatarFolders.includes(avatar[1])) return [relative, "image/png"];
-  const emote = /^chat-icon\/emoticons\/(?:new\/)?([a-z]+)\/[a-z\p{L}\p{N}_ -]+\.(?:png|webp)$/iu.exec(relative);
-  if (emote && (emote[1] === "default" || avatarFolders.includes(emote[1]))) {
-    return [relative, relative.endsWith(".webp") ? "image/webp" : "image/png"];
+  const emote = /^chat-icon\/emoticons\/(?:new\/)?([a-z]+)\/([^/]+)$/u.exec(relative);
+  if (emote) {
+    const name = emoticonFile(emote[1], emote[2]);
+    if (name) return [`chat-icon/emoticons/new/${emote[1]}/${name}`, "image/webp"];
   }
   return null;
 }

@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
-const { listPetAssets } = require("../src/pet-assets");
+const { listPetAssets, migrateArtworkSettings } = require("../src/pet-assets");
 const { chatPetSprites, updateChatPetKeys } = require("../src/chat/chat-pets");
 
 test("CLI assignments update independently, accept registered pets, and clear explicitly", () => {
@@ -30,11 +30,17 @@ test("chat resolves only current files from the desktop pet inventory", (t) => {
   const pets = listPetAssets({ baseDir: root, codexPetsDir, builtinDir });
   assert.equal(pets[0].key, "builtin:new");
   assert.equal(pets[0].spritePath, path.join(builtinDir, "spritesheet.webp"));
-  const keys = { codex: "builtin", agy: "codex:시험 #1", claude: "custom" };
+  assert.deepEqual(pets.map(pet => pet.key), ["builtin:new", "codex:시험 #1"]);
+  const settings = migrateArtworkSettings({
+    petKey: "builtin", liveCharacter: "classic", emoticonPack: "classic",
+    chatPetKeys: { codex: "builtin", agy: "codex:시험 #1", claude: "custom" },
+  });
+  const keys = settings.chatPetKeys;
+  assert.deepEqual(settings, { petKey: "builtin:new", chatPetKeys: { codex: "builtin:new", agy: "codex:시험 #1", claude: "custom" } });
   assert.deepEqual(chatPetSprites(undefined, pets), {});
   const sprites = chatPetSprites(keys, pets);
   assert.deepEqual(Object.keys(sprites), ["codex", "agy"]);
-  assert.equal(fileURLToPath(sprites.codex.url), classic);
+  assert.equal(fileURLToPath(sprites.codex.url), pets[0].spritePath);
   assert.equal(fileURLToPath(sprites.agy.url), registered);
   assert.equal(sprites.codex.spriteVersionNumber, 2);
   fs.writeFileSync(registered, "replacement");

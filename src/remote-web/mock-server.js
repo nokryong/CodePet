@@ -2,7 +2,8 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomBytes, randomUUID } = require("node:crypto");
-const { avatarFolders, isNewOnly } = require("../chat-artwork");
+const { avatarFolders, emoticonFile } = require("../chat-artwork");
+const { BUNDLED_EMOTES } = require("./protocol-client");
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_UPLOAD_BODY_BYTES = 8 * 1024 * 1024;
@@ -12,7 +13,6 @@ const MAX_EVENT_HISTORY = 500;
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const PERMISSION_MODES = new Set(["chat", "workspace-read", "workspace-write"]);
-const ART_FOLDERS = new Set([...avatarFolders, "default"]);
 
 const MIME_TYPES = Object.freeze({
   ".html": "text/html; charset=utf-8",
@@ -78,6 +78,8 @@ function createMockRemoteServer({
 
   const emoticonRoot = path.join(sharedDir, "chat-icon", "emoticons");
   const avatarRoot = path.join(sharedDir, "chat-assets");
+  const bundledEmotes = new Map(BUNDLED_EMOTES.map(({ folder, key, file }) =>
+    ["/" + file, path.join(emoticonRoot, "new", folder, key + ".webp")]));
 
   const now = Date.now();
   const projects = [
@@ -159,7 +161,7 @@ function createMockRemoteServer({
               type: "emoticon",
               key: "검토완료",
               folder: "gemini",
-              file: "검토완료.png",
+              file: "검토완료.webp",
               url: `v1/assets/emoticons/new/gemini/${encodeURIComponent("검토완료.webp")}`,
             },
           ],
@@ -167,7 +169,7 @@ function createMockRemoteServer({
             {
               key: "검토완료",
               folder: "gemini",
-              file: "검토완료.png",
+              file: "검토완료.webp",
               url: `v1/assets/emoticons/new/gemini/${encodeURIComponent("검토완료.webp")}`,
             },
           ],
@@ -375,7 +377,7 @@ function createMockRemoteServer({
               {
                 key: "검토완료",
                 folder,
-                file: "검토완료.png",
+                file: "검토완료.webp",
                 url: `v1/assets/emoticons/new/${folder}/${encodeURIComponent("검토완료.webp")}`,
               },
             ];
@@ -392,12 +394,9 @@ function createMockRemoteServer({
 
   function serveAsset(res, parts) {
     let file = null;
-    if (parts[0] === "emoticons" && parts.length === 4 && ["new", "classic"].includes(parts[1]) && ART_FOLDERS.has(parts[2])) {
-      const name = parts[3];
-      if (/^[^\\/:*?"<>|\x00-\x1f]{1,100}\.(png|webp)$/u.test(name) && !name.includes("..")) {
-        if (isNewOnly(parts[2])) file = path.join(emoticonRoot, "new", parts[2], name.replace(/\.png$/, ".webp"));
-        else file = parts[1] === "new" ? path.join(emoticonRoot, "new", parts[2], name) : path.join(emoticonRoot, parts[2], name);
-      }
+    if (parts[0] === "emoticons" && parts.length === 4 && ["new", "classic"].includes(parts[1])) {
+      const name = emoticonFile(parts[2], parts[3]);
+      if (name) file = path.join(emoticonRoot, "new", parts[2], name);
     } else if (parts[0] === "avatars" && parts.length === 2 && avatarFolders.some(folder => parts[1] === folder + ".png")) {
       file = path.join(avatarRoot, parts[1]);
     }
@@ -424,21 +423,11 @@ function createMockRemoteServer({
       targetFile = path.join(staticDir, "index.html");
     } else if (pathname === "/ui-messages.js" || pathname === "/ui-i18n.js") {
       targetFile = path.join(sharedDir, pathname.slice(1));
-    } else if (/^\/avatar-(claude|gpt|gemini)\.webp$/.test(pathname)) {
-      const folder = pathname.match(/^\/avatar-(claude|gpt|gemini)\.webp$/)[1];
-      targetFile = path.join(emoticonRoot, "new", folder, "검토완료.webp");
-    } else if (/^\/emote-(claude|gpt|gemini)-(reviewed|onit|files|funny|fixed|shrug|master)\.webp$/.test(pathname)) {
-      const match = pathname.match(/^\/emote-(claude|gpt|gemini)-(reviewed|onit|files|funny|fixed|shrug|master)\.webp$/);
-      const keyMap = {
-        reviewed: "검토완료",
-        onit: "내가볼게",
-        files: "파일줘봐",
-        funny: "이건웃기네",
-        fixed: "수정완료",
-        shrug: "몰루",
-        master: "주인님",
-      };
-      targetFile = path.join(emoticonRoot, "new", match[1], `${keyMap[match[2]]}.webp`);
+    } else if (/^\/avatar-(claude|gpt|gemini)\.png$/.test(pathname)) {
+      const folder = pathname.match(/^\/avatar-(claude|gpt|gemini)\.png$/)[1];
+      targetFile = path.join(avatarRoot, folder + ".png");
+    } else if (bundledEmotes.has(pathname)) {
+      targetFile = bundledEmotes.get(pathname);
     } else {
       const candidate = path.resolve(staticDir, `.${pathname}`);
       if (candidate.startsWith(path.resolve(staticDir) + path.sep)) {

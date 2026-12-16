@@ -445,6 +445,9 @@ test("v2: projects, room creation and settings, images, memories, and assets", a
   assert.equal(avatar.headers.get("content-type"), "image/png");
   const emoticon = await call(`/v1/assets/emoticons/classic/claude/${encodeURIComponent("검토완료.png")}`);
   assert.equal(emoticon.status, 200);
+  assert.equal(emoticon.headers.get("content-type"), "image/webp");
+  assert.equal((await call("/v1/assets/avatars/grok.png")).status, 404);
+  assert.equal((await call("/v1/assets/emoticons/new/grok/검토완료.webp")).status, 404);
   assert.equal((await call("/v1/assets/emoticons/classic/claude/..%2F..%2Fmanifest.json")).status, 404);
   assert.equal((await call("/v1/assets/avatars/..%2Fchat.html")).status, 404);
 });
@@ -456,7 +459,7 @@ test("v2: agent emoticons become parts with asset urls, and tool steps stream", 
   const message = bridge.publicMessage("s1", { id: "m1", author: "claude", authorType: "agent", text: "끝났어요\n[[CODEPET_EMOTE:검토완료]]", ts: 1 });
   assert.equal(message.text, "끝났어요");
   assert.equal(message.emoticons[0].key, "검토완료");
-  assert.match(message.emoticons[0].url, /^v1\/assets\/emoticons\/(new|classic)\/claude\//);
+  assert.match(message.emoticons[0].url, /^v1\/assets\/emoticons\/new\/claude\//);
   assert.equal((await call(`/${message.emoticons[0].url}`)).status, 200);
   const room = bridge.roomView({ id: "s1", agents: [{ id: "codex-2", providerId: "codex", character: "pepper" }] });
   assert.equal(room.agents[0].avatarUrl, "v1/assets/avatars/pepper.png");

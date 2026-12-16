@@ -4,7 +4,7 @@ const path = require("node:path");
 const { timingSafeEqual, randomUUID } = require("node:crypto");
 const { sniffImageMime } = require("../chat/chat-attachments");
 const { extractEmoticons, EMOTICON_KEYS } = require("../chat/chat-emoticons");
-const { avatarFolders, emoticonFolder, isNewOnly } = require("../chat-artwork");
+const { avatarFolders, emoticonFolder, emoticonFile } = require("../chat-artwork");
 const { redactSensitiveText } = require("../chat/chat-run-diagnostics");
 const { methods: desktopMethods, events: desktopEvents } = require("./desktop-chat-contract");
 const { t: uiText } = require("../ui-i18n");
@@ -20,7 +20,6 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const EMOTICON_ROOT = path.join(__dirname, "..", "chat-icon", "emoticons");
 const AVATAR_ROOT = path.join(__dirname, "..", "chat-assets");
-const ART_FOLDERS = new Set([...avatarFolders, "default"]);
 const PERMISSION_MODES = new Set(["chat", "workspace-read", "workspace-write"]);
 const MAX_TEXT_LENGTH = 16_000;
 const EVENT_BUFFER = 500;
@@ -578,13 +577,9 @@ class RemoteBridge {
   // 이모티콘과 프로필 이미지는 정해진 폴더 안의 파일만 내줍니다.
   serveAsset(res, parts) {
     let file = null;
-    if (parts[0] === "emoticons" && parts.length === 4 && ["new", "classic"].includes(parts[1]) && ART_FOLDERS.has(parts[2])) {
-      const name = parts[3];
-      if (/^[^\\/:*?"<>|\x00-\x1f]{1,100}\.(png|webp)$/u.test(name) && !name.includes("..")) {
-        // Older clients may still have classic PNG URLs in saved messages.
-        if (isNewOnly(parts[2])) file = path.join(EMOTICON_ROOT, "new", parts[2], name.replace(/\.png$/, ".webp"));
-        else file = parts[1] === "new" ? path.join(EMOTICON_ROOT, "new", parts[2], name) : path.join(EMOTICON_ROOT, parts[2], name);
-      }
+    if (parts[0] === "emoticons" && parts.length === 4 && ["new", "classic"].includes(parts[1])) {
+      const name = emoticonFile(parts[2], parts[3]);
+      if (name) file = path.join(EMOTICON_ROOT, "new", parts[2], name);
     } else if (parts[0] === "avatars" && parts.length === 2 && avatarFolders.some(folder => parts[1] === folder + ".png")) {
       file = path.join(AVATAR_ROOT, parts[1]);
     }
@@ -609,12 +604,8 @@ class RemoteBridge {
   }
 
   emoticonUrl(folder, file) {
-    if (!ART_FOLDERS.has(folder) || typeof file !== "string") return null;
-    const key = file.replace(/\.png$/i, "");
-    if (folder !== "grok" && folder !== "default" && fs.existsSync(path.join(EMOTICON_ROOT, "new", folder, `${key}.webp`))) {
-      return `v1/assets/emoticons/new/${folder}/${encodeURIComponent(`${key}.webp`)}`;
-    }
-    return `v1/assets/emoticons/classic/${folder}/${encodeURIComponent(file)}`;
+    const name = emoticonFile(folder, file);
+    return name ? `v1/assets/emoticons/new/${folder}/${encodeURIComponent(name)}` : null;
   }
 
   publicAttachment(sessionId, attachment) {
@@ -646,9 +637,11 @@ class RemoteBridge {
       const parts = [];
       for (const part of message.contentParts) {
         if (part?.type === "text") parts.push({ type: "text", text: part.text });
-        if (part?.type !== "emoticon" || !EMOTICON_KEYS.includes(part.key) || !ART_FOLDERS.has(part.folder)) continue;
-        const file = part.key + ".png";
-        parts.push({ type: "emoticon", key: part.key, file, folder: part.folder, url: this.emoticonUrl(part.folder, file) });
+        if (part?.type !== "emoticon" || !EMOTICON_KEYS.includes(part.key)) continue;
+        const folder = part.folder === "default" ? emoticonFolder(character) : part.folder;
+        const file = emoticonFile(folder, part.key + ".webp");
+        if (!file) continue;
+        parts.push({ type: "emoticon", key: part.key, file, folder, url: this.emoticonUrl(folder, file) });
       }
       result.parts = parts;
       result.emoticons = parts.filter(part => part.type === "emoticon");

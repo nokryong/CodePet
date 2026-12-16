@@ -387,7 +387,7 @@ test("v2 이모티콘 경로 생성과 도구 단계(step.updated) 상태 스토
     "v1/assets/emoticons/classic/claude/test.png"
   );
   assert.equal(emoticonAssetPath({ folder: "claude", file: "../secret.png" }), null);
-  for (const folder of ["deepseek", "exaone", "nokryong", "pepper", "songyi"]) {
+  for (const folder of ["gpt", "claude", "gemini", "deepseek", "exaone", "nokryong", "pepper", "songyi"]) {
     for (const pack of ["classic", "new"]) {
       assert.equal(emoticonAssetPath({ folder, pack, file: "하트.png" }),
         `v1/assets/emoticons/new/${folder}/${encodeURIComponent("하트.webp")}`);
@@ -478,8 +478,11 @@ test("v2 E2E: 프로젝트·방 생성/설정·이미지 업로드·답장·기�
   assert.equal(afterDel.memories.some((m) => m.id === targetMem.id), false);
 
   // 5. 이모티콘 및 번들 아바타 정적 경로 확인
-  const avatarRes = await fetch(`${info.url}/avatar-gemini.webp`);
+  const avatarRes = await fetch(`${info.url}/avatar-gemini.png`);
   assert.equal(avatarRes.status, 200);
+  assert.equal(avatarRes.headers.get("content-type"), "image/png");
+  const sharedAvatar = await fetch(info.url + "/v1/assets/avatars/gemini.png");
+  assert.deepEqual(await avatarRes.arrayBuffer(), await sharedAvatar.arrayBuffer());
   const bundledEmoteRes = await fetch(`${info.url}/emote-gemini-reviewed.webp`);
   assert.equal(bundledEmoteRes.status, 200);
   const emotePath = emoticonAssetPath({ folder: "gemini", file: "검토완료.png" });

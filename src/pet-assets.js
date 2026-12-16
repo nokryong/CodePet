@@ -8,10 +8,8 @@ function readMetadata(directory) {
 }
 
 function listPetAssets({ baseDir, codexPetsDir, builtinDir = path.join(__dirname, "default-pet") }) {
-  // Preserve the "builtin" key used in saved desktop and per-agent choices.
   const pets = [
-    { key: "builtin:new", label: uiText("새 내장 펫 (기본)"), spritePath: path.join(builtinDir, "spritesheet.webp"), spriteVersionNumber: 2 },
-    { key: "builtin", label: uiText("기존 내장 펫"), spritePath: path.join(builtinDir, "spritesheet-classic.webp"), spriteVersionNumber: 2 },
+    { key: "builtin:new", label: uiText("내장 펫 (기본)"), spritePath: path.join(builtinDir, "spritesheet.webp"), spriteVersionNumber: 2 },
   ].filter((pet) => fs.existsSync(pet.spritePath));
   const add = (directory, key, label) => {
     const spritePath = path.join(directory, "spritesheet.webp");
@@ -29,4 +27,18 @@ function listPetAssets({ baseDir, codexPetsDir, builtinDir = path.join(__dirname
   return pets;
 }
 
-module.exports = { listPetAssets };
+// Normalize old choices in memory. The next settings save drops the retired selectors.
+function migrateArtworkSettings(settings) {
+  delete settings.liveCharacter;
+  delete settings.emoticonPack;
+  if (settings.petKey === "builtin") settings.petKey = "builtin:new";
+  const keys = settings.chatPetKeys;
+  if (keys && typeof keys === "object") {
+    for (const id of Object.keys(keys)) {
+      if (keys[id] === "builtin") keys[id] = "builtin:new";
+    }
+  }
+  return settings;
+}
+
+module.exports = { listPetAssets, migrateArtworkSettings };

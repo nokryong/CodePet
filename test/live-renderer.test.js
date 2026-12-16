@@ -70,16 +70,14 @@ async function fixture() {
   };
 }
 
-test('Live changes character during a call and restores the choice after office mode', async () => {
+test('Live ignores legacy character settings and can still switch to office mode', async () => {
   const f = await fixture();
-  assert.equal(f.host.dataset.character, 'new');
+  assert.equal(f.host.dataset.character, undefined);
   f.appearance({ liveCharacter: 'classic', workMode: true });
   assert.equal(f.host.dataset.mode, 'office');
   f.appearance({ liveCharacter: 'classic', workMode: false });
   assert.equal(f.host.dataset.mode, 'character');
-  assert.equal(f.host.dataset.character, 'classic');
-  f.appearance({ liveCharacter: 'new' });
-  assert.equal(f.host.dataset.character, 'new');
+  assert.equal(f.host.dataset.character, undefined);
   assert.deepEqual(f.mediaCleanup(), { trackStops: 0, peerCloses: 0 });
 });
 

@@ -38,93 +38,50 @@ test("모든 이모티콘 키에 구체적인 사용 의미가 정의되어 있�
   assert.match(EMOTICON_MEANINGS["멍청"], /사용자를 모욕.*사용 금지/);
 });
 
-test("캐릭터별로 사용 가능한 이모티콘을 정사각형 RGBA PNG로 제공한다", () => {
-  const assetRoot = path.join(__dirname, "..", "src", "chat-icon", "emoticons");
-
-  for (const folder of ["gpt", "claude", "gemini", "grok"]) {
-    const folderPath = path.join(assetRoot, folder);
-    const keys = folder === "grok" ? legacyKeys : EMOTICON_KEYS;
-    const expectedFiles = keys.map((key) => manifest[key]).sort();
-    const actualFiles = fs.readdirSync(folderPath).filter((file) => file.endsWith(".png")).sort();
-    assert.deepEqual(actualFiles, expectedFiles, `${folder} 이모티콘 파일 구성이 다릅니다.`);
-
-    for (const file of actualFiles) {
-      const png = fs.readFileSync(path.join(folderPath, file));
-      assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-      const width = png.readUInt32BE(16);
-      assert.ok([200, 256].includes(width), `${folder}/${file}의 이미지 너비가 올바르지 않습니다.`);
-      assert.equal(png.readUInt32BE(20), width);
-      assert.equal(png[25], 6, `${folder}/${file}은 RGBA PNG가 아닙니다.`);
-    }
-  }
-});
-
-test("추가 캐릭터는 new 폴더에만 25종을 두고 두 설정에서 같은 그림을 사용한다", () => {
+test("모든 캐릭터는 new 폴더의 WebP 25종만 사용하고 이전 PNG 참조도 같은 파일을 연다", () => {
   const root = path.join(__dirname, "../src/chat-icon/emoticons");
-  for (const folder of additional) {
-    assert.equal(fs.existsSync(path.join(root, folder)), false);
+  const folders = ["gpt", "gemini", "claude", ...additional].sort();
+  assert.deepEqual(fs.readdirSync(root).sort(), ["manifest.json", "new"]);
+  assert.deepEqual(fs.readdirSync(path.join(root, "new")).sort(), folders);
+  for (const folder of folders) {
     const dir = path.join(root, "new", folder);
-    assert.deepEqual(fs.readdirSync(dir).sort(), EMOTICON_KEYS.map(key => key + ".webp").sort());
+    assert.deepEqual(fs.readdirSync(dir).sort(), Object.values(manifest).sort());
     for (const key of EMOTICON_KEYS) {
       const file = key + ".webp";
+      assert.equal(manifest[key], file);
       const url = "./chat-icon/emoticons/new/" + folder + "/" + encodeURIComponent(file);
-      for (const pack of ["classic", "new"]) assert.equal(artwork.emoticonUrl(folder, manifest[key], pack), url);
+      assert.equal(artwork.emoticonUrl(folder, file), url);
+      assert.equal(artwork.emoticonUrl(folder, key + ".png", "classic"), url);
       const bytes = fs.readFileSync(path.join(dir, file));
       assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
-      assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
-      // A lossless WebP stores width and height minus one in consecutive 14-bit fields.
-      assert.equal(bytes.toString("ascii", 12, 16), "VP8L");
+      assert.equal(bytes.toString("ascii", 8, 16), "WEBPVP8L");
       const size = bytes.readUInt32LE(21);
-      assert.equal((size & 0x3fff) + 1, 312, file);
-      assert.equal(((size >>> 14) & 0x3fff) + 1, 312, file);
+      const width = (size & 0x3fff) + 1;
+      assert.equal(((size >>> 14) & 0x3fff) + 1, width, file);
+      assert.ok(additional.includes(folder) ? width === 312 : [200, 312].includes(width), file);
     }
-  }
-});
-
-test("새 팩과 기존 팩의 모든 캐릭터 그림과 이전 대화의 공용 그림을 찾는다", () => {
-  for (const character of ["codex", "claude", "agy"]) {
-    const folder = artwork.emoticonFolder(character);
-    let replacements = 0;
-    for (const file of Object.values(manifest)) {
-      const url = artwork.emoticonUrl(folder, file);
-      const classic = artwork.emoticonUrl(folder, file, "classic");
-      for (const source of [url, classic]) {
-        assert.ok(fs.existsSync(path.join(__dirname, "../src", decodeURIComponent(source))), source);
-      }
-      if (url === classic) continue;
-      replacements++;
-      const bytes = fs.readFileSync(path.join(__dirname, "../src", decodeURIComponent(url)));
-      assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
-      assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
-    }
-    assert.equal(replacements, 7);
-    assert.equal(artwork.characterFor("local", character), character);
   }
   assert.equal(artwork.characterFor("local", "grok"), "codex");
   assert.equal(artwork.characterFor("agy", "claude"), "agy");
-  assert.equal(artwork.emoticonUrl("default", "25-reviewed.png"), "./chat-icon/emoticons/default/25-reviewed.png");
-  assert.equal(artwork.emoticonUrl("grok", "검토완료.png"), artwork.emoticonUrl("grok", "검토완료.png", "classic"));
+  assert.equal(artwork.emoticonUrl("default", "25-reviewed.png"), null);
+  assert.equal(artwork.emoticonUrl("grok", "검토완료.png"), null);
   assert.equal(artwork.emoticonUrl("../gpt", "검토완료.png"), null);
   assert.equal(artwork.emoticonUrl("gpt", "../주인님.png"), null);
 });
 
-test("새 팩의 프로필은 새 캐릭터 얼굴을 사용하고 기존 팩은 이전 프로필을 유지한다", () => {
-  for (const [character, folder] of [["codex", "gpt"], ["claude", "claude"], ["agy", "gemini"]]) {
-    const avatar = artwork.avatarArtwork(character);
-    assert.equal(avatar.src, artwork.emoticonUrl(folder, manifest["검토완료"]));
-    assert.match(avatar.crop, /^inset\(/);
-    assert.deepEqual(artwork.avatarArtwork(character, "classic"), { src: `./chat-assets/${folder}.png`, crop: "" });
-  }
-  assert.deepEqual(artwork.avatarArtwork("grok"), { src: "./chat-assets/grok.png", crop: "" });
+test("프로필은 chat-assets의 전용 PNG만 사용한다", () => {
+  const root = path.join(__dirname, "../src/chat-assets");
+  assert.deepEqual(fs.readdirSync(root).sort(), artwork.avatarFolders.map(id => id + ".png").sort());
+  assert.equal(artwork.avatarArtwork("grok"), null);
   assert.equal(artwork.avatarArtwork("unknown"), null);
-  for (const id of additional) {
-    assert.equal(artwork.characterFor("local", "claude", id), id);
+  for (const id of Object.keys(artwork.characterNames)) {
+    const folder = artwork.emoticonFolder(id);
+    assert.equal(artwork.characterFor("local", id), id);
     assert.equal(artwork.characterFor("codex", "claude", id), id);
     assert.deepEqual(availableEmoticonKeys(id), EMOTICON_KEYS);
-    assert.equal(extractEmoticons("[[CODEPET_EMOTE:주인님]]", 1, id).emoticons[0].folder, id);
+    assert.equal(extractEmoticons("[[CODEPET_EMOTE:주인님]]", 1, id).emoticons[0].folder, folder);
     const avatar = artwork.avatarArtwork(id);
-    assert.deepEqual(avatar, { src: `./chat-assets/${id}.png`, crop: "" });
-    assert.deepEqual(avatar, artwork.avatarArtwork(id, "classic"));
+    assert.deepEqual(avatar, { src: "./chat-assets/" + folder + ".png" });
     const png = fs.readFileSync(path.join(__dirname, "../src", avatar.src));
     assert.equal(png.readUInt32BE(16), 312);
     assert.equal(png.readUInt32BE(20), 312);
@@ -145,11 +102,11 @@ test("본문 사이 이모티콘 위치를 글 조각과 분리해 보존한다"
   );
   assert.equal(result.text, "검토를 시작할게요.\n확인 결과 문제없어요.");
   assert.deepEqual(result.emoticons, [
-    { key: "내가볼게", file: "내가볼게.png", folder: "gpt" },
+    { key: "내가볼게", file: "내가볼게.webp", folder: "gpt" },
   ]);
   assert.deepEqual(result.parts, [
     { type: "text", text: "검토를 시작할게요." },
-    { type: "emoticon", key: "내가볼게", file: "내가볼게.png", folder: "gpt" },
+    { type: "emoticon", key: "내가볼게", file: "내가볼게.webp", folder: "gpt" },
     { type: "text", text: "확인 결과 문제없어요." },
   ]);
 });
@@ -184,20 +141,7 @@ test("각 서비스는 자기 캐릭터에 있는 이모티콘만 안내하고 �
     }
   }
   assert.deepEqual(availableEmoticonKeys("unknown"), []);
-  const keys = availableEmoticonKeys("grok");
-  assert.deepEqual(keys, legacyKeys);
-
-  const rules = emoticonPromptRules("grok").join("\n");
-  for (const key of keys) assert.ok(rules.includes(`${key}=`));
-  for (const key of addedKeys) assert.ok(!rules.includes(`${key}=`));
-
-  const availableKey = keys[0];
-  const result = extractEmoticons(
-    `[[CODEPET_EMOTE:${addedKeys[0]}]]\n[[CODEPET_EMOTE:${availableKey}]]`,
-    MAX_EMOTICONS_PER_MESSAGE,
-    "grok"
-  );
-  assert.equal(result.emoticons.length, 1);
-  assert.equal(result.emoticons[0].key, availableKey);
-  assert.match(result.emoticons[0].file, /\.png$/);
+  assert.deepEqual(availableEmoticonKeys("grok"), []);
+  assert.deepEqual(emoticonPromptRules("grok"), []);
+  assert.deepEqual(extractEmoticons("[[CODEPET_EMOTE:검토완료]]", 1, "grok").emoticons, []);
 });

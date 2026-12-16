@@ -2,7 +2,7 @@ const manifest = require("../chat-icon/emoticons/manifest.json");
 const fs = require("node:fs");
 const path = require("node:path");
 const { maskNonCallingText } = require("./chat-mention");
-const { characterFor, emoticonFolder, isNewOnly } = require("../chat-artwork");
+const { characterFor, emoticonFolder } = require("../chat-artwork");
 
 const MAX_EMOTICONS_PER_MESSAGE = 1;
 const EMOTICON_KEYS = Object.freeze(Object.keys(manifest));
@@ -38,16 +38,15 @@ const EMOTICON_MEANINGS = Object.freeze({
 function availableEmoticonKeys(agentId = "codex") {
   const folder = emoticonFolder(characterFor(agentId));
   if (!folder) return [];
-  const newOnly = isNewOnly(folder);
   let files;
   try {
     files = new Set(
-      fs.readdirSync(path.join(__dirname, "..", "chat-icon", "emoticons", newOnly ? "new" : "", folder))
+      fs.readdirSync(path.join(__dirname, "..", "chat-icon", "emoticons", "new", folder))
     );
   } catch {
     return [];
   }
-  return EMOTICON_KEYS.filter((key) => files.has(newOnly ? `${key}.webp` : manifest[key]));
+  return EMOTICON_KEYS.filter((key) => files.has(manifest[key]));
 }
 
 function emoticonPromptRules(agentId) {

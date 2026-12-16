@@ -177,7 +177,7 @@ All v2 additions are backward-compatible with v1 clients.
 | POST | `/v1/rooms/:id/messages` | `{"text","clientId","attachmentIds"?:[],"replyTo"?:{...}}` | `{"message":Message}` |
 | GET | `/v1/memories` | `?scope=user\|project&projectId=<id>&query=<q>` | `{"memories":[...],"readOnly":bool}` |
 | DELETE | `/v1/memories/:id` | `?scope=user\|project&projectId=<id>&rev=<n>` | `{"ok":true}` |
-| GET | `/v1/assets/emoticons/:pack/:folder/:file` | – | Static emoticon/avatar image (`Cache-Control: public, max-age=604800`, path traversal blocked; `:pack` is `new` or `classic`) |
+| GET | `/v1/assets/emoticons/:pack/:folder/:file` | – | Static emoticon/avatar image (`Cache-Control: public, max-age=604800`, path traversal blocked; `:pack` is `new`, with `classic` accepted as a legacy alias) |
 
 ### Additional SSE events (v2)
 
@@ -195,8 +195,8 @@ All v2 additions are backward-compatible with v1 clients.
 ### Server notes (v2, implemented in `src/remote/remote-bridge.js`)
 
 - `GET /v1/rooms/:id` returns `{"room":Room}` with `agents`.
-- Each `agents[]` item adds `avatarUrl` (`v1/assets/avatars/<gpt|claude|gemini|grok>.png`).
-- Emoticon items in `parts`/`emoticons` add `url` (`v1/assets/emoticons/<new|classic>/<folder>/<file>`). Resolve against the base URL like other relative paths.
+- Each `agents[]` item adds `avatarUrl` (`v1/assets/avatars/<gpt|claude|gemini|deepseek|exaone|nokryong|pepper|songyi>.png`).
+- Emoticon items in `parts`/`emoticons` add `url` (`v1/assets/emoticons/new/<folder>/<file>.webp`). Resolve against the base URL like other relative paths.
 - `turn.status` may include `label` (agent progress text).
 - `step.updated.summary` is redacted and trimmed to 120 characters.
 - Failed desktop checks (for example, a write mode without a workspace) return `409 {"error":"rejected","message":...}` with the same text the desktop shows.

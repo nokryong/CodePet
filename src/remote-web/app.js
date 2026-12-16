@@ -5,6 +5,7 @@
     parseTailnetAddress,
     normalizeBaseUrl,
     emoticonAssetPath,
+    BUNDLED_EMOTES,
     MAX_MESSAGE_CHARS,
     MAX_IMAGE_BYTES,
     ALLOWED_IMAGE_TYPES,
@@ -29,26 +30,16 @@
 
   const THEME_STORAGE_KEY = "codepet.remote.theme.v1";
   const BUNDLED_AVATARS = Object.freeze({
-    claude: "./avatar-claude.webp",
-    codex: "./avatar-gpt.webp",
-    agy: "./avatar-gemini.webp",
-    gemini: "./avatar-gemini.webp",
+    claude: "./avatar-claude.png",
+    codex: "./avatar-gpt.png",
+    agy: "./avatar-gemini.png",
+    gemini: "./avatar-gemini.png",
   });
   const EMOTE_FOLDER_BY_AGENT = Object.freeze({
     claude: "claude",
     codex: "gpt",
     agy: "gemini",
     gemini: "gemini",
-    grok: "grok",
-  });
-  const BUNDLED_EMOTE_SLUGS = Object.freeze({
-    "검토완료": "reviewed",
-    "내가볼게": "onit",
-    "파일줘봐": "files",
-    "이건웃기네": "funny",
-    "수정완료": "fixed",
-    "몰루": "shrug",
-    "주인님": "master",
   });
   const INLINE_EMOTE_TAG = /\[\[CODEPET_EMOTE:([^\]\r\n]{1,40})\]\]/g;
 
@@ -334,7 +325,7 @@
   }
 
   function agentKeyFor(author, room = null) {
-    if (author === "claude" || author === "codex" || author === "agy" || author === "grok") return author;
+    if (author === "claude" || author === "codex" || author === "agy") return author;
     const found = room?.agents?.find((entry) => entry.id === author || entry.providerId === author);
     if (found?.providerId) return found.providerId;
     return author || "";
@@ -343,7 +334,7 @@
   function createAvatarElement(providerId, displayName, { small = false, extraSmall = false, avatarUrl = null } = {}) {
     const ring = document.createElement("span");
     const custom = avatarUrl && avatarUrl !== `v1/assets/avatars/${EMOTE_FOLDER_BY_AGENT[providerId]}.png`;
-    const known = !custom && ["claude", "codex", "agy", "grok"].includes(providerId) ? ` avatar-${providerId}` : "";
+    const known = !custom && ["claude", "codex", "agy"].includes(providerId) ? ` avatar-${providerId}` : "";
     const sizeCls = extraSmall ? " avatar-xs" : small ? " avatar-sm" : "";
     ring.className = `avatar-ring${known}${sizeCls}`;
     ring.setAttribute("aria-hidden", "true");
@@ -801,13 +792,13 @@
   function extractFallbackEmoticons(rawText, providerKey) {
     const text = String(rawText || "");
     if (!text.includes("[[CODEPET_EMOTE:")) return { text, emoticons: [] };
-    const folder = EMOTE_FOLDER_BY_AGENT[providerKey] || "default";
+    const folder = EMOTE_FOLDER_BY_AGENT[providerKey] || providerKey;
     const found = [];
     INLINE_EMOTE_TAG.lastIndex = 0;
     const stripped = text.replace(INLINE_EMOTE_TAG, (_match, rawKey) => {
       const key = String(rawKey || "").trim();
       if (key && found.length < 1) {
-        found.push({ key, folder, file: `${key}.png` });
+        found.push({ key, folder, file: `${key}.webp` });
       }
       return "";
     }).replace(/\n{3,}/g, "\n\n").trim();
@@ -816,11 +807,9 @@
 
   function resolveBundledEmoteSrc(emote, fallbackProvider) {
     const key = String(emote?.key || "").trim();
-    const slug = BUNDLED_EMOTE_SLUGS[key];
-    if (!slug) return null;
     const folder = emote?.folder || EMOTE_FOLDER_BY_AGENT[fallbackProvider];
-    if (!folder || !["claude", "gpt", "gemini"].includes(folder)) return null;
-    return `./emote-${folder}-${slug}.webp`;
+    const bundled = BUNDLED_EMOTES.find(item => item.folder === folder && item.key === key);
+    return bundled ? "./" + bundled.file : null;
   }
 
   function renderMentionChips(activeRoom) {
@@ -1631,7 +1620,7 @@
         for (const saved of emoticonParts) {
           const character = participant?.character;
           const folder = EMOTE_FOLDER_BY_AGENT[character] || character;
-          const emote = folder && saved.folder !== "default" && saved.folder !== folder
+          const emote = folder && saved.folder !== folder
             ? { key: saved.key, file: saved.file, folder } : saved;
           const bundledSrc = resolveBundledEmoteSrc(emote, providerKey);
           const assetPath = emoticonAssetPath(emote);

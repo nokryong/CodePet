@@ -3,27 +3,16 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.codepetChatArtwork = api;
 })(globalThis, function createChatArtwork() {
-  const newOnlyCharacters = Object.freeze({
+  const characterNames = Object.freeze({
+    codex: "GPT", claude: "Claude", agy: "Gemini",
     deepseek: "DeepSeek", exaone: "EXAONE",
     nokryong: "녹용", pepper: "후추", songyi: "송이",
   });
-  const characterNames = Object.freeze({
-    codex: "GPT", claude: "Claude", agy: "Gemini", ...newOnlyCharacters,
-  });
-  const isNewOnly = folder => Object.hasOwn(newOnlyCharacters, folder);
   const folders = Object.freeze({
     ...Object.fromEntries(Object.keys(characterNames).map(id => [id, id])),
-    codex: "gpt", agy: "gemini", grok: "grok",
+    codex: "gpt", agy: "gemini",
   });
   const avatarFolders = Object.freeze(Object.values(folders));
-  const avatarCrops = Object.freeze({
-    gpt: "inset(23% 19% 23% 27%)",
-    claude: "inset(30% 24% 20% 26%)",
-    gemini: "inset(26% 25% 21% 22%)",
-  });
-  // The three original characters share their other images with the classic pack.
-  const newFiles = new Set(["검토완료", "내가볼게", "파일줘봐", "이건웃기네", "수정완료", "몰루", "주인님"]);
-
   function isCharacter(value) {
     return typeof value === "string" && Object.hasOwn(characterNames, value);
   }
@@ -49,23 +38,22 @@
     return Object.hasOwn(folders, character) ? folders[character] : null;
   }
 
-  function emoticonUrl(folder, file, pack = "new") {
-    if (!(folder === "default" || avatarFolders.includes(folder))
-        || typeof file !== "string" || file.length > 100 || !/^[^\\/:*?"<>|\x00-\x1f]+\.png$/u.test(file)
-        || file.includes("..")) return null;
-    const key = file.slice(0, -4);
-    if (isNewOnly(folder) || (pack !== "classic" && Object.hasOwn(avatarCrops, folder) && newFiles.has(key))) {
-      return `./chat-icon/emoticons/new/${folder}/${encodeURIComponent(key)}.webp`;
-    }
-    return `./chat-icon/emoticons/${folder}/${encodeURIComponent(file)}`;
+  // Saved chats and older clients may still send the previous PNG filename.
+  function emoticonFile(folder, file) {
+    if (!avatarFolders.includes(folder) || typeof file !== "string"
+        || !/^[\p{L}\p{N}_ -]{1,100}\.(?:png|webp)$/u.test(file)) return null;
+    return file.replace(/\.png$/u, ".webp");
   }
 
-  function avatarArtwork(character, pack = "new") {
+  function emoticonUrl(folder, file) {
+    const name = emoticonFile(folder, file);
+    return name ? `./chat-icon/emoticons/new/${folder}/${encodeURIComponent(name)}` : null;
+  }
+
+  function avatarArtwork(character) {
     const folder = emoticonFolder(character);
-    if (!folder) return null;
-    const crop = pack === "classic" ? "" : avatarCrops[folder] || "";
-    return { src: crop ? emoticonUrl(folder, "검토완료.png", pack) : `./chat-assets/${folder}.png`, crop };
+    return folder ? { src: `./chat-assets/${folder}.png` } : null;
   }
 
-  return { characterNames, avatarFolders, isCharacter, isNewOnly, characterSelect, localCharacter, characterFor, emoticonFolder, emoticonUrl, avatarArtwork };
+  return { characterNames, avatarFolders, isCharacter, emoticonFile, characterSelect, localCharacter, characterFor, emoticonFolder, emoticonUrl, avatarArtwork };
 });

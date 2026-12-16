@@ -39,8 +39,6 @@
   --codex-bg: #d8f3ea;
   --agy-color: #3b82f6;
   --agy-bg: #dceaff;
-  --grok-color: #d97706;
-  --grok-bg: #f7e2c6;
   --radius-s: 8px;
   --radius-m: 12px;
   --radius-l: 14px;
@@ -239,28 +237,12 @@ body {
   background: var(--claude-bg);
 }
 
-.avatar-claude img {
-  object-view-box: inset(30% 24% 20% 26%);
-}
-
 .avatar-codex {
   background: var(--codex-bg);
 }
 
-.avatar-codex img {
-  object-view-box: inset(23% 19% 23% 27%);
-}
-
 .avatar-agy {
   background: var(--agy-bg);
-}
-
-.avatar-agy img {
-  object-view-box: inset(26% 25% 21% 22%);
-}
-
-.avatar-grok {
-  background: var(--grok-bg);
 }
 
 .avatar-sm {

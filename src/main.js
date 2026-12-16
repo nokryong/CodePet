@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { prepareX11Relaunch } = require("./linux-window-backend");
-const { listPetAssets } = require("./pet-assets");
+const { listPetAssets, migrateArtworkSettings } = require("./pet-assets");
 const nativePetUi = process.platform === "win32" && process.argv.includes("--native-pet-ui");
 if (nativePetUi) process.stdout.on("error", () => {}); // The native launcher can exit while chat continues.
 
@@ -288,7 +288,7 @@ function getSettingsPath() {
 function readSettings() {
   try {
     const saved = JSON.parse(fs.readFileSync(getSettingsPath(), "utf8"));
-    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? migrateArtworkSettings(saved) : {};
   } catch {
     return {};
   }
@@ -3558,8 +3558,6 @@ function registerIpcHandlers() {
     const patch = {};
 
     const previousSettings = readSettings();
-    if (["new", "classic"].includes(next.liveCharacter)) patch.liveCharacter = next.liveCharacter;
-    if (["new", "classic"].includes(next.emoticonPack)) patch.emoticonPack = next.emoticonPack;
     if (["codex", "claude", "agy"].includes(next.localCharacter)) patch.localCharacter = next.localCharacter;
     if (typeof next.workMode === "boolean") {
       patch.workMode = next.workMode;
@@ -3831,8 +3829,6 @@ function getAppearancePayload() {
   const settings = readSettings();
   return {
     ...normalizeThemeSettings(settings),
-    liveCharacter: settings.liveCharacter === "classic" ? "classic" : "new",
-    emoticonPack: settings.emoticonPack === "classic" ? "classic" : "new",
     localCharacter: localCharacter(settings.localCharacter),
     workMode: Boolean(settings.workMode),
     fontFamily: settings.fontFamily || "",

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createDesktopRemoteHandler } = require("../src/remote/desktop-window");
-const { createRemoteClient } = require("../src/remote-web/protocol-client");
+const { BUNDLED_EMOTES, createRemoteClient } = require("../src/remote-web/protocol-client");
 
 const origin = "codepet-remote://desktop";
 const host = "codepet-1234abcd.mesh.ts.net";
@@ -67,17 +67,37 @@ test("desktop mirror serves only packaged renderer assets and forwards the two v
     assert.ok(document.includes(file));
     assert.equal((await call("/chat/" + file)).status, 200);
   }
-  const roomPath = "/chat/chat-assets/agent-room/";
+  for (const id of ["gpt", "gemini", "claude"]) {
+    const avatar = await call("/avatar-" + id + ".png");
+    assert.equal(avatar.headers.get("Content-Type"), "image/png");
+    assert.deepEqual(await avatar.arrayBuffer(), await (await call("/chat/chat-assets/" + id + ".png")).arrayBuffer());
+  }
+  assert.equal((await call("/chat/chat-assets/grok.png")).status, 404);
+  const roomPath = "/chat/agent-room-assets/";
   for (const name of require("../src/chat-agent-room-scene").assets) {
     const image = await call(roomPath + name + ".webp");
     assert.equal(image.headers.get("Content-Type"), "image/webp");
     assert.equal(Buffer.from(await image.arrayBuffer()).toString("ascii", 8, 12), "WEBP");
   }
   assert.equal((await call(roomPath + "unknown.webp")).status, 404);
-  for (const id of ["deepseek", "exaone", "nokryong", "pepper", "songyi"]) {
+  const artwork = require("../src/chat-artwork");
+  const manifest = require("../src/chat-icon/emoticons/manifest.json");
+  for (const id of artwork.avatarFolders) {
     assert.equal((await call(`/chat/chat-assets/${id}.png`)).status, 200);
-    assert.equal((await call(`/chat/chat-icon/emoticons/new/${id}/검토완료.webp`)).status, 200);
-    assert.equal((await call(`/chat/chat-icon/emoticons/new/${id}/하트.webp`)).status, 200);
+    for (const file of Object.values(manifest)) {
+      const url = artwork.emoticonUrl(id, file);
+      const response = await call("/chat/" + url);
+      assert.equal(response.status, 200, url);
+      assert.equal(response.headers.get("Content-Type"), "image/webp");
+      await response.body.cancel();
+    }
+  }
+  assert.equal(new Set(BUNDLED_EMOTES.map(item => item.file)).size, 21);
+  for (const { folder, key, file } of BUNDLED_EMOTES) {
+    const bundled = await call("/" + file);
+    assert.equal(bundled.status, 200, file);
+    const original = await call("/chat/" + artwork.emoticonUrl(folder, manifest[key]));
+    assert.deepEqual(await bundled.arrayBuffer(), await original.arrayBuffer(), file);
   }
   for (const path of ["/chat/chat-preload.js", "/chat/settings.html", "/chat/chat-icon/emoticons/new/gpt/%2e%2e%2f..%2fmain.js", `${peer}/v4/other`]) {
     assert.equal((await call(path)).status, 404);

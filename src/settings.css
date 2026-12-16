@@ -570,14 +570,11 @@ input:disabled {
   flex-wrap: wrap;
 }
 
-.artwork-control,
-.artwork-preview {
+.artwork-control {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
 }
-.artwork-preview { gap: 3px; }
-.artwork-preview img,
 .character-preview { width: 32px; height: 32px; object-fit: contain; }
 
 .compact-select {

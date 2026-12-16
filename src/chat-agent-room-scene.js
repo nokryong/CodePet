@@ -88,7 +88,7 @@
     const images = await Promise.all(
       assets.map(async (name) => {
         const image = new Image();
-        image.src = "./chat-assets/agent-room/" + name + ".webp";
+        image.src = "./agent-room-assets/" + name + ".webp";
         await image.decode();
         return image;
       }),

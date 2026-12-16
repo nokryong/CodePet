@@ -540,24 +540,13 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
   function renderArtworkPreview() {
     const artwork = globalThis.codepetChatArtwork;
-    const pack = $("#emoticon-pack").value;
-    const example = "검토완료.png";
-    const previews = ["gpt", "claude", "gemini"].map(folder => {
-      const image = document.createElement("img");
-      image.alt = "";
-      image.src = artwork.emoticonUrl(folder, example, pack);
-      return image;
-    });
-    $("#emoticon-pack-preview").replaceChildren(...previews);
     const character = artwork.localCharacter($("#local-character").value);
-    const avatar = artwork.avatarArtwork(character, pack);
+    const avatar = artwork.avatarArtwork(character);
     const preview = $("#local-character-preview");
     preview.src = avatar.src;
-    preview.style.objectViewBox = avatar.crop;
     for (const image of $$("[data-model-character]")) {
-      const art = artwork.avatarArtwork(image.dataset.modelCharacter || character, pack);
+      const art = artwork.avatarArtwork(image.dataset.modelCharacter || character);
       image.src = art.src;
-      image.style.objectViewBox = art.crop;
     }
   }
 
@@ -619,8 +608,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       state.pets.map((pet) => new Option(pet.label, pet.key)),
       state.petKey
     );
-    $("#live-character").value = state.appearance.liveCharacter || "new";
-    $("#emoticon-pack").value = state.appearance.emoticonPack || "new";
     $("#local-character").value = state.appearance.localCharacter || "codex";
     renderArtworkPreview();
     $("#bubble-mode").value = state.activityBubbleMode;
@@ -1300,19 +1287,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     if (Object.hasOwn(batch, "petKey") && !hasPendingKey("petKey") && $("#pet")) {
       $("#pet").value = state.petKey;
     }
-    if (Object.hasOwn(batch, "liveCharacter") && !hasPendingKey("liveCharacter") && $("#live-character")) {
-      $("#live-character").value = state.appearance?.liveCharacter || "new";
-    }
-    let artworkChanged = false;
-    if (Object.hasOwn(batch, "emoticonPack") && !hasPendingKey("emoticonPack") && $("#emoticon-pack")) {
-      $("#emoticon-pack").value = state.appearance?.emoticonPack || "new";
-      artworkChanged = true;
-    }
     if (Object.hasOwn(batch, "localCharacter") && !hasPendingKey("localCharacter") && $("#local-character")) {
       $("#local-character").value = state.appearance?.localCharacter || "codex";
-      artworkChanged = true;
+      renderArtworkPreview();
     }
-    if (artworkChanged) renderArtworkPreview();
     if (Object.hasOwn(batch, "activityBubbleMode") && !hasPendingKey("activityBubbleMode") && $("#bubble-mode")) {
       $("#bubble-mode").value = state.activityBubbleMode;
     }
@@ -1593,13 +1571,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   function registerAppearanceControls() {
     $("#pet")?.addEventListener("change", () => {
       void queueSettingsSave({ petKey: $("#pet").value });
-    });
-    $("#live-character")?.addEventListener("change", () => {
-      void queueSettingsSave({ liveCharacter: $("#live-character").value });
-    });
-    $("#emoticon-pack").addEventListener("change", () => {
-      renderArtworkPreview();
-      void queueSettingsSave({ emoticonPack: $("#emoticon-pack").value });
     });
     $("#local-character").addEventListener("change", () => {
       renderArtworkPreview();
