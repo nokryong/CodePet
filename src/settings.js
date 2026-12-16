@@ -646,6 +646,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#local-character").value = state.appearance.localCharacter || "codex";
     renderArtworkPreview();
     $("#bubble-mode").value = state.activityBubbleMode;
+    if ($("#hide-desktop-pet")) $("#hide-desktop-pet").checked = Boolean(state.appearance.hideDesktopPet);
     $("#work-mode").checked = Boolean(state.appearance.workMode);
     syncBubbleColorControls();
 
@@ -1362,6 +1363,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     if (Object.hasOwn(batch, "activityBubbleMode") && !hasPendingKey("activityBubbleMode") && $("#bubble-mode")) {
       $("#bubble-mode").value = state.activityBubbleMode;
     }
+    if (Object.hasOwn(batch, "hideDesktopPet") && !hasPendingKey("hideDesktopPet") && $("#hide-desktop-pet")) {
+      $("#hide-desktop-pet").checked = Boolean(state.appearance?.hideDesktopPet);
+    }
     if (Object.hasOwn(batch, "workMode") && !hasPendingKey("workMode") && $("#work-mode")) {
       $("#work-mode").checked = Boolean(state.appearance?.workMode);
     }
@@ -1645,6 +1649,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#bubble-mode")?.addEventListener("change", () => {
       void queueSettingsSave({ activityBubbleMode: $("#bubble-mode").value });
     });
+    $("#hide-desktop-pet")?.addEventListener("change", () => {
+      void queueSettingsSave({ hideDesktopPet: $("#hide-desktop-pet").checked });
+    });
     $("#work-mode")?.addEventListener("change", () => {
       void queueSettingsSave({ workMode: $("#work-mode").checked });
     });
@@ -1811,6 +1818,12 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     api.onAppearance((appearance) => {
       if (state) state.appearance = { ...state.appearance, ...appearance };
       if (saveInFlight || pendingSavePatch || saveDebounceTimer) return;
+      if ($("#hide-desktop-pet") && Object.hasOwn(appearance || {}, "hideDesktopPet")) {
+        $("#hide-desktop-pet").checked = Boolean(appearance.hideDesktopPet);
+      }
+      if ($("#work-mode") && Object.hasOwn(appearance || {}, "workMode")) {
+        $("#work-mode").checked = Boolean(appearance.workMode);
+      }
       if (Number.isFinite(Number(appearance?.fontSize))) {
         selectedFontSize = Number(appearance.fontSize);
         fontSizeInput.value = String(selectedFontSize);

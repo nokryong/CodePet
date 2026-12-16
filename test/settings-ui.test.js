@@ -468,3 +468,14 @@ test("설정 사용량 탭은 optional 한도를 기본 접고 5시간을 7일 �
   context.renderUsage();
   assert.equal(usageCards.children[0].children.find((el) => el.tag === "details").open, true);
 });
+
+test("설정 펫 패널은 기존 스위치 행 디자인으로 바탕화면 펫만 숨기기 옵션을 제공한다", () => {
+  const chatJs = source("src/chat.js");
+  assert.match(
+    settingsHtml,
+    /<label class="settings-row switch-row" for="hide-desktop-pet">[\s\S]*?<input id="hide-desktop-pet" type="checkbox"\s*\/>[\s\S]*?<label class="settings-row switch-row" for="work-mode">/
+  );
+  assert.match(settingsJs, /queueSettingsSave\(\{\s*hideDesktopPet:\s*\$\("#hide-desktop-pet"\)\.checked\s*\}\)/);
+  assert.match(mainJs, /hideDesktopPet:\s*Boolean\(settings\.hideDesktopPet\)/);
+  assert.doesNotMatch(chatJs, /hideDesktopPet/);
+});

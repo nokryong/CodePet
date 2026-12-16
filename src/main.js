@@ -1846,6 +1846,7 @@ function buildCodexAccountActions() {
 
 // 계정 프로필 실행/전환 결과를 펫 말풍선으로 알려줍니다.
 function showCodexAccountBubble(text) {
+  if (shouldHideDesktopPet()) return;
   clearTimeout(bubbleHideTimer);
   bubbleHideTimer = null;
 
@@ -2125,13 +2126,24 @@ function createTray() {
   trayBaseIcon = createTrayIcon();
   tray = new Tray(trayBaseIcon);
   tray.on("click", () => usageWindows?.togglePopup(tray.getBounds()));
-  tray.on("double-click", showPetWindowFromTray);
+  tray.on("double-click", () => {
+    if (shouldHideDesktopPet()) chatFeature.openWindow();
+    else showPetWindowFromTray();
+  });
   refreshTrayMenu();
+}
+
+function shouldHideDesktopPet(settings = readSettings()) {
+  return Boolean(settings.workMode || settings.hideDesktopPet);
+}
+
+function shouldPersistPetVisibility(options) {
+  return !(options && typeof options === "object" && options.persist === false);
 }
 
 // 창을 숨기면 앱은 트레이에 남습니다.
 // 사용자가 창을 찾지 못하는 상황에서도 트레이의 "CodePet 보이기" 또는 "완전 종료"를 쓸 수 있습니다.
-function hidePetWindowToTray() {
+function hidePetWindowToTray(options) {
   petHiddenToTray = true;
   stopMovementLoop();
   hideBubble();
@@ -2140,15 +2152,26 @@ function hidePetWindowToTray() {
     petWindow.hide();
   }
 
+  if (shouldPersistPetVisibility(options) && !readSettings().hideDesktopPet) {
+    if (writeSettings({ hideDesktopPet: true })) {
+      sendAppearanceToWindows();
+    }
+  }
+
   refreshTrayMenu();
 }
 
 // 트레이에서 다시 보이기를 누르면 기존 창을 다시 보여주고, 창이 파괴된 상태라면 새로 만듭니다.
-function showPetWindowFromTray() {
+function showPetWindowFromTray(options) {
   if (nativePetUi) return;
   if (readSettings().workMode) {
     chatFeature.openWindow();
     return;
+  }
+  if (shouldPersistPetVisibility(options) && readSettings().hideDesktopPet) {
+    if (writeSettings({ hideDesktopPet: false })) {
+      sendAppearanceToWindows();
+    }
   }
   if (!petWindow || petWindow.isDestroyed()) {
     petHiddenToTray = false;
@@ -2313,7 +2336,7 @@ function refreshPetSprite({ force = false } = {}) {
 }
 
 function recoverPetWindowVisuals({ forceSprite = false } = {}) {
-  if (isQuitting || petHiddenToTray || !petWindow || petWindow.isDestroyed() || readSettings().workMode) return false;
+  if (isQuitting || petHiddenToTray || !petWindow || petWindow.isDestroyed() || shouldHideDesktopPet()) return false;
 
   try {
     const wasVisible = petWindow.isVisible();
@@ -3264,8 +3287,8 @@ function createWindow() {
     if (didShowPetWindow || !petWindow || petWindow.isDestroyed()) return;
 
     didShowPetWindow = true;
-    if (readSettings().workMode) {
-      hidePetWindowToTray();
+    if (shouldHideDesktopPet()) {
+      hidePetWindowToTray({ persist: false });
       return;
     }
     petHiddenToTray = false;
@@ -3567,10 +3590,17 @@ function registerIpcHandlers() {
       }
     }
     if (isCharacter(next.localCharacter)) patch.localCharacter = next.localCharacter;
+    if (typeof next.hideDesktopPet === "boolean") {
+      patch.hideDesktopPet = next.hideDesktopPet;
+      if (!next.hideDesktopPet && (typeof next.workMode === "boolean" ? next.workMode : previousSettings.workMode)) {
+        patch.workModeRestorePet = true;
+      }
+    }
     if (typeof next.workMode === "boolean") {
       patch.workMode = next.workMode;
       if (next.workMode && !previousSettings.workMode) {
-        patch.workModeRestorePet = !petHiddenToTray;
+        const nextHidePet = Object.hasOwn(patch, "hideDesktopPet") ? patch.hideDesktopPet : Boolean(previousSettings.hideDesktopPet);
+        patch.workModeRestorePet = !petHiddenToTray && !nextHidePet;
       }
     }
 
@@ -3671,9 +3701,14 @@ function registerIpcHandlers() {
     }
     if (patch.autoUpdate === true) checkForAutomaticUpdate();
     if (patch.chatAgentDefaults || patch.chatModelDefaults) chatFeature.refreshAgents();
-    if (patch.workMode === true) hidePetWindowToTray();
-    else if (patch.workMode === false && previousSettings.workMode && previousSettings.workModeRestorePet !== false) {
-      showPetWindowFromTray();
+    const effectiveWorkMode = Object.hasOwn(patch, "workMode") ? patch.workMode : Boolean(previousSettings.workMode);
+    const effectiveHidePet = Object.hasOwn(patch, "hideDesktopPet") ? patch.hideDesktopPet : Boolean(previousSettings.hideDesktopPet);
+    if (Object.hasOwn(patch, "workMode") || Object.hasOwn(patch, "hideDesktopPet")) {
+      if (effectiveWorkMode || effectiveHidePet) {
+        hidePetWindowToTray({ persist: false });
+      } else if (patch.hideDesktopPet === false || (patch.workMode === false && previousSettings.workMode && previousSettings.workModeRestorePet !== false)) {
+        showPetWindowFromTray({ persist: false });
+      }
     }
     sendAppearanceToWindows();
     refreshTrayMenu();
@@ -3738,6 +3773,7 @@ if (!relaunchingForX11) app.whenReady().then(() => {
     app.dock.hide();
   }
   restoreMovementPreferences();
+  petHiddenToTray = shouldHideDesktopPet();
   registerIpcHandlers();
   app.on("browser-window-focus", checkForAutomaticUpdate);
   checkForAutomaticUpdate();
@@ -3798,7 +3834,7 @@ if (!relaunchingForX11) app.whenReady().then(() => {
   }
 
   app.on("activate", () => {
-    if (!nativePetUi && !petHiddenToTray && BrowserWindow.getAllWindows().length === 0) {
+    if (!nativePetUi && !petHiddenToTray && !shouldHideDesktopPet() && BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
   });
@@ -3839,6 +3875,7 @@ function getAppearancePayload() {
   return {
     ...normalizeThemeSettings(settings),
     localCharacter: localCharacter(settings.localCharacter),
+    hideDesktopPet: Boolean(settings.hideDesktopPet),
     workMode: Boolean(settings.workMode),
     fontFamily: settings.fontFamily || "",
     fontSize: normalizeFontSize(settings.fontSize),

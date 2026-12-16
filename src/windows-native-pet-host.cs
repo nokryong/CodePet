@@ -28,6 +28,7 @@ internal sealed class NativePet : Window
     private int column;
     private bool workMode;
     private bool hidden;
+    private bool exiting;
     private bool positioned;
     private bool ready;
     private static StreamWriter output;
@@ -50,9 +51,9 @@ internal sealed class NativePet : Window
         AddCommand(menu, menuLabels[2], "usage");
         AddCommand(menu, menuLabels[3], "live");
         visibility = new Forms.ToolStripMenuItem(menuLabels[4]);
-        visibility.Click += delegate { hidden = !hidden; UpdateVisibility(); };
+        visibility.Click += delegate { hidden = !hidden; UpdateVisibility(); Send(hidden ? "hide-pet" : "show-pet"); };
         menu.Items.Add(visibility);
-        menu.Items.Add(menuLabels[6], null, delegate { Application.Current.Shutdown(); });
+        menu.Items.Add(menuLabels[6], null, delegate { ExitPet(); });
         tray = new Forms.NotifyIcon { Icon = icon, Text = "CodePet", ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += delegate { Send("chat"); };
 
@@ -65,12 +66,20 @@ internal sealed class NativePet : Window
         };
         MouseRightButtonUp += delegate { var p = Forms.Cursor.Position; menu.Show(p); };
         Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
-            if (Application.Current.Dispatcher.HasShutdownStarted) return;
+            if (exiting || Application.Current.Dispatcher.HasShutdownStarted) return;
             e.Cancel = true;
             hidden = true;
             UpdateVisibility();
+            Send("hide-pet");
         };
         timer.Tick += delegate { PaintNextFrame(); };
+    }
+
+    // Closing also fires during Application.Shutdown, before dispatcher shutdown starts.
+    private void ExitPet()
+    {
+        exiting = true;
+        Application.Current.Shutdown();
     }
 
     private static void Send(string command)
@@ -132,8 +141,9 @@ internal sealed class NativePet : Window
             SetState(parts[1]);
             return;
         }
-        if (parts.Length != 5 || parts[0] != "settings") return;
+        if ((parts.Length != 5 && parts.Length != 6) || parts[0] != "settings") return;
         workMode = parts[1] == "1";
+        if (parts.Length == 6) hidden = parts[5] == "1";
         Width = int.Parse(parts[2]);
         Height = Math.Round(Width * 208 / 192);
         if (!positioned) {
@@ -213,6 +223,7 @@ internal sealed class NativePet : Window
             using (var icon = new Icon(args[0])) {
                 var pet = new NativePet(icon);
                 pet.SetState("idle");
+                app.SessionEnding += delegate { pet.exiting = true; };
                 app.Exit += delegate { pet.DisposeTray(); };
                 var input = new Thread(delegate() {
                     using (var reader = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8)) {
@@ -222,7 +233,7 @@ internal sealed class NativePet : Window
                             app.Dispatcher.BeginInvoke(new Action(delegate { pet.ReadCommand(command); }));
                         }
                     }
-                    app.Dispatcher.BeginInvoke(new Action(delegate { app.Shutdown(); }));
+                    app.Dispatcher.BeginInvoke(new Action(pet.ExitPet));
                 }) { IsBackground = true };
                 input.Start();
                 return app.Run();

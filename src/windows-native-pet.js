@@ -105,8 +105,29 @@ async function launchNativePet({ electronPath, appRoot }) {
   const ready = new Promise((resolve) => output.on("line", (line) => {
     if (line === "ready:visible" || line === "ready:hidden") resolve();
   }));
+  function saveNativePetHidden(hideDesktopPet) {
+    let current = {};
+    try { current = JSON.parse(fs.readFileSync(settingsFile, "utf8")) || {}; }
+    catch (error) { if (error.code !== "ENOENT") return; }
+    if (Boolean(current.hideDesktopPet) === hideDesktopPet) return;
+    current.hideDesktopPet = hideDesktopPet;
+    const temp = `${settingsFile}.${randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temp, `${JSON.stringify(current, null, 2)}\n`, "utf8");
+      fs.renameSync(temp, settingsFile);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  }
+
   output.on("line", (raw) => {
-    const flag = UI_FLAGS.get(raw.trim());
+    const command = raw.trim();
+    if (command === "hide-pet" || command === "show-pet") {
+      try { saveNativePetHidden(command === "hide-pet"); }
+      catch (error) { console.error("Could not persist desktop pet visibility:", error.message); }
+      return;
+    }
+    const flag = UI_FLAGS.get(command);
     if (!flag) return;
     const ui = spawn(electronPath, [appRoot, "--native-pet-ui", flag], {
       env: electronEnv, detached: true, stdio: ["ignore", "pipe", "ignore"],
@@ -141,7 +162,7 @@ async function launchNativePet({ electronPath, appRoot }) {
     if (!pet) throw new Error(uiText("펫 스프라이트를 찾을 수 없습니다."));
     const { png, rows } = await loadPetSprite({ pet, cache, electronPath, electronEnv });
     const width = normalizeWindowSize(settings.windowBounds?.width, PET_SIZE)?.width || 192;
-    send(["settings", settings.workMode ? 1 : 0, width, rows, png].join("\t"));
+    send(["settings", settings.workMode ? 1 : 0, width, rows, png, settings.hideDesktopPet ? 1 : 0].join("\t"));
   };
   let changes;
   let reload;

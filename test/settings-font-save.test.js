@@ -66,3 +66,55 @@ test("settings save accepts every built-in character and keeps the last valid ch
   await handler(null, { localCharacter: "unknown" });
   assert.equal(saved.localCharacter, last);
 });
+
+test("settings save persists hideDesktopPet independently of workMode", async () => {
+  const saved = {};
+  const calls = [];
+  let petHiddenToTray = false;
+  const handler = settingsHandler(saved, {
+    get petHiddenToTray() { return petHiddenToTray; },
+    hidePetWindowToTray(options) { petHiddenToTray = true; calls.push(["hide", { ...options }]); },
+    showPetWindowFromTray(options) { petHiddenToTray = false; calls.push(["show", { ...options }]); },
+  });
+
+  await handler(null, { hideDesktopPet: true });
+  assert.equal(saved.hideDesktopPet, true);
+  assert.equal(Boolean(saved.workMode), false);
+  assert.deepEqual(calls.at(-1), ["hide", { persist: false }]);
+
+  // 회사 모드를 켰다가 꺼도 바탕화면 펫만 숨기기가 켜져 있으면 펫은 계속 숨겨진다
+  await handler(null, { workMode: true });
+  assert.equal(saved.workModeRestorePet, false);
+  await handler(null, { workMode: false });
+  assert.equal(petHiddenToTray, true);
+  assert.equal(calls.some(([kind]) => kind === "show"), false);
+
+  // 회사 모드 중에 바탕화면 펫만 숨기기를 끄면 회사 모드가 끝날 때 펫이 다시 나타난다
+  await handler(null, { workMode: true });
+  await handler(null, { hideDesktopPet: false });
+  assert.equal(saved.hideDesktopPet, false);
+  assert.equal(saved.workModeRestorePet, true);
+  assert.equal(petHiddenToTray, true);
+
+  await handler(null, { workMode: false });
+  assert.equal(petHiddenToTray, false);
+  assert.deepEqual(calls.at(-1), ["show", { persist: false }]);
+});
+
+test("embedding settings require explicit remote consent and stop previous workers on changes", async () => {
+  const saved = {};
+  let resets = 0;
+  const handler = settingsHandler(saved, {
+    embeddingSettings: require("../src/chat/chat-memory-embeddings").embeddingSettings,
+    chatFeature: { resetMemoryEmbeddings() { resets++; } },
+    uiText: text => text,
+  });
+  const server = { mode: "server", model: "demo", url: "https://embedding.example" };
+  assert.equal((await handler(null, { memoryEmbeddings: server })).ok, false);
+  assert.equal(saved.memoryEmbeddings, undefined);
+  await handler(null, { memoryEmbeddings: { ...server, remote: true } });
+  assert.equal(saved.memoryEmbeddings.url, "https://embedding.example/v1/embeddings");
+  await handler(null, { memoryEmbeddings: { mode: "off" } });
+  assert.equal(saved.memoryEmbeddings.mode, "off");
+  assert.equal(resets, 2);
+});

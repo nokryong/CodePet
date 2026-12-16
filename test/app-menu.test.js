@@ -57,3 +57,80 @@ for (const petVisible of [true, false]) {
     });
   }
 }
+
+test("트레이 숨기기·보이기 동작은 hideDesktopPet 설정을 영속화하고 회사 모드와 충돌하지 않는다", () => {
+  const saved = {};
+  let hiddenCalls = 0;
+  let shownCalls = 0;
+  let appearancePushes = 0;
+  let chatOpens = 0;
+  const context = {
+    petHiddenToTray: false,
+    nativePetUi: false,
+    petWindow: {
+      isDestroyed: () => false,
+      hide: () => { hiddenCalls++; },
+      showInactive: () => { shownCalls++; },
+      moveTop() {},
+    },
+    usageWindows: { bringToFront() {} },
+    chatFeature: { openWindow: () => { chatOpens++; } },
+    readSettings: () => ({ ...saved }),
+    writeSettings: (patch) => { Object.assign(saved, patch); return true; },
+    sendAppearanceToWindows: () => { appearancePushes++; },
+    stopMovementLoop() {},
+    startMovementLoop() {},
+    hideBubble() {},
+    resendCurrentPetState() {},
+    refreshPetSprite() {},
+    refreshTrayMenu() {},
+    createWindow() {},
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    ["shouldHideDesktopPet", "shouldPersistPetVisibility", "hidePetWindowToTray", "showPetWindowFromTray"]
+      .map(declaration)
+      .join("\n"),
+    context
+  );
+
+  // 시작 복원·회사 모드용 내부 숨김({ persist: false })은 hideDesktopPet을 덮어쓰지 않는다
+  context.hidePetWindowToTray({ persist: false });
+  assert.equal(context.petHiddenToTray, true);
+  assert.equal(saved.hideDesktopPet, undefined);
+  assert.equal(appearancePushes, 0);
+
+  // 트레이·우클릭 메뉴 클릭(MenuItem 인자)은 hideDesktopPet을 true로 저장한다
+  context.hidePetWindowToTray({ label: "CodePet 숨기기" });
+  assert.equal(saved.hideDesktopPet, true);
+  assert.equal(hiddenCalls, 2);
+  assert.equal(appearancePushes, 1);
+  assert.equal(context.shouldHideDesktopPet(), true);
+
+  // 회사 모드가 켜진 동안에는 보이기 클릭이 채팅 창만 열고 hideDesktopPet을 해제하지 않는다
+  saved.workMode = true;
+  context.showPetWindowFromTray({ label: "CodePet 보이기" });
+  assert.equal(chatOpens, 1);
+  assert.equal(saved.hideDesktopPet, true);
+  assert.equal(shownCalls, 0);
+
+  // 회사 모드가 꺼진 상태에서 보이기 클릭은 hideDesktopPet을 false로 저장하고 펫을 다시 표시한다
+  saved.workMode = false;
+  context.showPetWindowFromTray({ label: "CodePet 보이기" });
+  assert.equal(saved.hideDesktopPet, false);
+  assert.equal(context.petHiddenToTray, false);
+  assert.equal(shownCalls, 1);
+  assert.equal(appearancePushes, 2);
+  assert.equal(context.shouldHideDesktopPet(), false);
+});
+
+test("account notifications leave a hidden desktop pet hidden", () => {
+  for (const settings of [{ hideDesktopPet: true }, { workMode: true }]) {
+    const context = vm.createContext({ readSettings: () => settings,
+      showPetWindowFromTray: () => assert.fail("must not change the tray preference"),
+      showBubble: () => assert.fail("must not show a bubble"),
+    });
+    vm.runInContext(declaration("shouldHideDesktopPet") + "\n" + declaration("showCodexAccountBubble"), context);
+    context.showCodexAccountBubble("account changed");
+  }
+});
