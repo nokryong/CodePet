@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.20](https://github.com/nokryong/CodePet/releases/tag/v1.8.20) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.21](https://github.com/nokryong/CodePet/releases/tag/v1.8.21) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -47,6 +47,7 @@ Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデ�
 
 ## 最近の更新
 
+- **1.8.21** で外部 API エージェント、リアクションパック 5 種類、メモリの保存元デバイス情報を追加しました。Antigravity の走査と Windows 更新ファイルの削除を改善し、Android のシステムテーマを修正しました。
 - **1.8.20** では、任意開始の競争モードと競合チェック、Shiki 構文ハイライト対応の左右差分比較、内蔵ブラウザーの要素選択・キャプチャー、直近 90 日のローカル使用量統計ダッシュボードとヒートマップ、ターミナル検索・ファイル内容検索、プロジェクトフォルダーとアーカイブ、AGY モデルグループ表示、途中メッセージの即時 `@メンション` 伝達を追加します。
 - **1.8.19** では、未完了作業と再開手順の共有メモリ記録指示を追加し、Android 1.8.19 のルーム設定保存とメモリ削除を修正しました。
 - **1.8.18** では、PC・モバイルのリモートチャットにおけるモデル・推論・高速モード設定とホスト承認制のツール自動承認を追加しました。
@@ -130,7 +131,7 @@ Claude はワークスペースへの書き込みモードで設定済みの MCP
 
 ## Android からのリモートアクセス
 
-Android 8.0 以降に [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk) をインストールします。エージェントと作業フォルダーは PC 側にあるため、接続中は PC と CodePet を起動しておいてください。両方のアプリに Tailscale を内蔵しているため、別途 Tailscale アプリをインストールせずにインターネット経由で接続できます。
+Android 8.0 以降に [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk) をインストールします。エージェントと作業フォルダーは PC 側にあるため、接続中は PC と CodePet を起動しておいてください。両方のアプリに Tailscale を内蔵しているため、別途 Tailscale アプリをインストールせずにインターネット経由で接続できます。
 
 接続先の PC を 1.8.18 以降、Android アプリを 1.8.19 以降に更新してください。スマートフォンの**ルーム設定**でエージェントを展開すると、モデル、推論の強度、高速モード、ツールの自動承認を変更できます。旧版の Android アプリではチャットに `/remote-settings` と入力してください。自動承認は、接続先の PC の**設定 → リモートアクセス**で端末を許可してから、ワークスペースへの書き込みが可能なスレッドでエージェントごとに確認してください。
 

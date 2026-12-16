@@ -1,5 +1,47 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.21 — 2026-12-16
+
+### 한국어
+
+- DeepSeek·EXAONE과 호환 API를 연결하고 연결별로 지침을 설정할 수 있습니다. 로그아웃했거나 숨긴 기본 에이전트는 대화 호출 대상과 한도 목록에서 제외됩니다.
+- 채팅과 원격 화면의 프로필과 이모티콘을 새로 그렸습니다. 추가 에이전트에 선택할 수 있는 팩 5종을 추가했습니다.
+- 공유 기억에 저장한 기기를 기록합니다. GitHub 동기화를 꺼도 완료된 작업을 요약하고, 필요할 때 근거가 되는 원문을 다시 찾을 수 있습니다.
+- Antigravity 대화가 많을 때 관련 없는 파일 변경으로 폴더를 반복 탐색하던 문제를 수정했습니다(#50). Windows 포터블 앱의 중복 압축 해제를 줄이고 남은 업데이트 파일을 정리합니다.
+- Android 원격 앱에서 ‘시스템’ 테마가 기기의 라이트·다크 설정을 따릅니다. 앱을 열어 둔 상태에서도 전환됩니다(#49).
+
+### English
+
+- Connect DeepSeek, EXAONE or compatible APIs and set instructions per connection. Signed-out and hidden default agents no longer appear in chat routing or quota lists.
+- Refreshed chat and remote avatars and reactions. Five more packs are available for additional agents.
+- Shared memories now record the device that saved them. Completed work can be summarized locally with links back to the original context, even with GitHub sync off.
+- Fixed repeated scans of large Antigravity histories on unrelated file changes (#50). Windows portable builds avoid duplicate extraction and clean up leftover update files.
+- CodePet Remote for Android now follows light and dark mode changes while open when the theme is set to System (#49).
+
+### 日本語
+
+- DeepSeek、EXAONE、互換 API に接続し、接続ごとに指示を設定できます。ログアウト中または非表示の標準エージェントを呼び出し対象と利用枠一覧から除外しました。
+- チャットとリモート画面のアバターとリアクションを刷新し、追加エージェント用のパックを 5 種類追加しました。
+- 共有メモリに保存元のデバイスを記録します。GitHub 同期を無効にしていても、完了した作業を要約し、必要に応じて元の記録を参照できます。
+- Antigravity の履歴が多い場合に無関係なファイルの変更で走査を繰り返す問題を修正しました（#50）。Windows ポータブル版の重複展開を減らし、残った更新ファイルを削除します。
+- Android 版のテーマを「システム」にすると、使用中も端末のライト・ダークモードの変更が反映されます（#49）。
+
+### 简体中文
+
+- 可连接 DeepSeek、EXAONE 和兼容 API，并为每个连接设置指令。已退出登录或隐藏的默认智能体不再出现在聊天调用和额度列表中。
+- 更新聊天和远程界面的头像与表情，新增五套可供其他智能体选用的表情。
+- 共享记忆会记录保存它的设备。即使关闭 GitHub 同步，也能在本地汇总已完成的工作并回查原始记录。
+- 修复 Antigravity 会话较多时因无关文件变动而重复扫描的问题（#50）。Windows 便携版减少重复解压，并清理残留的更新文件。
+- Android 远程应用选择“系统”主题后，使用期间也会跟随设备切换浅色和深色模式（#49）。
+
+### 繁體中文
+
+- 可連接 DeepSeek、EXAONE 和相容 API，並為每個連線設定指令。已登出或隱藏的預設代理程式會從聊天呼叫與額度清單中移除。
+- 更新聊天與遠端介面的頭像和表情，新增五組可供其他代理程式選用的表情。
+- 共享記憶會記錄儲存它的裝置。即使關閉 GitHub 同步，也能在本機彙整已完成的工作並回查原始記錄。
+- 修正 Antigravity 對話較多時因無關檔案變動而重複掃描的問題（#50）。Windows 可攜版減少重複解壓縮，並清除殘留的更新檔案。
+- Android 遠端應用程式選擇「系統」主題後，使用期間也會跟隨裝置切換淺色和深色模式（#49）。
+
 ## 1.8.20 — 2026-12-15
 
 ### 한국어

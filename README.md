@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.20](https://github.com/nokryong/CodePet/releases/tag/v1.8.20) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.21](https://github.com/nokryong/CodePet/releases/tag/v1.8.21) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -47,6 +47,7 @@ The desktop app supports Windows, Linux, and macOS. From Android, you can follow
 
 ## Recent updates
 
+- **1.8.21** adds configurable API agents, five new reaction packs and memory source devices. It reduces Antigravity scans, cleans up Windows update files and fixes the Android system theme.
 - **1.8.20** adds opt-in multi-agent competition mode with conflict checks, split diff view with Shiki syntax highlighting, a built-in browser element picker & capture, a 90-day local usage statistics dashboard with heatmaps, terminal & full-text file search, project folders & thread archiving, clarified AGY quota groups, and immediate mid-run `@mention` handoffs.
 - **1.8.19** instructs agents to record unfinished work and recovery steps in shared memory and fixes Android 1.8.19 room settings and memory deletion.
 - **1.8.18** adds remote model, reasoning effort, fast mode, and host-gated tool auto-approval controls across desktop and mobile.
@@ -130,7 +131,7 @@ Attachments are copied into the thread. Images can be delivered to Codex, and to
 
 ## Android remote access
 
-Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.19/CodePet-Remote-1.8.19.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
+Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
 
 Update the host PC to 1.8.18 or later and the Android app to 1.8.19 or later. On your phone, open **Room settings** and expand an agent to change its model, reasoning level, fast mode and tool auto-approval. In older versions of the Android app, send `/remote-settings` in chat. To enable auto-approval, allow the device in **Settings → Remote access** on the host first, then confirm for the agent in a workspace-write thread.
 
