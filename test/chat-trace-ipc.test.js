@@ -44,6 +44,7 @@ test("chat IPC persists traces before the next participant, preserves CLI permis
   const initial = await invoke("chat:state");
   assert.equal(initial.ok, true);
   const sessionId = initial.activeSessionId;
+  assert.equal((await invoke("chat:agent:add", { sessionId, providerId: "claude", profileKey: "" })).ok, true);
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex", patch: { model: "not-in-catalog" } })).ok, false);
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex", patch: { model: "fixture", effort: "high" } })).ok, false);
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex", patch: { model: "fixture", effort: "default" } })).ok, true);

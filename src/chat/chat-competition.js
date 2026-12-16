@@ -58,6 +58,7 @@ function createCompetition({ store, getRoom, busy, locked, assertActive, workDet
         const child = store.createSession({
           title: "⚑ " + agent.name + " · " + round.title,
           projectId: parent.projectId, permissionMode: "workspace-write",
+          mainAgentId: agent.id,
           // A parent thread's approval exception does not extend to a new checkout.
           agents: { [agent.id]: { ...parent.agents?.[agent.id], enabled: true, autoApprove: false } },
         });

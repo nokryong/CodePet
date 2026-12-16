@@ -94,13 +94,15 @@ test("chat opens and switches during CLI discovery, then updates providers witho
   assert.equal(selected.activeSessionId, initial.activeSessionId);
   await new Promise(setImmediate);
   assert.equal(discoveryCalls, 1);
+  const mainChoices = feature.mainAgentChoices();
   resolveDiscovery();
+  assert.deepEqual(await mainChoices, [{ id: "codex", name: "Codex", available: true }]);
   await new Promise(setImmediate);
   const update = messages.findLast(({ channel }) => channel === "chat:providers-changed");
   assert.equal(update.payload.sessionId, initial.activeSessionId);
   assert.equal(update.payload.providers[0].id, "codex");
   assert.equal(Object.hasOwn(update.payload, "messages"), false);
-  assert.ok(messages.some(({ channel, payload }) => channel === "chat:agents" && payload.agents[0]?.available));
+  assert.ok(messages.some(({ channel, payload }) => channel === "chat:agents" && payload.agents[0]?.available && payload.agents[0].isMain));
   await invoke("chat:send", { sessionId: initial.activeSessionId, text: "@codex test" });
   for (let i = 0; i < 100 && !finish; i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(finish);

@@ -57,7 +57,7 @@ test("project memory flows to every participant in a new room and accepts a conv
   const second = roomFor("room-b", "project-a", agent => agent.id === "codex" ? `Linux로 고칠게요.\n${control({
     op: "remember", id: initialMemory.id, type: "procedure", text: corrected, evidence: corrected,
   })}` : "확인했어요.");
-  second.sendUserMessage(`아니, ${corrected}`);
+  second.sendUserMessage(`@모두 아니, ${corrected}`);
   await second.waitForIdle();
   assert.deepEqual(prompts.map(run => run.id).sort(), ["agy", "claude", "codex"]);
   assert.ok(prompts.every(run => run.prompt.includes(original)));
@@ -67,7 +67,7 @@ test("project memory flows to every participant in a new room and accepts a conv
 
   prompts.length = 0;
   const third = roomFor("room-c", "project-a", () => "확인했어요.");
-  third.sendUserMessage("배포 전에 뭐 했지?");
+  third.sendUserMessage("@모두 배포 전에 뭐 했지?");
   await third.waitForIdle();
   assert.equal(prompts.length, 3);
   assert.ok(prompts.every(run => run.prompt.includes(corrected) && !run.prompt.includes(original)));
@@ -270,7 +270,7 @@ test("three concurrent replies share one snapshot and can consolidate both peers
       return { promise: Promise.resolve({ ok: true, text: answer }), cancel() {} };
     },
   });
-  room.sendUserMessage("진행 상황 알려줘");
+  room.sendUserMessage("@모두 진행 상황 알려줘");
   await room.waitForIdle();
   assert.equal(reads, 1);
   assert.deepEqual(reasons, [null, null, null]);

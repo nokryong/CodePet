@@ -59,6 +59,7 @@ test("desktop competition launches only the chosen participants and adopts a sin
     constructor() { super(); this.webContents = { mainFrame: {}, send() {} }; }
     loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; }
     setMenuBarVisibility() {}
+    isVisible() { return true; }
     isDestroyed() { return false; }
   }
   const feature = createChatFeature({

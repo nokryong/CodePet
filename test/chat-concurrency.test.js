@@ -78,7 +78,7 @@ test('stop immediately clears current work and stale completion cannot change th
   room.interject();
   assert.equal(old.cancelled, true);
   assert.equal(room.turnState().current, null);
-  room.sendUserMessage('모두 작업 시작해');
+  room.sendUserMessage('@모두 작업 시작해');
   assert.deepEqual(calls.slice(1).map(c => c.id), agents.map(a => a.id));
   assert.equal(room.turnState().currentAgents.length, 4);
   old.finish({ ok: true, text: '@agy obsolete result' });

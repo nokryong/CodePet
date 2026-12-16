@@ -27,7 +27,7 @@ const {
 const { toDiagnostics } = require("../providers/provider-diagnostics");
 const { accountDiagnostic, probeAccountShell, probeAccountGeneralShell } = require("./chat-account-diagnostics");
 const { roomAgentsFromCapabilities } = require("./chat-agents");
-const { identityPatch, aliasKey, agentMention } = require("./chat-agent-identity");
+const { identityPatch, aliasKey, agentMention, modelMention } = require("./chat-agent-identity");
 const { isCharacter, characterFor } = require("../chat-artwork");
 const { selectionError } = require("../providers/provider-model-catalog");
 const { inheritedModelSelection, resolveModelSelection, updateModelDefaults } = require("./chat-model-defaults");
@@ -91,6 +91,7 @@ function publicMeta(meta) {
     ...(meta.competitions?.length ? { hasCompetitions: true } : {}),
     permissionMode: meta.permissionMode || "chat",
     agents: meta.agents || {},
+    mainAgentId: meta.mainAgentId || "",
     status: meta.status || "idle",
     readOnly: Boolean(meta.readOnly),
   };
@@ -274,8 +275,60 @@ function createChatFeature(options) {
     }));
   }
 
+  function canSelectMainAgent(id, defaults = options.getDefaultIdentities?.()) {
+    const record = ensureCapabilityService().getRecord(id);
+    // AGY has no login status command, but reports authentication errors during model discovery.
+    return !!record && record.id === id && !record.providerId && record.status === "cli" && record.catalogStatus === "ready" && !defaults?.[id]?.hidden &&
+      (record.authStatus === "authenticated" || !record.authStatus || (id === "agy" && record.authStatus === "unknown"));
+  }
+
+  async function mainAgentChoices(defaults = {}) {
+    const service = ensureCapabilityService();
+    // Settings may open before the first background discovery finishes.
+    if (!providerRecords().length) await service.discover().catch(() => {});
+    return service.defs.map(({ id, name }) => ({ id, name, available: canSelectMainAgent(id, defaults) }));
+  }
+
+  function defaultCli(records, agents) {
+    const defaults = options.getDefaultIdentities?.() || {};
+    const candidates = records.filter(({ id }) => canSelectMainAgent(id, defaults) && agents?.[id]?.enabled !== false);
+    const preferred = options.getMainAgent?.();
+    return (candidates.find(({ id }) => id === preferred) || candidates[0])?.id || "";
+  }
+
+  function createThread(input = {}) {
+    const mainAgentId = defaultCli(providerRecords());
+    return store.createSession({ ...input, mainAgentId, agents: mainAgentId ? { [mainAgentId]: {} } : {} });
+  }
+
+  // Once initialized, the keys of agents are the roster. A missing mainAgentId
+  // denotes a pre-roster thread, an empty one a new thread awaiting CLI discovery.
+  function roomMeta(sessionId) {
+    const meta = store.readMeta(sessionId);
+    if (!meta || meta.mainAgentId || meta.competitionEntry) return meta;
+    const records = providerRecords();
+    if (!records.length && ensureCapabilityService().defs.length) return meta;
+    const agents = { ...meta.agents };
+    const legacy = !Object.hasOwn(meta, "mainAgentId");
+    if (legacy) {
+      const defaults = options.getDefaultIdentities?.();
+      for (const record of records) {
+        if (record.status === "cli" && record.authStatus !== "unauthenticated" && !defaults?.[record.id]?.hidden) {
+          agents[record.id] ??= {};
+        }
+      }
+    }
+    const ids = Object.keys(agents);
+    const main = defaultCli(records.filter(({ id }) => !ids.length || ids.includes(id)), agents)
+      || records.find(({ id, status }) => status === "cli" && ids.includes(id) && !agents[id]?.profileKey)?.id || "";
+    if (!legacy && !main) return meta;
+    if (main) agents[main] ??= {};
+    return store.initializeParticipants(meta, agents, main);
+  }
+
   function participantProviders(meta) {
-    const records = ensureCapabilityService().defs.map((def) => ensureCapabilityService().getRecord(def.id)).filter(Boolean);
+    const records = providerRecords().filter(({ id }) => !meta || Object.hasOwn(meta.agents || {}, id)
+      || (!Object.hasOwn(meta, "mainAgentId") && !meta.competitionEntry));
     for (const id of Object.keys(meta?.agents || {})) {
       if (!records.some((record) => record.id === id)) {
         const record = participantRecord(meta, id);
@@ -1122,13 +1175,29 @@ function createChatFeature(options) {
     };
   }
 
+  // Reserve the built-in aliases even after a CLI leaves. A message explicitly
+  // addressed to it must not fall back to the main agent.
+  function excludedClis(meta, defaults = options.getDefaultIdentities?.()) {
+    return ensureCapabilityService().defs.filter(({ id }) => !Object.hasOwn(meta?.agents || {}, id))
+      .map(({ id, aliases }) => ({ id, available: false, aliases: [id, ...(aliases || []), defaults?.[id]?.mention].filter(Boolean) }));
+  }
+
   function buildRoomAgents(meta) {
     const discovered = participantProviders(meta);
+    const defaults = options.getDefaultIdentities?.() || {};
     const participants = roomAgentsFromCapabilities(
-      discovered, meta?.agents || {}, meta?.permissionMode || "chat", options.getDefaultIdentities?.() || {},
+      discovered, meta?.agents || {}, meta?.permissionMode || "chat", defaults,
       options.getModelDefaults?.() || {}, meta?.fastMode
     );
-    return meta?.competitionEntry ? participants.filter(agent => agent.id === meta.competitionEntry.agentId) : participants;
+    const main = meta?.competitionEntry?.agentId || meta?.mainAgentId;
+    const occupied = new Set([...participants, ...excludedClis(meta, defaults)].flatMap(agent => agent.aliases.map(aliasKey)));
+    for (const agent of participants) {
+      if (agent.providerId !== "local" || meta?.agents?.[agent.id]?.mention) continue;
+      agent.mention = modelMention(agent.name, occupied);
+      agent.aliases.push(agent.mention);
+    }
+    for (const agent of participants) agent.isMain = agent.id === main;
+    return meta?.competitionEntry ? participants.filter(agent => agent.id === main) : participants;
   }
 
   function getRoom(sessionId) {
@@ -1138,7 +1207,7 @@ function createChatFeature(options) {
       return existing;
     }
     if (!ensureStore()) return null;
-    const meta = store.readMeta(sessionId);
+    const meta = roomMeta(sessionId);
     if (!meta) return null;
 
     const room = new ChatRoom({
@@ -1207,6 +1276,7 @@ function createChatFeature(options) {
         if (typeof options.prepareAgent === "function") await options.prepareAgent(payload);
       },
       meta: { permissionMode: meta.permissionMode || "chat", workMode: Boolean(options.getAppearance?.().workMode),
+        mainAgentId: meta.mainAgentId, excludedClis: excludedClis(meta),
         competitionEntry: Boolean(meta.competitionEntry) },
     });
 
@@ -1294,9 +1364,10 @@ function createChatFeature(options) {
   function refreshRoomAgents(sessionId) {
     const room = rooms.get(sessionId);
     if (!room || !store) return;
-    const meta = store.readMeta(sessionId);
+    const meta = roomMeta(sessionId);
     room.setAgents(buildRoomAgents(meta));
-    if (meta) room.setMeta({ permissionMode: meta.permissionMode || "chat" });
+    if (meta) room.setMeta({ permissionMode: meta.permissionMode || "chat",
+      mainAgentId: meta.mainAgentId, excludedClis: excludedClis(meta) });
   }
 
   function refreshAgents() {
@@ -1315,7 +1386,10 @@ function createChatFeature(options) {
   async function loadModelCatalog(force = false) {
     await ensureCapabilityService().discover({ force });
     refreshAgents();
-    return toPublicProviders(providerRecords());
+    const defaults = options.getDefaultIdentities?.() || {};
+    return toPublicProviders(providerRecords()).map(provider => ({
+      ...provider, mainEligible: canSelectMainAgent(provider.id, defaults),
+    }));
   }
 
   function validateModelDefaults(saved, changes) {
@@ -1439,7 +1513,7 @@ function createChatFeature(options) {
     const records = providerRecords();
 
     if (store && !store.readOnly && store.listSessions().length === 0) {
-      store.createSession({});
+      createThread();
     }
     const activeSessionId = getActiveSessionId(context);
     if (context && !context.activeSessionId) setActiveSessionId(activeSessionId, context);
@@ -1504,10 +1578,10 @@ function createChatFeature(options) {
   function configuredAgents(meta, agentId, patch) {
     if (store.readOnly || meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
     const record = participantRecord(meta, agentId);
-    if (!record) throw new Error(uiText("알 수 없는 에이전트입니다."));
+    if (!record || !Object.hasOwn(meta.agents || {}, agentId)) throw new Error(uiText("알 수 없는 에이전트입니다."));
     const current = meta.agents?.[agentId] || {};
     const next = { ...current };
-    Object.assign(next, identityPatch(patch, agentId, buildRoomAgents(meta)));
+    Object.assign(next, identityPatch(patch, agentId, [...buildRoomAgents(meta), ...excludedClis(meta)]));
     if (Object.hasOwn(patch || {}, "character")) {
       if (patch.character !== "" && !isCharacter(patch.character)) {
         throw new Error(uiText("캐릭터를 선택해 주세요."));
@@ -1541,7 +1615,15 @@ function createChatFeature(options) {
 
   function configureAgent(sessionId, agentId, patch) {
     requireSession(sessionId);
-    store.updateMeta(sessionId, { agents: configuredAgents(store.readMeta(sessionId), agentId, patch) });
+    const meta = roomMeta(sessionId);
+    const agents = configuredAgents(meta, agentId, patch);
+    if (patch?.isMain === true) {
+      const candidate = buildRoomAgents({ ...meta, agents }).find(agent => agent.id === agentId);
+      if (!candidate?.available || candidate.hidden || candidate.id !== candidate.providerId ||
+          !canSelectMainAgent(agentId)) throw new Error(uiText("로그인이 필요합니다."));
+      agents[agentId].enabled = true;
+    }
+    store.updateMeta(sessionId, { agents, ...(patch?.isMain === true ? { mainAgentId: agentId } : {}) });
     refreshRoomAgents(sessionId);
     broadcast("chat:sessions-changed", sessionsPayload());
   }
@@ -1573,7 +1655,7 @@ function createChatFeature(options) {
       const agents = live || (meta ? buildRoomAgents(meta) : []);
       const localDefault = agents.some(agent => agent.providerId === "local") ? options.getAppearance?.()?.localCharacter : undefined;
       return agents.filter(agent => !agent.hidden).map(agent => ({
-        id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id,
+        id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id, isMain: !!agent.isMain,
         character: characterFor(agent.providerId || agent.id, localDefault, agent.character),
         enabled: agent.enabled !== false, available: Boolean(agent.available),
         model: agent.model || "default", effort: agent.effort || "default",
@@ -1584,7 +1666,7 @@ function createChatFeature(options) {
       }));
     };
     const roomView = (session, projects, { withAgents = true } = {}) => {
-      const meta = withAgents ? store.readMeta(session.id) : null;
+      const meta = withAgents ? roomMeta(session.id) : null;
       return {
         id: session.id,
         title: session.title,
@@ -1646,7 +1728,7 @@ function createChatFeature(options) {
       createRoom: async ({ projectId = null, title } = {}) => {
         requireWritableStore();
         if (projectId != null && !store.listProjects().some(project => project.id === projectId)) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
-        const meta = store.createSession({ projectId, title: typeof title === "string" ? title : undefined });
+        const meta = createThread({ projectId, title: typeof title === "string" ? title : undefined });
         if (projectId != null) await setInitialProjectWorkspace(meta.id, projectId);
         refreshProvidersInBackground();
         notifySessions();
@@ -1656,7 +1738,7 @@ function createChatFeature(options) {
       updateRoom: (sessionId, patch = {}) => {
         requireSession(sessionId);
         requireWritableStore();
-        const meta = store.readMeta(sessionId);
+        const meta = roomMeta(sessionId);
         if (meta?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
         const changes = {};
         if (patch.permissionMode !== undefined) {
@@ -2526,7 +2608,7 @@ function createChatFeature(options) {
         const targetProject = inheritProject === true ? (activeId && store.readMeta(activeId)?.projectId) || null : projectId;
         if (folderId != null) store.requireFolder(targetProject, folderId);
         if (targetProject != null) store.updateProject(targetProject, { collapsed: false });
-        const meta = store.createSession({ projectId: targetProject });
+        const meta = createThread({ projectId: targetProject });
         if (folderId != null && targetProject != null) store.setSessionFolder(meta.id, folderId);
         const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject) : null;
         setActiveSessionId(meta.id, context);
@@ -2831,7 +2913,7 @@ function createChatFeature(options) {
         await traceStore?.discard(sessionId).catch(() => {});
         let nextId = getActiveSessionId(context);
         if (!nextId && !store.readOnly) {
-          nextId = store.createSession({}).id;
+          nextId = createThread().id;
         }
         if (nextId) setActiveSessionId(nextId, context);
         return { ...sessionsPayload(context), session: nextId ? sessionState(nextId, context) : null, worktreeNotice };
@@ -3045,13 +3127,29 @@ function createChatFeature(options) {
       }));
       const local = (options.getLocalModels?.() || []).map(({ key, label, model, kind }) =>
         ({ key, label, model, kind: kind === "api" ? "api" : "local", providerId: "local" }));
-      return { accounts: [...local, ...candidates.filter((_profile, index) => available[index])] };
+      const defaults = options.getDefaultIdentities?.();
+      const cli = providerRecords().filter(({ id }) => canSelectMainAgent(id, defaults))
+        .map(({ id, name }) => ({ key: "", label: defaults?.[id]?.name || name, providerId: id, kind: "cli" }));
+      return { accounts: [...cli, ...local, ...candidates.filter((_profile, index) => available[index])] };
     }));
 
     ipcMain.handle("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex", character = "" }) => {
       if (character !== "" && !isCharacter(character)) throw new Error(uiText("캐릭터를 선택해 주세요."));
       requireSession(sessionId);
       if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
+      const label = typeof name === "string" ? name.replace(/[\r\n\t]/g, " ").trim().slice(0, 40) : "";
+      if (profileKey === "") {
+        await ensureCapabilityService().discover();
+        const meta = roomMeta(sessionId);
+        if (!meta || meta.readOnly || meta.competitionEntry) throw new Error(uiText("스레드를 수정할 수 없습니다."));
+        if (!canSelectMainAgent(providerId)) throw new Error(uiText("로그인이 필요합니다."));
+        if (Object.hasOwn(meta.agents, providerId)) throw new Error(uiText("이 계정은 이미 참여 중입니다."));
+        const config = { enabled: true, ...(label ? { name: label } : {}), ...(character ? { character } : {}) };
+        store.updateMeta(sessionId, { agents: { ...meta.agents, [providerId]: config },
+          mainAgentId: meta.mainAgentId || providerId });
+        refreshRoomAgents(sessionId);
+        return { session: sessionState(sessionId) };
+      }
       const service = accountService(providerId);
       const localProfile = providerId === "local" && options.getLocalModels?.().find((entry) => entry.key === profileKey);
       if (!localProfile && !service?.list().some((profile) => profile.key === profileKey)) throw new Error(uiText("저장된 계정을 선택해 주세요."));
@@ -3062,18 +3160,18 @@ function createChatFeature(options) {
       const record = localProfile ? localModelRecord(localProfile) : await service.discover(profileKey, ensureCapabilityService().getRecord(providerId));
       if (record.catalogStatus !== "ready") throw new Error(record.reason || record.catalogReason);
       // Re-read after async discovery to preserve other configuration edits.
-      const latest = store.readMeta(sessionId);
-      if (!latest || latest.readOnly) throw new Error(uiText("스레드를 수정할 수 없습니다."));
+      const latest = roomMeta(sessionId);
+      if (!latest || latest.readOnly || latest.competitionEntry) throw new Error(uiText("스레드를 수정할 수 없습니다."));
       if (Object.values(latest.agents || {}).some(duplicate)) throw new Error(uiText("이 계정은 이미 참여 중입니다."));
       const firstIndex = localProfile ? 1 : 2;
       let index = Math.max(firstIndex, Number(latest.nextAccountAgentIndex?.[providerId]) || firstIndex,
         providerId === "codex" ? Number(latest.nextCodexAgentIndex) || 2 : firstIndex);
-      const occupiedAliases = new Set(buildRoomAgents(latest).flatMap((agent) => agent.aliases.map(aliasKey)));
+      const occupiedAliases = new Set([...buildRoomAgents(latest), ...excludedClis(latest)].flatMap(agent => agent.aliases.map(aliasKey)));
       while (latest.agents?.[`${providerId}-${index}`] || occupiedAliases.has(aliasKey(`${providerId}-${index}`))) index += 1;
       const id = `${providerId}-${index}`;
-      const label = typeof name === "string" ? name.replace(/[\r\n\t]/g, " ").trim().slice(0, 40) : "";
       store.updateMeta(sessionId, { nextAccountAgentIndex: { ...latest.nextAccountAgentIndex, [providerId]: index + 1 }, agents: { ...latest.agents, [id]: {
         providerId, profileKey, name: label || localProfile?.label || `${record.name} ${index}`, enabled: true,
+        ...(localProfile ? { mention: modelMention(label || localProfile.label || localProfile.model, occupiedAliases) } : {}),
         ...(character ? { character } : {}),
       } } });
       refreshRoomAgents(sessionId);
@@ -3083,8 +3181,10 @@ function createChatFeature(options) {
     ipcMain.handle("chat:agent:remove", wrap(async ({ sessionId, agentId }) => {
       requireSession(sessionId);
       if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
-      const meta = store.readMeta(sessionId);
-      if (!meta.agents?.[agentId]?.profileKey) throw new Error(uiText("추가한 계정 참가자만 삭제할 수 있습니다."));
+      const meta = roomMeta(sessionId);
+      if (!Object.hasOwn(meta.agents, agentId) || meta.competitionEntry || agentId === meta.mainAgentId) {
+        throw new Error(uiText("현재 스레드를 변경할 수 없습니다."));
+      }
       const room = getRoom(sessionId);
       if (room.turnActive || room.discussionRequested) throw new Error(uiText("진행 중인 작업을 마치거나 중지한 후 삭제해 주세요."));
       const next = { ...meta.agents };
@@ -3306,7 +3406,8 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses, ...closing]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, updateUsageWarningThreshold, resetMemoryEmbeddings, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults,
+    mainAgentChoices, canSelectMainAgent, refreshAgents, updateUsageMini, updateUsageWarningThreshold, resetMemoryEmbeddings, shutdown };
 }
 
 module.exports = {

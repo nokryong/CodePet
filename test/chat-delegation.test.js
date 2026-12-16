@@ -194,7 +194,7 @@ test("no hand-off when disabled, when quota is unknown, or when no one has room"
 test("a broadcast does not hand off to an agent that is already answering the same message", async () => {
   const { instance, calls } = room({ quota: { claude: 4, codex: 70, agy: 60 } });
   instance.agents = instance.agents.filter((agent) => agent.id !== "agy");
-  instance.sendUserMessage("다들 의견 줘");
+  instance.sendUserMessage("@모두 다들 의견 줘");
   await settle(instance);
   assert.deepEqual(calls.map((call) => call.agentId).sort(), ["claude", "codex"]);
 });

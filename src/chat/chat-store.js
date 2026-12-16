@@ -587,6 +587,7 @@ class ChatStore {
       projectId: project?.id ?? null,
       permissionMode: input.permissionMode || "chat",
       agents: input.agents || {},
+      ...(Object.hasOwn(input, "mainAgentId") ? { mainAgentId: input.mainAgentId } : {}),
       discussion: { ...(input.discussion || {}) },
       status: "idle",
     };
@@ -638,6 +639,9 @@ class ChatStore {
       projectId: project?.id ?? null,
       permissionMode: sourceMeta.permissionMode || "chat",
       agents: structuredClone(sourceMeta.agents || {}),
+      ...(Object.hasOwn(sourceMeta, "mainAgentId") ? { mainAgentId: sourceMeta.mainAgentId } : {}),
+      ...(sourceMeta.nextAccountAgentIndex ? { nextAccountAgentIndex: { ...sourceMeta.nextAccountAgentIndex } } : {}),
+      ...(sourceMeta.nextCodexAgentIndex ? { nextCodexAgentIndex: sourceMeta.nextCodexAgentIndex } : {}),
       ...(typeof sourceMeta.fastMode === "boolean" ? { fastMode: sourceMeta.fastMode } : {}),
       discussion: {},
       forkedFrom: {
@@ -686,6 +690,13 @@ class ChatStore {
       return { ...resolved, readOnly: true };
     }
     return resolved;
+  }
+
+  // Initial discovery and legacy migration do not change the thread's sort order.
+  initializeParticipants(meta, agents, mainAgentId) {
+    const next = { ...meta, agents, mainAgentId };
+    if (!this.readOnly && !meta.readOnly) writeJsonAtomic(this.metaPath(meta.id), next);
+    return next;
   }
 
   updateMeta(id, patch) {

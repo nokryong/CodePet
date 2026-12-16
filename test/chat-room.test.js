@@ -179,19 +179,25 @@ test("에이전트 실행 전 준비 단계를 기다리고 실제 오류를 대
   assert.match(error.text, /프록시 복구 실패: 포트 연결 거부/);
 });
 
-test("멘션이 없으면 세션에 참여 중인 모든 에이전트가 응답한다", async () => {
+test("멘션이 없는 메시지와 첨부는 메인만 받고 직접 호출은 지정한 참가자만 받는다", async () => {
   const calls = [];
-  const room = new ChatRoom({ agents: makeAgents(), runAgent: fakeRunner({}, calls) });
-  room.sendUserMessage("둘 다 의견 줘");
+  const agents = makeAgents();
+  agents[1].isMain = true;
+  const room = new ChatRoom({ agents, runAgent: fakeRunner({}, calls) });
+  room.sendUserMessage("안녕");
   await settle(room);
-  assert.deepEqual(calls.map((call) => call.agentId).sort(), ["claude", "codex"]);
+  room.sendUserMessage({ attachments: [{ id: "image" }] });
+  await settle(room);
+  room.sendUserMessage("@claude 안녕");
+  await settle(room);
+  assert.deepEqual(calls.map(call => call.agentId), ["codex", "codex", "claude"]);
+  assert.equal(room.publicAgents().find(agent => agent.isMain).id, "codex");
 });
 
 test("여러 수신자는 같은 메시지를 동시에 받고 서로의 미완료 답변을 문맥에 넣지 않는다", async () => {
   const calls = [];
   const room = new ChatRoom({
     agents: makeAgents(),
-    random: () => 0.99, // Fisher-Yates에서 스왑 없음 → [claude, codex] 순서 고정
     runAgent: fakeRunner(
       {
         claude: [{ ok: true, text: "첫 번째 의견이야" }],
@@ -200,7 +206,7 @@ test("여러 수신자는 같은 메시지를 동시에 받고 서로의 미완�
       calls
     ),
   });
-  room.sendUserMessage("둘 다 의견 줘");
+  room.sendUserMessage("@모두 둘 다 의견 줘");
   await settle(room);
 
   assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex"]);
@@ -210,17 +216,19 @@ test("여러 수신자는 같은 메시지를 동시에 받고 서로의 미완�
   }
 });
 
-test("브로드캐스트 응답 순서는 주입한 난수원에 따라 섞인다", async () => {
+test("메인을 끄면 다른 참가자에게 자동 전송하지 않고 전체 호출은 활성 참가자에게만 보낸다", async () => {
   const calls = [];
-  const room = new ChatRoom({
-    agents: makeAgents(),
-    random: () => 0, // Fisher-Yates에서 항상 스왑 → [codex, claude] 순서
-    runAgent: fakeRunner({}, calls),
-  });
-  room.sendUserMessage("둘 다 의견 줘");
+  const agents = makeAgents();
+  agents[1].isMain = true;
+  agents[1].enabled = false;
+  const room = new ChatRoom({ agents, runAgent: fakeRunner({}, calls) });
+  room.sendUserMessage("안녕");
   await settle(room);
-
-  assert.deepEqual(calls.map((call) => call.agentId), ["codex", "claude"]);
+  assert.equal(calls.length, 0);
+  assert.equal(room.messages.at(-1).authorType, "system");
+  room.sendUserMessage("@모두 안녕");
+  await settle(room);
+  assert.deepEqual(calls.map(call => call.agentId), ["claude"]);
 });
 
 test("같은 메시지의 수신자는 앞 응답을 기다리지 않고 실행한다", async () => {
@@ -229,7 +237,6 @@ test("같은 메시지의 수신자는 앞 응답을 기다리지 않고 실행�
   const calls = [];
   const room = new ChatRoom({
     agents: makeAgents(),
-    random: () => 0.99,
     runAgent: ({ agent }) => {
       calls.push(agent.id);
       active += 1;
@@ -243,7 +250,7 @@ test("같은 메시지의 수신자는 앞 응답을 기다리지 않고 실행�
       };
     },
   });
-  room.sendUserMessage("모두 한 턴씩 말해");
+  room.sendUserMessage("@모두 모두 한 턴씩 말해");
   await settle(room);
 
   assert.deepEqual(calls, ["claude", "codex"]);
@@ -254,13 +261,12 @@ test("동시 수신 이후의 멘션은 새 요청을 읽는 후속 응답으로
   const calls = [];
   const room = new ChatRoom({
     agents: makeAgents(),
-    random: () => 0.99,
     runAgent: fakeRunner({
       claude: [{ ok: true, text: "@codex 이어서 말해줘" }],
       codex: [{ ok: true, text: "한 번만 답할게요" }],
     }, calls),
   });
-  room.sendUserMessage("둘 다 의견 줘");
+  room.sendUserMessage("@모두 둘 다 의견 줘");
   await settle(room);
 
   assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex", "codex"]);
@@ -273,14 +279,13 @@ test("동시 실행 중인 수신자의 후속 호출은 기존 응답 뒤에 �
   const calls = [];
   const room = new ChatRoom({
     agents,
-    random: () => 0.99,
     runAgent: fakeRunner({
       claude: [{ ok: true, text: "@agy 다음으로 답해줘" }],
       codex: [{ ok: true, text: "Codex 답" }],
       agy: [{ ok: true, text: "AGY 답" }],
     }, calls),
   });
-  room.sendUserMessage("셋 다 의견 줘");
+  room.sendUserMessage("@모두 셋 다 의견 줘");
   await settle(room);
 
   assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex", "agy", "agy"]);
@@ -295,7 +300,6 @@ test("단독 응답의 여러 멘션은 문장 순서대로 함께 시작한다"
   const calls = [];
   const room = new ChatRoom({
     agents,
-    random: () => 0.99,
     runAgent: fakeRunner({
       claude: [{ ok: true, text: "@agy 먼저, @codex 다음으로 답해줘" }],
       codex: [{ ok: true, text: "Codex 답" }],
@@ -314,7 +318,6 @@ test("전달받은 작업을 다른 참가자에게 다시 전달할 수 있다"
   const calls = [];
   const room = new ChatRoom({
     agents,
-    random: () => 0.99,
     runAgent: fakeRunner({
       claude: [{ ok: true, text: "@agy 다음으로 답해줘" }],
       codex: [{ ok: true, text: "Codex 답" }],
@@ -334,7 +337,6 @@ test("턴 상태 이벤트는 동시에 작업 중인 모든 참가자를 공개
   const states = [];
   const room = new ChatRoom({
     agents,
-    random: () => 0.99,
     runAgent: fakeRunner({
       claude: [{ ok: true, text: "@agy 먼저, @codex 다음으로 답해줘" }],
       codex: [{ ok: true, text: "Codex 답" }],
@@ -342,7 +344,7 @@ test("턴 상태 이벤트는 동시에 작업 중인 모든 참가자를 공개
     }),
   });
   room.on("turn-state", (state) => states.push(state));
-  room.sendUserMessage("셋 다 의견 줘");
+  room.sendUserMessage("@모두 셋 다 의견 줘");
   await settle(room);
 
   assert.ok(states.some((state) =>
@@ -360,7 +362,6 @@ test("새 사용자 멘션은 진행 중인 동시 작업 뒤에 실행한다", 
   let releaseFirst;
   const room = new ChatRoom({
     agents,
-    random: () => 0.34, // [agy, claude, codex] 순서로 고정
     runAgent: ({ agent }) => {
       calls.push(agent.id);
       if (calls.length === 1) {
@@ -374,7 +375,7 @@ test("새 사용자 멘션은 진행 중인 동시 작업 뒤에 실행한다", 
   });
   room.on("turn-state", (state) => states.push(state));
 
-  room.sendUserMessage("셋 다 의견 줘");
+  room.sendUserMessage("@agy @claude @codex 셋 다 의견 줘");
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls, ["agy", "claude", "codex"]);
 
@@ -397,7 +398,6 @@ test("사용자 다중 멘션은 문장에 나온 순서를 보존한다", async
   let releaseFirst;
   const room = new ChatRoom({
     agents,
-    random: () => 0, // 기존 셔플이라면 [codex, agy]로 뒤집힘
     runAgent: ({ agent }) => {
       calls.push(agent.id);
       if (calls.length === 1) {
@@ -649,7 +649,7 @@ test("길게 이어지는 멘션도 사용자 개입 시 즉시 취소하고 다
 test("작업 중인 같은 수신자의 후속 호출은 그 수신자의 완료를 기다린다", async () => {
   const calls = [];
   let finishCodex;
-  const room = new ChatRoom({ agents: makeAgents(), random: () => 0.99, runAgent: ({ agent, prompt }) => {
+  const room = new ChatRoom({ agents: makeAgents(), runAgent: ({ agent, prompt }) => {
     calls.push({ agentId: agent.id, prompt });
     if (calls.length === 1) return { promise: Promise.resolve({ ok: true, text: "@codex 결과를 검토해줘" }), cancel() {} };
     if (calls.length === 2) return { promise: new Promise((resolve) => { finishCodex = resolve; }), cancel() {} };
@@ -964,7 +964,6 @@ test("중지하면 진행 중인 턴과 같은 참가자의 대기 턴도 폐기
   let resolveActive;
   const room = new ChatRoom({
     agents: makeAgents(),
-    random: () => 0.99,
     runAgent: ({ agent }) => {
       calls.push(agent.id);
       return {
@@ -988,7 +987,6 @@ test("턴 상태는 현재 발언자와 취소 가능한 대기 턴을 공개한
   const states = [];
   const room = new ChatRoom({
     agents: makeAgents(),
-    random: () => 0.99,
     runAgent: ({ agent }) => ({
       promise: agent.id === "claude"
         ? new Promise((resolve) => { releaseActive = resolve; })
@@ -1020,7 +1018,6 @@ test("사용자 개입은 동시 실행을 모두 중지하고 늦은 결과를 
   let cancelled = false;
   const room = new ChatRoom({
     agents: makeAgents(),
-    random: () => 0.99,
     runAgent: ({ agent }) => {
       calls.push(agent.id);
       let resolveActive;
@@ -1033,7 +1030,7 @@ test("사용자 개입은 동시 실행을 모두 중지하고 늦은 결과를 
       };
     },
   });
-  room.sendUserMessage("둘 다 답해");
+  room.sendUserMessage("@모두 둘 다 답해");
   await new Promise((resolve) => setImmediate(resolve));
 
   const result = room.interject();

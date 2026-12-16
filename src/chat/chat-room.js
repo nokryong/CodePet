@@ -12,7 +12,7 @@ const { MAX_STEPS_PER_RUN, settleSteps } = require("./chat-run-steps");
 const { characterFor } = require("../chat-artwork");
 
 // 채팅방 오케스트레이션.
-// - 멘션이 없으면 세션 참가자 전체, 있으면 멘션된 참가자만 응답합니다.
+// - 일반 메시지는 메인에게, 명시적 멘션은 해당 참가자에게, @모두는 활성 참가자에게 보냅니다.
 // - 같은 사용자 메시지의 수신자는 같은 대화 스냅숏으로 동시에 시작합니다.
 //   후속 멘션과 토론은 앞 실행이 끝난 뒤 이어집니다.
 // - 에이전트 답변 속 @멘션은 실제 호출입니다: 호출된 에이전트가 이어서
@@ -108,9 +108,6 @@ class ChatRoom extends EventEmitter {
       permissionMode: "chat",
       ...(options.meta || {}),
     };
-    // 브로드캐스트 응답 순서 셔플에 쓰는 난수원. 테스트에서 고정 순서를
-    // 만들 수 있도록 주입 가능합니다.
-    this.random = typeof options.random === "function" ? options.random : Math.random;
     this.messages = Array.isArray(options.initialMessages) ? [...options.initialMessages] : [];
     this.contextUsage = new Map(this.messages.filter(item => item.contextUsage).map(item => [item.author, item.contextUsage]));
     this.generation = 0;
@@ -158,6 +155,7 @@ class ChatRoom extends EventEmitter {
   publicAgents() {
     return this.agents.filter(agent => !agent.hidden).map((agent) => ({
       id: agent.id,
+      isMain: agent.isMain === true,
       providerId: agent.providerId || agent.id,
       ...(agent.character ? { character: agent.character } : {}),
       accountLabel: agent.accountLabel || "",
@@ -223,10 +221,16 @@ class ChatRoom extends EventEmitter {
     });
 
     this.mentionsMuted = false;
-    const mentionedIds = parseMentions(trimmed, this.agents, GROUP_ALIASES);
+    // A competition sends the literal same task to each isolated candidate.
+    const mentionedIds = this.meta.competitionEntry ? []
+      : parseMentions(trimmed, [...this.agents, ...(this.meta.excludedClis || [])], GROUP_ALIASES);
+    const main = this.agents.find(agent => agent.isMain);
     const targets = mentionedIds.length > 0
       ? mentionedIds.map((agentId) => this.findAgent(agentId)).filter(Boolean)
-      : this.enabledAgents();
+      : main ? [main] : this.meta.mainAgentId ? [] : this.enabledAgents().slice(0, 1);
+    if (!targets.length && (mentionedIds.length || this.meta.mainAgentId)) {
+      this.appendSystem(uiText("참여할 에이전트를 추가하거나 켜 주세요."));
+    }
     const respondents = [];
     for (const agent of targets) {
       if (!agent.available) {
@@ -245,24 +249,20 @@ class ChatRoom extends EventEmitter {
     if (respondents.length > 0) {
       const memorySnapshot = this.readMemory?.(entry.text, this.pendingMemoryReview) ?? null;
       if (memorySnapshot) this.pendingMemoryReview = null;
-      const hasMentions = mentionedIds.length > 0;
-      const order = hasMentions
-        ? respondents
-        : respondents.length > 1 ? this.shuffle(respondents) : respondents;
-      order.forEach((agent, index) => {
+      respondents.forEach((agent, index) => {
         this.scheduleResponse(agent, {
           attachments,
           userMessage: entry,
           memorySnapshot,
           invocationSource: { kind: "user", messageId: entry.id, author: "user", name: uiText("나") },
           turnRootId: entry.id,
-          parallelBatch: order.length > 1 ? entry.id : null,
-          ...(order.length > 1
-            ? { broadcast: { position: index + 1, total: order.length, parallel: true } }
+          parallelBatch: respondents.length > 1 ? entry.id : null,
+          ...(respondents.length > 1
+            ? { broadcast: { position: index + 1, total: respondents.length, parallel: true } }
             : {}),
         }, { deferPump: true });
       });
-      for (const agent of order) {
+      for (const agent of respondents) {
         if (this.busyMessageMode?.(agent.id) === "steer") {
           void this.sendQueuedNow(entry.id, [agent.id]);
         }
@@ -270,15 +270,6 @@ class ChatRoom extends EventEmitter {
       this.pumpTurnQueue();
     }
     return entry;
-  }
-
-  shuffle(list) {
-    const result = [...list];
-    for (let i = result.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(this.random() * (i + 1));
-      [result[i], result[j]] = [result[j], result[i]];
-    }
-    return result;
   }
 
   requestApproval(agent, approval, signal) {

@@ -493,6 +493,7 @@ const chatFeature = createChatFeature({
   getChatAppearance: getChatAppearancePayload,
   getGeneralSettings: readGeneralSettings,
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
+  getMainAgent: () => readSettings().chatMainAgent || "",
   getLocalModels: () => readSettings().localModels || [],
   getApiModelKey: (key, baseUrl) => readApiModelKey(key, undefined, baseUrl),
   getModelDefaults: () => readSettings().chatModelDefaults,
@@ -3675,6 +3676,14 @@ function registerIpcHandlers() {
         return { ok: false, error: error.message };
       }
     }
+    if (Object.hasOwn(next, "chatMainAgent")) {
+      const id = next.chatMainAgent;
+      if (id !== "" && (!PROVIDER_DEFS.some(def => def.id === id) ||
+          !chatFeature.canSelectMainAgent(id, patch.chatAgentDefaults || previousSettings.chatAgentDefaults))) {
+        return { ok: false, error: uiText("로그인이 필요합니다.") };
+      }
+      patch.chatMainAgent = id;
+    }
     if (next.chatAutoDelegate && typeof next.chatAutoDelegate === "object" && !Array.isArray(next.chatAutoDelegate)) {
       patch.chatAutoDelegate = normalizeAutoDelegate(next.chatAutoDelegate);
     }
@@ -4047,10 +4056,11 @@ function normalizeAutoDelegate(value) {
 async function getSettingsData({ forceUsage = false } = {}) {
   const settings = readSettings();
   const pets = listAvailablePets();
-  const [codexUsage, agy, claude] = await Promise.all([
+  const [codexUsage, agy, claude, chatPetProviders] = await Promise.all([
     loadCodexUsage(),
     loadAntigravityProvider(forceUsage),
     loadClaudeProvider(forceUsage),
+    chatFeature.mainAgentChoices(settings.chatAgentDefaults),
   ]);
   const codexAccounts = codexAccountRows();
 
@@ -4061,12 +4071,13 @@ async function getSettingsData({ forceUsage = false } = {}) {
     petKey: resolveSelectedPet()?.key || "",
     chatPetKeys: settings.chatPetKeys || {},
     chatAgentDefaults: settings.chatAgentDefaults || {},
+    chatMainAgent: settings.chatMainAgent || "",
     chatModelDefaults: settings.chatModelDefaults || {},
     memoryEmbeddings: embeddingSettings(settings.memoryEmbeddings),
     chatAutoDelegate: normalizeAutoDelegate(settings.chatAutoDelegate),
     localModels: settings.localModels || [],
     apiPresets: API_PRESETS,
-    chatPetProviders: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
+    chatPetProviders,
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: isAutoLaunchEnabled(),
     providers: [

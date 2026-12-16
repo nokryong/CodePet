@@ -34,7 +34,7 @@ function parseMentions(text, agents, groupAliases = []) {
   // Exact names win over Korean particle matching; longer names win over prefixes.
   const aliases = [
     ...groupAliases.map((alias) => ({ alias, group: true })),
-    ...agents.flatMap((agent) => (agent.aliases || []).map((alias) => ({ alias, agent }))),
+    ...agents.flatMap((agent) => (agent.aliases || [agent.id]).map((alias) => ({ alias, agent }))),
   ].sort((left, right) => right.alias.length - left.alias.length);
 
   const add = (agent) => {

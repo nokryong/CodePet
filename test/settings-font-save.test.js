@@ -22,6 +22,22 @@ function settingsHandler(saved, extras = {}) {
   return handler;
 }
 
+test("settings save accepts a visible signed-in main CLI or automatic selection only", async () => {
+  const saved = { chatMainAgent: "claude" };
+  const handler = settingsHandler(saved, {
+    PROVIDER_DEFS: [{ id: "claude" }, { id: "codex" }, { id: "agy" }],
+    chatFeature: { canSelectMainAgent: id => id !== "agy" }, uiText: text => text,
+  });
+  for (const id of ["local-1", "agy", null]) {
+    assert.equal((await handler(null, { chatMainAgent: id })).ok, false);
+    assert.equal(saved.chatMainAgent, "claude");
+  }
+  for (const id of ["codex", ""]) {
+    assert.equal((await handler(null, { chatMainAgent: id })).ok, true);
+    assert.equal(saved.chatMainAgent, id);
+  }
+});
+
 test("settings save waits for font discovery only when selecting a different font", async () => {
   let reads = 0;
   const saved = { fontFamily: "Saved Font", fontSize: 14 };

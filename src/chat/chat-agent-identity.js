@@ -10,6 +10,19 @@ function aliasKey(value) {
   return String(value).normalize("NFC").toLowerCase();
 }
 
+// Preserve a usable display label without exposing the internal local-N key.
+function modelMention(label, occupied) {
+  const stem = String(label || "").normalize("NFC").replace(/[^\p{L}\p{N}_-]+/gu, "-")
+    .replace(/^-+|-+$/g, "").slice(0, 40).replace(/[\uD800-\uDBFF]$/, "") || "model";
+  let mention = stem;
+  for (let n = 2; occupied.has(aliasKey(mention)) || GROUP_ALIASES.includes(aliasKey(mention)) || /^local-\d+$/i.test(mention); n++) {
+    const suffix = "-" + n;
+    mention = stem.slice(0, 40 - suffix.length).replace(/[\uD800-\uDBFF]$/, "") + suffix;
+  }
+  occupied.add(aliasKey(mention));
+  return mention;
+}
+
 function identityPatch(patch, agentId, agents) {
   const next = {};
   if (Object.hasOwn(patch || {}, "name")) {
@@ -68,4 +81,4 @@ function updateDefaultIdentities(saved, changes, providers) {
   return defaults;
 }
 
-module.exports = { GROUP_ALIASES, agentMention, aliasKey, identityPatch, updateDefaultIdentities };
+module.exports = { GROUP_ALIASES, agentMention, aliasKey, identityPatch, updateDefaultIdentities, modelMention };
