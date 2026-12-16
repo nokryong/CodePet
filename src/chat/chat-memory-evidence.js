@@ -1,4 +1,5 @@
 const path = require("node:path");
+const os = require("node:os");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const run = promisify(execFile);
@@ -9,6 +10,13 @@ function workPaths(workspace, values) {
   const files = new Set();
   for (let file of values.slice(0, 30)) {
     if (typeof file !== "string" || !file || file.length > 500 || /[\x00-\x1f:*?"<>|]/.test(file.replace(/^[a-z]:[\\/]/i, ""))) continue;
+    // Traces abbreviate the home directory. Only resolve that prefix on local capture,
+    // never when reading relative paths from a synced memory on another device.
+    if (workspace && /^~[\\/]/.test(file)) {
+      const tail = file.slice(2).replaceAll("\\", "/");
+      if (!tail || tail.split("/").some(part => !part || part === "..")) continue;
+      file = path.join(os.homedir(), tail);
+    }
     if (path.isAbsolute(file) && workspace) file = path.relative(workspace, file);
     file = file.replaceAll("\\", "/").replace(/^\.\//, "");
     if (file.length > 180 || /[:~]/.test(file) || file.split("/").some(p => !p || /^\.\.?$|^\.git$|^\.env(?:\.|$)/i.test(p))) continue;

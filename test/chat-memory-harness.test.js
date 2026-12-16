@@ -8,6 +8,7 @@ const { embeddingSettings, MemoryEmbeddings } = require("../src/chat/chat-memory
 const { ChatMemoryStore } = require("../src/chat/chat-memory-store");
 const { applyMemoryUpdates, memoryContext, extractMemoryUpdates } = require("../src/chat/chat-memory-protocol");
 const { checkMemoryFinish } = require("../src/chat/chat-memory-finish");
+const { createWorkEvidence } = require("../src/chat/chat-work-evidence");
 
 function root(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-harness-"));
@@ -17,6 +18,22 @@ function root(t) {
 const projectId = "11111111-2222-4333-8444-555555555555";
 const head = "a".repeat(40);
 const work = { files: ["src/a.js"], head, checks: { test: "passed" } };
+
+test("redacted home paths in a real handoff resolve only inside the current workspace", async () => {
+  const cwd = path.join(os.homedir(), "projects", "sample");
+  const evidence = createWorkEvidence();
+  evidence.observe({ kind: "file-change", changes: [
+    { path: path.join(cwd, "src", "a.js") },
+    { path: path.join(os.homedir(), "private.js") },
+  ] });
+  const summary = evidence.summary();
+  assert.deepEqual(workPaths(cwd, summary.files), work.files);
+  assert.deepEqual((await captureWork(cwd, summary, async () => head)).files, work.files);
+  assert.deepEqual(workPaths(cwd, ["~/projects/sample/src/a.js", "~\\projects\\sample\\src\\b.js"]),
+    ["src/a.js", "src/b.js"]);
+  assert.deepEqual(workPaths(cwd, ["~/projects/elsewhere/file.js", "~/projects/sample/../private.js"]), []);
+  assert.equal(cleanWork({ head, files: ["~/projects/sample/src/a.js"] }), null);
+});
 
 test("work attribution accepts workspace paths and allowlisted check outcomes only", async t => {
   const cwd = root(t);
