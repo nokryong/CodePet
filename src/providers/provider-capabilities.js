@@ -529,6 +529,7 @@ function toPublicProvider(record) {
     color: record.color,
     aliases: record.aliases,
     status: record.status,
+    ...(record.kind === "api" ? { kind: "api" } : {}),
     available: record.status === "cli" && record.catalogStatus === "ready",
     reason: record.reason || record.catalogReason || "",
     catalogStatus: record.catalogStatus,

@@ -245,13 +245,29 @@ function resolveWritePath(root, requested) {
   if (!isInsideRoot(root, target) || target === root) {
     throw new Error(uiText("작업 폴더 밖의 경로에는 접근할 수 없습니다."));
   }
-  if (fs.existsSync(target)) {
-    const stat = fs.lstatSync(target);
-    if (stat.isSymbolicLink() || stat.isDirectory()) {
-      throw new Error(uiText("일반 파일만 수정할 수 있습니다."));
-    }
+  if (isProtectedPath(path.relative(root, target))) {
+    throw new Error(uiText(".git 내부 파일에는 직접 접근할 수 없습니다."));
+  }
+  const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (stat && (!stat.isFile() || stat.nlink !== 1)) {
+    throw new Error(uiText("일반 파일만 수정할 수 있습니다."));
   }
   return { file: target, relative: toPosixRelative(root, target) };
+}
+
+// Recheck the exact target after waiting for approval. A concurrent edit must
+// not be overwritten with a stale (or truncated) copy of the previous file.
+function fileVersion(file) {
+  const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (!stat) return null;
+  if (!stat.isFile() || stat.nlink !== 1n) throw new Error(uiText("일반 파일만 수정할 수 있습니다."));
+  return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join("/");
+}
+
+function checkVersion(root, file, version) {
+  if (resolveWritePath(root, file).file !== file || fileVersion(file) !== version) {
+    throw new Error(uiText("승인 대기 중 파일이 변경되어 작업을 중단했어요."));
+  }
 }
 
 function readUtf8File(file, maxBytes = MAX_READ_BYTES) {
@@ -456,7 +472,7 @@ function runCommandTool(cwd, command, { timeoutMs, signal, commandRunner = start
     let truncated = false;
     let settled = false;
     let timedOut = false;
-    let handle;
+    let handle, timer;
     const finish = (payload) => {
       if (settled) return;
       settled = true;
@@ -473,7 +489,7 @@ function runCommandTool(cwd, command, { timeoutMs, signal, commandRunner = start
       return;
     }
     signal?.addEventListener("abort", onAbort, { once: true });
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       timedOut = true;
       handle?.stop();
     }, limit);
@@ -532,7 +548,7 @@ function createWorkspaceToolExecutor({
   async function ensureApproved(approval) {
     if (autoApprove) return true;
     if (typeof onCommandApproval !== "function") return false;
-    return (await onCommandApproval(approval, signal)) === true;
+    return (await onCommandApproval(approval, signal)) === true && !signal?.aborted;
   }
 
   async function execute(call) {
@@ -596,14 +612,16 @@ function createWorkspaceToolExecutor({
           return done({ ok: false, error: uiText("한 번에 쓸 수 있는 파일 크기 한도(512KB)를 초과했습니다.") });
         }
         const { file, relative } = resolveWritePath(root, args.path);
-        const existed = fs.existsSync(file);
+        const version = fileVersion(file);
+        const existed = version !== null;
         const before = existed ? readUtf8File(file, MAX_WRITE_BYTES).text : null;
         if (!(await ensureApproved(formatWriteApproval(relative, existed, args.content)))) {
           return done({ ok: false, denied: true, error: uiText("사용자가 파일 수정 요청을 거부했습니다.") }, uiText("거부됨"));
         }
+        checkVersion(root, file, version);
         sideEffectsPossible = true;
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, args.content, "utf8");
+        fs.writeFileSync(file, args.content, { encoding: "utf8", flag: existed ? "w" : "wx" });
         const delta = lineDeltaDetail(before, args.content);
         return done({ ok: true, path: relative, created: !existed, bytes: Buffer.byteLength(args.content, "utf8") }, delta);
       }
@@ -616,7 +634,11 @@ function createWorkspaceToolExecutor({
           return done({ ok: false, error: uiText("교체할 내용(replacement)이 문자열이어야 합니다.") });
         }
         const { file, relative } = resolveExistingPath(root, args.path);
-        const before = readUtf8File(file, MAX_WRITE_BYTES).text;
+        const version = fileVersion(file);
+        const snapshot = readUtf8File(file, MAX_WRITE_BYTES);
+        if (snapshot.truncated) throw new Error(uiText("한 번에 쓸 수 있는 파일 크기 한도(512KB)를 초과했습니다."));
+        const before = snapshot.text;
+        if (!Buffer.from(before).equals(fs.readFileSync(file))) throw new Error(uiText("텍스트 파일만 읽을 수 있습니다."));
         const parts = before.split(args.target);
         const occurrences = parts.length - 1;
         if (occurrences === 0) {
@@ -632,6 +654,7 @@ function createWorkspaceToolExecutor({
         if (Buffer.byteLength(after, "utf8") > MAX_WRITE_BYTES) {
           return done({ ok: false, error: uiText("수정 후 파일 크기 한도(512KB)를 초과했습니다.") });
         }
+        checkVersion(root, file, version);
         sideEffectsPossible = true;
         fs.writeFileSync(file, after, "utf8");
         const delta = lineDeltaDetail(before, after);
@@ -640,9 +663,11 @@ function createWorkspaceToolExecutor({
 
       if (name === "delete_file") {
         const { file, relative } = resolveExistingPath(root, args.path);
+        const version = fileVersion(file);
         if (!(await ensureApproved(formatDeleteApproval(relative)))) {
           return done({ ok: false, denied: true, error: uiText("사용자가 파일 삭제 요청을 거부했습니다.") }, uiText("거부됨"));
         }
+        checkVersion(root, file, version);
         sideEffectsPossible = true;
         fs.unlinkSync(file);
         return done({ ok: true, path: relative }, uiText("삭제됨"));
@@ -657,6 +682,7 @@ function createWorkspaceToolExecutor({
         if (!(await ensureApproved(formatCommandApproval(command, targetDir.relative)))) {
           return done({ ok: false, denied: true, error: uiText("사용자가 명령 실행 요청을 거부했습니다.") }, uiText("거부됨"));
         }
+        if (fs.realpathSync(targetDir.file) !== targetDir.file) throw new Error(uiText("작업 폴더 밖의 경로에는 접근할 수 없습니다."));
         sideEffectsPossible = true;
         const result = await runCommandTool(targetDir.file, command, {
           timeoutMs: args.timeout_ms,

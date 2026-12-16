@@ -17,6 +17,34 @@ async function makeTempWorkspace(t) {
   return dir;
 }
 
+test("approval cannot overwrite or delete concurrent edits, or truncate an oversized file", async t => {
+  const workspace = await makeTempWorkspace(t);
+  const file = path.join(workspace, "README.md");
+  let count = 0;
+  const executor = createWorkspaceToolExecutor({ workspace, permissionMode: "workspace-write",
+    onCommandApproval: async () => {
+      await fs.writeFile(file, "concurrent change " + (++count));
+      return true;
+    },
+  });
+  for (const name of ["edit_file", "write_file", "delete_file"]) {
+    const result = await executor.execute({ name, arguments: {
+      path: "README.md", content: "new", target: "Demo", replacement: "test",
+    } });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /승인 대기/);
+    assert.equal(await fs.readFile(file, "utf8"), "concurrent change " + count);
+  }
+  const large = "Demo" + "a".repeat(512 * 1024);
+  await fs.writeFile(file, large);
+  const result = await executor.execute({ name: "edit_file", arguments: {
+    path: "README.md", target: "Demo", replacement: "",
+  } });
+  assert.equal(result.ok, false);
+  assert.equal(await fs.readFile(file, "utf8"), large);
+  assert.equal(count, 3);
+});
+
 test("workspaceToolDefinitions exposes tools strictly according to permissionMode", () => {
   assert.deepEqual(workspaceToolDefinitions("chat", "/tmp/w"), []);
   assert.deepEqual(workspaceToolDefinitions("workspace-write", null), []);

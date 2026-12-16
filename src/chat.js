@@ -3457,7 +3457,11 @@ function openAgentPopover(anchor, agentId) {
     const status = document.createElement("p");
     status.className = "popover-status";
     if (provider.available) {
-      status.textContent = agent.providerId === "local" ? uiText("로컬 모델 · 대화 전용") : uiText`CLI 확인됨 · ${provider.version || ""}`;
+      if (agent.providerId === "local") {
+        const mode = sessionMeta?.permissionMode || "chat";
+        const enforcement = provider.permissions?.[mode]?.enforcement || "chat-only";
+        status.textContent = (provider.kind === "api" ? "API" : uiText("로컬")) + " · " + ENFORCEMENT_LABEL[enforcement];
+      } else status.textContent = uiText`CLI 확인됨 · ${provider.version || ""}`;
       if (agent.reason) status.textContent += ` · ${agent.reason}`;
     } else {
       status.classList.add("is-warning");
@@ -3720,7 +3724,7 @@ async function openAddAgentPopover(anchor) {
     if (!accounts.length) {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
-      hint.textContent = uiText("추가할 계정이나 로컬 모델이 없습니다. 로컬 모델은 설정 → 에이전트에서 등록하세요.");
+      hint.textContent = uiText("설정 → 에이전트에서 로컬 또는 API 모델을 등록할 수 있어요.");
       const settings = document.createElement("button");
       settings.className = "button";
       settings.textContent = uiText("계정 설정 열기");
@@ -3735,7 +3739,7 @@ async function openAddAgentPopover(anchor) {
     const select = document.createElement("select");
     for (const [index, account] of accounts.entries()) {
       if (account.providerId === "local") {
-        select.append(new Option(account.label + uiText(" · 로컬 모델"), String(index)));
+        select.append(new Option(account.label + (account.kind === "api" ? " · API" : uiText(" · 로컬 모델")), String(index)));
         continue;
       }
       const provider = providerById(account.providerId || "codex");

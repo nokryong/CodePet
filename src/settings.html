@@ -782,7 +782,7 @@
 
           <fieldset class="setting-section">
             <legend>로컬 · API 모델</legend>
-            <p class="section-help">Ollama·LM Studio 같은 로컬 서버나 DeepSeek·EXAONE·OpenRouter 등 OpenAI 호환 API를 등록한 뒤, 채팅방의 에이전트 추가에서 불러오세요. API 키는 OS 보안 저장소에 보관되며, 워크스페이스 권한 모드에서 승인을 거쳐 파일 수정과 명령 실행을 지원합니다.</p>
+            <p class="section-help">서버에 맞는 API 형식을 선택하고 기본 주소와 모델 ID를 입력하세요. 키는 운영체제 보안 저장소에 보관해요. 채팅방에서 추가하면 대화와 허용된 작업 내용이 해당 서버로 전송돼요.</p>
             <div class="settings-row">
               <label for="local-character" class="row-copy">
                 <strong>로컬 · API 모델 기본 캐릭터</strong>
@@ -801,10 +801,13 @@
             <form id="local-model-server" class="local-model-server">
               <label>연결 프리셋<select id="local-model-preset" name="preset">
                 <option value="local">로컬 서버 (Ollama · LM Studio)</option>
+                <option value="custom">OpenAI Chat Completions</option>
+                <option value="responses">OpenAI Responses</option>
+                <option value="anthropic">Claude Messages</option>
+                <option value="gemini">Gemini GenerateContent</option>
                 <option value="deepseek">DeepSeek API</option>
                 <option value="exaone">EXAONE API</option>
                 <option value="openrouter">OpenRouter</option>
-                <option value="custom">OpenAI 호환 API</option>
               </select></label>
               <label>서버 주소<input name="baseUrl" type="url" value="http://localhost:11434/v1" placeholder="http://localhost:1234/v1" spellcheck="false" required /></label>
               <label>API 키<input id="local-model-api-key" name="apiKey" type="password" placeholder="로컬 서버는 비워 두세요" autocomplete="off" spellcheck="false" /></label>
@@ -826,6 +829,7 @@
               <form id="local-model-form" class="local-model-form">
                 <label>모델 ID<input type="text" name="model" placeholder="예: qwen3:8b" maxlength="256" spellcheck="false" required /></label>
                 <label>표시 이름 (선택)<input type="text" name="label" maxlength="40" /></label>
+                <label class="connection-instructions">지침 (선택)<textarea name="instructions" rows="4" maxlength="16000" placeholder="이 연결에만 적용할 지침을 입력하세요." spellcheck="false"></textarea></label>
                 <div class="local-model-actions">
                   <button type="submit" class="button">모델 추가</button>
                   <button id="local-model-cancel" type="button" class="text-button" hidden>취소</button>

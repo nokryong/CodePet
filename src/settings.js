@@ -868,7 +868,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       localApiKey.placeholder = uiText("저장됨 (변경할 때만 입력)");
       if (localClearKeyRow) localClearKeyRow.hidden = false;
     } else {
-      localApiKey.placeholder = preset?.requiresKey ? uiText("sk-… API 키 입력") : uiText("로컬 서버는 비워 두세요");
+      localApiKey.placeholder = preset?.requiresKey ? uiText("API 키") : uiText("로컬 서버는 비워 두세요");
       if (localClearKeyRow) localClearKeyRow.hidden = true;
       if (localClearKey) localClearKey.checked = false;
     }
@@ -878,6 +878,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     const preset = apiPresetById(presetId);
     if (!preset) return;
     localServer.elements.baseUrl.value = preset.baseUrl;
+    if (localApiKey) localApiKey.value = "";
     updateApiKeyHint(null);
     clearLocalLookup();
     if (preset.suggestedModels?.length) {
@@ -943,6 +944,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       localServer.elements.baseUrl.value = profile.baseUrl;
       localEditor.elements.model.value = profile.model;
       localEditor.elements.label.value = profile.label;
+      localEditor.elements.instructions.value = profile.instructions || "";
     }
     updateApiKeyHint(profile || null);
     $("#local-model-manual").open = Boolean(profile);
@@ -965,9 +967,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     try {
       const result = await api.localModel({
         action: "list",
+        preset: localPreset?.value || "local",
         baseUrl: localServer.elements.baseUrl.value,
         apiKey: localApiKey?.value || "",
-        ...(localEditor.dataset.key ? { key: localEditor.dataset.key } : {}),
+        ...(localEditor.dataset.key && !localClearKey?.checked ? { key: localEditor.dataset.key } : {}),
       });
       if (request !== localLookup) return;
       if (!result?.ok) throw new Error(result?.error || uiText("모델 목록을 불러오지 못했습니다."));
@@ -1023,6 +1026,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       const isApi = profile.kind === "api";
       name.append(createElement("span", "local-model-badge", isApi ? "API" : uiText("로컬")));
       if (profile.hasApiKey) name.append(createElement("span", "local-model-badge", uiText("키 저장됨")));
+      if (profile.instructions) name.append(createElement("span", "local-model-badge", uiText("지침")));
       const detail = profile.label === profile.model ? profile.baseUrl : `${profile.model} · ${profile.baseUrl}`;
       name.append(createElement("small", "", detail));
       const edit = createElement("button", "text-button", uiText("수정"));
@@ -1047,6 +1051,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     localServer.addEventListener("submit", checkLocalServer);
     localPreset?.addEventListener("change", () => {
       if (localEditor.dataset.key) {
+        clearLocalLookup();
+        if (localApiKey) localApiKey.value = "";
         updateApiKeyHint((state.localModels || []).find(entry => entry.key === localEditor.dataset.key) || null);
         return;
       }
@@ -1054,6 +1060,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       applyApiPreset(localPreset.value);
     });
     localServer.elements.baseUrl.addEventListener("input", () => {
+      if (localApiKey) localApiKey.value = "";
       clearLocalLookup();
       localStatus.textContent = "";
     });

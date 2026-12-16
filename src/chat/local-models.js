@@ -3,6 +3,7 @@ const { randomUUID } = require("node:crypto");
 const { StringDecoder } = require("node:string_decoder");
 const credentialStore = require("../credential-store");
 const { createWorkspaceToolExecutor } = require("./api-model-tools");
+const { apiHeaders, isNative, nativeRequest, parseNativeResponse } = require("./api-protocols");
 const { makeStep, finishStep } = require("./chat-run-steps");
 const { redactSensitiveText } = require("./chat-run-diagnostics");
 
@@ -22,6 +23,14 @@ const API_PRESETS = Object.freeze([
     placeholderModel: "qwen3:8b",
     suggestedModels: Object.freeze([]),
   }),
+  ...[
+    ["custom", "OpenAI Chat Completions", "https://api.openai.com/v1", "gpt-4.1-mini"],
+    ["responses", "OpenAI Responses", "https://api.openai.com/v1", "gpt-4.1-mini"],
+    ["anthropic", "Claude Messages", "https://api.anthropic.com/v1", "claude-…"],
+    ["gemini", "Gemini GenerateContent", "https://generativelanguage.googleapis.com/v1beta", "gemini-…"],
+  ].map(([id, label, baseUrl, placeholderModel]) => Object.freeze({
+    id, label, kind: "api", baseUrl, placeholderModel, requiresKey: true, color: "#6372ae", suggestedModels: [],
+  })),
   Object.freeze({
     id: "deepseek",
     label: "DeepSeek API",
@@ -53,16 +62,6 @@ const API_PRESETS = Object.freeze([
     requiresKey: true,
     color: "#6366f1",
     placeholderModel: "deepseek/deepseek-chat",
-    suggestedModels: Object.freeze([]),
-  }),
-  Object.freeze({
-    id: "custom",
-    label: "OpenAI 호환 API",
-    kind: "api",
-    baseUrl: "https://api.openai.com/v1",
-    requiresKey: true,
-    color: "#6372ae",
-    placeholderModel: "gpt-4.1-mini",
     suggestedModels: Object.freeze([]),
   }),
 ]);
@@ -145,25 +144,26 @@ function apiKeyCredentialTarget(profileKey) {
   return `${API_KEY_TARGET_PREFIX}${key}`;
 }
 
-async function saveApiModelKey(profileKey, apiKey, store = credentialStore) {
+async function saveApiModelKey(profileKey, apiKey, store = credentialStore, baseUrl) {
   const normalized = normalizeApiKey(apiKey);
   if (!normalized) {
     await deleteApiModelKey(profileKey, store);
     return false;
   }
-  await store.writeCredential(apiKeyCredentialTarget(profileKey), { apiKey: normalized }, "codepet");
+  await store.writeCredential(apiKeyCredentialTarget(profileKey), { apiKey: normalized, ...(baseUrl ? { baseUrl } : {}) }, "codepet");
   return true;
 }
 
-async function readApiModelKey(profileKey, store = credentialStore) {
+async function readApiModelKey(profileKey, store = credentialStore, baseUrl) {
   try {
     const raw = await store.readCredential(apiKeyCredentialTarget(profileKey));
     if (!raw) return "";
     try {
       const parsed = JSON.parse(raw);
+      if (baseUrl && parsed?.baseUrl !== baseUrl) return "";
       return typeof parsed?.apiKey === "string" ? parsed.apiKey : "";
     } catch {
-      return typeof raw === "string" ? raw.trim() : "";
+      return !baseUrl && typeof raw === "string" ? raw.trim() : "";
     }
   } catch {
     return "";
@@ -185,6 +185,8 @@ function profileFields(input, existing = null) {
   const baseUrl = endpointBaseUrl(input.baseUrl);
   const kind = endpointKind(baseUrl);
   const preset = inferPreset(baseUrl, input.preset);
+  const instructions = typeof input.instructions === "string" ? input.instructions.trim() : "";
+  if (instructions.length > 16000) throw new Error(uiText("연결 지침은 16,000자 이내로 입력해 주세요."));
   const hasApiKey = input.clearApiKey === true
     ? false
     : typeof input.hasApiKey === "boolean"
@@ -196,6 +198,7 @@ function profileFields(input, existing = null) {
     label: label || model.slice(0, 40),
     kind,
     preset,
+    ...(instructions ? { instructions } : {}),
     ...(hasApiKey ? { hasApiKey: true } : {}),
   };
 }
@@ -238,21 +241,15 @@ function changeLocalModels(profiles, input) {
   if (existing) {
     const next = { ...existing, ...fields };
     if (!fields.hasApiKey) delete next.hasApiKey;
+    if (!fields.instructions) delete next.instructions;
     return entries.map(profile => profile.key === existing.key ? next : profile);
   }
   return [...entries, { key: randomUUID(), ...fields }];
 }
 
-function authHeaders(apiKey, extra = {}) {
-  const headers = { ...extra };
-  const key = typeof apiKey === "string" ? apiKey.trim() : "";
-  if (key) headers.Authorization = `Bearer ${key}`;
-  return headers;
-}
-
 function sanitizeErrorText(text, apiKey) {
   let clean = redactSensitiveText(String(text || ""));
-  if (apiKey && apiKey.length >= 6) clean = clean.split(apiKey).join("[REDACTED]");
+  if (apiKey) clean = clean.split(apiKey).join("[REDACTED]");
   return clean;
 }
 
@@ -269,7 +266,7 @@ async function listLocalModels(baseUrl, optionsOrFetch = fetch) {
       method: "GET",
       redirect: "error",
       signal: controller.signal,
-      headers: authHeaders(apiKey, { Accept: "application/json" }),
+      headers: { ...apiHeaders(options.preset, apiKey), Accept: "application/json" },
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -292,7 +289,9 @@ async function listLocalModels(baseUrl, optionsOrFetch = fetch) {
     let result;
     try { result = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
     catch { throw new Error(uiText("서버의 모델 목록 응답이 올바른 JSON이 아닙니다.")); }
-    const list = Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : null;
+    const list = options.preset === "gemini" && Array.isArray(result?.models)
+      ? result.models.map(entry => entry?.name?.replace(/^models\//, ""))
+      : Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : null;
     if (!list) throw new Error(uiText("서버의 모델 목록 응답에 data 배열이 없습니다."));
     return [...new Set(list.map(entry => normalizedModelId(typeof entry === "string" ? entry : entry?.id)).filter(Boolean))];
   } catch (error) {
@@ -401,6 +400,7 @@ async function parseCompletionResponse(response, { emitEvent, roundIndex }) {
   let usage = null;
   let thinkingStep = null;
   const toolCallsMap = new Map();
+  let complete = false;
 
   const startThinking = () => {
     if (thinkingStep) return;
@@ -422,11 +422,16 @@ async function parseCompletionResponse(response, { emitEvent, roundIndex }) {
 
   const handleDataLine = (payload) => {
     const trimmed = payload.trim();
-    if (!trimmed || trimmed === "[DONE]") return;
+    if (!trimmed) return;
+    if (trimmed === "[DONE]") { complete = true; return; }
     let chunk;
-    try { chunk = JSON.parse(trimmed); } catch { return; }
+    try { chunk = JSON.parse(trimmed); }
+    catch { throw new Error(uiText("모델 서버의 응답이 올바른 JSON이 아닙니다.")); }
+    if (chunk.error) throw new Error(chunk.error.message || uiText("모델에서 텍스트 답변을 받지 못했습니다."));
     if (chunk?.usage) usage = chunk.usage;
     const choice = chunk?.choices?.[0];
+    if (choice?.finish_reason === "tool_calls" || choice?.finish_reason === "stop") complete = true;
+    if (choice?.finish_reason === "length" && toolCallsMap.size) throw new Error(uiText("모델 응답이 끝나기 전에 연결이 끊겼습니다."));
     const delta = choice?.delta;
     if (!delta || typeof delta !== "object") return;
     const reasoningDelta = typeof delta.reasoning_content === "string"
@@ -464,6 +469,7 @@ async function parseCompletionResponse(response, { emitEvent, roundIndex }) {
   if (buffer.trim().startsWith("data:")) handleDataLine(buffer.trim().slice(5));
   endThinking();
 
+  if (toolCallsMap.size && !complete) throw new Error(uiText("모델 응답이 끝나기 전에 연결이 끊겼습니다."));
   const orderedToolCalls = [...toolCallsMap.entries()].sort((a, b) => a[0] - b[0]).map(([, entry]) => entry);
   return { content, reasoning, toolCalls: finalizeToolCalls(orderedToolCalls), usage };
 }
@@ -502,11 +508,17 @@ function runLocalModel(profile, messages, deliveries, optionsOrFetch = fetch) {
       if (!apiKey && typeof options.getApiKey === "function") {
         apiKey = String((await options.getApiKey()) || "").trim();
       }
+      if (profile.hasApiKey && !apiKey) throw new Error(uiText("저장된 API 키를 읽을 수 없습니다. 키를 다시 입력해 주세요."));
       if (controller.signal.aborted) {
         return { ok: false, status: "cancelled", cancelled: true };
       }
-      const endpoint = endpointBaseUrl(profile.baseUrl) + "/chat/completions";
+      const base = endpointBaseUrl(profile.baseUrl);
+      const native = isNative(profile.preset);
       const conversation = messages.map(msg => ({ ...msg }));
+      if (profile.instructions) {
+        if (conversation[0]?.role === "system") conversation[0].content += "\n\n" + profile.instructions;
+        else conversation.unshift({ role: "system", content: profile.instructions });
+      }
       let useTools = executor.definitions.length > 0;
       let finalText = "";
 
@@ -520,15 +532,18 @@ function runLocalModel(profile, messages, deliveries, optionsOrFetch = fetch) {
           messages: conversation,
           ...(useTools ? { tools: executor.definitions, tool_choice: "auto" } : {}),
         };
-        const response = await fetchImpl(endpoint, {
+        const request = native ? nativeRequest(profile.preset, base, requestBody)
+          : { url: base + "/chat/completions", body: requestBody };
+        const response = await fetchImpl(request.url, {
           method: "POST",
           redirect: "error",
           signal: controller.signal,
-          headers: authHeaders(apiKey, {
+          headers: {
+            ...apiHeaders(profile.preset, apiKey),
             "Content-Type": "application/json",
             Accept: "text/event-stream, application/json",
-          }),
-          body: JSON.stringify(requestBody),
+          },
+          body: JSON.stringify(request.body),
         });
 
         if (!response.ok) {
@@ -557,7 +572,8 @@ function runLocalModel(profile, messages, deliveries, optionsOrFetch = fetch) {
           };
         }
 
-        const parsed = await parseCompletionResponse(response, { emitEvent, roundIndex: round });
+        const parsed = native ? await parseNativeResponse(profile.preset, response, emitEvent, MAX_RESPONSE_BYTES)
+          : await parseCompletionResponse(response, { emitEvent, roundIndex: round });
 
         if (!parsed.toolCalls.length) {
           finalText = parsed.content;
@@ -575,6 +591,7 @@ function runLocalModel(profile, messages, deliveries, optionsOrFetch = fetch) {
           role: "assistant",
           content: parsed.content || null,
           tool_calls: parsed.toolCalls,
+          ...(native ? { nativeBlocks: parsed.nativeBlocks } : {}),
           ...(parsed.reasoning ? { reasoning_content: parsed.reasoning } : {}),
         };
         conversation.push(assistantMessage);

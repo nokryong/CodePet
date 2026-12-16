@@ -824,7 +824,7 @@ function createChatFeature(options) {
           ...selectedSkillLines(sessionId, skills)];
         const run = runLocalModel(profile, localChatMessages(promptContext, lines), deliveries, {
           getApiKey: profile.hasApiKey && typeof options.getApiModelKey === "function"
-            ? () => options.getApiModelKey(profile.key)
+            ? () => options.getApiModelKey(profile.key, profile.baseUrl)
             : null,
           permissionMode,
           workspace: permissionMode === "chat" ? null : meta.workspace || null,
@@ -2972,7 +2972,8 @@ function createChatFeature(options) {
           } catch { /* Unavailable accounts do not appear in the picker. */ }
         }
       }));
-      const local = (options.getLocalModels?.() || []).map(({ key, label, model }) => ({ key, label, model, providerId: "local" }));
+      const local = (options.getLocalModels?.() || []).map(({ key, label, model, kind }) =>
+        ({ key, label, model, kind: kind === "api" ? "api" : "local", providerId: "local" }));
       return { accounts: [...local, ...candidates.filter((_profile, index) => available[index])] };
     }));
 

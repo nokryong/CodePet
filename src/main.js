@@ -492,7 +492,7 @@ const chatFeature = createChatFeature({
   getGeneralSettings: readGeneralSettings,
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
   getLocalModels: () => readSettings().localModels || [],
-  getApiModelKey: (key) => readApiModelKey(key),
+  getApiModelKey: (key, baseUrl) => readApiModelKey(key, undefined, baseUrl),
   getModelDefaults: () => readSettings().chatModelDefaults,
   getAutoDelegate: () => normalizeAutoDelegate(readSettings().chatAutoDelegate),
   loadAccountQuota: loadChatAccountQuota,
@@ -3513,22 +3513,26 @@ function registerIpcHandlers() {
   });
   ipcMain.handle("settings:local-model", async (_event, input) => {
     try {
+      const stored = readSettings().localModels;
+      const previous = Array.isArray(stored) ? stored : [];
+      const existing = previous.find(item => item.key === input?.key);
       if (input?.action === "list") {
         const baseUrl = localBaseUrl(input.baseUrl);
         let apiKey = normalizeApiKey(input.apiKey);
-        if (!apiKey && typeof input.key === "string" && input.key.trim()) {
-          apiKey = await readApiModelKey(input.key);
+        if (!apiKey && existing?.hasApiKey && existing.baseUrl === baseUrl) {
+          apiKey = await readApiModelKey(existing.key, undefined, baseUrl);
         }
-        return { ok: true, baseUrl, models: await listLocalModels(baseUrl, { apiKey }) };
+        return { ok: true, baseUrl, models: await listLocalModels(baseUrl, { apiKey, preset: input.preset }) };
       }
-      const stored = readSettings().localModels;
-      const previous = Array.isArray(stored) ? stored : [];
       const apiKey = normalizeApiKey(input?.apiKey);
       const clearApiKey = input?.clearApiKey === true;
+      if (existing?.hasApiKey && input.action === "update" && !apiKey && !clearApiKey
+        && localBaseUrl(input.baseUrl ?? existing.baseUrl) !== existing.baseUrl) {
+        throw new Error(uiText("서버 주소를 바꾸려면 API 키를 다시 입력하거나 저장된 키를 삭제해 주세요."));
+      }
       const sanitizedInput = {
         ...input,
-        ...(apiKey ? { hasApiKey: true } : {}),
-        ...(clearApiKey ? { clearApiKey: true, hasApiKey: false } : {}),
+        hasApiKey: !clearApiKey && Boolean(apiKey || (input.action === "update" && existing?.hasApiKey)),
       };
       delete sanitizedInput.apiKey;
       const localModels = changeLocalModels(previous, sanitizedInput);
@@ -3536,14 +3540,13 @@ function registerIpcHandlers() {
       const addedKeys = localModels.filter(entry => !previousKeys.has(entry.key)).map(entry => entry.key);
       if (input?.action === "add" || input?.action === "addMany") {
         if (apiKey) {
-          for (const key of addedKeys) await saveApiModelKey(key, apiKey);
+          for (const key of addedKeys) await saveApiModelKey(key, apiKey, undefined, localBaseUrl(input.baseUrl));
         }
       } else if (input?.action === "update") {
-        if (apiKey) await saveApiModelKey(input.key, apiKey);
-        else if (clearApiKey) await deleteApiModelKey(input.key);
+        if (apiKey && !clearApiKey) await saveApiModelKey(input.key, apiKey, undefined, localBaseUrl(input.baseUrl ?? existing.baseUrl));
       }
       if (!writeSettings({ localModels })) throw new Error(uiText("모델 설정을 저장하지 못했습니다."));
-      if (input?.action === "remove" && input.key) {
+      if (existing && (input.action === "remove" || (input.action === "update" && clearApiKey))) {
         await deleteApiModelKey(input.key);
       }
       chatFeature.refreshAgents();

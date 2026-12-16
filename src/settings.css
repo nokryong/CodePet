@@ -479,6 +479,17 @@ input:disabled {
 .local-model-clear-key[hidden] { display: none; }
 .local-model-clear-key input { width: auto; accent-color: var(--accent); }
 .local-model-actions { display: flex; gap: 4px; align-items: center; }
+.connection-instructions { grid-column: 1 / -1; }
+.connection-instructions textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--fill);
+  line-height: 1.5;
+}
 .local-model-list { margin: 12px 0; padding: 0; list-style: none; }
 .local-model-list li { display: flex; align-items: center; gap: 6px; padding: 6px 0; }
 .local-model-list li + li { border-top: 1px solid var(--line); }
@@ -491,7 +502,7 @@ input:disabled {
   padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--muted);
   vertical-align: middle;
 }

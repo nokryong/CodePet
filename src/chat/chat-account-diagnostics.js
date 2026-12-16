@@ -25,13 +25,13 @@ function accountDiagnostic(record, agent, permissionMode, platform) {
     permissionMode,
     ...(supported && autoApprove ? { generalProbe: { supported: true,
       message: uiText("현재 자동 승인 작업의 계정 환경과 작업 폴더에서 일반 Windows 셸 시작을 확인해요.") } } : {}),
-    ...(provider === "local" && record.status === "cli" ? { loggedIn: null, errorCode: null, message: uiText("등록된 로컬 모델이에요. 서버 연결은 로컬 모델 설정에서 확인해 주세요.") } : {}),
+    ...(provider === "local" && record.status === "cli" ? { loggedIn: null, errorCode: null, message: uiText("서버 연결은 로컬 · API 모델 설정에서 확인해 주세요.") } : {}),
     shellProbe: {
       supported,
       separate: autoApprove,
       message: supported && autoApprove ? uiText("현재 자동 승인 작업은 샌드박스를 사용하지 않아요. 이 검사는 별도로 작업 폴더 샌드박스만 확인해요.")
         : supported ? uiText("현재 방의 권한으로 셸 실행을 확인할 수 있어요.")
-        : provider === "local" ? uiText("대화 전용 모델에는 셸 실행 도구가 없어요.")
+        : provider === "local" ? uiText("도구 실행은 워크스페이스 권한을 따릅니다.")
         : provider !== "codex" ? uiText("이 CLI는 모델 호출 없이 셸 권한을 검사하는 기능을 제공하지 않아요.")
         : platform !== "win32" ? uiText("Windows Codex 샌드박스의 셸 실행 확인을 지원해요.")
         : uiText("Codex CLI를 사용할 수 있어야 셸 실행을 확인할 수 있어요."),
