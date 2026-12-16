@@ -641,7 +641,7 @@ class ChatMemoryStore {
   }
 
   // 새 기억을 저장합니다. 같은 내용의 활성 기억이 있으면 그것을 돌려줍니다.
-  remember(projectId, input = {}) {
+  remember(projectId, input = {}, { preserveSource = false } = {}) {
     const state = this.load(projectId);
     if (!state) return { ok: false, code: "invalid_project" };
     const type = MEMORY_TYPES.includes(input.type) ? input.type : null;
@@ -653,7 +653,7 @@ class ChatMemoryStore {
     if (!this.writable(state)) return { ok: false, code: "read_only" };
     const now = this.now();
     const key = cleanText(input.key, 100);
-    const source = cleanSource(this.stampDevice(input.source), now);
+    const source = cleanSource(preserveSource ? input.source : this.stampDevice(input.source), now);
     if (replayedDeletion(deletionIndex(state.data.memories), { key, text, source })) return { ok: false, code: "forgotten" };
     const folded = foldText(text);
     const duplicate = state.data.memories.find((record) => record.status === "active" && foldText(record.text) === folded);

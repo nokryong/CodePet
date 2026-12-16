@@ -284,6 +284,34 @@ test("shared folder logs use paths accepted by older Git snapshot readers", () =
   assert.deepEqual(readSnapshot(wire), files);
 });
 
+test("consolidating older sources never attributes them to the machine running the scheduler", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-memory-sleep-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const options = { root, resolveWorkspace: id => id, rootCommit: id => id.repeat(40) };
+  const old = new ChatMemoryStore({ ...options, deviceName: null });
+  const source = { author: "user", ts: Date.now() };
+  const preference = { type: "preference", key: "format", text: "Use short paragraphs", source };
+  const proof = old.remember("a", preference).memory;
+  old.remember("b", preference);
+  const first = old.remember("a", { type: "fact", key: "SDK path", text: "SDK path was old",
+    source: { ...source, ts: source.ts - 1, device: "original-host" } }).memory;
+  const later = old.remember("a", { type: "fact", key: "updated SDK path", text: "SDK path was updated", source }).memory;
+  const store = new ChatMemoryStore({ ...options, deviceName: "scheduler-host" });
+  const plan = createMemorySleepPlan({ store, sync: { allows: () => true }, projectForScope: key => store.resolveScope(key),
+    invoke: async prompt => {
+      assert.match(prompt, /"device":"original-host"/);
+      return [
+        { op: "remember", scope: "user", type: preference.type, key: preference.key, text: preference.text, evidence: proof.id },
+        { op: "remember", id: first.id, type: "fact", text: later.text, evidence: later.id },
+      ].map(update => `[[CODEPET_MEMORY:${JSON.stringify(update)}]]`).join("\n");
+    } });
+  const actions = [];
+  await plan.run({ signal: new AbortController().signal, permit: async () => true, report: op => actions.push(op.action) });
+  assert.deepEqual(actions, ["promote", "correct"]);
+  assert.deepEqual(store.list("user")[0].source, proof.source);
+  assert.deepEqual(store.list("a").find(entry => entry.text === later.text).source, later.source);
+});
+
 test("consolidation applies candidate revisions only and ignores unsupported model commands", async t => {
   const at = +new Date(2026, 11, 10);
   const { store } = device(t, repository(), "home", () => at);

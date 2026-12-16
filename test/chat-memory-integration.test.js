@@ -14,7 +14,7 @@ const control = input => `[[CODEPET_MEMORY:${JSON.stringify(input)}]]`;
 test("project memory flows to every participant in a new room and accepts a conversational correction", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-project-memory-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  let store = new ChatMemoryStore({ root, deviceName: null });
+  let store = new ChatMemoryStore({ root, deviceName: "work-laptop" });
   const prompts = [];
   const invocations = [];
   const usage = [];
@@ -47,7 +47,7 @@ test("project memory flows to every participant in a new room and accepts a conv
   const initialMemory = store.list("project-a")[0];
   assert.equal(initialMemory.key, "배포 검증");
   assert.equal(initialMemory.importance, 5);
-  assert.deepEqual(initialMemory.source, { sessionId: "room-a", messageId: origin.id, author: "user", ts: origin.ts });
+  assert.deepEqual(initialMemory.source, { sessionId: "room-a", messageId: origin.id, author: "user", ts: origin.ts, device: "work-laptop" });
   assert.equal(first.messages.at(-1).text, "알겠어요.");
 
   store = new ChatMemoryStore({ root });
@@ -408,11 +408,21 @@ test("missing evidence, failed persistence and non-project responses never gener
 });
 
 test("memory context names the current computer so machine-specific memories from another computer are rechecked", () => {
-  const snapshot = { writable: true, entries: [{ id: "m1", key: "서명 키", type: "fact", text: "키는 D:\keys에 있다",
+  const snapshot = { writable: true, entries: [{ id: "m1", key: "서명 키", type: "fact", text: "키는 D:\\keys에 있다",
     scope: "project", source: { sessionId: "s", messageId: "x", author: "user", ts: 1, device: "home-pc" } }] };
   const text = memoryContext(snapshot, { device: "work-vm" });
   assert.match(text, /현재 실행 중인 컴퓨터: work-vm\./);
   assert.match(text, /"device":"home-pc"/);
   assert.match(memoryContext({ writable: true, entries: [] }, { device: "work-vm" }), /현재 실행 중인 컴퓨터: work-vm/);
   assert.ok(memoryInstructions(true).some(line => line.includes("컴퓨터마다 다른 사실")));
+});
+
+test("local and API prompts include the current device even when the memory search is empty", () => {
+  const { localChatMessages } = require("../src/chat/chat-prompt");
+  const context = { agents, agent: agents[0], messages: [{ author: "user", authorType: "user", text: "hello" }] };
+  const memorySnapshot = { writable: true, entries: [] };
+  const messages = localChatMessages({ ...context, memorySnapshot }, []);
+  assert.ok(messages[0].content.includes("현재 실행 중인 컴퓨터: " + os.hostname()));
+  assert.deepEqual(messages.at(-1), { role: "user", content: "hello" });
+  assert.doesNotMatch(localChatMessages(context, [])[0].content, /현재 실행 중인 컴퓨터/);
 });

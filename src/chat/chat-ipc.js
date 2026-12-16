@@ -2178,9 +2178,13 @@ function createChatFeature(options) {
       if (memory?.status !== "active") throw new Error(uiText("기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요."));
       const nextText = typeof text === "string" ? text.trim() : "";
       if (!nextText) throw new Error(uiText("기억 내용을 입력해 주세요."));
-      const source = memory.source
-        ? { ...memory.source, author: "user", ts: Math.max(Date.now(), Number(memory.source.ts) || 0) }
-        : { sessionId, messageId: null, author: "user", ts: Date.now() };
+      // Keep the link to the original message, but stamp the computer making this edit.
+      const source = {
+        sessionId: memory.source ? memory.source.sessionId : sessionId,
+        messageId: memory.source?.messageId ?? null,
+        author: "user",
+        ts: Math.max(Date.now(), Number(memory.source?.ts) || 0),
+      };
       const result = memoryStore.correct(projectId, id, {
         text: nextText,
         ...(typeof type === "string" && type.trim() ? { type: type.trim() } : {}),

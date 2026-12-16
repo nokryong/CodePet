@@ -640,7 +640,7 @@ test("chat:memory:list/correct/pin IPC가 출처 제목·수정 확정·고정 �
     type: "decision",
     text: "자체 서버 없이 동작한다.",
     trust: "inferred",
-    source: { sessionId: session.id, messageId: "m-1", author: "claude", ts: 1700000000000 },
+    source: { sessionId: session.id, messageId: "m-1", author: "claude", ts: 1700000000000, device: "other-host" },
   });
   assert.equal(created.ok, true);
 
@@ -721,6 +721,8 @@ test("chat:memory:list/correct/pin IPC가 출처 제목·수정 확정·고정 �
   assert.equal(corrected.memory.pinned, true);
   assert.equal(corrected.memory.text, "자체 서버 없이 로컬과 동기화로 동작한다.");
   assert.equal(corrected.memory.source.title, "장기기억 회의");
+  assert.equal(corrected.memory.source.device, os.hostname());
+  assert.equal(corrected.memory.history[0].source.device, "other-host");
   assert.equal(corrected.memory.history.length, 1);
   assert.ok(broadcasts.some((entry) => entry.channel === "chat:memory:changed"));
 });

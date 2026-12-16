@@ -111,7 +111,7 @@ function memoryInstructions(writable) {
 // 기억은 여러 컴퓨터가 함께 쓰므로, 에이전트가 지금 어느 컴퓨터에서 실행되는지 알려 줍니다.
 function deviceNotice(device = currentDeviceName()) {
   return device
-    ? `현재 실행 중인 컴퓨터: ${device}. 기억의 source.device는 그 기억을 저장한 컴퓨터입니다. 파일 위치나 설치된 도구처럼 컴퓨터마다 다른 사실이 다른 컴퓨터에서 저장됐다면, 지금 컴퓨터에서 다시 확인하기 전에는 사실로 단정하지 마세요.`
+    ? `현재 실행 중인 컴퓨터: ${device}. source.device는 기억을 저장한 컴퓨터입니다. 출처가 없거나 다른 컴퓨터에서 저장한 기억은 파일 위치나 설치 상태를 현재 컴퓨터에서 다시 확인하세요. 확인하지 못한 항목을 없다고 단정하지 마세요.`
     : "";
 }
 
@@ -285,4 +285,4 @@ function finishMemoryTurn(store, sessionId, input) {
   return { changed, reason, review };
 }
 
-module.exports = { applyMemoryUpdates, extractMemoryUpdates, finishMemoryTurn, memoryContext, memoryEventFilter, memoryInstructions };
+module.exports = { applyMemoryUpdates, deviceNotice, extractMemoryUpdates, finishMemoryTurn, memoryContext, memoryEventFilter, memoryInstructions };

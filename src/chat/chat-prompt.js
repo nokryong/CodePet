@@ -1,7 +1,7 @@
 const DEFAULT_MAX_MESSAGES = 40;
 const { emoticonPromptRules } = require("./chat-emoticons");
 const { agentMention } = require("./chat-agent-identity");
-const { memoryContext, memoryInstructions } = require("./chat-memory-protocol");
+const { deviceNotice, memoryContext, memoryInstructions } = require("./chat-memory-protocol");
 
 function speakerLabel(message, agentsById) {
   if (message.authorType === "user") return message.authorName || "User";
@@ -154,7 +154,9 @@ function buildAgentPrompt(context) {
 function localChatMessages(context, attachmentLines) {
   const { agent, agents, messages, maxMessages = DEFAULT_MAX_MESSAGES } = context;
   const agentsById = new Map(agents.map(entry => [entry.id, entry]));
-  const result = [{ role: "system", content: groupInstructions(context).join("\n") }];
+  const instructions = groupInstructions(context);
+  if (context.memorySnapshot) instructions.push(deviceNotice());
+  const result = [{ role: "system", content: instructions.join("\n") }];
   for (const message of messages.slice(-maxMessages)) {
     const role = message.authorType === "user" ? "user" : "assistant";
     const peer = role === "assistant" && message.author !== agent.id;
@@ -167,7 +169,7 @@ function localChatMessages(context, attachmentLines) {
   }
   if (result.at(-1).role !== "user") result.push({ role: "user", content: `@${agentMention(agent)}, 이 대화를 이어주세요.` });
   const memory = context.memorySnapshot?.entries.length || context.memorySnapshot?.reviewBlocker
-    ? memoryContext(context.memorySnapshot) : "";
+    ? memoryContext(context.memorySnapshot, { device: null }) : "";
   result.at(-1).content = [result.at(-1).content, context.delegationNote, memory, ...attachmentLines].filter(Boolean).join("\n\n");
   return result;
 }

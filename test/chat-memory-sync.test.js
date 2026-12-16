@@ -18,7 +18,7 @@ const account = { id: 8, login: "penguin" };
 const projects = [{ id: "app", name: "App" }, { id: "laptop-only", name: "Laptop only" }, { id: "local", name: "Local" }];
 
 function makeDevice(t, provider, deviceId, persisted = {}) {
-  const store = new ChatMemoryStore({ root: root(t), deviceId,
+  const store = new ChatMemoryStore({ root: root(t), deviceId, deviceName: deviceId + "-host",
     resolveWorkspace: id => id,
     rootCommit: id => ({ app: SHARED, "laptop-only": EXCLUDED })[id] || null });
   let config = persisted;
@@ -75,11 +75,13 @@ test("consent gates uploads, computers share project and personal logs, and dele
   assert.equal(Object.hasOwn(laptop.store.list("user")[0], "importance"), false);
   assert.equal(laptop.store.list("app")[0].text, "Build with npm");
   const previous = laptop.store.list("app")[0];
+  assert.equal(previous.source.device, "home-host");
   assert.equal(previous.importance, 2);
   laptop.store.correct("app", previous.id, { text: "Build with pnpm", importance: 5 });
   await laptop.sync.syncNow();
   await home.sync.syncNow();
   assert.equal(home.store.list("app")[0].text, "Build with pnpm");
+  assert.equal(home.store.list("app")[0].source.device, "laptop-host");
   assert.equal(home.store.list("app")[0].importance, 5);
   const other = laptop.store.remember("app", { type: "fact", text: "Requires Node on Windows", pinned: true }).memory;
   const offline = laptop.store.merge("app", [laptop.store.list("app").find(memory => memory.key === "build tool").id, other.id], {
