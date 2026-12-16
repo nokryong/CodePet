@@ -15,8 +15,10 @@ function rootIdentity(root) {
 // Reconcile periodically because filesystem notifications can be lost. Unsupported
 // or unavailable watches retain the original full-scan polling behavior.
 class LogFileIndex {
-  constructor({ scan, watch = fs.watch, now = Date.now, reconcileMs = 60000 }) {
+  constructor({ scan, changedFile, statFile = file => fs.statSync(file), watch = fs.watch, now = Date.now, reconcileMs = 60000 }) {
     this.scan = scan;
+    this.changedFile = changedFile;
+    this.statFile = statFile;
     this.watch = watch;
     this.now = now;
     this.reconcileMs = reconcileMs;
@@ -34,7 +36,7 @@ class LogFileIndex {
     for (const [key, root] of wanted) {
       let state = this.roots.get(key);
       if (!state) {
-        state = { files: new Map(), dirty: new Set(), rescan: true, scannedAt: -Infinity, retryAt: -Infinity };
+        state = { files: new Map(), dirty: new Map(), rescan: true, scannedAt: -Infinity, retryAt: -Infinity };
         this.roots.set(key, state);
       }
       const now = this.now();
@@ -49,9 +51,21 @@ class LogFileIndex {
         try {
           const watcher = this.watch(root, { recursive: true, persistent: false }, (event, filename) => {
             if (this.roots.get(key) !== state) return;
-            if (!filename || event === "rename") { state.rescan = true; return; }
+            if (!filename) { state.rescan = true; return; }
+            // Providers with a fixed layout can map even new or removed
+            // directories to one candidate, without invalidating the root.
+            if (this.changedFile) {
+              const candidate = this.changedFile(root, String(filename));
+              if (candidate) {
+                const name = fileKey(candidate);
+                const known = event === "change" && state.files.has(name) && state.dirty.get(name)?.known !== false;
+                state.dirty.set(name, { candidate, known });
+              }
+              return;
+            }
+            if (event === "rename") { state.rescan = true; return; }
             const changed = fileKey(path.join(root, String(filename)));
-            if (state.files.has(changed)) state.dirty.add(changed);
+            if (state.files.has(changed)) state.dirty.set(changed, { known: true });
             else if (changed.endsWith(".jsonl")) state.rescan = true;
           });
           state.watcher = watcher;
@@ -71,12 +85,11 @@ class LogFileIndex {
         state.files = new Map(this.scan(root).map((file) => [fileKey(file.filePath), file]));
         state.scannedAt = now;
       } else {
-        for (const changed of state.dirty) {
-          const file = state.files.get(changed);
-          if (!file) continue;
+        for (const [changed, { candidate, known }] of state.dirty) {
+          const file = state.files.get(changed) || { filePath: candidate };
           try {
-            const stat = fs.statSync(file.filePath);
-            if (stat.isFile()) state.files.set(changed, { ...file, size: stat.size, mtimeMs: stat.mtimeMs });
+            const stat = this.statFile(file.filePath, known);
+            if (stat?.isFile()) state.files.set(changed, { ...file, size: stat.size, mtimeMs: stat.mtimeMs });
             else state.files.delete(changed);
           } catch { state.files.delete(changed); }
         }

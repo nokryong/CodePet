@@ -7,6 +7,7 @@ const { EventEmitter } = require("node:events");
 const { LogFileIndex } = require("../src/log-file-index");
 const { ExternalWatcher, recursiveJsonl } = require("../src/external-watcher");
 const { CodexWatcher } = require("../src/codex-watcher");
+const { AntigravityWatcher } = require("../src/antigravity-watcher");
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-log-index-"));
@@ -35,6 +36,41 @@ function scan(root) {
     return { filePath, size: stat.size, mtimeMs: stat.mtimeMs };
   });
 }
+
+test("Antigravity only follows real transcript directories, including on replacement", (t) => {
+  const parent = fixture(t), root = path.join(parent, "brain"), native = fakeWatch();
+  const generated = path.join(root, "session", ".system_generated");
+  const logs = path.join(generated, "logs");
+  const outside = path.join(parent, "outside");
+  const file = path.join(logs, "transcript.jsonl");
+  fs.mkdirSync(generated, { recursive: true });
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "transcript.jsonl"), '{"type":"USER_INPUT","content":"outside"}\n');
+  fs.symlinkSync(outside, logs, "junction");
+  t.after(() => { if (fs.lstatSync(logs, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(logs); });
+  t.mock.method(fs, "watch", native.watch);
+  const watcher = new AntigravityWatcher({ roots: [root] });
+  t.after(() => watcher.stop());
+  const messages = [];
+  watcher.on("user-message", message => messages.push(message));
+  watcher.start();
+  assert.equal(watcher.offsets.size, 0);
+  fs.unlinkSync(logs);
+  fs.mkdirSync(logs);
+  fs.writeFileSync(file, '{"type":"USER_INPUT","content":"inside"}\n');
+  const notify = native.handles[0].notify;
+  notify("rename", path.relative(root, logs));
+  watcher.poll();
+  assert.deepEqual(messages, ["inside"]);
+  fs.renameSync(logs, path.join(parent, "old"));
+  fs.symlinkSync(outside, logs, "junction");
+  notify("rename", path.relative(root, logs));
+  notify("change", path.relative(root, file));
+  watcher.poll();
+  assert.equal(watcher.offsets.size, 0);
+  assert.deepEqual(messages, ["inside"]);
+  fs.unlinkSync(logs);
+});
 
 test("unchanged polls do no directory scans or stats; append and truncation refresh only the changed file", (t) => {
   const root = fixture(t), file = path.join(root, "session.jsonl");

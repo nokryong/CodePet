@@ -1,8 +1,44 @@
 const { t: uiText } = require("./ui-i18n");
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { ExternalWatcher, recursiveJsonl, text } = require("./external-watcher");
+const { ExternalWatcher, text } = require("./external-watcher");
+
+const TRANSCRIPT = [".system_generated", "logs", "transcript.jsonl"];
+
+// Each session has exactly one transcript. Never descend into steps, which
+// can contain tens of thousands of screenshots and command output files.
+function findTranscripts(root) {
+  if (!root) return [];
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); }
+  catch { return []; }
+  return entries.filter(entry => entry.isDirectory())
+    .map(entry => path.join(root, entry.name, ...TRANSCRIPT));
+}
+
+// A direct lookup must not start following junctions that the old directory
+// walk skipped. Only check the parent chain on discovery or replacement.
+function transcriptStat(file, known) {
+  if (!known) {
+    const logs = path.dirname(file);
+    const generated = path.dirname(logs);
+    for (const folder of [path.dirname(generated), generated, logs]) {
+      if (!fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return null;
+    }
+  }
+  return fs.lstatSync(file, { throwIfNoEntry: false });
+}
+
+function changedTranscript(root, filename) {
+  // A directory rename may be the only notification for a complete session.
+  // Check that session once, even when its ID contains a dot.
+  const [session, ...parts] = filename.split(/[\\/]/);
+  if (!session || session === "." || session === ".." || session.includes(":")) return null;
+  if (parts.some((part, i) => (process.platform === "win32" ? part.toLowerCase() : part) !== TRANSCRIPT[i])) return null;
+  return path.join(root, session, ...TRANSCRIPT);
+}
 
 function rowId(row) {
   return crypto
@@ -61,7 +97,9 @@ class AntigravityWatcher extends ExternalWatcher {
     super({
       provider: "agy",
       roots: options.roots || [path.join(os.homedir(), ".gemini", "antigravity", "brain")],
-      findFiles: (root) => recursiveJsonl(root).filter((file) => file.endsWith("transcript.jsonl")),
+      findFiles: findTranscripts,
+      changedFile: changedTranscript,
+      statFile: transcriptStat,
       parseRow: parseAntigravityRow,
       quietMs: 15000,
       ...options,

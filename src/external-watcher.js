@@ -53,11 +53,13 @@ function splitCompleteLines(buffer) {
 // EOF부터 읽는 공용 JSONL watcher입니다. 시작 전에 있던 대화는 재생하지 않고,
 // watcher 시작 뒤 새로 만들어진 파일은 첫 줄부터 읽습니다.
 class ExternalWatcher extends EventEmitter {
-  constructor({ provider, roots, findFiles, parseRow, pollMs = 1800, quietMs = 12000 }) {
+  constructor({ provider, roots, findFiles, changedFile, statFile = file => fs.statSync(file), parseRow, pollMs = 1800, quietMs = 12000 }) {
     super();
     this.provider = provider;
     this.roots = roots.filter(Boolean);
     this.findFiles = findFiles;
+    this.changedFile = changedFile;
+    this.statFile = statFile;
     this.parseRow = parseRow;
     this.pollMs = pollMs;
     this.quietMs = quietMs;
@@ -70,12 +72,17 @@ class ExternalWatcher extends EventEmitter {
 
   start() {
     if (this.timer) return;
-    this.fileIndex = new LogFileIndex({ scan: (root) => this.findFiles(root).flatMap((filePath) => {
-      try {
-        const stat = fs.statSync(filePath);
-        return [{ filePath, size: stat.size, mtimeMs: stat.mtimeMs }];
-      } catch { return []; }
-    }) });
+    this.fileIndex = new LogFileIndex({
+      changedFile: this.changedFile,
+      statFile: this.statFile,
+      scan: (root) => this.findFiles(root).flatMap((filePath) => {
+        try {
+          const stat = this.statFile(filePath);
+          if (!stat?.isFile()) return [];
+          return [{ filePath, size: stat.size, mtimeMs: stat.mtimeMs }];
+        } catch { return []; }
+      }),
+    });
     this.seed();
     this.timer = setInterval(() => this.poll(), this.pollMs);
   }
@@ -98,7 +105,8 @@ class ExternalWatcher extends EventEmitter {
     }
     for (const file of this.files()) {
       try {
-        this.offsets.set(file, fs.statSync(file).size);
+        const stat = this.statFile(file);
+        if (stat?.isFile()) this.offsets.set(file, stat.size);
       } catch {
         // 다음 poll에서 다시 발견합니다.
       }
@@ -136,7 +144,8 @@ class ExternalWatcher extends EventEmitter {
     for (const file of sizes ? sizes.keys() : this.files()) {
       let size;
       try {
-        size = sizes ? sizes.get(file) : fs.statSync(file).size;
+        size = sizes ? sizes.get(file) : this.statFile(file)?.size;
+        if (size == null) continue;
       } catch {
         continue;
       }
