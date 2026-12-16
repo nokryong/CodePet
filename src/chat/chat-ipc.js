@@ -7,6 +7,9 @@ const { createHash } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { normalizeWebUrl } = require("../chat-web-url");
 const { ChatStore } = require("./chat-store");
+const { isWorkFollowUp } = require("./chat-memory-finish");
+const { checkWork, captureWork, workPaths } = require("./chat-memory-evidence");
+const { embeddingSettings, MemoryEmbeddings } = require("./chat-memory-embeddings");
 const { ChatMemoryStore } = require("./chat-memory-store");
 const { createChatMemorySync, GITHUB_DEVICE_LOGIN_URL } = require("./chat-memory-sync");
 const { createMemoryUsage } = require("./chat-memory-usage");
@@ -157,6 +160,10 @@ function createChatFeature(options) {
   let traceStore = null;
   const pendingWorkHandoffs = new Set();
   let memoryStore = null;
+  let embeddings = null;
+  const retrievals = new WeakMap();
+  const preparedTurns = new WeakMap();
+  const previousWork = new Map();
   let memorySync = null;
   let memoryUsage = null;
   let memorySleep = null;
@@ -384,7 +391,44 @@ function createChatFeature(options) {
     return store;
   }
 
-  function readProjectMemory(sessionId, query, previousReview) {
+  function resetMemoryEmbeddings() {
+    const previous = embeddings;
+    embeddings = null;
+    return previous?.close();
+  }
+
+  function prepareMemory(sessionId, snapshot, handoff) {
+    const request = retrievals.get(snapshot);
+    if (!request || !memoryScopeMatches(store.readMeta(sessionId), snapshot)) return null;
+    const config = embeddingSettings(options.getMemoryEmbeddings?.());
+    const recent = previousWork.get(sessionId);
+    const sameTask = recent && memoryScopeMatches(snapshot, recent) &&
+      isWorkFollowUp(request.query);
+    const files = workPaths(snapshot.workspace, handoff?.files || (sameTask ? recent.files : []));
+    if (!files.length && config.mode === "off" && !snapshot.entries.some(e => e.source?.work)) return null;
+    if (!files.length && preparedTurns.has(snapshot)) return preparedTurns.get(snapshot);
+    const task = (async () => {
+      let user = [], project = [];
+      if (config.mode !== "off" && !store.readOnly && request.query.trim()) {
+        const service = embeddings ||= new MemoryEmbeddings(store.root, config);
+        const search = id => service.search(id, memoryStore.list(id, { includeArchived: false }), request.query.slice(0, 2000));
+        [user, project] = await Promise.all([search("user"), snapshot.projectId ? search(snapshot.projectId) : []]);
+        if (service !== embeddings) return snapshot;
+      }
+      if (!memoryScopeMatches(store.readMeta(sessionId), snapshot)) return snapshot;
+      if (files.length || user.length || project.length) {
+        const next = readProjectMemory(sessionId, request.query, request.previousReview, { files, user, project });
+        if (next && next.revision.project === snapshot.revision.project && next.revision.user === snapshot.revision.user) {
+          return checkWork({ ...next, writable: snapshot.writable && next.writable });
+        }
+      }
+      return checkWork(snapshot);
+    })().catch(() => snapshot);
+    if (!files.length) preparedTurns.set(snapshot, task);
+    return task;
+  }
+
+  function readProjectMemory(sessionId, query, previousReview, related = {}) {
     const meta = store?.readMeta(sessionId);
     if (!meta) return null;
     try {
@@ -395,10 +439,10 @@ function createChatFeature(options) {
       const options = { query: query.slice(0, 2000), context, limit: 6, maxChars: 1500 };
       const review = previousReview && memoryScopeMatches(meta, previousReview) ? previousReview : null;
       const project = meta.projectId ? memoryStore.snapshot(meta.projectId, {
-        ...options, sessionId, reviewIds: review?.pendingIds,
+        ...options, sessionId, reviewIds: review?.pendingIds, files: related.files, semantic: related.project,
       }) : null;
       const excludeKeys = project ? memoryStore.list(meta.projectId).map(memory => memory.key).filter(Boolean) : [];
-      const user = memoryStore.snapshot("user", { ...options, excludeKeys, limit: project ? 4 : 6, maxChars: project ? 900 : 1500 });
+      const user = memoryStore.snapshot("user", { ...options, excludeKeys, semantic: related.user, limit: project ? 4 : 6, maxChars: project ? 900 : 1500 });
       const entries = [
         ...user.memories.map(memory => ({ ...memory, scope: "user", scopeKey: "user" })),
         ...(project?.memories || []).map(memory => ({ ...memory, scope: "project", scopeKey: project.scopeKey })),
@@ -428,7 +472,16 @@ function createChatFeature(options) {
     }
   }
 
-  function writeProjectMemory(sessionId, input) {
+  async function writeProjectMemory(sessionId, input) {
+    const files = workPaths(input.memory.workspace, input.workEvidence?.files);
+    if (input.memory.projectId && files.length && memoryScopeMatches(store.readMeta(sessionId), input.memory)) {
+      previousWork.delete(sessionId);
+      previousWork.set(sessionId, { projectId: input.memory.projectId, workspace: input.memory.workspace, files });
+      if (previousWork.size > 64) previousWork.delete(previousWork.keys().next().value);
+    }
+    if (input.memory.projectId && input.updates.some(u => u.scope !== "user" && ["fact", "error"].includes(u.type))) {
+      input.work = await captureWork(input.memory.workspace, input.workEvidence);
+    }
     const meta = store?.readMeta(sessionId);
     const warn = reason => broadcast("chat:memory:warning", { sessionId, agentId: input.responseMessage.author, reason });
     if (!input.memory.writable || !memoryScopeMatches(meta, input.memory) || meta.readOnly || store.readOnly) {
@@ -1104,8 +1157,11 @@ function createChatFeature(options) {
       readMemory: (query, review) => {
         const snapshot = readProjectMemory(sessionId, query, review);
         // Unselected drafts must not publish competing changes to shared memory.
-        return snapshot && meta.competitionEntry ? { ...snapshot, writable: false } : snapshot;
+        if (snapshot && meta.competitionEntry) snapshot.writable = false;
+        if (snapshot) retrievals.set(snapshot, { query, previousReview: review });
+        return snapshot;
       },
+      prepareMemory: (snapshot, handoff) => prepareMemory(sessionId, snapshot, handoff),
       recordMemoryUse: (snapshot, entries) => recordProjectMemoryUse(sessionId, snapshot, entries),
       validateMemory: (memory) => memoryScopeMatches(store.readMeta(sessionId), memory),
       writeMemory: (input) => writeProjectMemory(sessionId, input),
@@ -3245,12 +3301,12 @@ function createChatFeature(options) {
     const sleepDone = memorySleep?.close();
     const instructionsDone = instructionsSync?.close();
     const syncDone = sleepDone ? Promise.resolve(sleepDone).finally(() => memorySync?.close()) : memorySync?.close();
-    const closing = [syncDone, instructionsDone, remote?.close()].filter(Boolean);
+    const closing = [syncDone, instructionsDone, resetMemoryEmbeddings(), remote?.close()].filter(Boolean);
     if (!pendingProcesses.size && !closing.length) { release(); return Promise.resolve(); }
     return Promise.allSettled([...pendingProcesses, ...closing]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, updateUsageWarningThreshold, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, refreshAgents, updateUsageMini, updateUsageWarningThreshold, resetMemoryEmbeddings, shutdown };
 }
 
 module.exports = {

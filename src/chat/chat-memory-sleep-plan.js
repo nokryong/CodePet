@@ -90,6 +90,8 @@ function processUpdate(store, plan, update, projectForScope) {
     const type = types.size === 1 ? proof.type : update.type;
     if (types.size > 1 && (!types.has(type) || !targets.every(memory => sameUtterance(memory, proof)))) return null;
     const trust = targets.every(confirmed) ? proof.trust : "inferred";
+    // Never collapse distinct verification baselines or user corrections under a single source.
+    if (new Set(targets.map(m => JSON.stringify([m.source?.work, m.source?.guidanceId]))).size > 1) return null;
     const summary = targets.every(completedWork);
     if (summary && !preservesWorkResult(targets, update.text)) return null;
     result = store.merge(projectId, ids, { text: update.text, type, trust, ...(summary ? { reason: "sleep-work-summary" } : {}),

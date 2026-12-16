@@ -82,6 +82,7 @@ class ChatRoom extends EventEmitter {
     this.maxPromptMessages = options.maxPromptMessages;
     this.loadPromptMessages = options.loadPromptMessages;
     this.readMemory = options.readMemory;
+    this.prepareMemory = options.prepareMemory;
     this.recordMemoryUse = options.recordMemoryUse;
     this.usedMemories = new Map();
     this.validateMemory = options.validateMemory;
@@ -757,9 +758,14 @@ class ChatRoom extends EventEmitter {
       const history = visibleMessages.filter(message => message.id !== context.userMessage.id);
       visibleMessages = [...(historyCount ? history.slice(-historyCount) : []), context.userMessage];
     }
-    const memorySnapshot = context.memorySnapshot === undefined
+    let memorySnapshot = context.memorySnapshot === undefined
       ? this.readMemory?.(context.userMessage?.text || messages.at(-1)?.text || "") ?? null
       : context.memorySnapshot;
+    if (memorySnapshot && this.prepareMemory) {
+      const prepared = this.prepareMemory(memorySnapshot, context.handoffEvidence);
+      if (prepared) memorySnapshot = await prepared;
+      if (generation !== this.generation) return;
+    }
     const promptContext = {
       agent,
       agents: promptAgents,
@@ -1073,7 +1079,7 @@ class ChatRoom extends EventEmitter {
       const peerMessageIds = this.messages.filter(message => message.authorType === "agent" && !message.error &&
         message.author !== agent.id && message.invocation?.kind === "user" &&
         userMessages.some(user => user.id === message.invocation.messageId)).map(message => message.id);
-      const review = this.writeMemory({ memory, updates: parsedMemory.updates, invalidMemory, userMessages, recentUserMessages,
+      const review = await this.writeMemory({ memory, workEvidence: result.workEvidence, updates: parsedMemory.updates, invalidMemory, userMessages, recentUserMessages,
         peerMessageIds, responseMessage });
       if (review?.pendingIds?.length || review?.blocker) {
         const previous = this.pendingMemoryReview;

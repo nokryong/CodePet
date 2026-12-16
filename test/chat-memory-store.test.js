@@ -630,3 +630,29 @@ test("a source that already names its computer keeps it, and a store without a n
   const unnamed = new ChatMemoryStore({ root: temporaryRoot(t), now: clock(), deviceName: null });
   assert.equal("device" in unnamed.remember(PROJECT, { type: "fact", text: "이름 없는 컴퓨터", source: source(1_000) }).memory.source, false);
 });
+
+test("a user instruction survives four ordinary matches without manufacturing usage", t => {
+  const store = new ChatMemoryStore({ root: temporaryRoot(t) });
+  const add = (key, type, text, extra) => store.remember(USER_SCOPE, { key, type, text, source: { author: "user" }, ...extra }).memory;
+  const guide = add("화면 원칙", "procedure", "기존 배치와 대조한다", { importance: 5 });
+  for (let i = 0; i < 5; i++) add("로그 " + i, "fact", "설정 색상 변경 " + i);
+  const result = store.snapshot(USER_SCOPE, { query: "설정 색상", limit: 4, maxChars: 900 });
+  assert.equal(result.ids.length, 4);
+  assert.equal(result.memories[0].id, guide.id);
+  assert.equal(result.memories[0].selectedBy, "core");
+  assert.equal(store.snapshot(USER_SCOPE, { query: "화면" }).memories[0].selectedBy, "match");
+});
+
+test("Korean retrieval expands spacing and technical synonyms while keeping identifiers intact", t => {
+  const store = new ChatMemoryStore({ root: temporaryRoot(t) });
+  const add = (key, text) => store.remember(PROJECT, { key, type: "fact", text }).memory.id;
+  const release = add("절차", "배포 전에는 Windows에서 스모크 테스트를 실행한다.");
+  const policy = add("안내", "자동 승인을 허용하지 않는다.");
+  const version = add("버전", "v1.8.21 src/ui/a.js alpha_PC abc1234");
+  add("별개", "v18.2.1 other/ui/a.js alpha_PC2 abc12345");
+  const find = query => store.search(PROJECT, query).results.map(r => r.id);
+  for (const q of ["배포전에 뭐 해?", "릴리스 직전에 윈도우에서 뭘 돌리기로 했지?"]) assert.equal(find(q)[0], release);
+  assert.equal(find("자동승인 허용돼?")[0], policy);
+  for (const q of ["v1.8.21", "src/ui/a.js", "alpha_PC", "abc1234"]) assert.deepEqual(find(q), [version]);
+  assert.deepEqual(find("v1.8.2"), []);
+});

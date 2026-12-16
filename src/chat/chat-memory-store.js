@@ -5,6 +5,8 @@ const { createHash, randomUUID } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const { readJsonlTolerant } = require("./chat-store");
 const { repairAppendBoundary } = require("./chat-history");
+const { cleanWork } = require("./chat-memory-evidence");
+const { expansion } = require("./chat-memory-search");
 const memoryWeight = require("./chat-memory-weight");
 const { isPendingMemory, isWorkFollowUp, workSummary } = require("./chat-memory-finish");
 
@@ -80,19 +82,22 @@ function cleanSource(source, now) {
   const field = (value) => cleanText(value, MAX_SOURCE_FIELD_LENGTH) || null;
   const ts = Number.isFinite(input.ts) ? input.ts : now;
   const device = field(input.device);
+  const work = cleanWork(input.work);
   return {
     sessionId: field(input.sessionId),
     messageId: field(input.messageId),
     author: field(input.author),
     ts,
     ...(device ? { device } : {}),
+    ...(work ? { work } : {}),
+    ...(field(input.guidanceId) ? { guidanceId: field(input.guidanceId) } : {}),
   };
 }
 
 function queryTerms(query) {
   const terms = new Set();
-  for (const raw of foldText(query).split(/[^\p{L}\p{N}_.-]+/u)) {
-    const term = raw.replace(/^[._-]+|[._-]+$/g, "");
+  for (const raw of foldText(query).replaceAll("\\", "/").split(/[^\p{L}\p{N}_./:-]+/u)) {
+    const term = raw.replace(/^[.:-]+|[.:/-]+$/g, "");
     if (!term || QUERY_FILLERS.has(term)) continue;
     const stem = term.length > 2 ? term.replace(KOREAN_PARTICLE, "") : term;
     if (QUERY_FILLERS.has(stem)) continue;
@@ -173,6 +178,10 @@ function linkedMemories(a, b) {
   if (!a || !b || a.id === b.id) return false;
   const left = a.source || {};
   const right = b.source || {};
+  if (left.work && right.work) {
+    const other = cleanWork(right.work);
+    if (other && cleanWork(left.work)?.files.some(file => other.files.includes(file))) return true;
+  }
   if (!left.sessionId || left.sessionId !== right.sessionId) return false;
   if (left.messageId && left.messageId === right.messageId) return true;
   return Math.abs(sourceTs(a) - sourceTs(b)) <= LINK_WINDOW_MS;
@@ -949,14 +958,15 @@ class ChatMemoryStore {
     const now = this.now();
     const episodes = memoryWeight.episodeClock(state.data.memories);
     const scored = [];
-    for (const record of state.data.memories) {
-      if (record.status !== "active" || (type && record.type !== type) || excluded.has(foldText(record.key))) continue;
+    const eligible = state.data.memories.filter(r => r.status === "active" && (!type || r.type === type) && !excluded.has(foldText(r.key)));
+    const expand = expansion(eligible, terms);
+    for (const record of eligible) {
       const used = this.usageFor(state.data, record, totals);
       const dormant = memoryWeight.isDormant(record, used, now, episodes);
       if (!includeArchived && dormant) continue;
       const text = foldText(`${record.key || ""} ${record.text}`);
       const words = new Set(queryTerms(text));
-      const matches = term => words.has(term) || (term.length >= 3 && text.includes(term));
+      const matches = term => words.has(term) || (/^[가-힣]{3,}$/u.test(term) && text.includes(term));
       let matched = terms.filter(matches);
       let detail;
       // Follow summary links only, never corrections. Keep the active id for edits.
@@ -974,21 +984,22 @@ class ChatMemoryStore {
           }
           const original = foldText([parent.key, parent.text].join(" "));
           const tokens = new Set(queryTerms(original));
-          const hits = terms.filter(term => tokens.has(term) || (term.length >= 3 && original.includes(term)));
+          const hits = terms.filter(term => tokens.has(term) || (/^[가-힣]{3,}$/u.test(term) && original.includes(term)));
           if (!hits.length || (!explicit && hits.every(matches))) continue;
           if (!detail || hits.length > detail.hits.length) detail = { hits, text: parent.text };
         }
         if (detail) matched = [...new Set([...matched, ...detail.hits])];
       }
       const contextScore = recent.filter(matches).length;
-      if (matched.length || (contextScore && FOLLOW_UP.test(query))) {
-        scored.push({ record, matched, contextScore, dormant, detail, weight: memoryWeight.score(record, used, now, episodes) });
+      const extra = dormant ? 0 : expand(record, words);
+      if (matched.length || extra || (contextScore && FOLLOW_UP.test(query))) {
+        scored.push({ record, extra, matched, contextScore, dormant, detail, weight: memoryWeight.score(record, used, now, episodes) });
       }
     }
     if (!scored.length) return empty;
     // 맞은 검색어 수에 선명도를 곱해 순서를 정합니다. 흐려진 기억은 검색어가 하나 더 맞아야 선명한 기억을 앞섭니다.
     const relevance = item => item.matched.length * (0.5 + item.weight);
-    scored.sort((a, b) => relevance(b) - relevance(a) || b.contextScore - a.contextScore ||
+    scored.sort((a, b) => relevance(b) - relevance(a) || b.extra - a.extra || b.contextScore - a.contextScore ||
       b.weight - a.weight || b.record.updatedAt - a.record.updatedAt);
     const top = scored.slice(0, limit);
     const covered = new Set(top.flatMap((item) => item.matched));
@@ -1007,7 +1018,7 @@ class ChatMemoryStore {
   // 잠든 기억은 넣지 않습니다. selectedBy는 사용 횟수를 셀 때 씁니다. 질문과 맞아서 들어간 match만 세야
   // 핵심 기억이 매 턴 들어간다는 이유만으로 점점 더 선명해지는 일이 없습니다.
   snapshot(projectId, { query = "", context = [], excludeKeys = [], limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS,
-    usage, sessionId, reviewIds = [] } = {}) {
+    usage, sessionId, reviewIds = [], files = [], semantic = [] } = {}) {
     const state = this.load(projectId);
     if (!state) return { projectId, revision: 0, ids: [], memories: [] };
     const data = state.data;
@@ -1026,6 +1037,25 @@ class ChatMemoryStore {
       .filter(record => record.status === "active" && record.pinned === true)
       .sort((a, b) => b.updatedAt - a.updatedAt);
     for (const record of pinned) add(record, "pinned");
+    const found = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length + RECALL_LIMIT, usage }).results;
+    const totals = usage || this.usageSource() || {};
+    const now = this.now();
+    const episodes = memoryWeight.episodeClock(data.memories);
+    // Reserve one place within the existing budget. Exposure alone never counts as use.
+    const priority = new Set(data.memories.filter(r => r.status === "active" && !r.archivedAt &&
+      r.source?.author === "user" && r.source.guidanceId).map(r => r.source.guidanceId));
+    const ranks = new Map(found.filter(r => !r.dormant && r.matchedTerms.length).map((r, i) => [r.id, i]));
+    const guides = data.memories.filter(r => r.status === "active" && !r.archivedAt && !r.pinned &&
+      ["preference", "procedure", "decision"].includes(r.type) && memoryWeight.trustOf(r) === 1 &&
+      (r.importance === 5 || priority.has(r.id)));
+    guides.sort((a, b) => Number(ranks.has(b.id)) - Number(ranks.has(a.id)) ||
+      Number(priority.has(b.id)) - Number(priority.has(a.id)) ||
+      (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity) || b.updatedAt - a.updatedAt);
+    for (const guide of guides) {
+      const before = picked.length;
+      add(guide, ranks.has(guide.id) ? "match" : "core");
+      if (picked.length > before) break;
+    }
     // 짧은 후속 요청에도 같은 방의 미완료 항목을 최대 두 칸까지 돌려줍니다.
     // 이전 응답에서 갱신을 놓친 대상은 현재 활성 버전일 때만 다시 보여 줍니다.
     if (sessionId && projectId !== USER_SCOPE && (reviewIds.length || isWorkFollowUp(query))) {
@@ -1039,12 +1069,8 @@ class ChatMemoryStore {
         add(record, "pending");
       }
     }
-    const found = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length + RECALL_LIMIT, usage }).results;
-    const totals = usage || this.usageSource() || {};
-    const now = this.now();
-    const episodes = memoryWeight.episodeClock(data.memories);
     const detail = DETAIL_REQUEST.test(query);
-    for (const match of found.filter(result => !result.dormant)) {
+    for (const match of found.filter(result => !result.dormant && result.matchedTerms.length)) {
       const record = this.find(data, match.id) || match;
       if (match.originalDetail) {
         add({ ...record, text: match.originalDetail, summarized: true }, "match");
@@ -1058,6 +1084,20 @@ class ChatMemoryStore {
       if (brief && match.matchedTerms.every(term => brief.includes(term) || queryTerms(brief).includes(term))) {
         add({ ...record, text: summary, summarized: true }, "match");
       } else add(record, "match");
+    }
+    // Additional evidence is not a lexical recall and never increments usage.
+    const related = new Set(files);
+    const extra = related.size || semantic.length ? data.memories.filter(r => r.status === "active" && !r.archivedAt &&
+      !memoryWeight.isDormant(r, this.usageFor(data, r, totals), now, episodes)) : [];
+    if (related.size) for (const r of extra) {
+      if (cleanWork(r.source?.work)?.files.some(file => related.has(file))) add(r, "file");
+    }
+    for (const match of found.filter(r => !r.dormant && !r.matchedTerms.length)) {
+      add(this.find(data, match.id), "related");
+    }
+    for (const id of semantic) {
+      const r = extra.find(entry => entry.id === id);
+      if (r) add(r, "semantic");
     }
     // 잠든 기억도 질문과 아주 잘 맞으면 더듬어 꺼냅니다. 사용 횟수는 세지 않아 저절로 깨어나지는 않습니다.
     const best = Math.max(0, ...found.map(result => result.matchedTerms.length));
