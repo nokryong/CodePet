@@ -1677,6 +1677,7 @@ function createChatFeature(options) {
         projectName: projects.get(session.projectId) || null,
         permissionMode: session.permissionMode || "chat",
         updatedAt: session.updatedAt,
+        archived: session.archived === true,
         busy: session.status === "running",
         unread: Boolean(session.attention),
         ...(withAgents ? { agents: roomAgents(session.id, meta) } : {}),

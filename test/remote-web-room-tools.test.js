@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const { execFileSync } = require("node:child_process");
 const { ChatMemoryStore } = require("../src/chat/chat-memory-store");
 const { remoteSettingsFixture } = require("./helpers/remote-settings");
@@ -56,10 +57,36 @@ test("phone forks at a message and archives a thread without moving the PC's sel
   const forkId = fork.session.meta.id;
   assert.notEqual(forkId, sessionId);
   assert.deepEqual((await client.listMessages(forkId)).messages.map(m => m.text), ["first"]);
-  assert.ok((await client.listRooms()).rooms.some(room => room.id === forkId));
+  const checkArchive = async expected => {
+    const { rooms } = await client.listRooms();
+    assert.equal(rooms.find(room => room.id === forkId)?.archived, expected);
+    assert.equal((await client.getRoom(forkId)).room.archived, expected);
+  };
+  await checkArchive(false);
+  for (const archived of [true, false]) {
+    await call("sessionsSetArchived", { sessionId: forkId, archived });
+    assert.equal(store.readMeta(forkId).archived, archived);
+    await checkArchive(archived);
+  }
+  assert.equal(store.getConfig().activeSessionId, local);
+});
 
-  await call("sessionsSetArchived", { sessionId: forkId, archived: true });
-  assert.equal(store.readMeta(forkId).archived, true);
+test("phone hands the selected thread's Markdown to Android without opening a host picker", async t => {
+  const fixture = await remoteSettingsFixture(t);
+  const { store, sessionId, local } = fixture;
+  for (const [id, text] of [[sessionId, "휴대폰 대화"], [local, "PC 대화"]]) {
+    store.appendEvent(id, { kind: "message", message: { id: "m1", ts: 10, authorType: "user", author: "user", text } });
+  }
+  const { call } = await phone(t, fixture);
+  const saved = [];
+  const page = { CodePetAndroid: { saveMarkdown: (...args) => saved.push(args) } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/remote-web/host-tools.js"), "utf8"), page);
+  page.codepetHostTools.save(await call("sessionExport", { sessionId }));
+  assert.equal(saved.length, 1);
+  const [name, markdown] = saved[0];
+  assert.match(name, /\.md$/i);
+  assert.match(markdown, /휴대폰 대화/);
+  assert.doesNotMatch(markdown, /PC 대화/);
   assert.equal(store.getConfig().activeSessionId, local);
 });
 

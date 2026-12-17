@@ -457,6 +457,7 @@ class RemoteBridge {
       projectName: room.projectName || null,
       permissionMode: room.permissionMode || "chat",
       updatedAt: room.updatedAt || 0,
+      archived: room.archived === true,
       busy: Boolean(room.busy),
       unread: Boolean(room.unread),
       ...(Array.isArray(room.agents) ? { agents: room.agents.map(agent => ({

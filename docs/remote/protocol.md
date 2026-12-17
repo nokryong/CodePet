@@ -155,6 +155,7 @@ All v2 additions are backward-compatible with v1 clients.
 
 - `Room` adds optional:
   - `projectId`: string | null
+  - `archived`: boolean on both room lists and room details. Older hosts omit the field, so clients hide the archive toggle when it is absent.
   - `permissionMode`: `"chat" | "workspace-read" | "workspace-write"`
   - `agents`: `[{ id, name, mention, providerId, enabled, available }]`
 - `Message` adds optional:
