@@ -1,5 +1,47 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.25 — 2026-12-17
+
+### 한국어
+
+- 에이전트룸에서 세 캐릭터가 인사하거나 일할 때도 춤을 이어 갑니다. 인사와 답변은 말풍선으로 표시됩니다.
+- 에이전트끼리 작업 중인 파일을 공유합니다. 단순 보고는 `[공유]`로 보내면 상대가 작업 중일 때만 전달되고 새 실행이 생기지 않습니다. `[추가]`로 같은 상대에게 새 요청을 보낼 수 있습니다. 기존 대기열 설정은 유지됩니다.
+- 원격으로 방 참가자를 관리하고 작업을 이어 갈 수 있습니다. Android에서 기억 수정·고정, 대화 분기·보관, 변경 사항 검토와 코멘트, Markdown 내보내기를 지원합니다.
+- PC와 Android를 함께 업데이트하세요. 폴더 탐색, 터미널, 브라우저 미리보기, PC 설정 변경과 지원되는 앱 업데이트를 사용하려면 대상 PC의 설정 → 원격 접속에서 신뢰하는 기기에만 **PC 관리 및 터미널 허용**을 켜세요. 기본값은 꺼짐입니다.
+- [CodePet Remote 1.8.25 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.25/CodePet-Remote-1.8.25.apk)
+
+### English
+
+- The Agent Room trio keeps dancing during greetings and work. Greetings and replies appear in speech bubbles.
+- Agents share which files they are editing. A `[공유]` report reaches a busy recipient without starting a new turn. Use `[추가]` for a distinct follow-up. Existing queue preferences are preserved.
+- Manage participants and resume work remotely. On Android, edit and pin memories, fork and archive chats, review and comment on changes, and export conversations as Markdown.
+- Update both desktop and Android. For folder browsing, terminal access, browser previews, host settings and supported app updates, enable PC management and terminal access for trusted devices under Settings → Remote access on the host. This permission is off by default.
+- [CodePet Remote 1.8.25 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.25/CodePet-Remote-1.8.25.apk)
+
+### 日本語
+
+- エージェントルームの3人は挨拶中も作業中も踊り続けます。挨拶と返信は吹き出しに表示されます。
+- エージェント同士で編集中のファイルを共有します。`[공유]` の報告は作業中の相手にだけ届き、新しい実行は始まりません。別の依頼には `[추가]` を使えます。既存のキュー設定は維持されます。
+- リモートで参加者を管理し、作業を再開できます。Android では記憶の編集・固定、会話の分岐・アーカイブ、変更の確認・コメント、Markdown への書き出しに対応しました。
+- PC と Android の両方を更新してください。フォルダーの参照、ターミナル、ブラウザーのプレビュー、PC の設定変更と対応するアプリの更新を使うには、接続先の「設定 → リモートアクセス」で、信頼する端末に限り PC 管理とターミナルを許可してください。初期設定はオフです。
+- [CodePet Remote 1.8.25 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.25/CodePet-Remote-1.8.25.apk)
+
+### 简体中文
+
+- 智能体房间里的三位角色在问候和工作时会继续跳舞。问候和回复显示在气泡中。
+- 智能体会共享正在编辑的文件信息。`[공유]` 报告只会发给正在工作的接收者，不会启动新任务。可使用 `[추가]` 发送新的请求。保留原有的排队设置。
+- 可以远程管理成员并继续工作。Android 支持编辑和置顶记忆、创建对话分支和归档、审查更改并添加评论，以及将对话导出为 Markdown。
+- 请同时更新电脑和 Android 应用。如需浏览文件夹、使用终端、预览网页、修改主机设置或安装支持的应用更新，请在主机的“设置 → 远程访问”中仅为可信设备开启电脑管理和终端权限。此权限默认关闭。
+- [CodePet Remote 1.8.25 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.25/CodePet-Remote-1.8.25.apk)
+
+### 繁體中文
+
+- 代理程式房間裡的三位角色在打招呼和工作時會繼續跳舞。問候和回覆會顯示在對話泡泡中。
+- 代理程式會分享正在編輯的檔案資訊。`[공유]` 報告只會傳給正在工作的對象，不會啟動新任務。可以用 `[추가]` 傳送新的請求。保留原有的排隊設定。
+- 可以遠端管理成員並繼續工作。Android 支援編輯與釘選記憶、建立對話分支與封存、檢閱變更並新增留言，以及將對話匯出為 Markdown。
+- 請同時更新電腦和 Android 應用程式。如需瀏覽資料夾、使用終端機、預覽網頁、修改主機設定或安裝支援的應用程式更新，請在主機的「設定 → 遠端存取」中僅為信任的裝置開啟電腦管理和終端機權限。此權限預設為關閉。
+- [CodePet Remote 1.8.25 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.25/CodePet-Remote-1.8.25.apk)
+
 ## 1.8.24 — 2026-12-16
 
 ### 한국어

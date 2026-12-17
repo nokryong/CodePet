@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.24](https://github.com/nokryong/CodePet/releases/tag/v1.8.24) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.8.25](https://github.com/nokryong/CodePet/releases/tag/v1.8.25) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫이자 멀티 에이전트 작업 공간입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 협업할 수 있습니다.
 
@@ -47,6 +47,7 @@ Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫�
 
 ## 최근 업데이트
 
+- **1.8.25** 에이전트 간 작업 공유를 개선하고 PC와 Android에서 원격 참가자 관리, 변경 검토, 터미널을 지원합니다.
 - **1.8.24** 새 채팅방은 설정에서 선택한 메인 CLI 한 명으로 시작합니다. 방마다 참가자를 추가하고, `@모두`로 활성 참가자 전원을 부를 수 있습니다.
 - **1.8.23** EXAONE을 LG 공식 API로 연결합니다. 이전 프리셋에 LG 키를 사용했다면 키를 폐기하고 재발급받으세요.
 - **1.8.22**에서 에이전트별 캐릭터 선택과 바탕화면 펫만 숨기는 설정을 추가했습니다. 한국어 기억 검색을 개선하고 토론 중 한 사람이 결론을 확정하던 문제를 수정했습니다.
@@ -135,7 +136,7 @@ Claude는 워크스페이스 쓰기 모드에서 설정된 MCP 서버를 사용�
 
 ## Android 원격 접속
 
-Android 8.0 이상에서 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.21/CodePet-Remote-1.8.21.apk)를 설치하세요. 에이전트와 작업 폴더는 PC에 있으므로 폰에서 접속하는 동안 PC와 CodePet을 켜 두세요. 양쪽 앱에 Tailscale이 내장되어 있어 별도 Tailscale 앱 설치 없이 인터넷으로 연결됩니다.
+Android 8.0 이상에서 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.25/CodePet-Remote-1.8.25.apk)를 설치하세요. 에이전트와 작업 폴더는 PC에 있으므로 폰에서 접속하는 동안 PC와 CodePet을 켜 두세요. 양쪽 앱에 Tailscale이 내장되어 있어 별도 Tailscale 앱 설치 없이 인터넷으로 연결됩니다.
 
 PC는 1.8.18 이상, Android 앱은 1.8.19 이상으로 업데이트하고 폰에서 **방 설정**을 열어 에이전트를 펼치면 모델, 추론 강도, 고속 모드, 도구 자동 승인을 바꿀 수 있습니다. 이전 Android 앱에서는 채팅에 `/원격설정`을 입력하세요. 자동 승인은 대상 PC의 **설정 → 원격 접속**에서 기기를 허용한 뒤 워크스페이스 쓰기 권한이 있는 방에서 에이전트별로 확인해 주세요.
 
