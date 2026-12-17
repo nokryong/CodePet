@@ -218,7 +218,7 @@ test("send-now steers one quoted message and resumed CLI turns consume the remai
       promise: new Promise(resolve => { finish = resolve; }), cancel() {},
       steer(text) { corrections.push(text); return true; },
     };
-  });
+  }, { getGeneralSettings: () => ({ busyMessageMode: { codex: "queue" } }) });
   const post = (text, extra) => invoke("chat:send", { sessionId, text, ...extra });
   await post("@codex original-secret");
   await started;

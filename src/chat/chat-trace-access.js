@@ -126,6 +126,7 @@ function runWithTraceAccess({ traceStore, recall = null, sessionId, agentId, run
     let result;
     let traceError = null;
     const history = [];
+    let lastFileCount = 0;
     let entries = [];
     try { collector = await traceStore?.begin?.({ sessionId, agentId, runId }) || collector; } catch (error) { traceError = error; }
     try { entries = await traceStore?.list(sessionId) || []; } catch {}
@@ -146,6 +147,10 @@ function runWithTraceAccess({ traceStore, recall = null, sessionId, agentId, run
           onTrace: (event) => {
             try {
               evidence.observe(event);
+              if (evidence.fileCount > lastFileCount) {
+                lastFileCount = evidence.fileCount;
+                emitEvent({ kind: "work-files", files: evidence.summary().files });
+              }
               const failure = repeatFailures.observe(event);
               if (failure) {
                 const traceId = collector.entry?.id;

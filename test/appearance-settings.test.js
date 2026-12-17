@@ -91,7 +91,7 @@ test("theme and general settings normalize safely with defaults", () => {
     autoUpdate: false,
     notifyOnComplete: false,
     sendKey: "ctrl-enter",
-    busyMessageMode: { codex: "queue", claude: "queue", agy: "queue" },
+    busyMessageMode: { codex: "steer", claude: "steer", agy: "steer" },
     defaultPermissionMode: "workspace-write",
     defaultWorkspaceMode: "worktree",
   });
@@ -99,12 +99,12 @@ test("theme and general settings normalize safely with defaults", () => {
   assert.equal(normalizeGeneralSettings({ uiLanguage: "zh-Hant" }).uiLanguage, "zh-Hant");
 });
 
-test("busy message modes preserve supported providers and default invalid or missing values to queue", () => {
-  const settings = normalizeGeneralSettings({ busyMessageMode: { codex: "steer", claude: "steer", agy: "invalid", local: "steer" } });
-  assert.deepEqual(settings.busyMessageMode, { codex: "steer", claude: "steer", agy: "queue" });
+test("busy message modes preserve explicit queue choices and default to live delivery", () => {
+  const settings = normalizeGeneralSettings({ busyMessageMode: { codex: "steer", claude: "queue", agy: "invalid", local: "steer" } });
+  assert.deepEqual(settings.busyMessageMode, { codex: "steer", claude: "queue", agy: "steer" });
   settings.busyMessageMode.codex = "queue";
-  assert.equal(DEFAULT_GENERAL_SETTINGS.busyMessageMode.codex, "queue");
-  assert.deepEqual(normalizeGeneralSettings({ busyMessageMode: null }).busyMessageMode, { codex: "queue", claude: "queue", agy: "queue" });
+  assert.equal(DEFAULT_GENERAL_SETTINGS.busyMessageMode.codex, "steer");
+  assert.deepEqual(normalizeGeneralSettings({ busyMessageMode: null }).busyMessageMode, { codex: "steer", claude: "steer", agy: "steer" });
 });
 
 test("resolveThemeTokens and resolveTerminalTheme compute light, dark, and preset palettes", () => {

@@ -398,7 +398,7 @@
     autoUpdate: true,
     notifyOnComplete: true,
     sendKey: "enter",
-    busyMessageMode: Object.freeze({ codex: "queue", claude: "queue", agy: "queue" }),
+    busyMessageMode: Object.freeze({ codex: "steer", claude: "steer", agy: "steer" }),
     defaultPermissionMode: "chat",
     defaultWorkspaceMode: "local",
   });
@@ -527,7 +527,7 @@
       notifyOnComplete: source.notifyOnComplete !== false,
       sendKey: normalizeSendKey(source.sendKey),
       busyMessageMode: Object.fromEntries(["codex", "claude", "agy"].map((providerId) => [
-        providerId, source.busyMessageMode?.[providerId] === "steer" ? "steer" : "queue",
+        providerId, source.busyMessageMode?.[providerId] === "queue" ? "queue" : "steer",
       ])),
       defaultPermissionMode: normalizePermissionMode(source.defaultPermissionMode),
       defaultWorkspaceMode: normalizeWorkspaceMode(source.defaultWorkspaceMode),

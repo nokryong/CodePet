@@ -61,6 +61,7 @@ function createWorkEvidence() {
 
   return {
     observe,
+    get fileCount() { return files.size; },
     startProcess() { calls.clear(); },
     summary() { return { files: [...files], checks: Object.fromEntries(checks) }; },
   };

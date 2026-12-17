@@ -111,6 +111,44 @@ for (const mode of ["queue", "unsupported", "rejected", "uncertain"]) {
   });
 }
 
+test("information never starts a turn or suppresses real work, explicit follow-ups are delivered once", async () => {
+  const { room, calls } = harness({ busyMessageMode: () => "steer" });
+  room.sendUserMessage("@claude start");
+  const [sender] = calls;
+  const say = text => sender.emitEvent({ kind: "commentary", text });
+  say("[공유] @codex FYI");
+  assert.equal(calls.length, 1);
+  sender.emitEvent({ kind: "work-files", files: ["src/other.js"] });
+  say("@codex review");
+  await tick();
+  const target = calls[1];
+  assert.match(target.promptContext.delegationNote, /src\/other.js/);
+  say("[공유] @codex ready");
+  say("[추가] @codex check again");
+  say("[추가] @codex check again");
+  sender.completion.resolve({ ok: true, text: "@codex summary" });
+  await tick();
+  assert.deepEqual(target.received.map(m => m.text), ["[공유] @codex ready", "[추가] @codex check again"]);
+  target.completion.resolve({ ok: true, text: "[공유] @claude done" });
+  await room.waitForIdle();
+  assert.equal(calls.length, 2);
+  assert.equal(room.messages.at(-1).steeredPeerMessageIds.length, 2);
+});
+
+for (const mode of ["queue", "steer"]) {
+  test("a declined informational message never wakes the recipient in " + mode, async () => {
+    const { room, calls } = harness({ busyMessageMode: () => mode, accept: () => false });
+    room.sendUserMessage("@codex @claude work");
+    calls[0].completion.resolve({ ok: true, text: "[공유] @claude progress" });
+    await tick();
+    assert.equal(room.turnState().queue.length, 0);
+    assert.equal(calls[1].received.length, mode === "queue" ? 0 : 1);
+    calls[1].completion.resolve({ ok: true, text: "done" });
+    await room.waitForIdle();
+    assert.equal(calls.length, 2);
+  });
+}
+
 test("manual steering consumes only the selected queued recipient once", async () => {
   const { room, calls } = harness();
   room.sendUserMessage("@codex first");

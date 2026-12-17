@@ -140,6 +140,7 @@ test("a $skill sent in the chat reaches the addressed agent's prompt and is show
   t.after(() => { delete require.cache[modulePath]; });
   const handlers = new Map();
   const chat = createChatFeature({ storeRoot, platform: "linux", home: f.home,
+    getGeneralSettings: () => ({ busyMessageMode: { codex: "queue" } }),
     env: { ...f.env, CODEX_HOME: f.env.CODEX_HOME },
     electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler), on() {} }, dialog: {}, BrowserWindow: class {}, shell: {} } });
   t.after(() => chat.shutdown());

@@ -27,7 +27,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     autoUpdate: true,
     notifyOnComplete: true,
     sendKey: "enter",
-    busyMessageMode: { codex: "queue", claude: "queue", agy: "queue" },
+    busyMessageMode: { codex: "steer", claude: "steer", agy: "steer" },
     defaultPermissionMode: "chat",
     defaultWorkspaceMode: "local",
   };
@@ -649,7 +649,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     setSegmentedValue("[data-send-key]", "sendKey", generalDraft.sendKey);
     for (const select of $$("[data-busy-message-mode]")) {
       const providerId = select.dataset.busyMessageMode;
-      select.value = busyMessageModeDraft.get(providerId) || generalDraft.busyMessageMode?.[providerId] || "queue";
+      select.value = busyMessageModeDraft.get(providerId) || generalDraft.busyMessageMode?.[providerId] || "steer";
     }
     $("#default-permission-mode").value = generalDraft.defaultPermissionMode;
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
