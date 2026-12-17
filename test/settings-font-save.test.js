@@ -117,6 +117,19 @@ test("settings save persists hideDesktopPet independently of workMode", async ()
   assert.deepEqual(calls.at(-1), ["show", { persist: false }]);
 });
 
+test("saving taskbar display switches neither hides the desktop pet nor changes the other switch", async () => {
+  const saved = { workMode: true, hideDesktopPet: false, taskbarUsageVisible: true };
+  const updates = [];
+  const handler = settingsHandler(saved, { usageWindows: { refreshTaskbarPreferences() { updates.push({ ...saved }); } } });
+  for (const patch of [{ taskbarHideIcon: true }, { taskbarHideUnavailable: true }, { taskbarHideIcon: false }]) {
+    assert.equal((await handler(null, patch)).ok, true);
+  }
+  assert.deepEqual(updates.map(s => [s.taskbarHideIcon, s.taskbarHideUnavailable]), [[true, undefined], [true, true], [false, true]]);
+  await handler(null, { taskbarHideUnavailable: "false" });
+  assert.equal(updates.length, 3);
+  assert.deepEqual(saved, { workMode: true, hideDesktopPet: false, taskbarUsageVisible: true, taskbarHideIcon: false, taskbarHideUnavailable: true });
+});
+
 test("embedding settings require explicit remote consent and stop previous workers on changes", async () => {
   const saved = {};
   let resets = 0;

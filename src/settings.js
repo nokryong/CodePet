@@ -832,8 +832,20 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     return container;
   }
 
+  function syncTaskbarControls(batch) {
+    const group = $("#taskbar-widget-options");
+    if (!group) return;
+    group.hidden = !state?.taskbarWidget;
+    if (group.hidden) return;
+    for (const input of $$("[data-taskbar-pref]")) {
+      const key = input.dataset.taskbarPref;
+      if ((!batch || Object.hasOwn(batch, key)) && !hasPendingKey(key)) input.checked = state.taskbarWidget[key] === true;
+    }
+  }
+
   function renderUsage() {
     if (embedded && $("#usage").hidden) return;
+    syncTaskbarControls();
     const container = $("#usage-cards");
     container.replaceChildren();
     for (const item of state?.usage || []) {
@@ -1339,6 +1351,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
   function syncBatchControls(batch, { revert = false } = {}) {
     if (!state || !batch) return;
+    if (Object.hasOwn(batch, "taskbarHideUnavailable") || Object.hasOwn(batch, "taskbarHideIcon")) {
+      syncTaskbarControls(batch);
+    }
     const committedGeneral = themeApi
       ? themeApi.normalizeGeneralSettings(state.general)
       : { ...generalDraft, ...(state.general || {}) };
@@ -1849,6 +1864,11 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       }
     });
 
+    for (const input of $$("[data-taskbar-pref]")) {
+      input.addEventListener("change", () => {
+        void queueSettingsSave({ [input.dataset.taskbarPref]: input.checked });
+      });
+    }
     $("#refresh-usage").addEventListener("click", async (event) => {
       const button = event.currentTarget;
       setButtonBusy(button, true, uiText("확인 중…"));

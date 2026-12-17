@@ -81,7 +81,7 @@ const { commandNeedsShell, selectCommandPath } = require("./command-resolution")
 const { claudeDesktopCandidates } = require("./claude-command");
 const { UsageMonitor } = require("./usage-monitor");
 const { releaseHiddenWindow } = require("./idle-window-release");
-const { createUsageWindows } = require("./usage-windows");
+const { createUsageWindows, taskbarPreferences } = require("./usage-windows");
 const {
   PROVIDER_DEFS,
   cliCandidates,
@@ -3621,6 +3621,9 @@ function registerIpcHandlers() {
         return { ok: false, error: uiText("서버 주소와 모델을 확인해 주세요. 외부 서버에는 HTTPS와 전송 허용이 필요해요.") };
       }
     }
+    for (const key of ["taskbarHideUnavailable", "taskbarHideIcon"]) {
+      if (typeof next[key] === "boolean") patch[key] = next[key];
+    }
     if (isCharacter(next.localCharacter)) patch.localCharacter = next.localCharacter;
     if (typeof next.hideDesktopPet === "boolean") {
       patch.hideDesktopPet = next.hideDesktopPet;
@@ -3732,6 +3735,9 @@ function registerIpcHandlers() {
     }
 
     if (!writeSettings(patch)) return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") };
+    if (Object.hasOwn(patch, "taskbarHideUnavailable") || Object.hasOwn(patch, "taskbarHideIcon")) {
+      usageWindows?.refreshTaskbarPreferences();
+    }
     if (patch.memoryEmbeddings) chatFeature.resetMemoryEmbeddings();
     if (patch.chatAutoDelegate) chatFeature.updateUsageWarningThreshold();
     let localeChanged = false;
@@ -4091,6 +4097,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
   return {
     appearance: getAppearancePayload(),
     general: normalizeGeneralSettings(settings),
+    taskbarWidget: process.platform === "win32" && !nativePetUi ? taskbarPreferences(settings) : null,
     pets: pets.map((pet) => ({ key: pet.key, label: pet.label })),
     petKey: resolveSelectedPet()?.key || "",
     chatPetKeys: settings.chatPetKeys || {},

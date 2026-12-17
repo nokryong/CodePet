@@ -1012,6 +1012,22 @@
             <p>현재 연결된 서비스의 남은 한도를 확인합니다.</p>
           </header>
 
+          <fieldset class="setting-section" id="taskbar-widget-options" hidden>
+            <legend>작업표시줄 한도 위젯</legend>
+            <div class="settings-card">
+              <label class="settings-row switch-row" for="taskbar-hide-unavailable">
+                <span><strong>한도를 조회할 수 없는 서비스 숨기기</strong></span>
+                <input id="taskbar-hide-unavailable" data-taskbar-pref="taskbarHideUnavailable" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+              <label class="settings-row switch-row" for="taskbar-hide-icon">
+                <span><strong>위젯 왼쪽 캐릭터 아이콘 숨기기</strong></span>
+                <input id="taskbar-hide-icon" data-taskbar-pref="taskbarHideIcon" type="checkbox" />
+                <i aria-hidden="true"></i>
+              </label>
+            </div>
+          </fieldset>
+
           <div class="section-title-row">
             <h2>서비스별 잔여 한도</h2>
             <button class="text-button" id="refresh-usage" type="button">새로고침</button>

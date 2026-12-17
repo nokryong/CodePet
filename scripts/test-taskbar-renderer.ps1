@@ -37,6 +37,30 @@ try {
       }
     } finally { $taskbarTestBitmap.Dispose() }
   }
+  # Hiding the character must also remove its column, without clipping the quota text.
+  $taskbarTestFullWidth = $taskbarTestWidget.Width
+  $taskbarTestWidget.LightTheme = $false
+  $taskbarTestFull = $taskbarTestWidget.RenderSurface(198, 48)
+  try {
+    $taskbarTestState.hideIcon = $true
+    $taskbarTestWidget.UpdateState($taskbarTestState)
+    if ($taskbarTestWidget.Width -ge $taskbarTestFullWidth) { throw 'Hidden character still occupies taskbar space' }
+    $taskbarTestWidget.LightTheme = $false
+    $taskbarTestCompact = $taskbarTestWidget.RenderSurface(168, 48)
+    try {
+      # Labels and values move left by the removed 36px column minus the new 6px margin.
+      for ($x = 6; $x -lt 168; $x++) {
+        for ($y = 0; $y -lt 48; $y++) {
+          if ($taskbarTestCompact.GetPixel($x, $y).ToArgb() -ne $taskbarTestFull.GetPixel(($x + 30), $y).ToArgb()) {
+            throw 'Quota text changed or character pixels remain in compact mode'
+          }
+        }
+      }
+    } finally { $taskbarTestCompact.Dispose() }
+    $taskbarTestState.hideIcon = $false
+    $taskbarTestWidget.UpdateState($taskbarTestState)
+    if ($taskbarTestWidget.Width -ne $taskbarTestFullWidth) { throw 'Restored character did not reclaim its column' }
+  } finally { $taskbarTestFull.Dispose() }
   Write-Output "PASS: hidden layered child, native surface submitted, $taskbarTestTotal text pixels"
 } finally {
   $taskbarTestWidget.Dispose()
