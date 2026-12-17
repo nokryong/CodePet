@@ -1,0 +1,643 @@
+/* Shared styles for the cross-device room (desktop chat window and Android app). */
+.device-room {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--page, #fff);
+  color: var(--ink, #171717);
+}
+
+.device-room[hidden] {
+  display: none;
+}
+
+.device-room-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line, #efefee);
+}
+
+.device-room-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.device-room-title strong {
+  font-size: 15px;
+}
+
+.device-room-subtitle,
+.device-room-hint,
+.device-room-message-meta time {
+  color: var(--muted, #6b6b6b);
+  font-size: 12px;
+}
+
+.device-room-hint {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.device-room-icon-btn,
+.device-room-text-btn,
+.device-room-btn,
+.device-room-mention,
+.device-room-send {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+}
+
+.device-room-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-s, 8px);
+}
+
+.device-room-icon-btn .ui-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.device-room-icon-btn:hover,
+.device-room-text-btn:hover,
+.device-room-text-btn.is-active {
+  background: var(--fill, #f1f1f0);
+}
+
+.device-room-text-btn {
+  flex: none;
+  padding: 5px 10px;
+  border-color: var(--line-strong, #e2e2e0);
+  border-radius: var(--radius-s, 8px);
+  font-size: 13px;
+}
+
+.device-room-devices {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line, #efefee);
+}
+
+.device-room-devices[hidden] {
+  display: none;
+}
+
+.device-room-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong, #e2e2e0);
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.device-room-chip-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.device-room-chip small {
+  color: var(--muted, #6b6b6b);
+}
+
+.device-room-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok, #22a06b);
+}
+
+.device-room-chip.is-off .device-room-dot,
+.device-room-chip.is-muted .device-room-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--muted, #6b6b6b);
+}
+
+.device-room-chip.is-warn .device-room-dot {
+  background: var(--warn, #d4880f);
+}
+
+.device-room-chip.is-off,
+.device-room-chip.is-muted {
+  color: var(--muted, #6b6b6b);
+}
+
+.device-room-notice {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--danger-ink, #b42318);
+  background: var(--danger-soft, #fdf0f0);
+  font-size: 13px;
+}
+
+.device-room-notice[hidden],
+.device-room-banner[hidden],
+.device-room-settings[hidden],
+.device-room-approvals[hidden],
+.device-room-empty[hidden],
+.device-room-mentions[hidden] {
+  display: none;
+}
+
+.device-room-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  background: var(--warn-soft, #fdf6e7);
+  color: var(--warn-ink, #8a5300);
+  font-size: 13px;
+}
+
+.device-room-banner p {
+  flex: 1 1 240px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.device-room-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: min(60vh, 520px);
+  padding: 12px 16px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--line, #efefee);
+  background: var(--surface-muted, #f8f8f7);
+}
+
+.device-room-device {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--line-strong, #e2e2e0);
+  border-radius: var(--radius-m, 12px);
+  background: var(--surface, #fff);
+}
+
+.device-room-device-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.device-room-device-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.device-room-device-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-room-agent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  border-top: 1px solid var(--line, #efefee);
+  font-size: 13px;
+}
+
+.device-room-agent.is-disabled {
+  color: var(--muted, #6b6b6b);
+}
+
+.device-room-agent-check,
+.device-room-agent-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.device-room-agent-main {
+  flex: none;
+  color: var(--muted, #6b6b6b);
+}
+
+.device-room-agent input {
+  margin: 0;
+  accent-color: var(--accent, #171717);
+}
+
+.device-room-workspace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong, #e2e2e0);
+  border-radius: var(--radius-m, 12px);
+  background: var(--surface, #fff);
+  font-size: 13px;
+}
+
+.device-room-workspace-copy {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.device-room-workspace-path {
+  overflow: hidden;
+  color: var(--muted, #6b6b6b);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.device-room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.device-room-settings-actions {
+  justify-content: flex-end;
+}
+
+.device-room-btn {
+  min-height: 30px;
+  padding: 4px 12px;
+  border-color: var(--line-strong, #e2e2e0);
+  border-radius: var(--radius-s, 8px);
+  background: var(--surface, #fff);
+  font-size: 13px;
+}
+
+.device-room-btn:hover:not(:disabled) {
+  background: var(--fill, #f1f1f0);
+}
+
+.device-room-btn-primary {
+  border-color: var(--accent, #171717);
+  background: var(--accent, #171717);
+  color: var(--accent-contrast, #fff);
+}
+
+.device-room-btn-primary:hover:not(:disabled) {
+  background: var(--accent-strong, #3a3a3a);
+}
+
+.device-room-btn-quiet {
+  border-color: transparent;
+  background: transparent;
+}
+
+.device-room-btn:disabled,
+.device-room-send:disabled,
+.device-room-mention:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.device-room-tag {
+  display: inline-block;
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  color: var(--muted, #6b6b6b);
+  background: var(--fill, #f1f1f0);
+}
+
+.device-room-tag.is-ok {
+  color: var(--ok, #22a06b);
+  background: var(--ok-soft, rgba(34, 160, 107, 0.1));
+}
+
+.device-room-tag.is-warn {
+  color: var(--warn-ink, #8a5300);
+  background: var(--warn-soft, #fdf6e7);
+}
+
+.device-room-tag.is-danger {
+  color: var(--danger-ink, #b42318);
+  background: var(--danger-soft, #fdf0f0);
+}
+
+.device-room-approvals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line, #efefee);
+}
+
+.device-room-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn, #d4880f);
+  border-radius: var(--radius-m, 12px);
+  background: var(--warn-soft, #fdf6e7);
+  font-size: 13px;
+}
+
+.device-room-approval-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.device-room-approval-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.device-room-approval-detail pre {
+  max-height: 180px;
+  margin: 6px 0 0;
+  padding: 8px;
+  overflow: auto;
+  border-radius: var(--radius-s, 8px);
+  background: var(--code-bg, #f6f6f5);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.device-room-approval .device-room-actions {
+  justify-content: flex-end;
+}
+
+.device-room-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow-y: auto;
+}
+
+.device-room-empty {
+  margin: 32px auto;
+  max-width: 320px;
+  color: var(--muted, #6b6b6b);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.device-room-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: var(--content-max-w, 760px);
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.device-room-message {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-self: flex-start;
+  max-width: min(92%, 640px);
+  padding: 8px 12px;
+  border: 1px solid var(--line, #efefee);
+  border-radius: 4px 14px 14px 14px;
+  background: var(--surface, #fff);
+}
+
+.device-room-message.is-mine {
+  align-self: flex-end;
+  border-radius: 14px 4px 14px 14px;
+  background: var(--fill, #f1f1f0);
+}
+
+.device-room-message.needs-confirm {
+  border-color: var(--warn, #d4880f);
+}
+
+.device-room-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12px;
+}
+
+.device-room-message-text {
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.device-room-message-detail {
+  margin: 2px 0 0;
+  color: var(--muted, #6b6b6b);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.device-room-message-detail.is-warn {
+  color: var(--warn-ink, #8a5300);
+}
+
+.device-room-message-detail.is-danger {
+  color: var(--danger-ink, #b42318);
+}
+
+.device-room-message .device-room-actions {
+  margin-top: 4px;
+}
+
+.device-room-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, calc(var(--content-max-w, 760px) + 32px));
+  margin: 0 auto;
+  padding: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.device-room-mentions {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.device-room-mention {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 10px;
+  border-color: var(--line-strong, #e2e2e0);
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.device-room-mention small {
+  color: var(--muted, #6b6b6b);
+  font-size: 11px;
+}
+
+.device-room-mention.is-main {
+  border-color: var(--accent, #171717);
+}
+
+.device-room-mention.is-offline {
+  color: var(--muted, #6b6b6b);
+  border-style: dashed;
+}
+
+.device-room-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line-strong, #e2e2e0);
+  border-radius: var(--radius-l, 14px);
+  background: var(--surface, #fff);
+}
+
+.device-room-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  max-height: 160px;
+  padding: 5px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.device-room-send {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 14px;
+  border-radius: var(--radius-m, 12px);
+  background: var(--accent, #171717);
+  color: var(--accent-contrast, #fff);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.device-room-mobile .device-room-head {
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+}
+
+.device-room-mobile .device-room-devices,
+.device-room-mobile .device-room-settings,
+.device-room-mobile .device-room-approvals,
+.device-room-mobile .device-room-scroll,
+.device-room-mobile .device-room-banner {
+  padding-right: 12px;
+  padding-left: 12px;
+}
+
+.device-room-mobile .device-room-composer {
+  padding-right: 12px;
+  padding-left: 12px;
+}
+
+.device-room-mobile .device-room-btn,
+.device-room-mobile .device-room-send {
+  min-height: 38px;
+}
+
+.device-room-mobile .device-room-input {
+  font-size: 16px;
+}
+
+.device-room-mobile .device-room-agent {
+  min-height: 42px;
+}
+
+.device-room-mobile .device-room-settings {
+  max-height: 55vh;
+}
+
+/* Entry buttons that open the room. */
+.device-room-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.device-room-entry[hidden] {
+  display: none;
+}
+
+.device-room-entry .ui-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.device-room-entry-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

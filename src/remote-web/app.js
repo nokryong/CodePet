@@ -76,6 +76,9 @@
   const viewPair = document.getElementById("view-pair");
   const viewRooms = document.getElementById("view-rooms");
   const viewChat = document.getElementById("view-chat");
+  const viewDeviceRoom = document.getElementById("view-device-room");
+  const deviceRoomEntryBtn = document.getElementById("btn-device-room");
+  let deviceRoomView = null;
 
   const pairNav = document.getElementById("pair-nav");
   const pairCancelBtn = document.getElementById("btn-pair-cancel");
@@ -425,9 +428,42 @@
 
   function setScreen(screen) {
     if (screen !== "chat") stopPhotoCamera();
+    if (screen !== "deviceRoom") deviceRoomView?.close();
     viewPair.hidden = screen !== "pair";
     viewRooms.hidden = screen !== "rooms";
     viewChat.hidden = screen !== "chat";
+    if (viewDeviceRoom) viewDeviceRoom.hidden = screen !== "deviceRoom";
+    if (screen === "rooms") updateDeviceRoomEntry();
+  }
+
+  function deviceRoomRequest() {
+    const factory = globalThis.createDeviceRoomClient;
+    if (typeof factory !== "function") return null;
+    const created = factory({ latestRegistry, resolveTailnetBaseUrl, createRemoteClient });
+    return typeof created === "function" ? created : (typeof created?.request === "function" ? created.request.bind(created) : null);
+  }
+
+  function updateDeviceRoomEntry() {
+    if (!deviceRoomEntryBtn) return;
+    // The desktop window has its own sidebar entry, so only the phone shows this one.
+    deviceRoomEntryBtn.hidden = isDesktop || Boolean(embedHost) || !viewDeviceRoom || !globalThis.codepetDeviceRoom
+      || typeof globalThis.createDeviceRoomClient !== "function" || latestRegistry().pcs.length === 0;
+  }
+
+  function openDeviceRoom() {
+    if (!viewDeviceRoom || !globalThis.codepetDeviceRoom) return;
+    if (!deviceRoomView) {
+      const request = deviceRoomRequest();
+      if (!request) return;
+      deviceRoomView = globalThis.codepetDeviceRoom.mount({
+        root: viewDeviceRoom,
+        request,
+        onBack: () => setScreen("rooms"),
+        platform: "mobile",
+      });
+    }
+    setScreen("deviceRoom");
+    void deviceRoomView.open();
   }
 
   function isNearBottom() {
@@ -3535,7 +3571,12 @@
       registry = latest.pcs.some(pc => pc.key === activePc.key && pc.token === activePc.token)
         ? removePcRecord(latest, activePc.key) : latest;
       syncRegistryStore();
+      // Close the phone's own proxy to the unpaired PC so other PCs stay connected.
+      if (activePc.host) {
+        try { androidBridge?.disconnectTailnet?.(activePc.host); } catch {}
+      }
     }
+    updateDeviceRoomEntry();
     const nextPc = getActivePc();
     if (nextPc) {
       void connectToPc(nextPc);
@@ -3857,10 +3898,18 @@
         setScreen("rooms");
         return true;
       }
+      if (viewDeviceRoom && !viewDeviceRoom.hidden) {
+        setScreen("rooms");
+        return true;
+      }
       return false;
     },
     reconnect: () => {
       if (!viewPair.hidden) return;
+      if (viewDeviceRoom && !viewDeviceRoom.hidden) {
+        void deviceRoomView?.refresh();
+        return;
+      }
       if (store.getState().connection === "offline") {
         const activePc = getActivePc();
         if (activePc) void connectToPc(activePc);
@@ -3899,6 +3948,8 @@
   if (typeof androidBridge?.getTailnetStatus === "function") {
     try { renderTailnetStatus(androidBridge.getTailnetStatus()); } catch {}
   }
+  deviceRoomEntryBtn?.addEventListener("click", openDeviceRoom);
+  updateDeviceRoomEntry();
   const initialPc = getActivePc();
   store.setPcs(registry.pcs, embedHost ? initialPc?.key : registry.activeKey);
   if (initialPc?.token) {

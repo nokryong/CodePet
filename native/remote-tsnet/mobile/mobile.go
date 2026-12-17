@@ -27,11 +27,16 @@ var tailnetHost = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.
 const appOrigin = "https://appassets.androidplatform.net"
 
 type Client struct {
-	node  *tsnet.Server
-	local *local.Client
-	mu    sync.Mutex
-	proxy *http.Server
-	dead  bool
+	node    *tsnet.Server
+	local   *local.Client
+	mu      sync.Mutex
+	proxies map[string]hostProxy
+	dead    bool
+}
+
+type hostProxy struct {
+	server  *http.Server
+	baseURL string
 }
 
 // NewClient starts an embedded node. Pass an app-private directory to persist
@@ -67,6 +72,12 @@ func (c *Client) OpenProxy(host string, port int32) (string, error) {
 	if !tailnetHost.MatchString(host) || port != 7420 {
 		return "", errors.New("invalid CodePet tailnet address")
 	}
+	if existing, ok := c.proxies[host]; ok {
+		return existing.baseURL, nil
+	}
+	if len(c.proxies) >= 32 {
+		return "", errors.New("too many CodePet connections")
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", err
@@ -88,15 +99,26 @@ func (c *Client) OpenProxy(host string, port int32) (string, error) {
 		ReadHeaderTimeout: 5 * time.Second,
 		Handler:           proxyHandler(address, prefix, proxy),
 	}
-	if c.proxy != nil {
-		_ = c.proxy.Close()
+	if c.proxies == nil {
+		c.proxies = make(map[string]hostProxy)
 	}
-	c.proxy = server
+	baseURL := "http://" + address + prefix + "/"
+	c.proxies[host] = hostProxy{server, baseURL}
 	go func() {
 		defer transport.CloseIdleConnections()
 		_ = server.Serve(listener)
 	}()
-	return "http://" + address + prefix + "/", nil
+	return baseURL, nil
+}
+
+// CloseProxy releases one unpaired host without interrupting other streams.
+func (c *Client) CloseProxy(host string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if proxy, ok := c.proxies[host]; ok {
+		delete(c.proxies, host)
+		_ = proxy.server.Close()
+	}
 }
 
 func proxyHandler(address, prefix string, proxy http.Handler) http.Handler {
@@ -131,8 +153,9 @@ func (c *Client) Close() error {
 		return nil
 	}
 	c.dead = true
-	if c.proxy != nil {
-		_ = c.proxy.Close()
+	for _, proxy := range c.proxies {
+		_ = proxy.server.Close()
 	}
+	c.proxies = nil
 	return c.node.Close()
 }

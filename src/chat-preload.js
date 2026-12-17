@@ -94,6 +94,7 @@ contextBridge.exposeInMainWorld("chatApi", {
     onChange: (handler) => subscribe("chat:remote:pcs:changed", handler),
   },
   state: (input) => ipcRenderer.invoke(INVOKE.STATE, input),
+  deviceRoom: (input) => ipcRenderer.invoke("chat:device-room", input),
   invocations: (input) => ipcRenderer.invoke("chat:invocations", input),
   messagesHistory: (sessionId, before) => ipcRenderer.invoke(INVOKE.MESSAGES_HISTORY, { sessionId, before }),
   memoriesList: ({ sessionId, projectId, query, scope }) => ipcRenderer.invoke("chat:memory:list", { sessionId, projectId, query, scope }),

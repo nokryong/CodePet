@@ -1132,3 +1132,38 @@ button.sidebar-usage-note:hover {
   text-align: left;
   margin-top: 4px;
 }
+
+/* Cross-device room: a fixed entry above the thread list that swaps the chat pane. */
+.sidebar-device-room {
+  flex: none;
+  padding: 0 8px 4px;
+}
+
+.device-room-entry.sidebar-device-room-btn {
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.sidebar-device-room-btn:hover {
+  background: var(--fill);
+}
+
+.sidebar-device-room-btn.is-active {
+  background: var(--fill-strong);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.app.is-device-room > .chat-main,
+.app.is-device-room > .side-panel-resizer,
+.app.is-device-room > .side-panel {
+  display: none !important;
+}
+
+.device-room-page {
+  flex: 1;
+  min-width: 0;
+}

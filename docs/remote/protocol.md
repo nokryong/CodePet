@@ -3,6 +3,51 @@
 CodePet on Android or on another desktop controls the CodePet running on a
 host PC. The agents and workspaces stay on the host.
 
+## Cross-device chat
+
+**기기간 대화** is one room shared across projects. A phone coordinates membership
+and can display or send messages through any participating PC. PCs exchange
+messages directly using the built-in connection, even while the phone is asleep.
+
+1. Enable remote access on each PC under the same Tailscale login. Pair the
+   Android app with each PC as usual.
+2. Open **기기간 대화** in the local chat sidebar on each PC and choose **참여하기**.
+   The phone can also enroll a PC when its pairing grants host management.
+3. On the phone, open **기기간 대화** from the room list. Use **참가자 설정** to
+   enroll the PCs, choose CLIs and set the main participant. Keep all member
+   PCs online while saving the selection. Select a device-qualified mention
+   chip to address one CLI. An unqualified message goes to the main participant
+   and the group mention goes to all enabled participants.
+4. Each PC defaults to chat mode. Choosing a folder on that PC enables
+   workspace tasks after approval on the executing PC or its managing phone.
+   A single decision consumes the pending approval. Project sessions, saved
+   permissions, workspace contents and command traces stay separate. Replies
+   are visible to every participant, including newly added devices.
+
+### Delivery and recovery
+
+- A supporting host advertises `deviceConversation: 1` in `GET /v1/health`.
+  The mobile app verifies the saved PC ID before attaching its existing bearer
+  token to `POST /v1/device-room`. The first authorized phone to join manages
+  that PC's room link. Revoking the pairing disconnects it. Leaving a room
+  retains the local transcript and cancels outstanding work on the PC.
+- The phone distributes PC identities, hostnames and Ed25519 public keys.
+  `POST /v1/device-room/sync` accepts same-login sidecar requests from enrolled
+  peers with a signed room, sender, recipient, timestamp and fresh nonce.
+  Each signed response carries a bounded page of the sender's own events
+  and a separate list of outstanding requests for that destination.
+- Every PC maintains its own sequence and a Lamport clock. Peers pull from
+  their last contiguous sequence every three seconds. The screen shows the
+  latest 200 messages. Reading history cannot initiate a run. Only the named
+  destination accepts a request, keyed by message and participant, and stores
+  its state before starting the CLI. An interrupted run becomes **상태 확인 불가**.
+  Agent handoffs stop on a cycle or after three participants.
+- A phone that cannot reach a PC retains unsent text for explicit retry.
+  An uncertain retry uses the original message ID and accepting PC. Queued
+  messages need that PC and the destination to reconnect. Requests older than
+  30 minutes require confirmation. Changes to the local folder or participant
+  selection invalidate outstanding requests for the prior configuration.
+
 ## Connect from another PC
 
 1. Enable remote access in CodePet on both PCs and sign both into the same

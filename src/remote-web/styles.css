@@ -2848,3 +2848,29 @@ body.remote-embedded ::-webkit-scrollbar-thumb,
   margin: 4px 8px 8px;
   font-family: system-ui, sans-serif;
 }
+
+/* Cross-device room entry on the room list. */
+.device-room-entry.device-room-mobile-entry {
+  flex: none;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  width: auto;
+  margin: 0 12px 8px;
+  padding: 10px 12px;
+  border-color: var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.device-room-mobile-entry small {
+  flex-basis: 100%;
+  padding-left: 24px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.device-room-mobile-entry:active {
+  background: var(--fill);
+}

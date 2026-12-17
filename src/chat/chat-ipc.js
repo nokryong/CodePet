@@ -1653,6 +1653,57 @@ function createChatFeature(options) {
     refreshRoomAgents(sessionId);
   }
 
+  // The shared transcript supplies the context. Never reuse the focused project's
+  // native session, memory, auto-approval, workspace or selected account profile.
+  async function deviceAgents(workspace) {
+    await ensureCapabilityService().discover();
+    const mode = workspace ? "workspace-write" : "chat";
+    const agents = roomAgentsFromCapabilities(providerRecords(), {}, mode,
+      options.getDefaultIdentities?.() || {}, options.getModelDefaults?.() || {});
+    const main = options.getMainAgent?.();
+    return agents.filter(agent => !agent.hidden).sort((a, b) => Number(b.id === main) - Number(a.id === main));
+  }
+
+  async function deviceRun({ agentId, workspace, prompt, signal, onCommandApproval, onSteer }) {
+    const agent = (await deviceAgents(workspace)).find(entry => entry.id === agentId);
+    const provider = ensureCapabilityService().getRecord(agentId);
+    if (shuttingDown || signal.aborted || !agent?.available || !provider?.commandPath) {
+      throw new Error(agent?.reason || uiText("참가자를 사용할 수 없어요."));
+    }
+    const permissionMode = workspace ? "workspace-write" : "chat";
+    const chatCwd = store.runtimeChatDir();
+    const invocation = buildAgentInvocation({ provider, permissionMode, workspace: workspace || null, chatCwd,
+      model: agent.model, effort: agent.effort, fastMode: agent.fastMode, autoApprove: false });
+    if (!invocation.ok) throw new Error(invocation.error);
+    const env = options.env || process.env;
+    let runtime;
+    if (agentId === "codex") {
+      const sourceHome = env.CODEX_HOME || path.join(os.homedir(), ".codex");
+      const identity = activeAccountKey(agentId, {});
+      await codexRuntime.prepareSandbox({ sourceHome, identity, record: provider,
+        sandboxSource: options.getCodexAccountSwitcher?.()?.codexHome || sourceHome,
+        permissionMode, env, cwd: invocation.cwd });
+      if (signal.aborted || shuttingDown) throw new Error(uiText("작업이 취소됐어요."));
+      runtime = codexRuntime.prepare({ sourceHome, identity, env });
+    }
+    try {
+      const run = runAgentProcess({
+        commandPath: provider.commandPath, needsShell: provider.needsShell, provider: agentId,
+        liveCodex: agentId === "codex", argv: [...invocation.argv, ...(runtime?.argv || [])],
+        env: runtime?.env || (agentId === "claude" ? withRealPwshPath(env) : env),
+        prompt, promptTransport: invocation.promptTransport, createInputSession: invocation.createInputSession,
+        cwd: invocation.cwd, runId: randomUUID(), timeoutMs: options.timeoutMs,
+        parseLine: createLineParser(agentId, null, null, { workspace: invocation.cwd }),
+        onCommandApproval,
+      });
+      const cancel = () => run.cancel();
+      signal.addEventListener("abort", cancel, { once: true });
+      onSteer(text => run.canSteer !== false && run.steer?.(text));
+      try { return await run.promise; }
+      finally { signal.removeEventListener("abort", cancel); }
+    } finally { await runtime?.finish(); }
+  }
+
   // 폰 원격 창구가 쓰는 채팅 기능입니다. 데스크톱 IPC와 같은 검사를 거칩니다.
   function remoteApi() {
     const agentName = (sessionId, agentId) =>
@@ -1699,6 +1750,14 @@ function createChatFeature(options) {
       return projectId;
     };
     return {
+      deviceAgents,
+      deviceRun(input) {
+        const pending = deviceRun(input);
+        pendingProcesses.add(pending);
+        const remove = () => pendingProcesses.delete(pending);
+        pending.then(remove, remove);
+        return pending;
+      },
       desktopInvoke: (method, args, context) => {
         const [channel] = desktopChatMethods[method] || [];
         const handler = desktopHandlers.get(channel);
@@ -2179,6 +2238,16 @@ function createChatFeature(options) {
     for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "setHostAccess", "setAutoApproveAccess", "revoke"]) {
       ipcMain.handle(`chat:remote:${action}`, remoteHandler(action));
     }
+    ipcMain.handle("chat:device-room", wrap(async (input, event) => {
+      requireLocalLinkWindow(event);
+      if (!ensureStore() || !remote) throw new Error(uiText("원격 접속 기능을 준비하는 중이에요."));
+      if (input.action === "workspace") {
+        const folder = await chooseWorkspaceFolder(uiText("기기간 대화 작업 폴더"));
+        return remote.deviceRoom(folder ? { action: "workspace", folder } : { action: "state" });
+      }
+      if (input.action === "members") throw new Error(uiText("참여 기기는 모바일에서 관리해 주세요."));
+      return remote.deviceRoom(input);
+    }));
     ipcMain.handle("chat:remote:openDesktop", wrap(async (_input, event) => {
       requireLocalLinkWindow(event);
       if (!ensureStore() || !remote || !options.openRemoteDesktop) throw new Error(uiText("원격 접속 기능을 준비하는 중이에요."));

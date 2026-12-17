@@ -88,10 +88,11 @@ function readBody(req, limit = MAX_BODY_BYTES) {
 
 class RemoteBridge {
   constructor({ auth, api, host = "127.0.0.1", port = 0, version = "", pcName = "CodePet", staticDir = null,
-    staticFiles = {}, sidecarSecret = null, expectedLogin = () => null, now = Date.now, log = () => {} } = {}) {
+    staticFiles = {}, sidecarSecret = null, expectedLogin = () => null, now = Date.now, log = () => {}, deviceRoom = null } = {}) {
     if (!auth || !api) throw new Error("RemoteBridge requires auth and api");
     this.auth = auth;
     this.api = api;
+    this.deviceRoom = deviceRoom;
     this.host = host;
     this.port = port;
     this.version = version;
@@ -241,12 +242,34 @@ class RemoteBridge {
 
     if (route === "GET /health") return this.json(res, 200, {
       ok: true, pcName: this.pcName, pcId: this.auth.pcId, version: this.version,
+      ...(this.deviceRoom ? { deviceConversation: 1 } : {}),
       ...(this.api.desktopInvoke ? { desktopMirror: 4, roomActions: true, hostActions: true } : {}),
     });
     if (route === "POST /pair") return this.pair(req, res);
+    if (route === "POST /device-room/sync" && this.deviceRoom) {
+      if (!this.sidecarSecret || !sameSecret(req.headers["x-codepet-sidecar"], this.sidecarSecret)) {
+        throw new HttpError(403, "forbidden");
+      }
+      const packet = await readBody(req);
+      try { return this.json(res, 200, await this.deviceRoom().serve(packet)); }
+      catch { throw new HttpError(403, "room_peer_denied"); }
+    }
 
     const device = this.requireDevice(req);
     switch (route) {
+      case "POST /device-room": {
+        if (!this.deviceRoom) throw new HttpError(404, "not_found");
+        const input = await readBody(req, 256 * 1024);
+        const current = this.requireDevice(req);
+        try {
+          const data = await this.deviceRoom().action(input, current);
+          this.requireDevice(req);
+          return this.json(res, 200, data);
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          return this.json(res, 200, { ok: false, error: error.message });
+        }
+      }
       case "GET /rooms": return this.json(res, 200, { rooms: this.listRooms() });
       case "POST /rooms": return this.createRoom(req, res);
       case "GET /rooms/:id": {

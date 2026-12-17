@@ -16,6 +16,9 @@ const WEB_ASSET_FILES = [
   "state.js",
   "app-update.js",
   "host-tools.js",
+  "device-room-client.js",
+  "device-room-view.js",
+  "device-room.css",
   "app.js",
 ];
 const SHARED_ASSET_FILES = ["ui-messages.js", "ui-i18n.js"];

@@ -7,6 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>CodePet 원격</title>
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./device-room.css" />
   </head>
   <body>
     <div class="remote-app" id="remote-app">
@@ -130,6 +131,16 @@
 
         <div class="pc-switcher-bar" id="pc-switcher-bar" role="tablist" aria-label="연결된 PC 목록"></div>
 
+        <button class="device-room-entry device-room-mobile-entry" id="btn-device-room" type="button" hidden>
+          <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="1.75" y="3" width="7.5" height="5.5" rx="1" />
+            <path d="M4 11h3M5.5 8.5V11" />
+            <rect x="10.75" y="5" width="3.5" height="7" rx="0.8" />
+          </svg>
+          <span class="device-room-entry-label">기기간 대화</span>
+          <small>연결한 PC의 AI가 함께 있어요</small>
+        </button>
+
         <div class="usage-mini-bar" id="usage-mini-bar" aria-label="사용량" hidden></div>
 
         <div class="project-filter-bar" id="project-filter-bar" role="tablist" aria-label="프로젝트 필터" hidden></div>
@@ -150,6 +161,9 @@
           <button class="text-btn android-update-link" data-app-update type="button" hidden>업데이트 확인</button>
         </main>
       </section>
+
+      <!-- 기기간 대화: 연결한 모든 PC의 AI가 함께 쓰는 방 -->
+      <section class="remote-view view-device-room" id="view-device-room" aria-label="기기간 대화" hidden></section>
 
       <!-- 3. 에이전트 대화 화면 (데스크톱 CodePet 스레드 스타일) -->
       <section class="remote-view view-chat" id="view-chat" aria-label="대화" hidden>
@@ -503,6 +517,8 @@
     <script src="./state.js"></script>
     <script src="./app-update.js"></script>
     <script src="./host-tools.js"></script>
+    <script src="./device-room-client.js"></script>
+    <script src="./device-room-view.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>

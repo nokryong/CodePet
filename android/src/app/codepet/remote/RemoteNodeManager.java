@@ -165,6 +165,16 @@ public final class RemoteNodeManager {
         }
     }
 
+    public synchronized void closeProxy(String host) {
+        if (client == null || host == null || closed) return;
+        if (host.equals(activeProxyHost)) {
+            activeProxyHost = "";
+            activeProxyPort = 0;
+            activeProxyUrl = "";
+        }
+        client.closeProxy(host);
+    }
+
     public void close() {
         closed = true;
         started = false;

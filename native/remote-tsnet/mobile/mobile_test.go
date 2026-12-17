@@ -6,7 +6,35 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"tailscale.com/tsnet"
 )
+
+func TestProxiesStayOpenAcrossHostSwitches(t *testing.T) {
+	client := &Client{node: &tsnet.Server{}}
+	const first = "codepet-aaaa1111.example.ts.net"
+	const second = "codepet-bbbb2222.example.ts.net"
+	t.Cleanup(func() {
+		client.CloseProxy(first)
+		client.CloseProxy(second)
+	})
+	a, err := client.OpenProxy(first, 7420)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := client.OpenProxy(second, 7420)
+	if err != nil || a == b {
+		t.Fatalf("expected isolated proxies: %v", err)
+	}
+	again, err := client.OpenProxy(first, 7420)
+	if err != nil || again != a {
+		t.Fatal("switching hosts invalidated the first proxy")
+	}
+	client.CloseProxy(first)
+	if len(client.proxies) != 1 || client.proxies[second].baseURL != b {
+		t.Fatal("closing one host affected another")
+	}
+}
 
 func TestProxyEndpointRequiresItsPathAndTrustsOnlyTheBundledOrigin(t *testing.T) {
 	const addr = "127.0.0.1:12345"

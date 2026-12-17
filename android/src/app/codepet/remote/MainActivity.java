@@ -504,6 +504,11 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void disconnectTailnet(String host) {
+            nodeManager.closeProxy(host);
+        }
+
+        @JavascriptInterface
         public void notify(String title, String body, String sessionId) {
             RemoteConnectionService.postAlert(MainActivity.this, title, body, sessionId);
         }
