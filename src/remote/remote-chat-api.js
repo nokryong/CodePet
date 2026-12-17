@@ -38,9 +38,11 @@
     return () => handlers.delete(handler);
   }
 
+  let hostActions = false;
   let roomActions = false;
-  function setMode(next, hasRoomActions = false) {
-    if (mode === next && roomActions === hasRoomActions) return;
+  function setMode(next, hasRoomActions = false, hasHostActions = false) {
+    if (mode === next && roomActions === hasRoomActions && hostActions === hasHostActions) return;
+    hostActions = hasHostActions;
     mode = next;
     roomActions = hasRoomActions;
     reportedUnsupported = Object.freeze(next === "legacy"
@@ -50,6 +52,10 @@
         "applyWorkspaceHunk", "commentWorkspaceDiff", "foldersCreate", "foldersRename", "foldersSetCollapsed",
         "foldersDelete", "sessionsSetFolder", "sessionsSetArchived"]
       : baseUnsupported);
+    const adapted = ["openSettings", "openAccountSettings", "openUsage", "workspacePty", "runWorkspaceCommand", "stopWorkspaceCommand", "workspaceBrowser"];
+    reportedUnsupported = Object.freeze(hostActions
+      ? reportedUnsupported.filter(key => !adapted.includes(key))
+      : [...new Set([...reportedUnsupported, ...globalThis.codepetDesktopChat.hostActions])]);
     dispatchEvent(new Event("codepet-remote-capabilities"));
   }
 
@@ -110,7 +116,7 @@
         panel.remove();
         pairing = null;
         pcName = record.pcName || pcName;
-        setMode(status.desktopMirror === 4 ? "v4" : "legacy", status.roomActions === true);
+        setMode(status.desktopMirror === 4 ? "v4" : "legacy", status.roomActions === true, status.hostActions === true);
         client.setToken(record.token);
         firstVerification = Promise.resolve(true);
         needsResync = true;
@@ -158,7 +164,7 @@
       return false;
     }
     pcName = status.pcName || pcName;
-    setMode(status.desktopMirror === 4 ? "v4" : "legacy", status.roomActions === true);
+    setMode(status.desktopMirror === 4 ? "v4" : "legacy", status.roomActions === true, status.hostActions === true);
     client.setToken(record.token);
     return true;
   }
@@ -340,6 +346,34 @@
     api.openAccountSettings = () => localSettings("accounts");
     api.openUsage = () => localSettings("usage");
   }
+  async function checked(method, args) {
+    const result = await invoke(method, args);
+    if (!result?.ok) throw new Error(result?.error || unavailable().error);
+    return result;
+  }
+  const hostCall = input => checked("hostTools", input);
+  for (const method of ["projectsCreate", "projectsChooseFolder", "workspaceChoose"]) {
+    const send = api[method];
+    api[method] = async (...args) => {
+      if (!hostActions) return unavailable();
+      const folder = await globalThis.codepetHostTools.pickFolder(hostCall, pcName);
+      if (!folder) return { ok: true, canceled: true };
+      return method === "projectsCreate" ? send(folder) : send(args[0], folder);
+    };
+  }
+  api.sessionExport = async sessionId => {
+    const result = await invoke("sessionExport", { sessionId });
+    if (result.ok) globalThis.codepetHostTools.save(result);
+    return result;
+  };
+  for (const [method, page] of Object.entries({ openSettings: "general", openAccountSettings: "accounts", openUsage: "usage" })) {
+    api[method] = async () => {
+      if (!hostActions) return localSettings?.(page) || unavailable();
+      const state = await invoke("state");
+      return globalThis.codepetHostTools.open(pcName, page, state.activeSessionId, checked);
+    };
+  }
+  api.mountHostTool = (panel, tab, sessionId) => globalThis.codepetHostTools.mount(panel, tab, sessionId, hostCall);
   for (const method of ["onLocalLinkError", "onWorkspaceTerminal", "onWorkspaceBrowser", "onOpenSession", "onOpenPage",
     "onAppearance", "onMaximizedState"]) api[method] = () => () => {};
   api.onRemoteResync = handler => subscribe("mirror:resync", handler);

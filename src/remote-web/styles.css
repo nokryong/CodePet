@@ -2713,3 +2713,130 @@ body.remote-embedded ::-webkit-scrollbar-thumb,
   background: var(--line-strong);
   border-radius: 999px;
 }
+
+/* --- Room management, memory edits and workspace review --- */
+.room-manage-actions,
+.memory-card-actions,
+.memory-edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.memory-edit-actions {
+  justify-content: flex-end;
+}
+
+.memory-pin-tag {
+  color: var(--warn-ink);
+}
+
+.memory-edit-form,
+.diff-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-edit-form textarea,
+.diff-comment-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.change-row-btn strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.change-row-btn small {
+  flex: none;
+  white-space: nowrap;
+}
+
+.diff-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diff-view[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.diff-lines {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.diff-line {
+  padding: 0 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.diff-line[role="button"] {
+  cursor: pointer;
+}
+
+.diff-line.is-add {
+  background: var(--ok-soft);
+}
+
+.diff-line.is-del {
+  background: var(--danger-soft);
+}
+
+.diff-line.is-hunk,
+.diff-line.is-meta {
+  color: var(--muted);
+  background: var(--surface-muted);
+}
+
+.diff-hunk-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-family: inherit;
+}
+
+.diff-hunk-bar span {
+  flex: 1;
+  color: var(--muted);
+}
+
+.diff-comment {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-m);
+  background: var(--warn-soft);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-comment-form {
+  margin: 4px 8px 8px;
+  font-family: system-ui, sans-serif;
+}

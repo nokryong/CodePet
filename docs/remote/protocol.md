@@ -245,7 +245,7 @@ Clients with an older composer can send these single-line commands without attac
 
 v4 lets a desktop CodePet show another PC with its own desktop chat screen (`chat.html`). It forwards the same `chatApi` calls the desktop renderer already makes and runs them through the host's existing chat IPC handlers. The mobile app also uses v4 for supported room actions alongside v1–v3.
 
-`GET /v1/health` adds `"desktopMirror": 4` when the host supports v4. The desktop PC switcher uses the same desktop layout for every peer. For older peers it loads data through the v1 API and disables actions that need v4, such as diff and file previews. Pairing opens in the desktop layout. Its Settings, Accounts, and Usage buttons open the window on the current PC.
+`GET /v1/health` adds `"desktopMirror": 4` when the host supports v4. The desktop PC switcher uses the same desktop layout for every peer. For older peers it loads data through the v1 API and disables actions that need v4, such as diff and file previews. Pairing opens in the desktop layout. With `hostActions: true`, Settings, Accounts and Usage show the target PC. Earlier hosts keep the local window fallback.
 
 ### Transport
 
@@ -277,13 +277,26 @@ The allowlist lives in `src/remote/desktop-chat-contract.js` and is shared by th
 | Memory list, correct, pin, delete; skills; work traces | Allowed |
 | Changed files, diff, file list, search and preview | Allowed |
 | Pasted or dropped attachments (bytes are uploaded) | Allowed |
-| Folder pickers (`projectsCreate`, `projectsChooseFolder`, `workspaceChoose`), worktrees | Blocked: they open a native dialog on the host |
+| Folder pickers (`projectsCreate`, `projectsChooseFolder`, `workspaceChoose`) | Host management grant and a short-lived folder selection from the same device |
+| Worktrees, desktop competition, Markdown transcript export | Available on hosts with `hostActions`. The requesting device saves the transcript |
 | Applying hunks, diff comments | Requires a file listed on the requesting device and a current diff token for edits |
 | Participant list, add, remove, set main, refresh providers, resume work | Allowed for paired devices using existing host accounts and profiles |
-| Terminal, embedded browser, opening files or links on the host | Blocked. Terminal access may come later as a separate opt-in setting |
-| Account registration, host settings, window controls, `pathForFile` | Local only |
+| Terminal, browser preview | Host management grant and a writable workspace |
+| Host busy-message preferences, completion alerts and app update | Host management grant |
+| Account registration, native window controls, opening external files on the host, `pathForFile` | Local only |
 
 Hosts advertise `roomActions: true` on `/v1/health` for expanded room controls. The Android web client uses the same authenticated `/v4/invoke` methods for participant management, handoffs and `turnSendNow`. For a running recipient, peer mentions follow the recipient's busy-message setting. Accepted mentions appear in `steeredPeerMessageIds` on the run and saved reply. A rejected request remains queued, and a lost receipt never triggers an automatic second run.
+
+For peer messages, a leading `[공유] @name` sends information only to a running agent that accepts steering. It never starts or queues a turn. A leading `[추가] @name` allows a distinct follow-up request within the same run. Ordinary mentions still call each recipient at most once per run.
+
+### Host tools
+
+`GET /v1/health` advertises `hostActions: true` independently of a device's permissions. Android and desktop share the `hostTools` method on `/v4/invoke`. Android also uses v4 for memory edits and pins, branching, archiving, diff review, comments and export.
+
+- The host owner enables **PC 관리 및 터미널 허용** per paired device. It defaults to off and is independent of tool auto-approval. Status and aggregate usage are readable without the grant.
+- Folder browsing and creation happen on the host. A selection expires after five minutes and can be used once. The client never opens a native host picker.
+- Each device can operate one terminal or isolated browser at a time. Terminal polling acknowledges the last output sequence. Browser actions return a JPEG preview and URL. Close releases resources, and tools expire after 60 seconds without activity.
+- The host accepts only the supported updater's advertised version after client confirmation. It checks for running work before installation. On restart clients use the existing reconnection flow.
 
 ### Host-side rules
 

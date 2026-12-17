@@ -143,7 +143,7 @@ test("원격 미러에서 하단 메뉴를 유지하고 대상 PC 기능에 따�
   ]);
 
   const blockedMessages = [];
-  let unsupported = desktopContract.unsupported;
+  let unsupported = [...desktopContract.unsupported, ...desktopContract.hostActions];
   const ui = applyRemoteMirrorUi({
     doc,
     getPcTarget: () => ({ remote: true, pcName: "집 PC", unsupported }),
@@ -190,6 +190,7 @@ test("원격 미러에서 하단 메뉴를 유지하고 대상 PC 기능에 따�
   assert.equal(tabChanges.disabled, true);
   unsupported = desktopContract.unsupported;
   ui.reapply();
+  for (const el of [btnWorkspace, btnNewProject, btnExport]) assert.equal(el.disabled, false);
   assert.equal(tabChanges.disabled, false);
   assert.equal(tabChanges.getAttribute("aria-disabled"), null);
 

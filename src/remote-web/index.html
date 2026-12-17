@@ -321,6 +321,14 @@
               </label>
             </form>
 
+            <div class="settings-section" id="settings-room-manage" hidden>
+              <span class="settings-label">대화방 관리</span>
+              <div class="room-manage-actions">
+                <button class="btn btn-ghost btn-compact" id="btn-room-changes" type="button">변경 사항</button>
+                <button class="btn btn-ghost btn-compact" id="btn-room-archive" type="button" hidden>보관하기</button>
+              </div>
+            </div>
+
             <div class="settings-section">
               <span class="settings-label">권한 모드</span>
               <div class="segmented" id="settings-permission-group" role="radiogroup" aria-label="권한 모드">
@@ -407,6 +415,25 @@
         </div>
       </div>
 
+      <!-- 변경 사항 바텀시트 -->
+      <div class="sheet-backdrop" id="sheet-changes" role="dialog" aria-modal="true" aria-label="변경 사항" hidden>
+        <div class="sheet-card sheet-tall">
+          <div class="sheet-head">
+            <div class="sheet-head-title">
+              <button class="icon-btn btn-mini" id="btn-changes-back" type="button" aria-label="파일 목록으로" hidden>←</button>
+              <strong id="changes-sheet-title">변경 사항</strong>
+            </div>
+            <button class="icon-btn" type="button" data-sheet-close="sheet-changes" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-body">
+            <p class="sheet-error" id="changes-error" role="alert" hidden></p>
+            <p class="empty-state" id="changes-empty" hidden>변경된 파일이 없어요.</p>
+            <ul class="trace-list" id="changes-file-list"></ul>
+            <div class="diff-view" id="changes-diff" hidden></div>
+          </div>
+        </div>
+      </div>
+
       <!-- 스킬 선택 바텀시트 -->
       <div class="sheet-backdrop" id="sheet-skills" role="dialog" aria-modal="true" aria-label="스킬 선택" hidden>
         <div class="sheet-card sheet-tall">
@@ -475,6 +502,7 @@
     <script src="./markdown-lite.js"></script>
     <script src="./state.js"></script>
     <script src="./app-update.js"></script>
+    <script src="./host-tools.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>

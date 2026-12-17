@@ -5,6 +5,16 @@
 })(globalThis, () => {
   // Each entry defines the renderer method, host handler, and positional arguments.
   const methods = {
+    hostTools: ["chat:host-tools", "*"],
+    memoriesRestore: ["chat:memory:restore", "*"],
+    projectsCreate: ["chat:projects:create", "folder"],
+    projectsChooseFolder: ["chat:projects:choose-folder", "projectId", "folder"],
+    workspaceChoose: ["chat:workspace:choose", "sessionId", "folder"],
+    workspaceClear: ["chat:workspace:clear", "sessionId"],
+    worktreeAvailability: ["chat:worktree:availability", "sessionId"],
+    setThreadWorkspace: ["chat:worktree:set", "sessionId", "mode"],
+    competition: ["chat:competition", "sessionId", "action", "input"],
+    sessionExport: ["chat:session:export", "sessionId"],
     state: ["chat:state", "*"],
     invocations: ["chat:invocations", "*"],
     messagesHistory: ["chat:messages:history", "sessionId", "before"],
@@ -12,7 +22,7 @@
     memoriesCorrect: ["chat:memory:correct", "*"],
     memoriesPin: ["chat:memory:pin", "*"],
     memoriesDelete: ["chat:memory:forget", "*"],
-    sessionsCreate: ["chat:sessions:create", "projectId", "inheritProject"],
+    sessionsCreate: ["chat:sessions:create", "projectId", "inheritProject", "folderId"],
     sessionsFork: ["chat:sessions:fork", "sessionId", "untilMessageId"],
     sessionSetProject: ["chat:sessions:set-project", "sessionId", "projectId"],
     setFastMode: ["chat:sessions:fast-mode", "sessionId", "enabled"],
@@ -78,12 +88,13 @@
 
   const unsupported = [
     "diagnosticProbe", "openExternal", "openWebLink", "openLocalLink", "showLocalLinkMenu",
-    "worktreeAvailability", "setThreadWorkspace", "projectsCreate", "projectsChooseFolder", "sessionExport",
-    "workspaceChoose", "workspaceClear",
+    "memorySleep", "highlightCode",
     "openWorkspaceFile", "runWorkspaceCommand", "stopWorkspaceCommand", "workspacePty", "workspaceBrowser",
     "pathForFile", "attachmentImageMenu",
     "openSettings", "openAccountSettings", "openUsage", "settingsMarkup", "openPetSettings", "minimize", "maximize", "close",
   ];
 
-  return { methods, events, unsupported };
+  const hostActions = ["hostTools", "memoriesRestore", "projectsCreate", "projectsChooseFolder", "workspaceChoose",
+    "workspaceClear", "worktreeAvailability", "setThreadWorkspace", "competition", "sessionExport"];
+  return { methods, events, unsupported, hostActions };
 });

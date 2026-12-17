@@ -492,6 +492,29 @@ const chatFeature = createChatFeature({
   getAppearance: () => getAppearancePayload(),
   getChatAppearance: getChatAppearancePayload,
   getGeneralSettings: readGeneralSettings,
+  remotePreferences(patch) {
+    if (!writeSettings(patch)) throw new Error(uiText("설정 파일을 저장하지 못했습니다."));
+    return {};
+  },
+  async remoteUsage() {
+    const data = await usageWindows?.loadHistory();
+    if (!data?.ok) return { ok: false };
+    return { from: data.from, through: data.through, providers: data.providers.map(p => ({
+      id: p.id, tokens: p.accounts.reduce((sum, account) => sum + account.hours.reduce((n, h) => n + h.total, 0), 0),
+    })) };
+  },
+  async remoteUpdate(install, version, check) {
+    const result = await appUpdateChecker.check({ force: !install });
+    const { status, currentVersion, latestVersion } = result;
+    if (install) {
+      if (!updater.supported || status !== "available" || !version || latestVersion !== version) {
+        throw new Error(uiText("지금 다운로드할 새 버전을 확인하지 못했습니다."));
+      }
+      check();
+      await updater.install(result);
+    }
+    return { status, currentVersion, latestVersion, supported: updater.supported };
+  },
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
   getMainAgent: () => readSettings().chatMainAgent || "",
   getLocalModels: () => readSettings().localModels || [],

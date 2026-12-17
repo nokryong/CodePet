@@ -722,6 +722,7 @@ function createChatFeature(options) {
     if (!ensureStore() || store.readOnly) return;
     if (context) {
       if (context.activeSessionId !== sessionId) {
+        context.disposeTools?.();
         context.changeListing = null;
         context.workspaceFiles = null;
       }
@@ -1893,11 +1894,11 @@ function createChatFeature(options) {
     }
   }
 
-  function updateThreadWorkspace(sessionId, patch) {
+  function updateThreadWorkspace(sessionId, patch, context) {
     if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
     const meta = store.updateMeta(sessionId, patch);
     refreshRoomAgents(sessionId);
-    return { meta: publicMeta(meta), ...sessionsPayload() };
+    return { meta: publicMeta(meta), ...sessionsPayload(context) };
   }
 
   function generalSettings() {
@@ -1910,11 +1911,11 @@ function createChatFeature(options) {
     return project;
   }
 
-  async function useProjectWorktree(sessionId, project, patch = {}, availability) {
+  async function useProjectWorktree(sessionId, project, patch = {}, availability, context) {
     const worktree = await createThreadWorktree(store.root, sessionId, project.path, availability);
     try {
       requireProject(project.id);
-      return updateThreadWorkspace(sessionId, { ...patch, worktree, workspace: worktree.path });
+      return updateThreadWorkspace(sessionId, { ...patch, worktree, workspace: worktree.path }, context);
     } catch (error) {
       if (!store.readMeta(sessionId)?.worktree) await removeThreadWorktree(store.root, sessionId, worktree);
       throw error;
@@ -2147,11 +2148,12 @@ function createChatFeature(options) {
         if (action === "disable") return remote.disable({ forgetDevices: input.forgetDevices === true });
         if (action === "startPairing") return remote.startPairing();
         if (action === "cancelPairing") return remote.cancelPairing();
+        if (action === "setHostAccess") return remote.setHostAccess(input.deviceId, input.enabled);
         if (action === "setAutoApproveAccess") return remote.setAutoApproveAccess(input.deviceId, input.enabled);
         return remote.revoke(input.deviceId);
       });
     }
-    for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "setAutoApproveAccess", "revoke"]) {
+    for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "setHostAccess", "setAutoApproveAccess", "revoke"]) {
       ipcMain.handle(`chat:remote:${action}`, remoteHandler(action));
     }
     ipcMain.handle("chat:remote:openDesktop", wrap(async (_input, event) => {
@@ -2196,6 +2198,22 @@ function createChatFeature(options) {
     ipcMain.handle("chat:memory-sync:openLogin", wrap(async (_input, event) => {
       requireLocalLinkWindow(event);
       await shell.openExternal(GITHUB_DEVICE_LOGIN_URL);
+    }));
+    register("chat:host-tools", wrap(async (input, _event, context) => {
+      if (!context || context.revoked) throw new Error(uiText("원격에서는 아직 지원하지 않아요."));
+      const { hostAction } = require("../remote/host-tools");
+      return hostAction(input, context, {
+        BrowserWindow, generalSettings, usageMini, options, requireWritableStore,
+        busy: () => shuttingDown || workspaceJobs.size > 0 || [...rooms.values()].some(room =>
+          room.activeRuns || room.turnState().current || room.turnState().queue.length || room.pendingApprovals.size),
+        workspace(id) {
+          requireStableWorkspace(id);
+          const workspace = activeWorkspace(id, context);
+          const meta = store.readMeta(id);
+          if (!workspace || meta.readOnly || meta.permissionMode !== "workspace-write") throw new Error(uiText("수정 권한이 필요합니다."));
+          return terminalWorkspace(workspace);
+        },
+      });
     }));
     register("chat:state", wrap((input, _event, context) => fullState(input, context)));
 
@@ -2297,8 +2315,8 @@ function createChatFeature(options) {
       return { projectId: meta.projectId ?? null, scopeKey: memoryStore.scopeKey(projectId), scope: scope === "user" ? "user" : "project",
         memories, readOnly: Boolean(meta.readOnly || !memoryStore.canWrite(projectId)) };
     }));
-    ipcMain.handle("chat:memory:restore", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope }, event) => {
-      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope);
+    register("chat:memory:restore", wrap(({ sessionId, projectId: expectedProjectId, id, rev, scope }, event, context) => {
+      const meta = activeMemoryProject(sessionId, expectedProjectId, event, scope, context);
       requireWritableStore();
       if (meta.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
       const projectId = scope === "user" ? "user" : meta.projectId;
@@ -2663,9 +2681,9 @@ function createChatFeature(options) {
       return updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" });
     }));
 
-    ipcMain.handle("chat:competition", wrap(async ({ sessionId, action, input }, event) => {
-      requireLocalLinkWindow(event);
-      activeWorkspace(sessionId);
+    register("chat:competition", wrap(async ({ sessionId, action, input }, event, context) => {
+      if (!context) requireLocalLinkWindow(event);
+      activeWorkspace(sessionId, context);
       if (action === "start" || action === "apply") requireWritableStore();
       const compete = createCompetition({
         store, getRoom, locked: workspaceJobs,
@@ -2675,8 +2693,8 @@ function createChatFeature(options) {
           return Boolean(room?.activeRuns || turns?.current || turns?.queue.length || turns?.deferred.length || room?.pendingApprovals.size);
         },
         assertActive(id) {
-          requireLocalLinkWindow(event);
-          activeWorkspace(id);
+          if (!context) requireLocalLinkWindow(event);
+          activeWorkspace(id, context);
           if (shuttingDown) throw new Error(uiText("스레드를 찾을 수 없습니다."));
         },
         workDetails: (id, traceId) => traceStore?.workDetails(id, traceId),
@@ -2694,24 +2712,24 @@ function createChatFeature(options) {
       }
     }));
 
-    ipcMain.handle("chat:worktree:availability", wrap(async ({ sessionId }, event) => {
-      requireLocalLinkWindow(event);
-      activeWorkspace(sessionId);
+    register("chat:worktree:availability", wrap(async ({ sessionId }, event, context) => {
+      if (!context) requireLocalLinkWindow(event);
+      activeWorkspace(sessionId, context);
       const meta = store.readMeta(sessionId);
       const project = store.listProjects().find(({ id }) => id === meta.projectId);
       const { isRepo, canCreate } = await worktreeAvailability(project?.path);
       return { isRepo, canCreate };
     }));
 
-    ipcMain.handle("chat:worktree:set", wrap(async ({ sessionId, mode }, event) => {
-      requireLocalLinkWindow(event);
+    register("chat:worktree:set", wrap(async ({ sessionId, mode }, event, context) => {
+      if (!context) requireLocalLinkWindow(event);
       requireWritableStore();
-      activeWorkspace(sessionId);
+      activeWorkspace(sessionId, context);
       requireStableWorkspace(sessionId);
       requireEmptyThread(sessionId);
       const meta = store.readMeta(sessionId);
       if (meta.readOnly || !["local", "worktree"].includes(mode)) throw new Error(uiText("작업 환경을 바꿀 수 없습니다."));
-      if (Boolean(meta.worktree) === (mode === "worktree")) return { meta: publicMeta(meta), ...sessionsPayload() };
+      if (Boolean(meta.worktree) === (mode === "worktree")) return { meta: publicMeta(meta), ...sessionsPayload(context) };
       if (workspaceTools?.sessionId === sessionId && workspaceTools.terminal) throw new Error(uiText("터미널 명령을 중지한 뒤 작업 환경을 바꿔 주세요."));
       workspaceJobs.add(sessionId);
       try {
@@ -2719,11 +2737,11 @@ function createChatFeature(options) {
           if (!await removeThreadWorktree(store.root, sessionId, meta.worktree)) {
             throw new Error(uiText("Worktree에 저장하지 않은 변경이 있거나 폴더를 확인할 수 없습니다. 기존 Worktree를 유지했습니다."));
           }
-          return updateThreadWorkspace(sessionId, { worktree: null, workspace: null });
+          return updateThreadWorkspace(sessionId, { worktree: null, workspace: null }, context);
         }
         const project = store.listProjects().find(({ id }) => id === meta.projectId);
         if (!project) throw new Error(uiText("Git 프로젝트를 먼저 선택해 주세요."));
-        return await useProjectWorktree(sessionId, project);
+        return await useProjectWorktree(sessionId, project, {}, undefined, context);
       } finally {
         workspaceJobs.delete(sessionId);
       }
@@ -2743,25 +2761,25 @@ function createChatFeature(options) {
       return { agents: getRoom(sessionId).publicAgents() };
     }));
 
-    ipcMain.handle("chat:projects:create", wrap(async () => {
+    register("chat:projects:create", wrap(async ({ folder }, _event, context) => {
       requireWritableStore();
-      const workspace = await chooseWorkspaceFolder(uiText("프로젝트 폴더 선택"));
+      const workspace = context ? require("../remote/host-tools").selectedFolder(context, folder) : await chooseWorkspaceFolder(uiText("프로젝트 폴더 선택"));
       if (!workspace) return { canceled: true };
       const project = store.createProject(workspace);
-      return { ...sessionsPayload(), project };
+      return { ...sessionsPayload(context), project };
     }));
 
-    register("chat:projects:rename", wrap(({ projectId, name }) => {
+    register("chat:projects:rename", wrap(({ projectId, name }, _event, context) => {
       requireWritableStore();
       const project = store.updateProject(projectId, { name });
-      return { ...sessionsPayload(), project };
+      return { ...sessionsPayload(context), project };
     }));
 
-    ipcMain.handle("chat:projects:choose-folder", wrap(async ({ projectId }) => {
+    register("chat:projects:choose-folder", wrap(async ({ projectId, folder }, _event, context) => {
       requireWritableStore();
       const current = requireProject(projectId);
       requireStableProject(projectId);
-      const workspace = await chooseWorkspaceFolder(uiText("프로젝트 폴더 변경"), current.path);
+      const workspace = context ? require("../remote/host-tools").selectedFolder(context, folder) : await chooseWorkspaceFolder(uiText("프로젝트 폴더 변경"), current.path);
       if (!workspace) return { canceled: true };
       requireWritableStore();
       const latest = requireProject(projectId);
@@ -2777,10 +2795,10 @@ function createChatFeature(options) {
           if (rooms.has(entry.id)) refreshRoomAgents(entry.id);
         }
       }
-      const activeId = getActiveSessionId();
+      const activeId = getActiveSessionId(context);
       const activeMeta = activeId ? store.readMeta(activeId) : null;
       return {
-        ...sessionsPayload(),
+        ...sessionsPayload(context),
         project,
         ...(activeMeta ? { meta: publicMeta(activeMeta) } : {}),
       };
@@ -2927,11 +2945,16 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:session:export",
-      wrap(async ({ sessionId }) => {
+      wrap(async ({ sessionId }, _event, context) => {
         requireSession(sessionId);
         const meta = store.readMeta(sessionId);
+        if (context) {
+          const session = store.getSession(sessionId);
+          if (!session) throw new Error(uiText("스레드를 찾을 수 없습니다."));
+          return { fileName: safeExportFileName(meta?.title), markdown: formatSessionMarkdown(session.meta, session.messages) };
+        }
         const saveOptions = {
           title: uiText("채팅 스레드 내보내기"),
           defaultPath: safeExportFileName(meta?.title),
@@ -3061,30 +3084,30 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:workspace:choose",
-      wrap(async ({ sessionId }) => {
+      wrap(async ({ sessionId, folder }, _event, context) => {
         requireIndependentWorkspace(sessionId);
-        const workspace = await chooseWorkspaceFolder(uiText("스레드 워크스페이스 선택"));
+        const workspace = context ? require("../remote/host-tools").selectedFolder(context, folder) : await chooseWorkspaceFolder(uiText("스레드 워크스페이스 선택"));
         if (!workspace) return { canceled: true };
         requireIndependentWorkspace(sessionId);
         const firstWorkspace = !store.readMeta(sessionId).workspace && isEmptyThread(sessionId);
         return updateThreadWorkspace(sessionId, {
           workspace,
-          ...(firstWorkspace ? { permissionMode: generalSettings().defaultPermissionMode } : {}),
-        });
+          ...(firstWorkspace && !context ? { permissionMode: generalSettings().defaultPermissionMode } : {}),
+        }, context);
       })
     );
 
-    ipcMain.handle(
+    register(
       "chat:workspace:clear",
-      wrap(async ({ sessionId }) => {
+      wrap(async ({ sessionId }, _event, context) => {
         requireIndependentWorkspace(sessionId);
         if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
         // 워크스페이스가 없으면 workspace 권한 모드도 의미가 없어 chat으로 되돌립니다.
         store.updateMeta(sessionId, { workspace: null, permissionMode: "chat" });
         refreshRoomAgents(sessionId);
-        return { meta: publicMeta(store.readMeta(sessionId)), ...sessionsPayload() };
+        return { meta: publicMeta(store.readMeta(sessionId)), ...sessionsPayload(context) };
       })
     );
 

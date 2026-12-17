@@ -94,7 +94,7 @@ function createUsageWindows({ electron, monitor, historyOptions, readSettings, w
   powerMonitor.on("resume", resume);
   monitor.start();
 
-  return { toggleBar, togglePopup,
+  return { toggleBar, togglePopup, loadHistory: history.load,
     bringToFront() { if (alive(popup) && popup.isVisible()) popup.moveTop(); },
     resetPosition() { taskbar?.resetPosition(); },
     refreshLocale() {

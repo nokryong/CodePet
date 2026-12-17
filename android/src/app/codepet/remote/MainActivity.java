@@ -37,6 +37,8 @@ public final class MainActivity extends Activity {
     private static final int REQ_NOTIFICATIONS = 101;
     private static final int REQ_CAMERA = 102;
     private static final int REQ_IMAGES = 103;
+    private static final int REQ_MARKDOWN = 104;
+    private String pendingMarkdown;
     private static final String[] IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"};
     private static final String[] ATTACHMENT_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif",
             "text/*", "application/json", "application/javascript", "application/xml", "application/octet-stream"};
@@ -188,6 +190,24 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_MARKDOWN) {
+            final String markdown = pendingMarkdown;
+            pendingMarkdown = null;
+            final Uri destination = data == null ? null : data.getData();
+            if (resultCode == RESULT_OK && markdown != null && destination != null &&
+                    "content".equals(destination.getScheme())) {
+                new Thread(() -> {
+                    try (java.io.OutputStream out = getContentResolver().openOutputStream(destination, "wt")) {
+                        if (out == null) throw new java.io.IOException();
+                        out.write(markdown.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    } catch (Exception failed) {
+                        runOnUiThread(() -> android.widget.Toast.makeText(MainActivity.this,
+                                "CodePet: file save failed", android.widget.Toast.LENGTH_LONG).show());
+                    }
+                }, "CodePet-Markdown").start();
+            }
+            return;
+        }
         if (requestCode != REQ_IMAGES || pendingImageSelection == null) return;
         if (resultCode != RESULT_OK || data == null) {
             finishImageSelection(null);
@@ -387,6 +407,20 @@ public final class MainActivity extends Activity {
     }
 
     private final class AndroidBridge {
+        @JavascriptInterface
+        public void saveMarkdown(String name, String markdown) {
+            if (markdown == null || name == null) return;
+            runOnUiThread(() -> {
+                if (isDestroyed() || !pageReady || pendingMarkdown != null || webView.getUrl() == null ||
+                        !assetLoader.isAppAssetUrl(Uri.parse(webView.getUrl()))) return;
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("text/markdown").putExtra(Intent.EXTRA_TITLE, new java.io.File(name).getName());
+                pendingMarkdown = markdown;
+                try { startActivityForResult(intent, REQ_MARKDOWN); }
+                catch (android.content.ActivityNotFoundException unavailable) { pendingMarkdown = null; }
+            });
+        }
+
         @JavascriptInterface
         public boolean isSystemDark() {
             return systemNight;

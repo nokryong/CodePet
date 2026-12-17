@@ -55,6 +55,7 @@
 
   let client = createRemoteClient();
   let supportsRoomActions = false;
+  let supportsHostActions = false;
 
   let streamHandle = null;
   let scannerStream = null;
@@ -186,6 +187,17 @@
   const settingsPermissionGroup = document.getElementById("settings-permission-group");
   const settingsAgentList = document.getElementById("settings-agent-list");
   const roomSettingsError = document.getElementById("room-settings-error");
+  const settingsRoomManage = document.getElementById("settings-room-manage");
+  const roomChangesBtn = document.getElementById("btn-room-changes");
+  const roomArchiveBtn = document.getElementById("btn-room-archive");
+
+  const sheetChanges = document.getElementById("sheet-changes");
+  const changesTitle = document.getElementById("changes-sheet-title");
+  const changesBackBtn = document.getElementById("btn-changes-back");
+  const changesError = document.getElementById("changes-error");
+  const changesEmpty = document.getElementById("changes-empty");
+  const changesFileList = document.getElementById("changes-file-list");
+  const changesDiff = document.getElementById("changes-diff");
 
   const sheetMemories = document.getElementById("sheet-memories");
   const memoryScopeTabs = document.getElementById("memory-scope-tabs");
@@ -1009,6 +1021,34 @@
     const agents = activeRoom.agents || [];
     const providers = state.roomProvidersByRoom[activeRoom.id] || [];
     const locked = editor.busy || state.connection !== "connected";
+    settingsRoomManage.hidden = !supportsRoomActions;
+    if (settingsRoomManage && globalThis.codepetHostTools) {
+      let tools = document.getElementById("btn-host-tools");
+      if (!tools) {
+        tools = document.createElement("button");
+        tools.id = "btn-host-tools";
+        tools.className = "btn btn-ghost btn-compact";
+        tools.type = "button";
+        tools.textContent = uiText("PC 도구");
+        roomChangesBtn.parentElement.append(tools);
+      }
+      tools.hidden = !supportsHostActions;
+      tools.disabled = locked;
+      tools.onclick = () => {
+        const epoch = connectEpoch, id = activeRoom.id, peer = client;
+        const invoke = async (method, args) => {
+          if (epoch !== connectEpoch || peer !== client || id !== store.getState().activeRoomId) throw new Error(uiText("이 PC에 연결할 수 없어요"));
+          if (method === "hostTools" && args.op === "open") await peer.invoke("sessionsSelect", { sessionId: id });
+          return peer.invoke(method, args);
+        };
+        void globalThis.codepetHostTools.open(state.pcName || state.activePcKey, "general", id, invoke);
+      };
+    }
+    roomChangesBtn.disabled = state.connection !== "connected";
+    // Older hosts do not report the archive state, so the toggle only appears when it is known.
+    roomArchiveBtn.hidden = typeof activeRoom.archived !== "boolean";
+    roomArchiveBtn.textContent = activeRoom.archived ? uiText("보관 해제") : uiText("보관하기");
+    roomArchiveBtn.disabled = locked;
     const snapshot = JSON.stringify([mode, agents, providers, editor.access, locked]);
     if (editor.snapshot === snapshot) return;
     const expanded = new Set(editor.snapshot
@@ -1270,10 +1310,31 @@
     return li;
   }
 
-  function renderRoomsList(state, visibleRooms) {
+  function archiveGroup(rooms) {
+    if (!rooms.length) return [];
+    const li = document.createElement("li");
+    li.className = "project-group is-archive";
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.className = "project-group-head";
+    const label = document.createElement("span");
+    label.className = "project-group-label";
+    label.textContent = uiText`보관함 · ${rooms.length}`;
+    summary.append(label);
+    const ul = document.createElement("ul");
+    ul.className = "project-group-items";
+    ul.append(...rooms.map((room) => buildRoomRow(room)));
+    details.append(summary, ul);
+    li.append(details);
+    return [li];
+  }
+
+  function renderRoomsList(state, allRooms) {
+    const archived = allRooms.filter((room) => room.archived === true);
+    const visibleRooms = allRooms.filter((room) => room.archived !== true);
     const shouldGroup = state.projectFilter === "all" && state.projects.length > 0;
     if (!shouldGroup) {
-      roomListEl.replaceChildren(...visibleRooms.map((room) => buildRoomRow(room)));
+      roomListEl.replaceChildren(...visibleRooms.map((room) => buildRoomRow(room)), ...archiveGroup(archived));
       return;
     }
 
@@ -1357,7 +1418,7 @@
       nodes.push(li);
     }
 
-    roomListEl.replaceChildren(...nodes);
+    roomListEl.replaceChildren(...nodes, ...archiveGroup(archived));
   }
 
   function renderUsageMiniBar(state) {
@@ -1804,6 +1865,14 @@
         });
 
         actions.append(replyBtn);
+        if (supportsRoomActions && msg.id) {
+          const forkBtn = document.createElement("button");
+          forkBtn.type = "button";
+          forkBtn.className = "msg-action-btn";
+          forkBtn.textContent = uiText("여기까지 분기");
+          forkBtn.addEventListener("click", () => void forkRoomAt(state.activeRoomId, msg.id, forkBtn));
+          actions.append(forkBtn);
+        }
         if (String(msg.text || "").trim()) {
           const copyBtn = document.createElement("button");
           copyBtn.type = "button";
@@ -1909,6 +1978,27 @@
     void client.listSkills(roomId).then((res) => {
       if (epoch === connectEpoch && Array.isArray(res?.skills)) store.setRoomSkills(roomId, res.skills);
     }).catch(() => {});
+  }
+
+  async function forkRoomAt(roomId, messageId, button) {
+    const epoch = connectEpoch;
+    if (!roomId || !messageId) return;
+    button.disabled = true;
+    showComposerError("");
+    try {
+      const reply = await client.invoke("sessionsFork", { sessionId: roomId, untilMessageId: messageId });
+      if (epoch !== connectEpoch) return;
+      // The host makes the fork this device's selected thread.
+      const forkId = reply?.session?.meta?.id || reply?.activeSessionId;
+      if (forkId) remoteSelection = { epoch, roomId: forkId };
+      await refreshRooms();
+      if (epoch === connectEpoch && forkId) await openRoom(forkId);
+    } catch (error) {
+      if (epoch !== connectEpoch) return;
+      showComposerError(error?.message || uiText("대화를 분기하지 못했어요."));
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
   }
 
   async function loadOlderMessages() {
@@ -2262,6 +2352,23 @@
     });
   }
 
+  // Thread-scoped v4 actions (memories, workspace review) act on the thread this device selected on
+  // the PC. The selection is per device, so it never moves the PC user's own active thread.
+  let remoteSelection = { epoch: -1, roomId: null };
+  async function withRemoteRoom(roomId, action) {
+    const epoch = connectEpoch;
+    try {
+      if (remoteSelection.epoch !== epoch || remoteSelection.roomId !== roomId) {
+        await client.invoke("sessionsSelect", { sessionId: roomId });
+        if (epoch === connectEpoch) remoteSelection = { epoch, roomId };
+      }
+      return await action();
+    } catch (error) {
+      remoteSelection = { epoch: -1, roomId: null };
+      throw error;
+    }
+  }
+
   function updateRoomPatch(patch, editor = roomEditor) {
     return editRoom(editor, roomId => client.updateRoom(roomId, patch));
   }
@@ -2288,6 +2395,237 @@
         editor.busy = false;
         renderRoomSettingsSheet(store.getState().rooms.find(r => r.id === roomId));
       }
+    }
+  }
+
+  async function toggleRoomArchive() {
+    const room = store.getState().rooms.find((r) => r.id === store.getState().activeRoomId);
+    if (!room || typeof room.archived !== "boolean") return;
+    const archived = !room.archived;
+    await editRoom(roomEditor, async (roomId) => {
+      await client.invoke("sessionsSetArchived", { sessionId: roomId, archived });
+      return client.getRoom(roomId);
+    });
+    if (archived && store.getState().rooms.find((r) => r.id === room.id)?.archived === true) {
+      sheetRoomSettings.hidden = true;
+      setScreen("rooms");
+    }
+  }
+
+  // --- Changes Sheet (workspace review) ---
+  let changesView = null;
+
+  function changesNotice(message) {
+    changesError.textContent = message;
+    changesError.hidden = !message;
+  }
+
+  async function openChangesSheet() {
+    const roomId = store.getState().activeRoomId;
+    if (!roomId || !supportsRoomActions) return;
+    sheetRoomSettings.hidden = true;
+    sheetChanges.hidden = false;
+    await loadChanges(roomId);
+  }
+
+  async function loadChanges(roomId) {
+    const view = changesView = { epoch: connectEpoch, roomId, path: null };
+    changesTitle.textContent = uiText("변경 사항");
+    changesBackBtn.hidden = true;
+    changesDiff.hidden = true;
+    changesDiff.replaceChildren();
+    changesFileList.hidden = false;
+    changesFileList.replaceChildren();
+    changesEmpty.hidden = true;
+    changesNotice("");
+    try {
+      const res = await withRemoteRoom(roomId, () => client.invoke("workspaceChanges", { sessionId: roomId }));
+      if (view !== changesView || view.epoch !== connectEpoch) return;
+      if (res.isRepo === false) {
+        changesEmpty.textContent = uiText("이 작업 폴더는 Git 저장소가 아니에요.");
+        changesEmpty.hidden = false;
+        return;
+      }
+      const files = Array.isArray(res.files) ? res.files : [];
+      changesEmpty.textContent = uiText("변경된 파일이 없어요.");
+      changesEmpty.hidden = files.length > 0;
+      changesFileList.replaceChildren(...files.map((file) => {
+        const li = document.createElement("li");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "trace-row-btn change-row-btn";
+        const head = document.createElement("span");
+        head.className = "trace-row-head";
+        const name = document.createElement("strong");
+        name.textContent = file.path;
+        const stat = document.createElement("small");
+        const counts = [Number.isFinite(file.added) ? `+${file.added}` : "", Number.isFinite(file.removed) ? `-${file.removed}` : ""]
+          .filter(Boolean).join(" ");
+        stat.textContent = [file.status, counts].filter(Boolean).join(" · ");
+        head.append(name, stat);
+        btn.append(head);
+        btn.addEventListener("click", () => void openDiff(view, file.path));
+        li.append(btn);
+        return li;
+      }));
+      if (res.truncated) changesNotice(uiText("변경 파일이 많아 일부만 표시했어요."));
+    } catch (error) {
+      if (view !== changesView || view.epoch !== connectEpoch) return;
+      changesNotice(error?.message || uiText("변경 사항을 불러오지 못했어요."));
+    }
+  }
+
+  async function openDiff(view, path) {
+    if (view !== changesView) return;
+    view.path = path;
+    changesFileList.hidden = true;
+    changesEmpty.hidden = true;
+    changesBackBtn.hidden = false;
+    changesTitle.textContent = path;
+    changesDiff.hidden = false;
+    changesDiff.setAttribute("aria-busy", "true");
+    changesNotice("");
+    try {
+      const diff = await withRemoteRoom(view.roomId, () => client.invoke("workspaceDiff", { sessionId: view.roomId, path }));
+      if (view !== changesView || view.path !== path || view.epoch !== connectEpoch) return;
+      renderDiff(view, diff);
+    } catch (error) {
+      if (view !== changesView || view.path !== path) return;
+      changesDiff.replaceChildren();
+      changesNotice(error?.message || uiText("변경 내용을 불러오지 못했어요."));
+    } finally {
+      if (view === changesView) changesDiff.removeAttribute("aria-busy");
+    }
+  }
+
+  function diffButton(label, onClick, className = "btn btn-ghost btn-compact") {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = className;
+    btn.textContent = label;
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
+  // Same rules as the desktop diff panel: hunks of the working diff can be staged or reverted with
+  // the review token, and changed or context lines take comments with the comment token.
+  function renderDiff(view, diff) {
+    const scope = diff.kind === "staged" ? "staged" : "working";
+    const lines = String(diff.diff || "").split("\n");
+    const positions = scope === "working" && diff.review?.token ? diff.review.positions || [] : [];
+    const commentToken = diff.commentTokens?.[scope] || "";
+    const comments = (Array.isArray(diff.comments) ? diff.comments : []).filter((comment) => comment.scope === scope);
+    const nodes = [];
+    if (scope === "staged") nodes.push(Object.assign(document.createElement("p"), {
+      className: "room-settings-note", textContent: uiText("스테이지된 변경이에요. 코멘트만 남길 수 있어요."),
+    }));
+    const pre = document.createElement("div");
+    pre.className = "diff-lines";
+    for (const [row, text] of lines.entries()) {
+      const hunk = positions.indexOf(row);
+      if (hunk !== -1) {
+        const bar = document.createElement("div");
+        bar.className = "diff-hunk-bar";
+        const label = document.createElement("span");
+        label.textContent = uiText`변경 묶음 ${hunk + 1}`;
+        bar.append(label,
+          diffButton(uiText("스테이지"), () => void applyHunk(view, diff, hunk, "stage")),
+          diffButton(uiText("되돌리기"), () => void applyHunk(view, diff, hunk, "revert")));
+        pre.append(bar);
+      }
+      const line = document.createElement("div");
+      const kind = text.startsWith("@@") ? "hunk" : /^(diff |index |--- |\+\+\+ |new file|deleted file|similarity|rename )/.test(text)
+        ? "meta" : text.startsWith("+") ? "add" : text.startsWith("-") ? "del" : "ctx";
+      line.className = `diff-line is-${kind}`;
+      line.textContent = text || " ";
+      if (commentToken && ["add", "del", "ctx"].includes(kind) && row < 2500) {
+        line.tabIndex = 0;
+        line.setAttribute("role", "button");
+        line.setAttribute("aria-label", uiText`${row + 1}번째 줄에 코멘트`);
+        line.addEventListener("click", () => openCommentForm(view, diff, scope, commentToken, row, line));
+      }
+      pre.append(line);
+      for (const comment of comments.filter((entry) => entry.row === row)) {
+        const note = document.createElement("div");
+        note.className = "diff-comment";
+        const body = document.createElement("span");
+        body.textContent = comment.text;
+        note.append(body, diffButton(uiText("삭제"), () => void commentAction(view, diff.path || view.path, { removeId: comment.id }), "text-btn"));
+        pre.append(note);
+      }
+    }
+    nodes.push(pre);
+    if (diff.truncated) nodes.push(Object.assign(document.createElement("p"), {
+      className: "room-settings-note", textContent: uiText("변경 내용이 길어 일부만 표시했어요."),
+    }));
+    changesDiff.replaceChildren(...nodes);
+  }
+
+  function openCommentForm(view, diff, scope, token, row, line) {
+    if (line.nextElementSibling?.classList.contains("diff-comment-form")) return;
+    const form = document.createElement("form");
+    form.className = "diff-comment-form";
+    const input = document.createElement("textarea");
+    input.rows = 2;
+    input.maxLength = 2000;
+    input.setAttribute("aria-label", uiText("코멘트"));
+    const row2 = document.createElement("div");
+    row2.className = "memory-edit-actions";
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "btn btn-primary btn-compact";
+    save.textContent = uiText("저장");
+    row2.append(diffButton(uiText("취소"), () => form.remove()), save);
+    form.append(input, row2);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!input.value.trim()) return;
+      save.disabled = true;
+      void commentAction(view, diff.path || view.path, { scope, token, row, text: input.value })
+        .finally(() => { if (form.isConnected) save.disabled = false; });
+    });
+    line.after(form);
+    input.focus();
+  }
+
+  async function commentAction(view, path, comment) {
+    if (view !== changesView) return;
+    changesNotice("");
+    try {
+      const res = await withRemoteRoom(view.roomId, () => client.invoke("commentWorkspaceDiff", { sessionId: view.roomId, path, comment }));
+      if (view !== changesView) return;
+      if (res?.stale) changesNotice(uiText("파일이 바뀌었어요. 다시 불러왔어요."));
+      await openDiff(view, view.path);
+    } catch (error) {
+      if (view === changesView) changesNotice(error?.message || uiText("코멘트를 저장하지 못했어요."));
+    }
+  }
+
+  async function applyHunk(view, diff, hunk, action) {
+    if (view !== changesView || changesDiff.getAttribute("aria-busy") === "true") return;
+    if (action === "revert" && !globalThis.confirm(uiText`‘${view.path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`)) return;
+    changesDiff.setAttribute("aria-busy", "true");
+    for (const button of changesDiff.querySelectorAll("button")) button.disabled = true;
+    changesNotice("");
+    try {
+      const res = await withRemoteRoom(view.roomId, () => client.invoke("applyWorkspaceHunk", {
+        sessionId: view.roomId, path: view.path, token: diff.review.token, hunk, action,
+      }));
+      if (view !== changesView) return;
+      // Staging or reverting can drop the file from the change list, and the PC only serves diffs
+      // for files in this device's latest listing, so refresh the list before reopening the file.
+      const path = view.path;
+      const list = await withRemoteRoom(view.roomId, () => client.invoke("workspaceChanges", { sessionId: view.roomId }));
+      if (view !== changesView) return;
+      if ((list?.files || []).some((file) => file.path === path)) await openDiff(view, path);
+      else await loadChanges(view.roomId);
+      if (res?.stale && view === changesView) changesNotice(uiText("파일이 바뀌었어요. 다시 불러왔어요."));
+    } catch (error) {
+      if (view !== changesView) return;
+      changesNotice(error?.message || uiText("변경 묶음을 반영하지 못했어요."));
+      for (const button of changesDiff.querySelectorAll("button")) button.disabled = false;
+    } finally {
+      if (view === changesView) changesDiff.removeAttribute("aria-busy");
     }
   }
 
@@ -2341,6 +2679,7 @@
       if (epoch !== connectEpoch) return;
       const items = Array.isArray(res?.memories) ? res.memories : [];
       const readOnly = Boolean(res?.readOnly);
+      const room = readOnly ? null : memoryRoomFor(scope, projectId);
       memoriesEmpty.hidden = items.length > 0;
       const nodes = items.map((mem) => {
         const li = document.createElement("li");
@@ -2361,7 +2700,67 @@
           typeTag.textContent = mem.type;
           tags.append(typeTag);
         }
+        if (mem.pinned) {
+          const pinTag = document.createElement("small");
+          pinTag.className = "memory-pin-tag";
+          pinTag.textContent = uiText("고정됨");
+          tags.append(pinTag);
+        }
         head.append(tags);
+        const actions = document.createElement("div");
+        actions.className = "memory-card-actions";
+        head.append(actions);
+
+        const body = document.createElement("p");
+        body.className = "memory-text";
+        body.textContent = mem.text || "";
+
+        if (room && mem.id) {
+          const base = { scope, id: mem.id, ...(mem.rev !== undefined ? { rev: mem.rev } : {}) };
+          const pinBtn = document.createElement("button");
+          pinBtn.type = "button";
+          pinBtn.className = "text-btn";
+          pinBtn.textContent = mem.pinned ? uiText("고정 해제") : uiText("고정");
+          pinBtn.addEventListener("click", () => {
+            pinBtn.disabled = true;
+            void memoryAction(epoch, room, "memoriesPin", { ...base, pinned: !mem.pinned }, uiText("기억을 고정하지 못했어요."));
+          });
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "text-btn";
+          editBtn.textContent = uiText("수정");
+          editBtn.addEventListener("click", () => {
+            const form = document.createElement("form");
+            form.className = "memory-edit-form";
+            const input = document.createElement("textarea");
+            input.rows = 4;
+            input.value = mem.text || "";
+            input.setAttribute("aria-label", uiText("기억 내용"));
+            const row = document.createElement("div");
+            row.className = "memory-edit-actions";
+            const cancel = document.createElement("button");
+            cancel.type = "button";
+            cancel.className = "btn btn-ghost btn-compact";
+            cancel.textContent = uiText("취소");
+            cancel.addEventListener("click", () => { form.replaceWith(body); editBtn.disabled = false; });
+            const save = document.createElement("button");
+            save.type = "submit";
+            save.className = "btn btn-primary btn-compact";
+            save.textContent = uiText("저장");
+            row.append(cancel, save);
+            form.append(input, row);
+            form.addEventListener("submit", (event) => {
+              event.preventDefault();
+              save.disabled = true;
+              void memoryAction(epoch, room, "memoriesCorrect", { ...base, text: input.value, type: mem.type },
+                uiText("기억을 수정하지 못했어요.")).finally(() => { if (form.isConnected) save.disabled = false; });
+            });
+            editBtn.disabled = true;
+            body.replaceWith(form);
+            input.focus();
+          });
+          actions.append(pinBtn, editBtn);
+        }
 
         if (!readOnly && mem.id) {
           const delBtn = document.createElement("button");
@@ -2379,12 +2778,8 @@
               memoriesError.hidden = false;
             }
           });
-          head.append(delBtn);
+          actions.append(delBtn);
         }
-
-        const body = document.createElement("p");
-        body.className = "memory-text";
-        body.textContent = mem.text || "";
 
         li.append(head, body);
         return li;
@@ -2394,6 +2789,31 @@
       if (epoch !== connectEpoch) return;
       memoriesError.textContent = error?.message || uiText("기억을 불러오지 못했어요.");
       memoriesError.hidden = false;
+    }
+  }
+
+  // Correcting or pinning needs a thread in the same scope: any thread for personal memories,
+  // a thread of that project for project memories. Older hosts keep the read-and-delete sheet.
+  function memoryRoomFor(scope, projectId) {
+    if (!supportsRoomActions) return null;
+    const { rooms, activeRoomId } = store.getState();
+    const matches = room => scope === "user" || (room.projectId ?? null) === (projectId ?? null);
+    return rooms.find(room => room.id === activeRoomId && matches(room)) || rooms.find(matches) || null;
+  }
+
+  async function memoryAction(epoch, room, method, args, fallback) {
+    if (epoch !== connectEpoch) return;
+    memoriesError.hidden = true;
+    try {
+      await withRemoteRoom(room.id, () => client.invoke(method, {
+        sessionId: room.id, projectId: args.scope === "project" ? room.projectId ?? null : null, ...args,
+      }));
+      if (epoch === connectEpoch) await loadMemories();
+    } catch (error) {
+      if (epoch !== connectEpoch) return;
+      memoriesError.textContent = error?.message || fallback;
+      memoriesError.hidden = false;
+      await loadMemories();
     }
   }
 
@@ -2840,6 +3260,7 @@
         return;
       }
       supportsRoomActions = health?.roomActions === true;
+      supportsHostActions = health?.hostActions === true;
       composerFileInput.accept = supportsRoomActions
         ? "image/png,image/jpeg,image/webp,image/gif,text/*,application/json,application/javascript,application/xml,application/octet-stream"
         : "image/png,image/jpeg,image/webp,image/gif";
@@ -3250,6 +3671,12 @@
   });
 
   newRoomForm.addEventListener("submit", (event) => void handleCreateRoom(event));
+
+  roomChangesBtn.addEventListener("click", () => void openChangesSheet());
+  roomArchiveBtn.addEventListener("click", () => void toggleRoomArchive());
+  changesBackBtn.addEventListener("click", () => {
+    if (changesView) void loadChanges(changesView.roomId);
+  });
 
   roomRenameForm.addEventListener("submit", (event) => {
     event.preventDefault();

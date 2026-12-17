@@ -367,6 +367,22 @@
           label.append(allow, el("span", "", uiText("이 기기에서 자동 승인 켜기 허용")));
           copy.append(label);
         }
+        if (typeof api?.setHostAccess === "function") {
+          const label = el("label", "remote-device-access");
+          const box = el("input", "remote-device-approval");
+          box.type = "checkbox";
+          box.checked = device.canManageHost === true;
+          box.disabled = busy || status.readOnly || revokingIds.has(device.id);
+          box.addEventListener("change", () => {
+            if (box.checked && !globalThis.confirm(uiText("이 기기에서 PC의 폴더 탐색, 터미널 명령 실행, 브라우저 제어, 설정 변경과 업데이트 설치를 허용할까요?"))) {
+              box.checked = false;
+              return;
+            }
+            void runDeviceAction(device.id, () => api.setHostAccess(device.id, box.checked));
+          });
+          label.append(box, el("span", "", uiText("PC 관리 및 터미널 허용")));
+          copy.append(label);
+        }
         const revokeBtn = el("button", "button button-compact button-danger remote-revoke-btn", uiText("연결 해제"));
         revokeBtn.type = "button";
         revokeBtn.dataset.deviceId = device.id;

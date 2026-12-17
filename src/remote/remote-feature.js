@@ -136,6 +136,12 @@ function createRemoteFeature({
       notify();
       return status();
     },
+    setHostAccess(deviceId, enabled) {
+      if (!auth.setHostAccess(deviceId, enabled)) throw new Error("Cannot change access for this device.");
+      bridge?.disconnectDevice(deviceId);
+      notify();
+      return status();
+    },
     setAutoApproveAccess(deviceId, enabled) {
       if (!auth.setAutoApproveAccess(deviceId, enabled)) throw new Error("Cannot change access for this device.");
       notify();

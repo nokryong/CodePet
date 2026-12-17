@@ -138,18 +138,26 @@ class RemoteAuth {
       device.lastSeenAt = now;
       try { this.save(); } catch {}
     }
-    return { id: device.id, name: device.name, canEnableAutoApprove: device.canEnableAutoApprove === true };
+    return { id: device.id, name: device.name, ...(device.canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: device.canEnableAutoApprove === true };
   }
 
   listDevices() {
-    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canEnableAutoApprove }) =>
-      ({ id, name, createdAt, lastSeenAt, canEnableAutoApprove: canEnableAutoApprove === true }));
+    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canEnableAutoApprove, canManageHost }) =>
+      ({ id, name, createdAt, lastSeenAt, ...(canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: canEnableAutoApprove === true }));
   }
 
   // Only the local settings window can grant this. A new pairing starts without it.
+  setHostAccess(deviceId, enabled) {
+    return this.setDeviceFlag(deviceId, enabled, "canManageHost");
+  }
+
   setAutoApproveAccess(deviceId, enabled) {
+    return this.setDeviceFlag(deviceId, enabled, "canEnableAutoApprove");
+  }
+
+  setDeviceFlag(deviceId, enabled, flag) {
     if (this.readOnly() || typeof enabled !== "boolean" || !this.state.devices.some(d => d.id === deviceId)) return false;
-    const devices = this.state.devices.map(d => d.id === deviceId ? { ...d, canEnableAutoApprove: enabled } : d);
+    const devices = this.state.devices.map(d => d.id === deviceId ? { ...d, [flag]: enabled } : d);
     const next = { ...this.state, devices };
     this.save(next);
     this.state = next;

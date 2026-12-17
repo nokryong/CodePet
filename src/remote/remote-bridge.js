@@ -144,7 +144,7 @@ class RemoteBridge {
     this.pingTimer = null;
     for (const client of this.clients) client.res.end();
     this.clients.clear();
-    this.desktopContexts.clear();
+    this.disconnectDevice();
     const server = this.server;
     this.server = null;
     if (!server) return Promise.resolve();
@@ -156,8 +156,12 @@ class RemoteBridge {
 
   // 기기 연결을 끊으면 열려 있는 이벤트 스트림도 바로 닫습니다.
   disconnectDevice(deviceId) {
-    if (deviceId) this.desktopContexts.delete(deviceId);
-    else this.desktopContexts.clear();
+    for (const [id, context] of this.desktopContexts) {
+      if (deviceId && id !== deviceId) continue;
+      this.desktopContexts.delete(id);
+      context.revoked = true;
+      context.disposeTools?.();
+    }
     for (const client of [...this.clients]) {
       if (!deviceId || client.deviceId === deviceId) {
         client.res.end();
@@ -237,7 +241,7 @@ class RemoteBridge {
 
     if (route === "GET /health") return this.json(res, 200, {
       ok: true, pcName: this.pcName, pcId: this.auth.pcId, version: this.version,
-      ...(this.api.desktopInvoke ? { desktopMirror: 4, roomActions: true } : {}),
+      ...(this.api.desktopInvoke ? { desktopMirror: 4, roomActions: true, hostActions: true } : {}),
     });
     if (route === "POST /pair") return this.pair(req, res);
 
@@ -317,6 +321,7 @@ class RemoteBridge {
       context = { pendingAttachments: new Map() };
       this.desktopContexts.set(device.id, context);
     }
+    context.canManageHost = device.canManageHost === true;
     return context;
   }
 
@@ -357,9 +362,15 @@ class RemoteBridge {
     const current = this.requireDevice(req);
     if (method === "agentConfigure") this.checkAgentPatch(current, args.sessionId, args.agentId, args.patch);
     if (method === "permissionSet") this.checkWriteTransition(current, args.sessionId, args.mode);
-    const reply = await this.api.desktopInvoke(method, args, this.desktopContext(current));
+    const context = this.desktopContext(current);
+    if (["projectsCreate", "projectsChooseFolder", "workspaceChoose"].includes(method) && !context.canManageHost) {
+      throw new HttpError(403, "host_access_required", uiText("대상 PC의 원격 접속 설정에서 PC 관리 및 터미널을 허용해 주세요."));
+    }
+    const reply = await this.api.desktopInvoke(method, args, context);
+    if (context.revoked) throw new HttpError(403, "revoked");
     if (reply?.ok && ["sessionsCreate", "sessionsFork", "sessionsRename", "sessionsDelete", "sessionSetProject",
       "projectsRename", "projectsDelete", "projectsSetCollapsed", "updateSidebar",
+      "projectsCreate", "projectsChooseFolder", "workspaceChoose", "workspaceClear", "setThreadWorkspace",
       "foldersCreate", "foldersRename", "foldersSetCollapsed", "foldersDelete", "sessionsSetFolder",
       "sessionsSetArchived"].includes(method)) {
       this.handleChatEvent("chat:sessions-changed", {
@@ -389,6 +400,11 @@ class RemoteBridge {
   serveStatic(req, res, pathname) {
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "method_not_allowed");
     let file = this.staticFiles[pathname] || null;
+    if (["/xterm.js", "/xterm.css", "/addon-fit.js"].includes(pathname)) {
+      const asset = pathname === "/xterm.css" ? "xterm/css/xterm.css"
+        : pathname === "/xterm.js" ? "xterm/lib/xterm.js" : "addon-fit/lib/addon-fit.js";
+      file = path.join(__dirname, "../../node_modules/@xterm", asset);
+    }
     if (!file && this.staticDir) {
       const name = pathname === "/" ? "index.html" : pathname.slice(1);
       // 하위 폴더나 상위 경로 없이 정적 폴더 바로 아래 파일만 내줍니다.

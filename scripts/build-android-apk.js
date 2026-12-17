@@ -15,6 +15,7 @@ const WEB_ASSET_FILES = [
   "markdown-lite.js",
   "state.js",
   "app-update.js",
+  "host-tools.js",
   "app.js",
 ];
 const SHARED_ASSET_FILES = ["ui-messages.js", "ui-i18n.js"];
@@ -212,6 +213,9 @@ function buildAndroidApk({
     // 1. Copy web assets (excluding mock-server.js)
     for (const file of WEB_ASSET_FILES) {
       fs.copyFileSync(path.join(REMOTE_WEB_DIR, file), path.join(assetsDir, file));
+    }
+    for (const file of ["xterm/css/xterm.css", "xterm/lib/xterm.js", "addon-fit/lib/addon-fit.js"]) {
+      fs.copyFileSync(path.join(ROOT, "node_modules", "@xterm", file), path.join(assetsDir, path.basename(file)));
     }
     for (const file of SHARED_ASSET_FILES) {
       fs.copyFileSync(path.join(ROOT, "src", file), path.join(assetsDir, file));

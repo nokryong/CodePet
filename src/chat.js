@@ -2007,7 +2007,7 @@ function renderHeader() {
     : uiText("토론에는 사용 가능한 에이전트가 두 명 이상 필요합니다");
   const canEditSession = Boolean(activeSessionId && !storeReadOnly && !sessionMeta?.readOnly);
   if (competitionButton) {
-    competitionButton.hidden = Boolean(window.chatApi.pcTarget?.remote || !window.chatApi.competition || !sessionMeta?.workspace);
+    competitionButton.hidden = Boolean(window.chatApi.pcTarget?.unsupported?.includes("competition") || !window.chatApi.competition || !sessionMeta?.workspace);
     competitionButton.disabled = !activeSessionId;
   }
   if (forkSessionButton) forkSessionButton.disabled = !canEditSession;
@@ -2303,6 +2303,23 @@ async function selectSideTab(tab, focusTerminal = false) {
   if (!sessionId) {
     panel.replaceChildren(changesNotice(uiText("먼저 스레드를 열어 주세요.")));
     return;
+  }
+  if (window.chatApi.mountHostTool) {
+    if (tab !== "terminal" && terminalView) {
+      terminalView.dispose();
+      terminalView = null;
+      document.getElementById("side-tab-terminal")?.replaceChildren();
+    }
+    if (tab !== "browser" && browserView) {
+      browserView.dispose();
+      browserView = null;
+      document.getElementById("side-tab-browser")?.replaceChildren();
+    }
+    if (tab === "terminal" || tab === "browser") {
+      if (tab === "terminal") terminalView ||= window.chatApi.mountHostTool(panel, tab, sessionId);
+      else browserView ||= window.chatApi.mountHostTool(panel, tab, sessionId);
+      return;
+    }
   }
   const result = await window.chatApi.activateWorkspaceTool(sessionId, tab).catch(() => null);
   if (request !== sideTabRequest) return;
@@ -3285,7 +3302,7 @@ async function openCompetition() {
     await selectSession(parent);
     if (activeSessionId !== parent) return;
   }
-  if (!activeSessionId || !sessionMeta?.workspace || isRemoteMirror) return;
+  if (!activeSessionId || !sessionMeta?.workspace || window.chatApi.pcTarget?.unsupported?.includes("competition")) return;
   if (sideTab === "browser" && sidePanel && !sidePanel.hidden) setSidePanelOpen(false);
   window.chatCompetition.open({
     sessionId: activeSessionId, agents, draft: composerInput.value,
