@@ -127,18 +127,22 @@ test("a native cursor crosses a queued gap only after delivery, including across
   assert.equal(resumed.deliveredAhead.size, 0);
 });
 
-async function setup(t, providerId, behavior, { modelDefaults, modelOptions, getGeneralSettings } = {}) {
+async function setup(t, providerId, behavior, { modelDefaults, modelOptions, getGeneralSettings, withPeer } = {}) {
   const store = temporaryStore(t), calls = [];
   const record = { id: providerId, name: providerId, status: "cli", aliases: [providerId], commandPath: "fixture",
     catalogStatus: "ready", modelOptions: modelOptions || [{ id: "fixture" }], permissions: { chat: { supported: true } } };
-  t.mock.method(capabilities, "createCapabilityService", () => ({ defs: [record], getRecord: () => record, discover: async () => [record] }));
+  const defs = [record];
+  if (withPeer) defs.push({ ...record, id: "claude", name: "Claude", aliases: ["claude"],
+    authStatus: "authenticated", commandPath: "fixture-peer" });
+  t.mock.method(capabilities, "createCapabilityService", () => ({ defs,
+    getRecord: id => withPeer ? defs.find(r => r.id === id) : record, discover: async () => defs }));
   t.mock.method(runner, "runAgentProcess", input => {
     calls.push(input);
     const flag = providerId === "codex" ? "resume" : providerId === "agy" ? "--conversation" : "--resume";
     const position = input.argv.indexOf(flag);
     const resumedId = position >= 0 ? input.argv[position + 1] : null;
     const id = resumedId || randomUUID();
-    const init = providerId === "codex" ? { type: "thread.started", thread_id: id }
+    const init = input.liveCodex ? { type: "thread.started", thread_id: id }
       : providerId === "agy" ? { event: "init", conversation_id: id }
         : { type: "system", subtype: "init", session_id: id };
     input.parseLine(JSON.stringify(init));
@@ -172,6 +176,36 @@ async function setup(t, providerId, behavior, { modelDefaults, modelOptions, get
   };
   return { store, calls, invoke, send, restart, sessionId, record, refreshCatalog: () => feature.loadModelCatalog(true) };
 }
+
+test("a peer mention joins the existing CLI turn and is not replayed on resume", { timeout: 10000 }, async t => {
+  let start, finish, delivered;
+  const started = new Promise(resolve => { start = resolve; });
+  const receipt = new Promise(resolve => { delivered = resolve; });
+  const { calls, invoke, sessionId, send, restart } = await setup(t, "codex", ({ input, calls }) => {
+    if (!input.liveCodex) return { ok: true, text: "@codex peer-review-once" };
+    if (calls.length === 1) {
+      start();
+      return { promise: new Promise(resolve => { finish = resolve; }), cancel() {},
+        steer(text) { delivered(text); return true; } };
+    }
+  }, { withPeer: true, getGeneralSettings: () => ({ busyMessageMode: { codex: "steer" } }) });
+  const added = await invoke("chat:agent:add", { sessionId, providerId: "claude", profileKey: "" });
+  assert.equal(added.ok, true, added.error);
+  assert.ok((await invoke("chat:send", { sessionId, text: "@codex start" })).ok);
+  await started;
+  assert.ok((await invoke("chat:send", { sessionId, text: "@claude review" })).ok);
+  const prompt = await receipt;
+  assert.match(prompt, /\[@claude\] @codex peer-review-once/);
+  assert.doesNotMatch(prompt, /\[User\]/);
+  finish({ ok: true, text: "acknowledged" });
+  for (let i = 0; i < 100 && (await invoke("chat:state")).session.turnState.current; i++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(calls.length, 2);
+  restart();
+  await send("resume");
+  assert.doesNotMatch(calls.at(-1).prompt, /peer-review-once/);
+});
 
 test("send-now steers one quoted message and resumed CLI turns consume the remaining queue exactly once", async t => {
   const corrections = [];

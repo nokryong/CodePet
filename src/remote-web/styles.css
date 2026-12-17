@@ -1757,6 +1757,17 @@ body {
   background: var(--fill);
 }
 
+.text-attachment {
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.att-chip.text-attachment {
+  width: auto;
+  max-width: 180px;
+  height: auto;
+  padding: 10px 28px 10px 10px;
+}
 .att-chip img {
   width: 100%;
   height: 100%;
@@ -2331,7 +2342,7 @@ body {
   font-weight: 600;
 }
 
-.turn-queue-chip button {
+.turn-queue-chip button:not(.btn) {
   width: 18px;
   height: 18px;
   border: none;
@@ -2454,7 +2465,16 @@ body {
   font-weight: 600;
 }
 
+.participant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.participant-actions .btn { flex: 1 1 auto; min-height: 40px; }
+.agent-config-field input,
 .agent-config-field select {
+  min-width: 0;
   width: 100%;
   min-height: 42px;
   padding: 6px 8px;

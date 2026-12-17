@@ -165,7 +165,7 @@ test("원격 미러에서 하단 메뉴를 유지하고 대상 PC 기능에 따�
   }
 
   // unsupported 항목은 회색 비활성 + 툴팁
-  for (const el of [btnWorkspace, btnExport, btnAddAgent, btnNewProject, tabTerminal, tabBrowser]) {
+  for (const el of [btnWorkspace, btnExport, btnNewProject, tabTerminal, tabBrowser]) {
     assert.equal(el.disabled, true);
     assert.equal(el.classList.contains("is-remote-unsupported"), true);
     assert.equal(el.title, "원격에서는 아직 지원하지 않아요");

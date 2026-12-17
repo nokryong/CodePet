@@ -1158,7 +1158,7 @@ function makeSidebarSection(title) {
 
 // 폴더 접기 저장을 순서대로 처리하고 응답이 올 때까지 화면의 최신 선택을 유지합니다.
 function canOrganizeFolders() {
-  return !storeReadOnly && !Boolean(window.chatApi?.pcTarget?.remote);
+  return !storeReadOnly && !window.chatApi?.pcTarget?.unsupported?.includes("foldersCreate");
 }
 
 let folderCollapseQueue = Promise.resolve();
@@ -3890,7 +3890,8 @@ async function openAddAgentPopover(anchor) {
         if (window.chatApi.openAccountSettings) window.chatApi.openAccountSettings();
         else window.chatApi.openSettings();
       });
-      root.append(hint, settings);
+      // 계정·모델 등록 화면은 PC에서만 열 수 있습니다.
+      root.append(hint, ...(isRemoteMirror ? [] : [settings]));
       return;
     }
     const select = document.createElement("select");
@@ -5177,14 +5178,14 @@ function renderTurnQueue() {
 
 function recordPeerInvocation(message) {
   if (message?.authorType !== "agent" || message.error) return;
-  const sourceId = message.invocation?.kind === "peer" ? message.invocation.messageId : null;
-  if (!sourceId || !message.author) return;
-  let set = completedPeerCalls.get(sourceId);
-  if (!set) {
-    set = new Set();
-    completedPeerCalls.set(sourceId, set);
+  if (!message.author) return;
+  const ids = [...(message.steeredPeerMessageIds || [])];
+  if (message.invocation?.kind === "peer") ids.push(message.invocation.messageId);
+  for (const id of ids) {
+    if (!id) continue;
+    if (!completedPeerCalls.has(id)) completedPeerCalls.set(id, new Set());
+    completedPeerCalls.get(id).add(message.author);
   }
-  set.add(message.author);
 }
 
 // Use the scheduler's exact source IDs, including after a thread switch. Re-parsing
@@ -5201,7 +5202,10 @@ function renderMentionDeliveryStatuses() {
   }
   for (const turn of turnState.queue || []) mark(turn.peerMessageId, turn.agentId, "queued");
   for (const turn of turnState.deferred || []) mark(turn.peerMessageId, turn.agentId, "queued", true);
-  for (const run of turnState.runs || []) mark(run.peerMessageId, run.agentId, "active");
+  for (const run of turnState.runs || []) {
+    mark(run.peerMessageId, run.agentId, "active");
+    for (const id of run.steeredPeerMessageIds || []) mark(id, run.agentId, "active");
+  }
 
   for (const item of messageList.querySelectorAll(".message[data-message-id]:not(.is-user):not(.is-system)")) {
     const targets = deliveries.get(item.dataset.messageId);
@@ -6033,8 +6037,8 @@ window.chatApi.onSessionsChanged((payload) => {
 window.chatApi.onAgents(({ sessionId, agents: nextAgents, agentSettings, permissionMode }) => {
   if (sessionId !== activeSessionId) return;
   if (sessionMeta && agentSettings) {
-    const configs = { ...sessionMeta.agents };
-    for (const [id, settings] of Object.entries(agentSettings)) configs[id] = { ...configs[id], ...settings };
+    const configs = {};
+    for (const [id, settings] of Object.entries(agentSettings)) configs[id] = { ...sessionMeta.agents?.[id], ...settings };
     sessionMeta = { ...sessionMeta, agents: configs, permissionMode };
   }
   agents = nextAgents || [];

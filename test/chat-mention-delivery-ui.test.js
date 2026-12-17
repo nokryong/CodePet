@@ -157,6 +157,21 @@ test("ties queued and active calls to the original message, even with two caller
   );
 });
 
+test("steered reports show delivery on an existing run and after reloading its reply", () => {
+  const { context, items, turnState } = createFixture();
+  const report = makeMessageItem({ id: "m-report", phase: "commentary" });
+  items.push(report.item);
+  turnState.runs.push({ agentId: "claude", steeredPeerMessageIds: ["m-report"] });
+  context.renderMentionDeliveryStatuses();
+  const chip = () => report.body.querySelector(".mention-delivery-chip");
+  assert.equal(chip().dataset.state, "active");
+  turnState.runs.length = 0;
+  context.recordPeerInvocation({ authorType: "agent", author: "claude", invocation: { kind: "user" },
+    steeredPeerMessageIds: ["m-report"] });
+  context.renderMentionDeliveryStatuses();
+  assert.equal(chip().dataset.state, "delivered");
+});
+
 test("live run bubbles display peer caller provenance and CSS defines mention delivery styles", () => {
   assert.match(renderer, /payload\.peerMessageId && window\.ChatInvocations\?\.provenance/);
   assert.match(renderer, /liveSource\.classList\.add\("is-live-invocation"\)/);

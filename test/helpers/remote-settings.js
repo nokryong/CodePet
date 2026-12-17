@@ -7,7 +7,7 @@ const capabilities = require("../../src/providers/provider-capabilities");
 const { ChatStore } = require("../../src/chat/chat-store");
 
 // Real HTTP, IPC, storage and pairing. Never discover or invoke the developer's CLIs.
-async function remoteSettingsFixture(t) {
+async function remoteSettingsFixture(t, { participants = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-remote-config-"));
   const store = new ChatStore({ root }).init();
   const local = store.createSession({ title: "Desktop" }).id;
@@ -21,6 +21,11 @@ async function remoteSettingsFixture(t) {
     { id: "local-test", providerId: "local", name: "Local", status: "cli", catalogStatus: "ready",
       modelOptions: [{ id: "local-test" }], models: ["local-test"] },
   ];
+  if (participants) {
+    records[0].authStatus = "authenticated";
+    records.push({ ...records[0], id: "claude", name: "Claude", aliases: ["claude"] });
+    store.updateMeta(sessionId, { mainAgentId: "codex", agents: { codex: {} } });
+  }
   t.mock.method(capabilities, "createCapabilityService", () => ({
     defs: records, getRecord: id => records.find(record => record.id === id), discover: async () => records,
   }));
@@ -41,6 +46,9 @@ async function remoteSettingsFixture(t) {
     loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; }
   }
   const feature = createChatFeature({
+    getLocalModels: () => participants ? ["api", "local"].map(kind => ({
+      kind, key: "profile-" + kind, label: kind, model: "test", apiKey: "must-not-leak",
+    })) : [],
     store, getModelDefaults: () => ({ codex: { model: "reason", effort: "high" } }),
     electron: { BrowserWindow, dialog: {}, shell: {}, ipcMain: {
       handle: (name, handler) => handlers.set(name, handler), on() {},

@@ -233,11 +233,7 @@
                   <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.2h2.1l1-1.7h4.8l1 1.7h2.1v7.3h-11z"/><circle cx="8" cy="8.8" r="2.2"/></svg>
                 </button>
                 <button class="composer-tool-btn composer-skill-btn" id="btn-open-skills" type="button" aria-label="스킬 선택" title="스킬" hidden>$</button>
-                <div class="mention-chips" id="mention-chips" role="group" aria-label="빠른 멘션">
-                  <button class="chip chip-claude" type="button" data-mention="@클">@클</button>
-                  <button class="chip chip-codex" type="button" data-mention="@짚">@짚</button>
-                  <button class="chip chip-agy" type="button" data-mention="@젬">@젬</button>
-                </div>
+                <div class="mention-chips" id="mention-chips" role="group" aria-label="빠른 멘션"></div>
               </div>
               <button class="btn btn-primary composer-send" id="btn-send" type="submit" aria-label="전송">
                 <span>전송</span>
@@ -339,6 +335,7 @@
               <span class="settings-label">참여 에이전트</span>
               <small class="room-settings-note">에이전트를 펼치면 이 방의 설정을 바꿀 수 있어요. 연결된 PC에도 적용됩니다.</small>
               <ul class="agent-toggle-list" id="settings-agent-list"></ul>
+              <div id="settings-participants" class="agent-config-row" hidden></div>
             </div>
 
             <p class="sheet-error" id="room-settings-error" role="alert" hidden></p>
@@ -402,6 +399,7 @@
             <p class="empty-state" id="traces-empty" hidden>표시할 작업 기록이 없어요.</p>
             <ul class="trace-list" id="trace-list"></ul>
             <div class="trace-detail" id="trace-detail" hidden>
+              <div class="agent-config-row" id="trace-handoff"></div>
               <ul class="trace-events-list" id="trace-events-list"></ul>
               <button class="btn btn-ghost btn-block btn-compact" id="btn-trace-more" type="button" hidden>더 불러오기</button>
             </div>

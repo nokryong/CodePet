@@ -1,9 +1,120 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const fs = require("node:fs");
 const { RemoteAuth } = require("../src/remote/remote-auth");
 const { settingsCommand } = require("../src/remote/agent-settings-command");
 const { remoteSettingsFixture } = require("./helpers/remote-settings");
+
+test("paired mobile client manages the host roster, identities and main agent through the shared contract", async t => {
+  const { createRemoteClient } = require("../src/remote-web/protocol-client");
+  const { pair, sessionId, local, store } = await remoteSettingsFixture(t, { participants: true });
+  const phone = createRemoteClient(await pair("Phone"));
+  const call = (method, args = {}) => phone.invoke(method, { sessionId, ...args });
+  assert.equal((await phone.health()).roomActions, true);
+  assert.ok((await phone.getRoom(sessionId)).agentSettings.characterNames.pepper);
+  await call("providersRefresh");
+  const { accounts } = await call("accountsList");
+  assert.doesNotMatch(JSON.stringify(accounts), /must-not-leak/);
+  for (const kind of ["cli", "api", "local"]) {
+    const account = accounts.find(a => a.kind === kind && a.providerId !== "codex");
+    assert.ok(account, kind);
+    const add = () => call("agentAdd", { profileKey: account.key, providerId: account.providerId });
+    await add();
+    await assert.rejects(add, /이미 참여/);
+  }
+  const agents = async () => (await phone.getRoom(sessionId)).room.agents;
+  assert.equal((await agents()).length, 4);
+  assert.deepEqual((await agents()).filter(a => a.profileKey).map(a => a.profileKey).sort(), ["profile-api", "profile-local"]);
+  await call("agentConfigure", { agentId: "claude", patch: { isMain: true, name: "Reviewer", mention: "review", character: "pepper" } });
+  const main = (await agents()).find(agent => agent.isMain);
+  assert.equal(main.id, "claude");
+  assert.equal(main.mention, "review");
+  assert.equal(main.characterOverride, "pepper");
+  await assert.rejects(call("agentRemove", { agentId: "claude" }));
+  await call("agentRemove", { agentId: "codex" });
+  assert.equal((await agents()).length, 3);
+  assert.equal(store.getConfig().activeSessionId, local);
+});
+
+test("a paired PC can organize threads without switching the host's selected thread", async t => {
+  const { store, root, pair, sessionId, local } = await remoteSettingsFixture(t);
+  const { id: projectId } = store.createProject(root);
+  const pc = await pair("Peer");
+  const call = async (method, args) => {
+    const result = await pc.invoke(method, args);
+    assert.equal(result.ok, true, result.error);
+    return result;
+  };
+  await call("sessionsSelect", { sessionId });
+  await call("sessionSetProject", { sessionId, projectId });
+  const { folder, activeSessionId } = await call("foldersCreate", { projectId, name: "Testing" });
+  assert.equal(activeSessionId, sessionId);
+  const folderId = folder.id;
+  await call("foldersRename", { projectId, folderId, name: "Tested" });
+  await call("foldersSetCollapsed", { projectId, folderId, collapsed: true });
+  await call("sessionsSetFolder", { sessionId, folderId });
+  assert.equal(store.readMeta(sessionId).folderId, folderId);
+  await call("sessionsSetArchived", { sessionId, archived: true });
+  assert.equal(store.readMeta(sessionId).archived, true);
+  await call("sessionsSetArchived", { sessionId, archived: false });
+  await call("foldersDelete", { projectId, folderId });
+  assert.ok(!store.readMeta(sessionId).folderId);
+  assert.equal(store.getConfig().activeSessionId, local);
+});
+
+test("remote text uploads are checked before staging and remain private to the paired device", async t => {
+  const { createRemoteClient } = require("../src/remote-web/protocol-client");
+  const { pair, sessionId } = await remoteSettingsFixture(t, { participants: true });
+  const phone = createRemoteClient(await pair("Phone"));
+  const peer = createRemoteClient(await pair("Peer"));
+  const upload = (name, bytes) => phone.uploadAttachment(sessionId, { name, textFile: true,
+    dataBase64: Buffer.from(bytes).toString("base64") });
+  await assert.rejects(upload("script.exe", "hello"), { status: 415 });
+  await assert.rejects(upload("broken.md", [255, 255]), { status: 415 });
+  await assert.rejects(upload("binary.ts", [1, 0, 2]), { status: 415 });
+  const { attachment } = await upload("example.ts", "const message = '테스트';");
+  assert.equal(attachment.isImage, false);
+  const pending = async device => (await device.invoke("sessionsSelect", { sessionId })).session.pendingAttachments;
+  assert.deepEqual((await pending(phone)).map(item => item.id), [attachment.id]);
+  assert.deepEqual(await pending(peer), []);
+  await phone.invoke("attachmentsRemove", { sessionId, attachmentId: attachment.id });
+  assert.deepEqual(await pending(phone), []);
+});
+
+test("remote review uses the device's own change listing and rejects stale or unlisted hunks", async t => {
+  const { execFileSync } = require("node:child_process");
+  const { root, pair, sessionId, store } = await remoteSettingsFixture(t);
+  const cwd = path.join(root, "workspace");
+  fs.mkdirSync(cwd);
+  const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" });
+  git("init", "-q");
+  const file = "example.txt";
+  const write = text => fs.writeFileSync(path.join(cwd, file), text + "\n");
+  write("original");
+  git("add", file);
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  write("edited");
+  store.updateMeta(sessionId, { workspace: cwd });
+  const device = await pair("Peer"), other = await pair("Tablet");
+  for (const pc of [device, other]) await pc.invoke("sessionsSelect", { sessionId });
+  const args = { sessionId, path: file };
+  await device.invoke("workspaceChanges", { sessionId });
+  const diff = await device.invoke("workspaceDiff", args);
+  assert.equal(diff.ok, true, diff.error);
+  const row = diff.diff.split("\n").indexOf("+edited");
+  const comment = { scope: "working", token: diff.commentTokens.working, row, text: "review" };
+  const posted = await device.invoke("commentWorkspaceDiff", { ...args, comment });
+  assert.equal(posted.comment?.text, "review", posted.error);
+  const stage = { ...args, token: diff.review.token, hunk: 0, action: "stage" };
+  assert.equal((await other.invoke("applyWorkspaceHunk", stage)).ok, false);
+  write("changed again");
+  assert.equal((await device.invoke("applyWorkspaceHunk", stage)).stale, true);
+  const current = await device.invoke("workspaceDiff", args);
+  const result = await device.invoke("applyWorkspaceHunk", { ...stage, token: current.review.token });
+  assert.equal(result.changed, true, result.error);
+  assert.match(git("diff", "--cached"), /\+changed again/);
+});
 
 test("phone selects per-model reasoning, respects defaults, rejects partial updates and syncs desktop", async t => {
   const { pair, store, sessionId, events, ipc } = await remoteSettingsFixture(t);

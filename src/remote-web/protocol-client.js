@@ -371,6 +371,14 @@
       },
       getToken: () => currentToken,
       health: (signal) => requestJson("/v1/health", { auth: false, signal }),
+      async invoke(method, args = {}, signal) {
+        const reply = await requestJson("/v4/invoke", { method: "POST", body: { method, args }, signal });
+        const pending = method === "turnSendNow" && (reply?.requested?.length || reply?.uncertain?.length);
+        if (reply?.ok !== true && !pending) {
+          throw new Error(reply?.error || "remote_action_failed");
+        }
+        return reply;
+      },
       pair: ({ code, deviceName, pairingKey }, signal) =>
         requestJson("/v1/pair", {
           method: "POST",
@@ -397,9 +405,9 @@
           body: patch,
           signal,
         }),
-      uploadAttachment: (roomId, { name, mime, dataBase64 } = {}, signal) => {
+      uploadAttachment: (roomId, { name, mime, dataBase64, textFile = false } = {}, signal) => {
         const cleanMime = String(mime || "").toLowerCase();
-        if (!ALLOWED_IMAGE_TYPES.has(cleanMime)) {
+        if (!textFile && !ALLOWED_IMAGE_TYPES.has(cleanMime)) {
           const error = new Error("unsupported_type");
           error.code = "unsupported_type";
           return Promise.reject(error);
@@ -414,7 +422,8 @@
           method: "POST",
           body: {
             name: String(name || "image"),
-            mime: cleanMime,
+            mime: textFile ? "text/plain" : cleanMime,
+            ...(textFile ? { kind: "text" } : {}),
             dataBase64: rawBase64,
           },
           signal,

@@ -2,9 +2,10 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { timingSafeEqual, randomUUID } = require("node:crypto");
-const { sniffImageMime } = require("../chat/chat-attachments");
+const { isUtf8 } = require("node:buffer");
+const { sniffImageMime, detectMime } = require("../chat/chat-attachments");
 const { extractEmoticons, EMOTICON_KEYS } = require("../chat/chat-emoticons");
-const { avatarFolders, emoticonFolder, emoticonFile } = require("../chat-artwork");
+const { avatarFolders, emoticonFolder, emoticonFile, characterNames } = require("../chat-artwork");
 const { redactSensitiveText } = require("../chat/chat-run-diagnostics");
 const { methods: desktopMethods, events: desktopEvents } = require("./desktop-chat-contract");
 const { t: uiText } = require("../ui-i18n");
@@ -236,7 +237,7 @@ class RemoteBridge {
 
     if (route === "GET /health") return this.json(res, 200, {
       ok: true, pcName: this.pcName, pcId: this.auth.pcId, version: this.version,
-      ...(this.api.desktopInvoke ? { desktopMirror: 4 } : {}),
+      ...(this.api.desktopInvoke ? { desktopMirror: 4, roomActions: true } : {}),
     });
     if (route === "POST /pair") return this.pair(req, res);
 
@@ -251,7 +252,8 @@ class RemoteBridge {
         return this.json(res, 200, {
           room: this.roomView(this.api.getRoom(parts[2])),
           // Device permissions must never enter the shared room snapshot or event stream.
-          agentSettings: { canEnableAutoApprove: current.canEnableAutoApprove === true, fastMode: true },
+          agentSettings: { canEnableAutoApprove: current.canEnableAutoApprove === true, fastMode: true,
+            ...(this.api.desktopInvoke ? { characterNames } : {}) },
         });
       }
       case "PATCH /rooms/:id": return this.updateRoom(req, res, parts[2]);
@@ -285,9 +287,9 @@ class RemoteBridge {
         const offset = Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0);
         return this.json(res, 200, await this.callAsync(() => this.api.readTrace(parts[2], { id: parts[4], offset })));
       }
-      case "POST /rooms/:id/attachments": return this.uploadImage(req, res, parts[2]);
+      case "POST /rooms/:id/attachments": return this.uploadAttachment(req, res, parts[2]);
       case "GET /rooms/:id/attachments/:attachmentId":
-      case "GET /rooms/:id/images/:attachmentId": return this.serveImage(res, parts[2], parts[4]);
+      case "GET /rooms/:id/images/:attachmentId": return this.serveImage(res, parts[2], parts[4], device);
       case "GET /projects": return this.json(res, 200, { projects: this.call(() => this.api.listProjects()) });
       case "GET /memories": return this.json(res, 200, this.call(() => this.api.listMemories({
         scope: url.searchParams.get("scope"), projectId: url.searchParams.get("projectId"), query: url.searchParams.get("query"),
@@ -357,7 +359,9 @@ class RemoteBridge {
     if (method === "permissionSet") this.checkWriteTransition(current, args.sessionId, args.mode);
     const reply = await this.api.desktopInvoke(method, args, this.desktopContext(current));
     if (reply?.ok && ["sessionsCreate", "sessionsFork", "sessionsRename", "sessionsDelete", "sessionSetProject",
-      "projectsRename", "projectsDelete", "projectsSetCollapsed", "updateSidebar"].includes(method)) {
+      "projectsRename", "projectsDelete", "projectsSetCollapsed", "updateSidebar",
+      "foldersCreate", "foldersRename", "foldersSetCollapsed", "foldersDelete", "sessionsSetFolder",
+      "sessionsSetArchived"].includes(method)) {
       this.handleChatEvent("chat:sessions-changed", {
         sessions: reply.sessions,
         projects: reply.projects,
@@ -544,30 +548,41 @@ class RemoteBridge {
     return this.json(res, 200, { results: (results || []).slice(0, 50) });
   }
 
-  async uploadImage(req, res, sessionId) {
+  async uploadAttachment(req, res, sessionId) {
     this.requireRoom(sessionId);
     const body = await readBody(req, MAX_UPLOAD_BODY_BYTES);
     const mime = String(body.mime || "").toLowerCase();
-    if (!IMAGE_TYPES.has(mime)) throw new HttpError(415, "unsupported_type", "Only PNG, JPEG, WebP, and GIF images are allowed.");
+    const textFile = body.kind === "text" && mime === "text/plain";
+    if (!textFile && !IMAGE_TYPES.has(mime)) throw new HttpError(415, "unsupported_type", "Unsupported attachment type.");
     if (typeof body.dataBase64 !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.dataBase64)) {
       throw new HttpError(400, "bad_image", "The image data is not valid.");
     }
     const data = Buffer.from(body.dataBase64, "base64");
     if (!data.length) throw new HttpError(400, "bad_image", "The image is empty.");
     if (data.length > MAX_IMAGE_BYTES) throw new HttpError(413, "too_large", "Images must be 5 MB or smaller.");
+    if (textFile) {
+      const name = path.basename(String(body.name || "")).slice(0, 160);
+      if (!isUtf8(data) || data.includes(0) || detectMime(data, path.extname(name).toLowerCase()).kind !== "text") {
+        throw new HttpError(415, "unsupported_type", uiText("지원되는 UTF-8 코드·텍스트 파일을 선택해 주세요."));
+      }
+      const context = this.desktopContext(this.requireDevice(req));
+      const attachment = this.call(() => this.api.addImage(sessionId, { name, data, textFile }, context));
+      return this.json(res, 200, { attachment: this.publicAttachment(sessionId, attachment) });
+    }
     if (sniffImageMime(data) !== mime) throw new HttpError(415, "unsupported_type", "The image content does not match its declared type.");
     const extension = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" }[mime];
     const base = path.basename(String(body.name || "phone-image")).replace(/[^\p{L}\p{N}._ -]/gu, "").slice(0, 100) || "phone-image";
     const name = /\.(png|jpe?g|webp|gif)$/i.test(base) ? base : `${base}${extension}`;
-    const attachment = this.call(() => this.api.addImage(sessionId, { name, data }));
+    const context = this.desktopContext(this.requireDevice(req));
+    const attachment = this.call(() => this.api.addImage(sessionId, { name, data }, context));
     return this.json(res, 200, { attachment: this.publicAttachment(sessionId, attachment) });
   }
 
-  serveImage(res, sessionId, attachmentId) {
+  serveImage(res, sessionId, attachmentId, device) {
     this.requireRoom(sessionId);
     if (typeof attachmentId !== "string" || !/^[A-Za-z0-9:_-]{1,200}$/.test(attachmentId)) throw new HttpError(404, "not_found", "Not found.");
     let image;
-    try { image = this.api.readImage(sessionId, attachmentId); } catch { throw new HttpError(404, "not_found", "Not found."); }
+    try { image = this.api.readImage(sessionId, attachmentId, this.desktopContext(device)); } catch { throw new HttpError(404, "not_found", "Not found."); }
     if (!IMAGE_TYPES.has(image?.mime) || !image.bytes) throw new HttpError(404, "not_found", "Not found.");
     const bytes = Buffer.from(image.bytes);
     res.writeHead(200, { "Content-Type": image.mime, "Content-Length": bytes.length, "Cache-Control": "private, max-age=86400" });
@@ -746,7 +761,7 @@ class RemoteBridge {
     }
     let sent;
     try {
-      sent = await this.api.send(sessionId, text, { attachmentIds, replyTo, skillIds });
+      sent = await this.api.send(sessionId, text, { attachmentIds, replyTo, skillIds }, this.desktopContext(device));
     } catch (error) {
       throw new HttpError(409, "send_failed", error?.message || "The PC could not send the message.");
     }
@@ -979,6 +994,11 @@ class RemoteBridge {
         if (!payload.approvalId) return;
         this.approvals.delete(payload.approvalId);
         return this.publish("approval.resolved", { approvalId: payload.approvalId });
+      case "chat:agents": {
+        if (!sessionId || !this.api.hasRoom(sessionId)) return;
+        const room = this.roomView(this.api.getRoom(sessionId));
+        return this.publish("room.updated", { room });
+      }
       case "chat:sessions-changed": {
         let rooms;
         try { rooms = this.listRooms(); } catch { return; }

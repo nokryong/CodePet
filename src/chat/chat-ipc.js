@@ -1144,7 +1144,7 @@ function createChatFeature(options) {
         cancel: () => { cancelled = true; run.cancel(); },
         get canSteer() { return canDeliverDuringRun && run.canSteer; },
         async steer(message, memory) {
-          if (!canDeliverDuringRun || cancelled || message?.authorType !== "user") return false;
+          if (!canDeliverDuringRun || cancelled || !["user", "agent"].includes(message?.authorType)) return false;
           const currentMeta = store.readMeta(sessionId);
           if (meta.projectId !== currentMeta?.projectId || (memory && !memoryScopeMatches(currentMeta, memory))) return false;
           const files = (message.attachments || []).map(file => ({ ...file, path: path.join(attachmentsDir, file.fileName) }));
@@ -1331,8 +1331,8 @@ function createChatFeature(options) {
     room.on("agents", (agents) => {
       const meta = store.readMeta(sessionId);
       const agentSettings = Object.fromEntries(agents.map(({ id, autoApprove }) => {
-        const { model = "", effort = "", character = "" } = meta?.agents?.[id] || {};
-        return [id, { model, effort, autoApprove, character }];
+        const { model = "", effort = "", character = "", profileKey, providerId } = meta?.agents?.[id] || {};
+        return [id, { model, effort, autoApprove, character, ...(profileKey ? { profileKey, providerId } : {}) }];
       }));
       broadcast("chat:agents", { sessionId, agents, agentSettings, permissionMode: meta?.permissionMode });
     });
@@ -1656,6 +1656,8 @@ function createChatFeature(options) {
       const localDefault = agents.some(agent => agent.providerId === "local") ? options.getAppearance?.()?.localCharacter : undefined;
       return agents.filter(agent => !agent.hidden).map(agent => ({
         id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id, isMain: !!agent.isMain,
+        ...(meta?.agents?.[agent.id]?.profileKey ? { profileKey: meta.agents[agent.id].profileKey } : {}),
+        characterOverride: meta?.agents?.[agent.id]?.character || "",
         character: characterFor(agent.providerId || agent.id, localDefault, agent.character),
         enabled: agent.enabled !== false, available: Boolean(agent.available),
         model: agent.model || "default", effort: agent.effort || "default",
@@ -1771,25 +1773,26 @@ function createChatFeature(options) {
         requireSession(sessionId);
         return publicMessagePage(sessionId, store.readMessagesPage(sessionId, { before, limit }));
       },
-      addImage: (sessionId, { name, data }) => {
+      addImage: (sessionId, { name, data, textFile = false }, context) => {
         requireSession(sessionId);
         requireWritableStore();
-        const result = importPastedImages(sessionId, [{ name, data }]);
+        if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
+        const result = importPastedImages(sessionId, [{ name, data }], context, !textFile);
         if (!result.attachments.length) throw new Error(result.errors[0]?.error || uiText("첨부 데이터를 읽을 수 없습니다."));
         return result.attachments[0];
       },
-      readImage: (sessionId, attachmentId) => {
+      readImage: (sessionId, attachmentId, context) => {
         requireSession(sessionId);
-        const preview = attachmentImageSource(sessionId, attachmentId).read(true);
+        const preview = attachmentImageSource(sessionId, attachmentId, context).read(true);
         if (!preview.ok) throw new Error(preview.error || uiText("첨부를 찾을 수 없습니다."));
         return { bytes: preview.bytes, mime: preview.mime };
       },
-      send: (sessionId, text, { attachmentIds = [], replyTo = null, skillIds = [] } = {}) => {
+      send: (sessionId, text, { attachmentIds = [], replyTo = null, skillIds = [] } = {}, context) => {
         requireSession(sessionId);
         requireStableWorkspace(sessionId);
         requireWritableStore();
         if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
-        const pending = pendingFor(sessionId);
+        const pending = pendingFor(sessionId, context);
         const attachments = [];
         for (const id of Array.isArray(attachmentIds) ? attachmentIds.slice(0, 10) : []) {
           const record = pending.get(id);
@@ -2202,14 +2205,14 @@ function createChatFeature(options) {
       const detail = await traceStore?.workDetails(sessionId, id);
       if (!detail) throw new Error(uiText("이 스레드에서 실행 기록을 찾지 못했습니다."));
       const { work, runId: _runId, ...info } = detail;
-      const canContinue = Boolean(!context && work && !store.readMeta(sessionId)?.readOnly &&
+      const canContinue = Boolean(work && !store.readMeta(sessionId)?.readOnly &&
         work.scope === workTraceScope(store.readMeta(sessionId)) && (detail.status === "running" || work.terminationConfirmed));
       const page = Number.isSafeInteger(offset) && offset >= 0 ? await traceStore.read(sessionId, { id, offset }) : null;
       return { ...info, canContinue, files: work?.files || [], checks: work?.checks || {}, attempts: work?.attempts || [], page };
     }));
 
-    ipcMain.handle("chat:work-continue", wrap(async ({ sessionId, id, targetId, stopFirst }, event) => {
-      requireLocalLinkWindow(event);
+    register("chat:work-continue", wrap(async ({ sessionId, id, targetId, stopFirst }, event, context) => {
+      if (!context) requireLocalLinkWindow(event);
       requireSession(sessionId);
       requireWritableStore();
       requireStableWorkspace(sessionId);
@@ -2400,12 +2403,15 @@ function createChatFeature(options) {
       return { ...diff, comments };
     }));
 
-    ipcMain.handle("chat:workspace:comment", wrap(async ({ sessionId, path: file, scope, token, row, text, removeId }, event) => {
-      requireLocalLinkWindow(event);
+    register("chat:workspace:comment", wrap(async (input, event, context) => {
+      // The desktop preload flattens the comment; the remote contract sends it as `comment`.
+      const { sessionId, path: file } = input;
+      const { scope, token, row, text, removeId } = input.comment && typeof input.comment === "object" ? input.comment : input;
+      if (!context) requireLocalLinkWindow(event);
       requireWritableStore();
-      const workspace = listedWorkspace(sessionId, file);
+      const workspace = listedWorkspace(sessionId, file, context);
       const writableMeta = () => {
-        if (listedWorkspace(sessionId, file) !== workspace) throw new Error(uiText("작업 폴더가 변경되었습니다."));
+        if (listedWorkspace(sessionId, file, context) !== workspace) throw new Error(uiText("작업 폴더가 변경되었습니다."));
         const meta = store.readMeta(sessionId);
         if (!meta || meta.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
         return meta;
@@ -2431,16 +2437,16 @@ function createChatFeature(options) {
       return { comment };
     }));
 
-    ipcMain.handle("chat:workspace:hunk", wrap(async ({ sessionId, path: file, token, hunk, action }, event) => {
-      requireLocalLinkWindow(event);
+    register("chat:workspace:hunk", wrap(async ({ sessionId, path: file, token, hunk, action }, event, context) => {
+      if (!context) requireLocalLinkWindow(event);
       requireWritableStore();
-      const workspace = listedWorkspace(sessionId, file);
+      const workspace = listedWorkspace(sessionId, file, context);
       requireStableWorkspace(sessionId);
       if (store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 스레드입니다."));
       workspaceJobs.add(sessionId);
       try {
         return await applyFileHunk(workspace, file, { token, hunk, action }, () => {
-          if (listedWorkspace(sessionId, file) !== workspace) throw new Error(uiText("작업 폴더가 변경되었습니다."));
+          if (listedWorkspace(sessionId, file, context) !== workspace) throw new Error(uiText("작업 폴더가 변경되었습니다."));
         });
       } finally {
         workspaceJobs.delete(sessionId);
@@ -2535,16 +2541,17 @@ function createChatFeature(options) {
       else browser.action(action);
     }));
 
-    ipcMain.handle(
+    register(
       "chat:providers:refresh",
-      wrap(async () => {
+      wrap(async (_input, _event, context) => {
         const records = await ensureCapabilityService().discover({ force: true });
         refreshVisibleQuotas();
         for (const sessionId of rooms.keys()) {
           await discoverParticipants(store.readMeta(sessionId), true);
           refreshRoomAgents(sessionId);
         }
-        return { providers: toPublicProviders(participantProviders(store?.readMeta(getActiveSessionId()))), diagnostics: sessionDiagnostics() };
+        return { providers: toPublicProviders(participantProviders(store?.readMeta(getActiveSessionId(context)))),
+          diagnostics: sessionDiagnostics(getActiveSessionId(context)) };
       })
     );
 
@@ -2795,47 +2802,47 @@ function createChatFeature(options) {
       return sessionsPayload();
     }));
 
-    register("chat:folders:create", wrap(({ projectId, name }) => {
+    register("chat:folders:create", wrap(({ projectId, name }, _event, context) => {
       requireWritableStore();
       requireProject(projectId);
       store.updateProject(projectId, { collapsed: false });
       const folder = store.createFolder(projectId, name);
-      return { ...sessionsPayload(), folder };
+      return { ...sessionsPayload(context), folder };
     }));
 
-    register("chat:folders:rename", wrap(({ projectId, folderId, name }) => {
+    register("chat:folders:rename", wrap(({ projectId, folderId, name }, _event, context) => {
       requireWritableStore();
       store.renameFolder(projectId, folderId, name);
-      return sessionsPayload();
+      return sessionsPayload(context);
     }));
 
-    register("chat:folders:set-collapsed", wrap(({ projectId, folderId, collapsed }) => {
+    register("chat:folders:set-collapsed", wrap(({ projectId, folderId, collapsed }, _event, context) => {
       requireWritableStore();
       if (typeof collapsed !== "boolean") throw new Error(uiText("폴더 접기 상태가 올바르지 않습니다."));
       store.setFolderCollapsed(projectId, folderId, collapsed);
-      return sessionsPayload();
+      return sessionsPayload(context);
     }));
 
-    register("chat:folders:delete", wrap(({ projectId, folderId }) => {
+    register("chat:folders:delete", wrap(({ projectId, folderId }, _event, context) => {
       requireWritableStore();
       const { indexWarning } = store.deleteFolder(projectId, folderId);
-      const payload = sessionsPayload();
+      const payload = sessionsPayload(context);
       return indexWarning ? { ...payload, indexWarning } : payload;
     }));
 
-    register("chat:sessions:set-folder", wrap(({ sessionId, folderId = null }) => {
+    register("chat:sessions:set-folder", wrap(({ sessionId, folderId = null }, _event, context) => {
       requireWritableStore();
       requireSession(sessionId);
       const meta = store.setSessionFolder(sessionId, folderId);
       if (meta.projectId && folderId) store.updateProject(meta.projectId, { collapsed: false });
-      return sessionsPayload();
+      return sessionsPayload(context);
     }));
 
-    register("chat:sessions:set-archived", wrap(({ sessionId, archived }) => {
+    register("chat:sessions:set-archived", wrap(({ sessionId, archived }, _event, context) => {
       requireWritableStore();
       requireSession(sessionId);
       store.setSessionArchived(sessionId, archived);
-      return sessionsPayload();
+      return sessionsPayload(context);
     }));
 
     register("chat:sidebar:update", wrap((action) => {
@@ -3105,7 +3112,7 @@ function createChatFeature(options) {
       })
     );
 
-    ipcMain.handle("chat:accounts:list", wrap(async () => {
+    register("chat:accounts:list", wrap(async () => {
       await ensureCapabilityService().discover();
       const candidates = accountProviders.flatMap((providerId) => {
         const base = ensureCapabilityService().getRecord(providerId);
@@ -3133,7 +3140,7 @@ function createChatFeature(options) {
       return { accounts: [...cli, ...local, ...candidates.filter((_profile, index) => available[index])] };
     }));
 
-    ipcMain.handle("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex", character = "" }) => {
+    register("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex", character = "" }, _event, context) => {
       if (character !== "" && !isCharacter(character)) throw new Error(uiText("캐릭터를 선택해 주세요."));
       requireSession(sessionId);
       if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
@@ -3148,7 +3155,7 @@ function createChatFeature(options) {
         store.updateMeta(sessionId, { agents: { ...meta.agents, [providerId]: config },
           mainAgentId: meta.mainAgentId || providerId });
         refreshRoomAgents(sessionId);
-        return { session: sessionState(sessionId) };
+        return { session: sessionState(sessionId, context) };
       }
       const service = accountService(providerId);
       const localProfile = providerId === "local" && options.getLocalModels?.().find((entry) => entry.key === profileKey);
@@ -3175,10 +3182,10 @@ function createChatFeature(options) {
         ...(character ? { character } : {}),
       } } });
       refreshRoomAgents(sessionId);
-      return { session: sessionState(sessionId) };
+      return { session: sessionState(sessionId, context) };
     }));
 
-    ipcMain.handle("chat:agent:remove", wrap(async ({ sessionId, agentId }) => {
+    register("chat:agent:remove", wrap(async ({ sessionId, agentId }, _event, context) => {
       requireSession(sessionId);
       if (store.readOnly || store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
       const meta = roomMeta(sessionId);
@@ -3191,7 +3198,7 @@ function createChatFeature(options) {
       delete next[agentId];
       store.updateMeta(sessionId, { agents: next });
       refreshRoomAgents(sessionId);
-      return { session: sessionState(sessionId) };
+      return { session: sessionState(sessionId, context) };
     }));
 
     ipcMain.handle(

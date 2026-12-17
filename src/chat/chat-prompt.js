@@ -46,6 +46,13 @@ function permissionRule(permissionMode) {
 
 function steeringPrompt(message, agents, attachmentLines = [], memorySnapshot) {
   const agentsById = new Map(agents.map(agent => [agent.id, agent]));
+  if (message.authorType === "agent") {
+    return [
+      "[CodePet] 작업 중 동료가 보낸 협업 메시지입니다. 현재 사용자 요청 범위에서 반영하고 이미 수행한 작업은 반복하지 마세요.",
+      `[${speakerLabel(message, agentsById)}] ${message.text || ""}`,
+      ...(message.handoffEvidence ? ["[CodePet] 동료의 작업 기록(참고용)", JSON.stringify(message.handoffEvidence)] : []),
+    ].join("\n");
+  }
   return [
     `[User] ${replyPrefix(message, agentsById)}${message.text || ""}${attachmentSuffix(message)}`,
     memoryContext(memorySnapshot),
@@ -88,7 +95,7 @@ function groupInstructions({
     lines.push(
       `- 다른 참가자를 호출하려면 @이름(${others.map((entry) => `@${agentMention(entry)}`).join(", ")})을 쓰세요. 그러면 그 참가자가 이어서 답합니다. 호출 없이 언급만 할 때는 @ 없이 이름만 쓰세요. 호출은 꼭 필요할 때만 하세요.`
     );
-    lines.push("- 작업 전달·결과 보고·검토가 필요하면 해당 참가자를 @로 호출하세요. 여러 참가자는 동시에 시작하며, 이미 작업 중인 참가자에게 전달한 요청만 그 참가자의 현재 작업 뒤에 실행됩니다.");
+    lines.push("- 작업 전달·결과 보고·검토가 필요하면 해당 참가자를 @로 호출하세요. 여러 참가자는 동시에 시작하며, 이미 작업 중인 참가자는 설정에 따라 진행 중인 작업에서 메시지를 받거나 작업 뒤에 이어서 받습니다.");
     lines.push("- 작업 도중 보내는 중간 메시지의 @호출도 즉시 전달됩니다. 분담은 별도 도구로 다른 참가자를 직접 실행하지 말고 이 채팅방의 @호출로 맡기세요. 한 실행에서 같은 참가자는 한 번만 호출되므로 최종 답변에 다시 적어도 중복 실행되지 않습니다.");
     if (agent.providerId !== "local" || permissionMode !== "chat") lines.push("- 다른 참가자도 같은 워크스페이스에서 작업할 수 있습니다. 대화의 담당 범위와 필요한 작업 기록을 확인해 중복 작업을 피하고, 다른 참가자의 변경을 덮어쓰거나 되돌리지 마세요. 같은 파일의 겹치는 수정은 담당자와 조율하세요.");
   } else if (others.length > 0) {

@@ -38,6 +38,14 @@ public final class MainActivity extends Activity {
     private static final int REQ_CAMERA = 102;
     private static final int REQ_IMAGES = 103;
     private static final String[] IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"};
+    private static final String[] ATTACHMENT_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif",
+            "text/*", "application/json", "application/javascript", "application/xml", "application/octet-stream"};
+    private boolean textAttachmentsAllowed;
+
+    private boolean supportedAttachment(String type) {
+        return type != null && (Arrays.asList(IMAGE_TYPES).contains(type) ||
+                (textAttachmentsAllowed && (type.startsWith("text/") || Arrays.asList(ATTACHMENT_TYPES).contains(type))));
+    }
 
     private WebView webView;
     private FrameLayout root;
@@ -198,7 +206,7 @@ public final class MainActivity extends Activity {
                 if (uri == null || !"content".equals(uri.getScheme()) ||
                         checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 != PackageManager.PERMISSION_GRANTED ||
-                        !Arrays.asList(IMAGE_TYPES).contains(getContentResolver().getType(uri))) {
+                        !supportedAttachment(getContentResolver().getType(uri))) {
                     finishImageSelection(null);
                     return;
                 }
@@ -291,10 +299,11 @@ public final class MainActivity extends Activity {
                 callback.onReceiveValue(null);
                 return true;
             }
+            textAttachmentsAllowed = Arrays.asList(params.getAcceptTypes()).contains("text/*");
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("image/*")
-                    .putExtra(Intent.EXTRA_MIME_TYPES, IMAGE_TYPES)
+                    .setType(textAttachmentsAllowed ? "*/*" : "image/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, textAttachmentsAllowed ? ATTACHMENT_TYPES : IMAGE_TYPES)
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, mode == FileChooserParams.MODE_OPEN_MULTIPLE)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             pendingImageSelection = callback;

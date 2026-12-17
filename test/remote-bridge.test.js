@@ -123,7 +123,7 @@ test("desktop mirror checks pairing, filters methods and streams, and isolates d
   const second = await pairDevice();
   const firstDevice = auth.authenticate(first);
   assert.equal((await (await call("/v1/health")).json()).desktopMirror, 4);
-  for (const blocked of ["constructor", "__proto__", "runWorkspaceCommand", "chat:tools:terminal", "openLocalLink", "applyWorkspaceHunk", "projectsCreate"]) {
+  for (const blocked of ["constructor", "__proto__", "runWorkspaceCommand", "chat:tools:terminal", "openLocalLink", "workspaceChoose", "projectsCreate"]) {
     assert.equal((await invoke(blocked, {}, first)).status, 403);
   }
   assert.equal((await invoke("activateWorkspaceTool", [], first)).status, 400);

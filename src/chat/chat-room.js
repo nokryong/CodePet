@@ -14,7 +14,7 @@ const { characterFor } = require("../chat-artwork");
 // 채팅방 오케스트레이션.
 // - 일반 메시지는 메인에게, 명시적 멘션은 해당 참가자에게, @모두는 활성 참가자에게 보냅니다.
 // - 같은 사용자 메시지의 수신자는 같은 대화 스냅숏으로 동시에 시작합니다.
-//   후속 멘션과 토론은 앞 실행이 끝난 뒤 이어집니다.
+//   작업 중 들어온 멘션은 수신자의 메시지 설정을 따르고, 토론은 별도로 순서를 지킵니다.
 // - 에이전트 답변 속 @멘션은 실제 호출입니다: 호출된 에이전트가 이어서
 //   응답합니다. @ 없이 이름만 쓰면 언급입니다.
 // - 토론은 합의/결론, 실행 실패 또는 사용자 중지까지 이어집니다.
@@ -305,7 +305,10 @@ class ChatRoom extends EventEmitter {
   // 같은 참가자의 실행만 순서를 지킵니다. 다른 참가자는 기다리지 않습니다.
   scheduleResponse(agent, context = {}, options = {}) {
     const generation = this.generation;
-    const dedupeKey = context.discussion || !context.turnRootId
+    // Two peers can report on the same task while a receipt is pending.
+    // Never replace the first report (or a queued user turn) with the second.
+    const dedupeKey = context.peerMessage ? `peer:${context.peerMessage.id}:${agent.id}`
+      : context.discussion || !context.turnRootId
       ? null
       : `${context.turnRootId}:${agent.id}`;
     if (dedupeKey && this.pendingTurns.has(dedupeKey)) {
@@ -385,8 +388,9 @@ class ChatRoom extends EventEmitter {
       currentAgents: this.currentTurns.map((item) => item.agent.id),
       runs: [...this.activeRunTimes]
         .filter(([, run]) => run.generation === this.generation)
-        .map(([runId, { agentId, startedAt, peerMessageId }]) => ({
+        .map(([runId, { agentId, startedAt, peerMessageId, steeredPeers }]) => ({
           runId, agentId, startedAt, ...(peerMessageId ? { peerMessageId } : {}),
+          ...(steeredPeers?.size ? { steeredPeerMessageIds: [...steeredPeers] } : {}),
         })),
       queue: this.turnQueue.map(view),
       deferred: this.deferredTurnQueue.map(view),
@@ -394,14 +398,19 @@ class ChatRoom extends EventEmitter {
     };
   }
 
-  async sendQueuedNow(messageId, agentIds = null) {
+  sendQueuedNow(messageId, agentIds = null) {
+    return this.deliverQueued(messageId, agentIds, "userMessage");
+  }
+
+  async deliverQueued(messageId, agentIds, field) {
     const wanted = agentIds ? new Set(agentIds) : null;
     const items = [...this.turnQueue, ...this.deferredTurnQueue].filter(item =>
-      item.context.userMessage?.id === messageId && (!wanted || wanted.has(item.agent.id)));
+      item.context[field]?.id === messageId && (!wanted || wanted.has(item.agent.id)));
     const delivered = [];
     const uncertain = [];
     const requested = [];
     await Promise.all(items.map(async item => {
+      const message = item.context[field];
       if (item.steerPromise) {
         const outcome = await item.steerPromise;
         if (outcome === "delivered") delivered.push(item.agent.id);
@@ -409,6 +418,8 @@ class ChatRoom extends EventEmitter {
         return;
       }
       const active = this.steerRuns.get(item.agent.id);
+      if (field === "peerMessage" && (this.discussionActive || active?.promptContext.discussion
+        || (active && active.turnId !== item.context.peerTargetTurnId))) return;
       if (!active && this.canSteerAgent?.(item.agent.id)
         && this.currentTurns.some(turn => turn.agent.id === item.agent.id)) {
         item.sendNowRequested = true;
@@ -428,18 +439,23 @@ class ChatRoom extends EventEmitter {
         try {
           const memory = item.context.memorySnapshot;
           accepted = await (memory
-            ? active.run.steer(item.context.userMessage, memory)
-            : active.run.steer(item.context.userMessage)) === true;
+            ? active.run.steer(message, memory)
+            : active.run.steer(message)) === true;
         } catch (error) {
           unknown = error?.code === "STEER_DELIVERY_UNKNOWN";
         }
         if (unknown && item.generation === this.generation) {
           this.removeQueuedTurn(item.turnId, true);
-          const excerpt = String(item.context.userMessage.text || uiText("첨부 메시지")).replace(/\s+/gu, " ").slice(0, 100);
+          const excerpt = String(message.text || uiText("첨부 메시지")).replace(/\s+/gu, " ").slice(0, 100);
           this.appendSystem(uiText`@${agentMention(item.agent)}에게 보낸 메시지의 전달 확인이 끊겼어요. 중복 실행을 막기 위해 자동으로 다시 보내지 않았어요. 원하면 메시지를 확인한 뒤 다시 보내 주세요. (${excerpt})`);
           return "uncertain";
         }
         if (accepted && !active.retiring && item.generation === this.generation) {
+          if (field === "peerMessage") {
+            active.promptContext.steeredPeers.add(messageId);
+            this.removeQueuedTurn(item.turnId, true);
+            return "delivered";
+          }
           active.promptContext.steeredMessageIds.add(messageId);
           if (item.context.memorySnapshot) {
             active.promptContext.steeredMemory = item.context.memorySnapshot;
@@ -465,7 +481,7 @@ class ChatRoom extends EventEmitter {
       }
     }));
     const queued = [...this.turnQueue, ...this.deferredTurnQueue]
-      .filter(item => item.context.userMessage?.id === messageId && (!wanted || wanted.has(item.agent.id)))
+      .filter(item => item.context[field]?.id === messageId && (!wanted || wanted.has(item.agent.id)))
       .map(item => item.agent.id);
     return { ok: delivered.length > 0, delivered, queued, uncertain, ...(requested.length ? { requested } : {}) };
   }
@@ -572,6 +588,7 @@ class ChatRoom extends EventEmitter {
     try {
       outcome = await this.respond(item.agent, {
         ...item.context,
+        turnId: item.turnId,
         ...(snapshot ? { promptMessages: snapshot } : {}),
       }, item.generation);
     } catch {
@@ -775,6 +792,7 @@ class ChatRoom extends EventEmitter {
       activeAgentIds: this.currentTurns.map((item) => item.agent.id),
       mentionsEnabled: !context.discussion,
       steeredMessageIds: new Set(),
+      steeredPeers: new Set(),
       memorySnapshot: memorySnapshot && this.validateMemory?.(memorySnapshot) !== false ? memorySnapshot : null,
     };
     const delegatedAgent = context.delegatedFrom ? this.findAgent(context.delegatedFrom) : null;
@@ -870,7 +888,7 @@ class ChatRoom extends EventEmitter {
       this.trackRunStart();
       const startedAt = Date.now();
       const peerMessageId = source.kind === "peer" ? source.messageId : null;
-      this.activeRunTimes.set(runId, { agentId: agent.id, startedAt, generation, peerMessageId });
+      this.activeRunTimes.set(runId, { agentId: agent.id, startedAt, generation, peerMessageId, steeredPeers: promptContext.steeredPeers });
       emitEvent({
         kind: "run-start", startedAt,
         ...(peerMessageId ? { peerMessageId } : {}),
@@ -907,10 +925,14 @@ class ChatRoom extends EventEmitter {
         });
         this.noteMemoryUse(promptContext.workTaskMessageId, promptContext.memorySnapshot);
         this.cancels.add(run.cancel);
-        const activeSteer = { run, runId, promptContext };
+        const activeSteer = { run, runId, promptContext, turnId: context.turnId };
         this.steerRuns.set(agent.id, activeSteer);
         this.emitTurnState();
         for (const item of [...this.turnQueue, ...this.deferredTurnQueue]) {
+          if (item.agent.id === agent.id && item.context.peerMessage && !context.discussion
+            && item.context.peerTargetTurnId === context.turnId) {
+            void this.deliverQueued(item.context.peerMessage.id, [agent.id], "peerMessage");
+          }
           if (item.agent.id === agent.id && item.context.userMessage
             && (item.sendNowRequested || this.busyMessageMode?.(agent.id) === "steer")) {
             void this.sendQueuedNow(item.context.userMessage.id, [agent.id]);
@@ -921,6 +943,14 @@ class ChatRoom extends EventEmitter {
           checkQuota();
         }
         result = await run.promise;
+        // A receipt may arrive just after the last token. Close admission first,
+        // then persist the IDs on this reply before another turn can take over.
+        if (this.steerRuns.get(agent.id) === activeSteer) this.steerRuns.delete(agent.id);
+        if (result?.ok && generation === this.generation) {
+          const receipts = this.turnQueue.filter(item => item.steerPromise && item.context.peerMessage
+            && item.context.peerTargetTurnId === context.turnId && item.agent.id === agent.id);
+          if (receipts.length) await Promise.allSettled(receipts.map(item => item.steerPromise));
+        }
       } catch (error) {
         const detail = error?.message || (error == null ? "" : String(error));
         result = { ok: false, error: detail || uiText("에이전트 실행 중 내부 오류가 발생했습니다.") };
@@ -1043,6 +1073,7 @@ class ChatRoom extends EventEmitter {
       durationMs,
       ...(steps.size ? { steps: settleSteps(steps.values(), true) } : {}),
       invocation: { ...source, id: invocationId },
+      ...(promptContext.steeredPeers.size ? { steeredPeerMessageIds: [...promptContext.steeredPeers] } : {}),
       agentMeta: {
         providerId: agent.providerId || agent.id,
         ...(characterId !== providerId ? { character: characterId } : {}),
@@ -1112,12 +1143,20 @@ class ChatRoom extends EventEmitter {
     for (const agentId of mentionedIds) {
       const target = this.findAgent(agentId);
       if (!target || !target.available || target.enabled === false) continue;
+      const activeTurn = sourceMessageId && !this.discussionActive && this.busyMessageMode?.(agentId) === "steer"
+        && this.currentTurns.find(turn => turn.agent.id === agentId && !turn.context.discussion);
+      const peerMessage = activeTurn ? {
+        id: sourceMessageId, authorType: "agent", author: agent.id, text,
+        agentMeta: { mention: agentMention(agent) }, ...(handoffEvidence ? { handoffEvidence } : {}),
+      } : null;
       this.scheduleResponse(
         target,
         { mentionDepth: depth + 1, attachments, turnRootId, parallelBatch, handoffEvidence,
+          ...(peerMessage ? { peerMessage, peerTargetTurnId: activeTurn.turnId } : {}),
           invocationSource: { kind: "peer", author: agent.id, name: agent.name, messageId: sourceMessageId } },
         { priorityIndex, deferPump: true }
       );
+      if (peerMessage) void this.deliverQueued(sourceMessageId, [agentId], "peerMessage");
       scheduled.push(agentId);
       priorityIndex += 1;
     }

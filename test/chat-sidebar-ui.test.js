@@ -418,9 +418,11 @@ test('archive openness is restored safely even when localStorage is unavailable'
   assert.equal(ui.context.archiveOpenGroups().size, 0);
 });
 
-test('remote PC views display organization while desktop-only folder actions are disabled', () => {
+test('remote PC views offer folder actions on supported hosts and preserve older catalogs', () => {
   const ui = createFixture(); withFolders(ui);
-  ui.win.chatApi.pcTarget = { remote: true }; ui.context.renderSessions();
+  ui.win.chatApi.pcTarget = { remote: true, unsupported: [] }; ui.context.renderSessions();
+  assert.ok(ui.sessionListEl.querySelectorAll('.folder-toggle').some(button => !button.disabled));
+  ui.win.chatApi.pcTarget.unsupported = ['foldersCreate']; ui.context.renderSessions();
   assert.ok(ui.sessionListEl.querySelectorAll('.folder-toggle').every(button => button.disabled));
   assert.ok(ui.sessionListEl.querySelectorAll('.session-name').some(node => node.textContent === '두 번째 스레드'));
   assert.equal(ui.context.projects[0].folders[1].collapsed, true, 'remote view preserves the saved collapse state');

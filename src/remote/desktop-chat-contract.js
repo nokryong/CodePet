@@ -23,6 +23,12 @@
     projectsRename: ["chat:projects:rename", "projectId", "name"],
     projectsSetCollapsed: ["chat:projects:set-collapsed", "projectId", "collapsed"],
     projectsDelete: ["chat:projects:delete", "projectId"],
+    foldersCreate: ["chat:folders:create", "projectId", "name"],
+    foldersRename: ["chat:folders:rename", "projectId", "folderId", "name"],
+    foldersSetCollapsed: ["chat:folders:set-collapsed", "projectId", "folderId", "collapsed"],
+    foldersDelete: ["chat:folders:delete", "projectId", "folderId"],
+    sessionsSetFolder: ["chat:sessions:set-folder", "sessionId", "folderId"],
+    sessionsSetArchived: ["chat:sessions:set-archived", "sessionId", "archived"],
     updateSidebar: ["chat:sidebar:update", "*"],
     send: ["chat:send", "sessionId", "text", "attachmentIds", "replyTo", "skillIds"],
     listSkills: ["chat:skills:list", "sessionId"],
@@ -34,6 +40,13 @@
     approvalRespond: ["chat:approval:respond", "sessionId", "approvalId", "decision"],
     permissionSet: ["chat:permission:set", "sessionId", "mode"],
     agentConfigure: ["chat:agent:configure", "sessionId", "agentId", "patch"],
+    accountsList: ["chat:accounts:list"],
+    agentAdd: ["chat:agent:add", "sessionId", "profileKey", "name", "providerId", "character"],
+    agentRemove: ["chat:agent:remove", "sessionId", "agentId"],
+    providersRefresh: ["chat:providers:refresh"],
+    continueWork: ["chat:work-continue", "sessionId", "id", "targetId", "stopFirst"],
+    applyWorkspaceHunk: ["chat:workspace:hunk", "sessionId", "path", "token", "hunk", "action"],
+    commentWorkspaceDiff: ["chat:workspace:comment", "sessionId", "path", "comment"],
     workTrace: ["chat:work-trace", "sessionId", "id", "offset"],
     workspaceChanges: ["chat:workspace:changes", "sessionId"],
     workspaceDiff: ["chat:workspace:diff", "sessionId", "path"],
@@ -64,11 +77,11 @@
   };
 
   const unsupported = [
-    "providersRefresh", "diagnosticProbe", "openExternal", "openWebLink", "openLocalLink", "showLocalLinkMenu",
+    "diagnosticProbe", "openExternal", "openWebLink", "openLocalLink", "showLocalLinkMenu",
     "worktreeAvailability", "setThreadWorkspace", "projectsCreate", "projectsChooseFolder", "sessionExport",
-    "workspaceChoose", "workspaceClear", "continueWork", "applyWorkspaceHunk", "commentWorkspaceDiff",
+    "workspaceChoose", "workspaceClear",
     "openWorkspaceFile", "runWorkspaceCommand", "stopWorkspaceCommand", "workspacePty", "workspaceBrowser",
-    "accountsList", "agentAdd", "agentRemove", "pathForFile", "attachmentImageMenu",
+    "pathForFile", "attachmentImageMenu",
     "openSettings", "openAccountSettings", "openUsage", "settingsMarkup", "openPetSettings", "minimize", "maximize", "close",
   ];
 

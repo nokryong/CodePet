@@ -14,9 +14,9 @@ function harness(options = {}) {
   const room = new ChatRoom({
     agents: ["codex", "claude"].map(id => ({ id, name: id, aliases: [id], available: true })),
     ...options,
-    runAgent: ({ agent, promptContext }) => {
+    runAgent: ({ agent, promptContext, emitEvent }) => {
       const completion = deferred();
-      const call = { agent, promptContext, completion, received: [] };
+      const call = { agent, promptContext, completion, emitEvent, received: [] };
       calls.push(call);
       return {
         ...(options.canSteer === false ? { canSteer: false } : {}),
@@ -30,6 +30,85 @@ function harness(options = {}) {
     },
   });
   return { room, calls };
+}
+
+test("a peer can steer a busy recipient once without assuming the user's identity or starting another run", async () => {
+  const { room, calls } = harness({ busyMessageMode: () => "steer" });
+  room.sendUserMessage("@codex @claude work");
+  const [target, peer] = ["codex", "claude"].map(id => calls.find(call => call.agent.id === id));
+  peer.emitEvent({ kind: "commentary", text: "@codex review now" });
+  peer.completion.resolve({ ok: true, text: "@codex already requested" });
+  await tick();
+  assert.equal(target.received.length, 1);
+  const [message] = target.received;
+  assert.equal(message.author, "claude");
+  const prompt = require("../src/chat/chat-prompt").steeringPrompt(message, room.agents);
+  assert.match(prompt, /\[@claude\] @codex review now/);
+  assert.doesNotMatch(prompt, /\[User\]/);
+  assert.equal(target.promptContext.steeredMessageIds.size, 0);
+  assert.deepEqual(room.turnState().runs[0].steeredPeerMessageIds, [message.id]);
+  assert.equal(room.turnState().queue.length, 0);
+  target.completion.resolve({ ok: true, text: "done" });
+  await room.waitForIdle();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(room.messages.at(-1).steeredPeerMessageIds, [message.id]);
+});
+
+test("simultaneous peer reports keep distinct receipts, including a final report during preparation", async () => {
+  const ready = deferred(), receipt = deferred();
+  const { room, calls } = harness({
+    agents: ["codex", "claude", "agy"].map(id => ({ id, name: id, aliases: [id], available: true })),
+    busyMessageMode: () => "steer",
+    prepareAgent: ({ agent }) => agent.id === "codex" ? ready.promise : Promise.resolve(),
+    accept: () => receipt.promise,
+  });
+  room.sendUserMessage("@codex @claude @agy start");
+  await tick();
+  for (const peer of calls) peer.completion.resolve({ ok: true, text: "@codex " + peer.agent.id, workEvidence: { files: [peer.agent.id] } });
+  await tick();
+  ready.resolve();
+  await tick();
+  const target = calls.at(-1);
+  assert.deepEqual(target.received.map(m => m.author).sort(), ["agy", "claude"]);
+  assert.ok(target.received.every(m => m.handoffEvidence.files[0] === m.author));
+  assert.deepEqual(room.turnState().queuedUserMessages, []);
+  target.completion.resolve({ ok: true, text: "done" });
+  await tick();
+  receipt.resolve(true);
+  await room.waitForIdle();
+  assert.equal(calls.length, 3);
+  assert.deepEqual(room.messages.at(-1).steeredPeerMessageIds.sort(), target.received.map(m => m.id).sort());
+});
+
+for (const mode of ["queue", "unsupported", "rejected", "uncertain"]) {
+  test("busy peer delivery: " + mode, async () => {
+    const { room, calls } = harness({
+      busyMessageMode: () => mode === "queue" ? "queue" : "steer",
+      canSteer: mode !== "unsupported",
+      accept() {
+        if (mode === "uncertain") throw Object.assign(Error("unknown"), { code: "STEER_DELIVERY_UNKNOWN" });
+        return false;
+      },
+    });
+    room.sendUserMessage("@codex start");
+    room.sendUserMessage("@claude review");
+    calls[1].completion.resolve({ ok: true, text: "@codex report" });
+    await tick();
+    assert.equal(calls[0].received.length, ["queue", "unsupported"].includes(mode) ? 0 : 1);
+    assert.equal(room.turnState().queue.length, mode === "uncertain" ? 0 : 1);
+    assert.equal(room.turnState().queuedUserMessages.length, 0);
+    calls[0].completion.resolve({ ok: true, text: "finish" });
+    await tick();
+    if (mode === "uncertain") {
+      assert.ok(room.messages.some(m => m.authorType === "system" && m.text.includes("전달 확인")));
+      assert.equal(calls.length, 2);
+    } else {
+      assert.equal(calls.length, 3);
+      assert.equal(calls[2].agent.id, "codex");
+      calls[2].completion.resolve({ ok: true, text: "received" });
+    }
+    await room.waitForIdle();
+  });
 }
 
 test("manual steering consumes only the selected queued recipient once", async () => {

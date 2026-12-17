@@ -54,6 +54,7 @@
   let desktopPeerIds = new Map();
 
   let client = createRemoteClient();
+  let supportsRoomActions = false;
 
   let streamHandle = null;
   let scannerStream = null;
@@ -816,7 +817,7 @@
     const enabledAgents = Array.isArray(activeRoom?.agents)
       ? activeRoom.agents.filter((agent) => agent.enabled !== false)
       : [];
-    const items = enabledAgents.length > 0
+    const items = Array.isArray(activeRoom?.agents)
       ? enabledAgents.map((agent) => ({
           mention: `@${agent.mention || agent.name || agent.id}`,
           providerId: agent.providerId || agent.id,
@@ -896,6 +897,109 @@
     return field;
   }
 
+  function actionButton(label, disabled, action, primary = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `btn btn-compact ${primary ? "btn-primary" : "btn-ghost"}`;
+    button.textContent = label;
+    button.disabled = disabled;
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  function participantField(label, control, locked) {
+    const field = document.createElement("label");
+    field.className = "agent-config-field";
+    const title = document.createElement("span");
+    title.textContent = label;
+    control.disabled = locked;
+    field.append(title, control);
+    return field;
+  }
+
+  function renderParticipantPicker(editor, agents, locked) {
+    const panel = document.getElementById("settings-participants");
+    panel.hidden = !supportsRoomActions;
+    panel.replaceChildren();
+    if (panel.hidden) return;
+    const actions = document.createElement("div");
+    actions.className = "participant-actions";
+    actions.append(actionButton(uiText("CLI 다시 탐지"), locked, () => void participantAction(editor, "providersRefresh")));
+    if (!editor.accounts) {
+      actions.append(actionButton(uiText("참가자 추가"), locked, () => void participantAction(editor, "accountsList"), true));
+    } else {
+      const accounts = editor.accounts.filter(account => !agents.some(agent => account.kind === "cli"
+        ? agent.id === account.providerId
+        : agent.providerId === (account.providerId || "codex") && agent.profileKey === account.key));
+      if (accounts.length) {
+        const select = document.createElement("select");
+        accounts.forEach((account, index) => {
+          const kind = account.kind === "cli" ? uiText("기본 CLI") : account.kind === "api" ? "API" : account.providerId;
+          select.append(new Option(`${account.label || account.email || account.model || account.providerId} · ${kind}`, String(index)));
+        });
+        panel.append(participantField(uiText("참가자 추가 (CLI·로컬·API 모델)"), select, locked));
+        actions.append(actionButton(uiText("추가"), locked, () => {
+          const account = accounts[select.selectedIndex];
+          if (account) void participantAction(editor, "agentAdd", {
+            providerId: account.providerId || "codex", profileKey: account.kind === "cli" ? "" : account.key,
+          });
+        }, true));
+      } else {
+        const hint = document.createElement("small");
+        hint.textContent = uiText("추가할 수 있는 참가자가 없어요.");
+        panel.append(hint);
+      }
+      actions.append(actionButton(uiText("닫기"), locked, () => {
+        editor.accounts = null;
+        renderParticipantPicker(editor, agents, locked);
+      }));
+    }
+    panel.append(actions);
+  }
+
+  function participantDetails(editor, agent, locked, expanded) {
+    const details = document.createElement("details");
+    details.dataset.agentId = "identity:" + agent.id;
+    details.open = expanded.has(details.dataset.agentId);
+    const summary = document.createElement("summary");
+    summary.textContent = [uiText("이름 / 호출명"), uiText("캐릭터")].join(" · ");
+    const fields = document.createElement("div");
+    fields.className = "agent-config-row";
+    const name = document.createElement("input");
+    const mention = document.createElement("input");
+    name.maxLength = mention.maxLength = 40;
+    name.value = agent.name || "";
+    mention.value = agent.mention || "";
+    const character = document.createElement("select");
+    character.append(new Option(uiText("기본 캐릭터 사용"), ""));
+    for (const [id, label] of Object.entries(editor.access?.characterNames || {})) {
+      character.append(new Option(uiText(label), id));
+    }
+    character.value = agent.characterOverride || "";
+    const configure = patch => void participantAction(editor, "agentConfigure", { agentId: agent.id, patch });
+    const actions = document.createElement("div");
+    actions.className = "participant-actions";
+    actions.append(actionButton(uiText("저장"), locked, () => {
+      const patch = {};
+      if (name.value !== (agent.name || "")) patch.name = name.value;
+      if (mention.value !== (agent.mention || "")) patch.mention = mention.value;
+      if (character.value !== (agent.characterOverride || "")) patch.character = character.value;
+      if (Object.keys(patch).length) configure(patch);
+    }, true));
+    if (!agent.isMain) {
+      if (agent.id === agent.providerId && agent.available && agent.providerId !== "local") {
+        actions.append(actionButton(uiText("메인으로 지정"), locked, () => configure({ isMain: true })));
+      }
+      actions.append(actionButton(uiText("이 방에서 빼기"), locked,
+        () => void participantAction(editor, "agentRemove", { agentId: agent.id })));
+    }
+    fields.append(participantField(uiText("표시 이름"), name, locked),
+      participantField(uiText`${agent.name} 호출명 (@)`, mention, locked),
+      participantField(uiText("캐릭터"), character, locked), actions);
+    details.append(summary, fields);
+    return details;
+  }
+
   function renderRoomSettingsSheet(activeRoom) {
     const editor = roomEditor;
     if (sheetRoomSettings.hidden || !activeRoom || !editor || editor.epoch !== connectEpoch || editor.id !== activeRoom.id) return;
@@ -926,6 +1030,7 @@
         capable.length ? uiText("고속 모드 · 사용량·요금이 더 높을 수 있습니다.") : uiText("고속 모드를 지원하는 모델을 선택하세요."),
         locked || !capable.length));
     }
+    renderParticipantPicker(editor, agents, locked);
     if (!agents.length) {
       const emptyLi = document.createElement("li");
       emptyLi.className = "empty-state";
@@ -940,10 +1045,12 @@
       const change = patch => void updateRoomPatch({ agentId: agent.id, ...patch }, editor);
       const name = agent.name || agentDisplayName(agent.id);
       const head = settingSwitch(name, agent.enabled !== false, () => change({ enabled: agent.enabled === false }),
-        agent.available === false ? uiText("사용 불가") : `@${agent.mention || name}`, locked);
+        [agent.isMain ? uiText("메인") : "", agent.available === false ? uiText("사용 불가") : `@${agent.mention || name}`]
+          .filter(Boolean).join(" · "), locked);
       head.classList.add("agent-toggle-head");
       head.prepend(createAvatarElement(providerId, name, { small: true, avatarUrl: agent.avatarUrl }));
       li.append(head);
+      if (supportsRoomActions) li.append(participantDetails(editor, agent, locked, expanded));
       if (providerId === "local") return li;
 
       const provider = providers.find(p => p.id === agent.id) || providers.find(p => p.id === providerId);
@@ -1278,6 +1385,7 @@
     usageMiniBar.replaceChildren(...pills);
   }
 
+  const pendingSends = new Set();
   function renderTurnQueueBar(state) {
     if (!turnQueueBar || !state.activeRoomId) return;
     const turnState = state.turnStateByRoom[state.activeRoomId];
@@ -1326,27 +1434,38 @@
       chipsWrap.append(chip);
     }
 
-    const children = [chipsWrap];
-    if (queuedUsers.length > 0) {
-      const sendNowBtn = document.createElement("button");
-      sendNowBtn.type = "button";
-      sendNowBtn.className = "btn btn-primary btn-compact";
-      sendNowBtn.textContent = uiText("바로 보내기");
-      sendNowBtn.addEventListener("click", async () => {
-        sendNowBtn.disabled = true;
+    const epoch = connectEpoch;
+    const sessionId = state.activeRoomId;
+    for (const message of queuedUsers) {
+      if (!supportsRoomActions || !message.messageId || !message.steerableAgentIds?.length) continue;
+      const { messageId } = message;
+      const key = JSON.stringify([epoch, sessionId, messageId]);
+      const chip = document.createElement("span");
+      chip.className = "turn-queue-chip";
+      const original = state.messagesByRoom[sessionId]?.find(m => m.id === messageId);
+      const label = original?.text?.slice(0, 36) || message.agentIds.map(agentDisplayName).join(", ");
+      const button = actionButton(uiText("바로 보내기"), message.sendingNow || pendingSends.has(key), async () => {
+        if (epoch !== connectEpoch || sessionId !== store.getState().activeRoomId || pendingSends.has(key)) return;
+        pendingSends.add(key);
+        button.disabled = true;
         try {
-          await client.interjectRoom(state.activeRoomId);
-          const refreshed = await client.getTurns(state.activeRoomId);
-          if (refreshed?.turns) store.setRoomTurnState(state.activeRoomId, refreshed.turns);
+          await client.invoke("turnSendNow", { sessionId, messageId });
+          if (epoch !== connectEpoch) return;
+          const refreshed = await client.getTurns(sessionId);
+          if (epoch === connectEpoch && refreshed?.turns) store.setRoomTurnState(sessionId, refreshed.turns);
         } catch (error) {
-          showComposerError(error?.message || uiText("바로 보내지 못했어요."));
+          if (epoch === connectEpoch && sessionId === store.getState().activeRoomId) {
+            showComposerError(error?.message === "remote_action_failed" ? uiText("바로 보내지 못했어요.") : error.message);
+          }
         } finally {
-          sendNowBtn.disabled = false;
+          pendingSends.delete(key);
+          if (epoch === connectEpoch) renderTurnQueueBar(store.getState());
         }
-      });
-      children.push(sendNowBtn);
+      }, true);
+      chip.append(label, button);
+      chipsWrap.append(chip);
     }
-    turnQueueBar.replaceChildren(...children);
+    turnQueueBar.replaceChildren(chipsWrap);
   }
 
   function renderSelectedSkills(state) {
@@ -1494,7 +1613,10 @@
         rm.textContent = "×";
         rm.setAttribute("aria-label", uiText("첨부 제거"));
         rm.addEventListener("click", () => store.removePendingAttachment(state.activeRoomId, att.id));
-        chip.append(img, rm);
+        if (att.isImage === false) {
+          chip.classList.add("text-attachment");
+          chip.append(att.name, rm);
+        } else chip.append(img, rm);
         return chip;
       });
       attachmentStrip.replaceChildren(...chips);
@@ -1566,11 +1688,12 @@
       }
 
       const attachments = Array.isArray(msg.attachments) ? msg.attachments.filter((a) => a && a.isImage && a.url) : [];
+      const documents = Array.isArray(msg.attachments) ? msg.attachments.filter(a => a && !a.isImage && a.name) : [];
       const respImages = Array.isArray(msg.images) ? msg.images.filter((i) => i && i.url) : [];
       const allImages = [...attachments, ...respImages];
 
       const hasBubbleText = Boolean(displayText.trim());
-      if (hasBubbleText || allImages.length > 0 || msg.replyTo || msg.status === "streaming") {
+      if (hasBubbleText || allImages.length > 0 || documents.length || msg.replyTo || msg.status === "streaming") {
         const bubble = document.createElement("div");
         bubble.className = "msg-bubble";
 
@@ -1613,6 +1736,12 @@
           bubble.append(grid);
         }
 
+        for (const file of documents) {
+          const label = document.createElement("div");
+          label.className = "text-attachment";
+          label.textContent = file.name;
+          bubble.append(label);
+        }
         col.append(bubble);
       }
 
@@ -2038,6 +2167,47 @@
     traceEventsList.replaceChildren(...cards);
   }
 
+  async function showTraceHandoff(sessionId, id, epoch) {
+    const panel = document.getElementById("trace-handoff");
+    panel.replaceChildren();
+    if (!supportsRoomActions) return;
+    const current = () => epoch === connectEpoch && activeTraceId === id && store.getState().activeRoomId === sessionId;
+    try {
+      const detail = await client.invoke("workTrace", { sessionId, id });
+      if (!current() || !detail.canContinue) return;
+      const room = store.getState().rooms.find(r => r.id === sessionId);
+      const targets = room?.agents?.filter(a => a.id !== detail.agentId && a.available && a.enabled !== false);
+      if (!targets?.length) return;
+      const picker = document.createElement("select");
+      for (const target of targets) picker.append(new Option(target.name || target.id, target.id));
+      const buttons = document.createElement("div");
+      buttons.className = "participant-actions";
+      const status = document.createElement("small");
+      async function submit(stopFirst) {
+        if (!current() || picker.disabled) return;
+        picker.disabled = true;
+        for (const button of buttons.children) button.disabled = true;
+        status.textContent = uiText("진행 중인 작업이 끝나면 이어서 맡깁니다.");
+        try {
+          await client.invoke("continueWork", { sessionId, id, targetId: picker.value, stopFirst });
+          if (current()) status.textContent = uiText("이어받기를 시작했습니다.");
+        } catch (error) {
+          if (!current()) return;
+          status.textContent = error.message;
+          picker.disabled = false;
+          for (const button of buttons.children) button.disabled = false;
+        }
+      }
+      buttons.append(actionButton(uiText("이어서 맡기기"), false, () => void submit(false), true));
+      if (detail.status === "running") {
+        buttons.append(actionButton(uiText("중지하고 이어 맡기기"), false, () => void submit(true)));
+      }
+      panel.append(participantField(uiText("이어받을 참가자"), picker, false), buttons, status);
+    } catch (error) {
+      if (current()) panel.textContent = error.message;
+    }
+  }
+
   async function openTraceDetail(traceId, agentId, { append = false } = {}) {
     const epoch = connectEpoch;
     const roomId = store.getState().activeRoomId;
@@ -2052,10 +2222,11 @@
       traceList.hidden = true;
       traceDetail.hidden = false;
       traceEventsList.replaceChildren();
+      void showTraceHandoff(roomId, traceId, epoch);
     }
     try {
       const page = await client.readTrace(roomId, traceId, { offset: activeTraceOffset });
-      if (epoch !== connectEpoch) return;
+      if (epoch !== connectEpoch || activeTraceId !== traceId || store.getState().activeRoomId !== roomId) return;
       const incoming = Array.isArray(page?.events) ? page.events : [];
       activeTraceEvents = append ? [...activeTraceEvents, ...incoming] : incoming;
       const nextOffset = Number.isInteger(page?.nextOffset) ? page.nextOffset : null;
@@ -2080,7 +2251,22 @@
     renderSkillsSheet(store.getState());
   }
 
-  async function updateRoomPatch(patch, editor = roomEditor) {
+  async function participantAction(editor, method, args = {}) {
+    if (!supportsRoomActions) return;
+    return editRoom(editor, async roomId => {
+      const remote = client;
+      const reply = await remote.invoke(method, { sessionId: roomId, ...args });
+      if (editor !== roomEditor || editor.epoch !== connectEpoch || roomId !== store.getState().activeRoomId) return;
+      editor.accounts = method === "accountsList" ? reply.accounts : null;
+      if (method !== "accountsList") return remote.getRoom(roomId);
+    });
+  }
+
+  function updateRoomPatch(patch, editor = roomEditor) {
+    return editRoom(editor, roomId => client.updateRoom(roomId, patch));
+  }
+
+  async function editRoom(editor, apply) {
     const epoch = connectEpoch;
     const roomId = store.getState().activeRoomId;
     if (!roomId || !editor || editor !== roomEditor || editor.busy || editor.epoch !== epoch || editor.id !== roomId) return;
@@ -2088,8 +2274,11 @@
     renderRoomSettingsSheet(store.getState().rooms.find(r => r.id === roomId));
     roomSettingsError.hidden = true;
     try {
-      const res = await client.updateRoom(roomId, patch);
-      if (epoch === connectEpoch && res?.room?.id === roomId) store.upsertRoom(res.room);
+      const res = await apply(roomId);
+      if (epoch !== connectEpoch || editor !== roomEditor || res?.room?.id !== roomId) return;
+      if (res.agentSettings) editor.access = res.agentSettings;
+      if (Array.isArray(res.room.providers)) store.setRoomProviders(roomId, res.room.providers);
+      store.upsertRoom(res.room);
     } catch (error) {
       if (epoch !== connectEpoch || editor !== roomEditor) return;
       roomSettingsError.textContent = error?.message || uiText("설정을 변경하지 못했어요.");
@@ -2236,18 +2425,20 @@
     try {
       for (const file of Array.from(files).slice(0, 6)) {
         const mime = String(file.type || "").toLowerCase();
-        if (!ALLOWED_IMAGE_TYPES.has(mime)) {
+        const textFile = !ALLOWED_IMAGE_TYPES.has(mime);
+        if (textFile && !supportsRoomActions) {
           showComposerError(uiText("PNG, JPEG, WebP, GIF 이미지만 첨부할 수 있어요."));
           continue;
         }
         if (file.size > MAX_IMAGE_BYTES) {
-          showComposerError(uiText("이미지는 5MB 이하만 첨부할 수 있어요."));
+          showComposerError(uiText`파일이 너무 큽니다. (최대 ${5}MiB)`);
           continue;
         }
         const { dataUrl, dataBase64 } = await readFileAsBase64(file);
         if (epoch !== connectEpoch) return;
         const uploaded = await client.uploadAttachment(roomId, {
           name: file.name || "phone-image",
+          textFile,
           mime,
           dataBase64,
         });
@@ -2255,7 +2446,7 @@
         if (uploaded?.attachment) {
           store.addPendingAttachment(roomId, {
             ...uploaded.attachment,
-            previewUrl: dataUrl,
+            previewUrl: textFile ? null : dataUrl,
           });
         }
       }
@@ -2598,6 +2789,7 @@
     streamHandle?.close();
     streamHandle = null;
     client.revokeBlobUrls();
+    supportsRoomActions = false;
     client = createRemoteClient({
       onUnauthorized: () => {
         if (epoch === connectEpoch) handleUnauthorized(saved.key);
@@ -2647,6 +2839,12 @@
         handleUnauthorized(saved.key);
         return;
       }
+      supportsRoomActions = health?.roomActions === true;
+      composerFileInput.accept = supportsRoomActions
+        ? "image/png,image/jpeg,image/webp,image/gif,text/*,application/json,application/javascript,application/xml,application/octet-stream"
+        : "image/png,image/jpeg,image/webp,image/gif";
+      attachImageBtn.title = supportsRoomActions ? uiText("파일 첨부") : uiText("이미지 첨부");
+      attachImageBtn.setAttribute("aria-label", attachImageBtn.title);
       client.setToken(saved.token);
       if (health?.pcName && health.pcName !== saved.pcName) {
         const latest = latestRegistry();

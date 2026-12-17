@@ -172,7 +172,7 @@ All v2 additions are backward-compatible with v1 clients.
 | GET | `/v1/projects` | – | `{"projects":[{id,name,workspace}]}` |
 | POST | `/v1/rooms` | `{"projectId"?:string\|null,"title"?:string}` | `{"room":Room}` |
 | PATCH | `/v1/rooms/:id` | `{"title"?,"permissionMode"?,"agentId"?,"enabled"?}` | `{"room":Room}` |
-| POST | `/v1/rooms/:id/attachments` | `{"name","mime","dataBase64"}` (image ≤ 5 MB raw, body ≤ 8 MB) | `{"attachment":{id,name,mime,isImage,url}}` |
+| POST | `/v1/rooms/:id/attachments` | `{"name","mime","dataBase64"}` (≤ 5 MiB raw, ≤ 8 MiB body). UTF-8 code and text use `kind: "text"` and `mime: "text/plain"` on hosts with `roomActions`. | `{"attachment":{id,name,mime,isImage,url}}` (images only have a URL) |
 | GET | `/v1/rooms/:id/attachments/:attachmentId` | – | Image bytes (`png\|jpeg\|webp\|gif`, `X-Content-Type-Options: nosniff`) |
 | POST | `/v1/rooms/:id/messages` | `{"text","clientId","attachmentIds"?:[],"replyTo"?:{...}}` | `{"message":Message}` |
 | GET | `/v1/memories` | `?scope=user\|project&projectId=<id>&query=<q>` | `{"memories":[...],"readOnly":bool}` |
@@ -214,7 +214,7 @@ All additions are backward compatible.
 | POST | `/v1/rooms/:id/messages` | adds `"skillIds"?:[...]` | selected skills apply like the desktop skill picker |
 | GET | `/v1/rooms/:id/turns` | – | `{"turns":TurnState}` (current agents, queued messages, runs) |
 | POST | `/v1/rooms/:id/turns/:turnId/cancel` | – | `{"ok":true}` cancels a queued turn |
-| POST | `/v1/rooms/:id/interject` | – | `{"result":...}` sends the queued message now |
+| POST | `/v1/rooms/:id/interject` | – | Stops active turns and clears the queue. Use `turnSendNow` with a message ID for live delivery. |
 | POST | `/v1/rooms/:id/discussion` | `{"agentIds"?:[...]}` | `{"ok":true}` starts a discussion |
 | GET | `/v1/rooms/:id/traces` | `?offset=` | `{"traces":[{id,agentId,status,ts,count}]}` work records |
 | GET | `/v1/rooms/:id/traces/:traceId` | `?offset=` | trace page (same shape agents receive) |
@@ -243,7 +243,7 @@ Clients with an older composer can send these single-line commands without attac
 
 ## v4 Desktop mirror (PC to PC)
 
-v4 lets a desktop CodePet show another PC with its own desktop chat screen (`chat.html`). It does not rebuild each feature as a REST route. Instead, it forwards the same `chatApi` calls the desktop renderer already makes and runs them through the host's existing chat IPC handlers. The mobile app keeps using v1–v3.
+v4 lets a desktop CodePet show another PC with its own desktop chat screen (`chat.html`). It forwards the same `chatApi` calls the desktop renderer already makes and runs them through the host's existing chat IPC handlers. The mobile app also uses v4 for supported room actions alongside v1–v3.
 
 `GET /v1/health` adds `"desktopMirror": 4` when the host supports v4. The desktop PC switcher uses the same desktop layout for every peer. For older peers it loads data through the v1 API and disables actions that need v4, such as diff and file previews. Pairing opens in the desktop layout. Its Settings, Accounts, and Usage buttons open the window on the current PC.
 
@@ -272,15 +272,18 @@ The allowlist lives in `src/remote/desktop-chat-contract.js` and is shared by th
 
 | Group | Remote status |
 |-|-|
-| Threads, projects (rename, collapse, delete), sidebar, search | Allowed |
+| Threads, projects (rename, collapse, delete), sidebar, folders, archive, search | Allowed |
 | Send, stop, interject, queue, discussion, approvals, permission mode, model and effort | Allowed |
 | Memory list, correct, pin, delete; skills; work traces | Allowed |
-| Changed files, diff, file list, search and preview | Allowed, read-only |
+| Changed files, diff, file list, search and preview | Allowed |
 | Pasted or dropped attachments (bytes are uploaded) | Allowed |
 | Folder pickers (`projectsCreate`, `projectsChooseFolder`, `workspaceChoose`), worktrees | Blocked: they open a native dialog on the host |
-| Applying hunks, diff comments | Blocked for now (planned) |
+| Applying hunks, diff comments | Requires a file listed on the requesting device and a current diff token for edits |
+| Participant list, add, remove, set main, refresh providers, resume work | Allowed for paired devices using existing host accounts and profiles |
 | Terminal, embedded browser, opening files or links on the host | Blocked. Terminal access may come later as a separate opt-in setting |
-| Accounts, adding or removing agents, settings, window controls, `pathForFile` | Blocked |
+| Account registration, host settings, window controls, `pathForFile` | Local only |
+
+Hosts advertise `roomActions: true` on `/v1/health` for expanded room controls. The Android web client uses the same authenticated `/v4/invoke` methods for participant management, handoffs and `turnSendNow`. For a running recipient, peer mentions follow the recipient's busy-message setting. Accepted mentions appear in `steeredPeerMessageIds` on the run and saved reply. A rejected request remains queued, and a lost receipt never triggers an automatic second run.
 
 ### Host-side rules
 

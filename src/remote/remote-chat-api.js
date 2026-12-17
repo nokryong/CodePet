@@ -38,11 +38,17 @@
     return () => handlers.delete(handler);
   }
 
-  function setMode(next) {
-    if (mode === next) return;
+  let roomActions = false;
+  function setMode(next, hasRoomActions = false) {
+    if (mode === next && roomActions === hasRoomActions) return;
     mode = next;
+    roomActions = hasRoomActions;
     reportedUnsupported = Object.freeze(next === "legacy"
       ? [...baseUnsupported, ...Object.keys(methods).filter(method => !legacy.methods.has(method))]
+      : next === "v4" && !roomActions
+      ? [...baseUnsupported, "accountsList", "agentAdd", "agentRemove", "providersRefresh", "continueWork",
+        "applyWorkspaceHunk", "commentWorkspaceDiff", "foldersCreate", "foldersRename", "foldersSetCollapsed",
+        "foldersDelete", "sessionsSetFolder", "sessionsSetArchived"]
       : baseUnsupported);
     dispatchEvent(new Event("codepet-remote-capabilities"));
   }
@@ -104,7 +110,7 @@
         panel.remove();
         pairing = null;
         pcName = record.pcName || pcName;
-        setMode(status.desktopMirror === 4 ? "v4" : "legacy");
+        setMode(status.desktopMirror === 4 ? "v4" : "legacy", status.roomActions === true);
         client.setToken(record.token);
         firstVerification = Promise.resolve(true);
         needsResync = true;
@@ -152,7 +158,7 @@
       return false;
     }
     pcName = status.pcName || pcName;
-    setMode(status.desktopMirror === 4 ? "v4" : "legacy");
+    setMode(status.desktopMirror === 4 ? "v4" : "legacy", status.roomActions === true);
     client.setToken(record.token);
     return true;
   }
