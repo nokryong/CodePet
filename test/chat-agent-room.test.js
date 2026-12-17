@@ -1,6 +1,63 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createState, firstLine, stepLabel } = require("../src/chat-agent-room");
+const scene = require("../src/chat-agent-room-scene");
+
+async function danceScene(choices, missing = () => false) {
+  const sprites = [];
+  const ctx = new Proxy({
+    drawImage(name, sx, sy, width, height) {
+      if (/-(dance[23]|amiya)$/.test(name)) {
+        assert.equal(width, 200);
+        assert.equal(height, 200);
+        sprites.push([name, sy / 200 * 8 + sx / 200]);
+      }
+    },
+  }, { get: (obj, key) => obj[key] ?? (() => {}) });
+  const room = await scene.create({ getContext: () => ctx }, {
+    random: () => choices.shift() ?? 0,
+    async load(name) {
+      assert.ok(scene.assets.includes(name));
+      if (missing(name)) throw Error("Missing sheet");
+      return name;
+    },
+  });
+  return { room, sprites };
+}
+
+test("all three dancers finish each GIF in sync across greetings, replies and work", async () => {
+  const { room, sprites } = await danceScene([0, .5, .9, 0]);
+  const events = [{}, { wave: true, elapsed: .1 }, { line: "hello" }, { busy: true },
+    { exhausted: true }, { visit: 1, elapsed: .5 }];
+  let ms = 0;
+  for (const [name, count, delay] of [["dance2", 35, 80], ["dance3", 34, 100], ["amiya", 71, 100]]) {
+    for (let frame = 0; frame < count; frame++) {
+      const positions = room.draw(ms / 1000, [0, 1, 2].map(i => events[(frame + i) % events.length]));
+      for (const [i, key] of ["claude", "zip", "gem"].entries()) {
+        const { x, y, action } = positions[i];
+        assert.equal(action, "dance");
+        assert.deepEqual(sprites[i], [key + "-" + name, frame]);
+        assert.deepEqual(room.hit(x, y + 90), [i]);
+      }
+      // A paused redraw or a click in the same frame cannot advance the clip.
+      room.draw(ms / 1000, [{ wave: true }, {}, {}]);
+      assert.deepEqual(sprites.slice(3), sprites.slice(0, 3));
+      sprites.length = 0;
+      ms += delay;
+    }
+  }
+  room.draw(ms / 1000, [{}, {}, {}]);
+  assert.deepEqual(sprites[0], ["claude-dance2", 0]);
+  assert.deepEqual(room.hit(200, 86), [0, 1, 2]);
+});
+
+test("a missing sheet skips just that routine, or falls back to the original room", async () => {
+  const { room, sprites } = await danceScene([0], name => name === "gem-dance2");
+  room.draw(0, [{}, {}, {}]);
+  assert.deepEqual(sprites[0], ["claude-dance3", 0]);
+  const fallback = await danceScene([0], name => /-(dance[23]|amiya)$/.test(name));
+  assert.equal(fallback.room.draw(0, [{ busy: true }, {}, {}])[0].action, "code");
+});
 
 test("the room opens without a project, and the IPC still requires the active thread and trusted chat window", async t => {
   const fs = require("node:fs");

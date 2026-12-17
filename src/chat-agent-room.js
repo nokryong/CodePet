@@ -6,6 +6,7 @@
   const characters = ["claude", "codex", "agy"];
   const names = ["클", "짚", "젬"];
   const greetings = ["왔어요?", "주인님!", "여기예요!"];
+  let roomPaused = false;
 
   function firstLine(text) {
     const line = String(text || "").slice(0, 2048)
@@ -180,9 +181,11 @@
     panel.replaceChildren(root);
 
     let scene, frame, timer, disposed = false;
-    let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // The dance is the content of the room. Windows VMs can report reduced
+    // motion even when the user has not paused playback in CodePet.
+    let paused = roomPaused || document.documentElement.dataset.reducedMotion === "on";
     let time = 0, prev = 0;
-    const poses = { idle: "쉬는 중", sleep: "낮잠 중", walk: "산책 중", wave: "인사", visit: "협업 중" };
+    const poses = { idle: "쉬는 중", sleep: "낮잠 중", walk: "산책 중", dance: "춤추는 중", wave: "인사", visit: "협업 중" };
     function paint(now) {
       if (!scene || disposed || document.hidden) return;
       const states = model.snapshot();
@@ -254,7 +257,7 @@
     canvas.onkeydown = event => {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); greetAll(); }
     };
-    pause.onclick = () => { paused = !paused; refresh(); };
+    pause.onclick = () => { roomPaused = paused = !paused; refresh(); };
     const unsubscribe = model.listen(refresh);
     document.addEventListener("visibilitychange", refresh);
     refresh();

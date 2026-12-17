@@ -16,6 +16,16 @@
     "gem-sit",
     "zip-east",
   ];
+  // Each dance is a sheet of 200px cells, eight per row. Dance 2 keeps
+  // the GIF's longer holds as repeated 80ms cells. Ground lines are measured
+  // once per sheet so footwork and jumps within a routine stay intact.
+  const dances = [
+    { name: "dance2", count: 35, ms: 80, ground: [183, 184, 184] },
+    { name: "dance3", count: 34, ms: 100, ground: [189, 190, 189] },
+    { name: "amiya", count: 71, ms: 100, ground: [186, 182, 174] },
+  ];
+  const characters = ["claude", "zip", "gem"];
+  const danceAssets = characters.flatMap(name => dances.map(d => name + "-" + d.name));
   const frames = {
     "claude-walk": [
       [50, 30, 359, 383],
@@ -84,16 +94,15 @@
     ],
   };
 
-  async function create(canvas) {
-    const images = await Promise.all(
-      assets.map(async (name) => {
-        const image = new Image();
-        image.src = "./agent-room-assets/" + name + ".webp";
-        await image.decode();
-        return image;
-      }),
-    );
-    const [bg, desk, furn] = images;
+  async function loadImage(name) {
+    const image = new Image();
+    image.src = "./agent-room-assets/" + name + ".webp";
+    await image.decode();
+    return image;
+  }
+
+  async function create(canvas, { random = Math.random, load = loadImage } = {}) {
+    const bg = await load("attic");
     const ctx = canvas.getContext("2d", { alpha: false });
     const { sin, cos, PI, pow, abs, min, max, floor } = Math;
     const clamp = (v, a = 0, b = 1) => max(a, min(b, v)),
@@ -162,6 +171,54 @@
       [222, 110, 2],
       [158, 123, 3],
     ];
+    // Play whole loops on a single clock. Messages, greetings and activity
+    // update the overlays only, so they can never reset a dancer's frame.
+    const clips = (await Promise.all(dances.map(async dance => {
+      try {
+        const sheets = await Promise.all(characters.map(name => load(name + "-" + dance.name)));
+        return { ...dance, sheets };
+      } catch {
+        return null;
+      }
+    }))).filter(Boolean);
+    if (clips.length) {
+      const places = [
+        { x: 101, bottom: 356, size: 192 },
+        { x: 200, bottom: 553, size: 212 },
+        { x: 299, bottom: 356, size: 192 },
+      ];
+      const positions = places.map(({ x, bottom, size }) => ({ action: "dance", x, y: bottom - size }));
+      let clip = clips[floor(random() * clips.length)];
+      let start = 0;
+      function draw(t) {
+        const now = Math.round(t * 1000);
+        while (now - start >= clip.count * clip.ms) {
+          start += clip.count * clip.ms;
+          clip = clips[floor(random() * clips.length)];
+        }
+        const frame = clamp(floor((now - start) / clip.ms), 0, clip.count - 1);
+        ctx.setTransform(2, 0, 0, 2, 0, 0);
+        ctx.imageSmoothingQuality = "high";
+        atmosphere(t);
+        for (const [i, { x, bottom, size }] of places.entries()) {
+          const floorY = bottom - size * 0.06;
+          shadow(x, floorY, size * 0.245, size * 0.037, 0.16);
+          ctx.drawImage(clip.sheets[i], (frame % 8) * 200, floor(frame / 8) * 200, 200, 200,
+            x - size / 2, floorY - size * clip.ground[i] / 200, size, size);
+        }
+        return positions;
+      }
+      function hit(x, y) {
+        if (x >= 145 && x < 254 && y <= 121 && y >= 37) return [0, 1, 2];
+        const i = places.findIndex(p => abs(x - p.x) <= p.size / 2 && y >= p.bottom - p.size && y <= p.bottom);
+        return i < 0 ? [] : [i];
+      }
+      return { draw, hit };
+    }
+
+    // Fall back to the original room if no complete trio could be loaded.
+    const images = [bg, ...await Promise.all(assets.slice(1).map(load))];
+    const [, desk, furn] = images;
     const people = [
       {
         x: 95,
@@ -219,7 +276,7 @@
     }
 
     for (const [i, p] of people.entries()) {
-      const key = ["claude", "zip", "gem"][i];
+      const key = characters[i];
       p.seated = frames[key + "-sit"];
       p.steps = i === 1 ? [...frames["zip-west"], ...frames["zip-east"]] : frames[key + "-walk"];
       p.scale = [112, 118, 111][i] / p.seated[0][3];
@@ -490,5 +547,5 @@
     }
     return { draw, hit };
   }
-  return { assets, create };
+  return { assets: [...assets, ...danceAssets], create };
 });
