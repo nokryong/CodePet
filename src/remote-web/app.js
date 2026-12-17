@@ -79,6 +79,7 @@
   const viewDeviceRoom = document.getElementById("view-device-room");
   const deviceRoomEntryBtn = document.getElementById("btn-device-room");
   let deviceRoomView = null;
+  let deviceRoomClient = null;
 
   const pairNav = document.getElementById("pair-nav");
   const pairCancelBtn = document.getElementById("btn-pair-cancel");
@@ -437,10 +438,12 @@
   }
 
   function deviceRoomRequest() {
+    if (deviceRoomClient) return deviceRoomClient;
     const factory = globalThis.createDeviceRoomClient;
     if (typeof factory !== "function") return null;
     const created = factory({ latestRegistry, resolveTailnetBaseUrl, createRemoteClient });
-    return typeof created === "function" ? created : (typeof created?.request === "function" ? created.request.bind(created) : null);
+    deviceRoomClient = typeof created === "function" ? created : (typeof created?.request === "function" ? created.request.bind(created) : null);
+    return deviceRoomClient;
   }
 
   function updateDeviceRoomEntry() {
@@ -3553,7 +3556,7 @@
     void refreshProjects();
   });
 
-  disconnectBtn.addEventListener("click", () => {
+  disconnectBtn.addEventListener("click", async () => {
     const activePc = getActivePc();
     const label = activePc?.pcName || uiText("CodePet PC");
     const prompt = registry.pcs.length > 1
@@ -3567,6 +3570,16 @@
     streamHandle = null;
     client.revokeBlobUrls();
     if (activePc) {
+      if (!isDesktop && activePc.pcId) {
+        let complete = true;
+        disconnectBtn.disabled = true;
+        try {
+          const result = await deviceRoomRequest()?.({ action: "unpair", deviceId: activePc.pcId });
+          complete = result?.ok !== false;
+        } catch { complete = false; }
+        finally { disconnectBtn.disabled = false; }
+        if (!complete) globalThis.alert?.(uiText("일부 PC에 연결 해제를 전달하지 못했어요. 해당 PC의 기기간 대화에서 참여 상태를 확인해 주세요."));
+      }
       const latest = latestRegistry();
       registry = latest.pcs.some(pc => pc.key === activePc.key && pc.token === activePc.token)
         ? removePcRecord(latest, activePc.key) : latest;

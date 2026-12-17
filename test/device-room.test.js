@@ -10,8 +10,71 @@ const { RemoteBridge } = require("../src/remote/remote-bridge");
 const { RemoteAuth } = require("../src/remote/remote-auth");
 const { createRemoteFeature } = require("../src/remote/remote-feature");
 const { EventEmitter } = require("node:events");
+const { pathToFileURL } = require("node:url");
 const { createRemoteClient } = require("../src/remote-web/protocol-client");
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test("local chat IPC selects a folder through the picker and waits for approval before workspace access", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-room-ipc-"));
+  const workspace = path.join(root, "workspace");
+  fs.mkdirSync(workspace);
+  const commands = [], handlers = new Map();
+  const provider = { id: "codex", name: "Codex", aliases: ["codex"], status: "cli", commandPath: "fixture",
+    catalogStatus: "ready", modelOptions: [{ id: "fixture-model" }],
+    permissions: { chat: { supported: true }, "workspace-write": { supported: true } } };
+  t.mock.method(require("../src/providers/provider-capabilities"), "createCapabilityService", () => ({
+    defs: [provider], getRecord: () => provider, discover: async () => [provider],
+  }));
+  t.mock.method(require("../src/chat/chat-agent-runner"), "runAgentProcess", input => {
+    commands.push(input);
+    return { promise: Promise.resolve({ ok: true, text: "response" }), cancel() {} };
+  });
+  class BrowserWindow {
+    constructor() { this.webContents = { mainFrame: {}, send() {} }; }
+    on() {}
+    once() {}
+    isDestroyed() { return false; }
+    setMenuBarVisibility() {}
+    loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; }
+  }
+  const modulePath = require.resolve("../src/chat/chat-ipc");
+  delete require.cache[modulePath];
+  const feature = require(modulePath).createChatFeature({
+    storeRoot: path.join(root, "data"),
+    codexRuntime: { prepareSandbox: async () => {}, prepare: () => ({ env: {}, finish() {} }) },
+    electron: { BrowserWindow, ipcMain: { handle: (key, handler) => handlers.set(key, handler), on() {} },
+      dialog: { showOpenDialog: async () => ({ filePaths: [workspace] }) }, shell: {} },
+  });
+  t.after(async () => {
+    await feature.shutdown();
+    delete require.cache[modulePath];
+    fs.rmSync(root, { recursive: true });
+  });
+  feature.registerIpcHandlers();
+  const { webContents } = feature.openWindow();
+  const api = handlers.get("chat:device-room");
+  const invoke = async (action, input) => {
+    const response = await api({ sender: webContents, senderFrame: webContents.mainFrame }, { action, ...input });
+    assert.equal(response.ok, true, response.error);
+    return response;
+  };
+  assert.equal((await api({}, { action: "state" })).ok, false);
+  const first = await invoke("state");
+  await invoke("join", { deviceId: first.devices[0].id });
+  await invoke("send", { text: "chat" });
+  await settle();
+  assert.ok(commands[0].argv.includes("read-only"));
+  assert.notEqual(commands[0].cwd, workspace);
+  await invoke("workspace", { folder: root });
+  const pending = await invoke("send", { text: "workspace" });
+  assert.equal(commands.length, 1);
+  await invoke("approve", { id: pending.approvals[0].id, decision: "approve" });
+  await settle();
+  assert.equal(commands.length, 2);
+  assert.equal(fs.realpathSync(commands[1].cwd), fs.realpathSync(workspace));
+  assert.ok(commands[1].argv.includes("workspace-write"));
+  assert.ok(!commands[1].argv.some(arg => arg.includes("dangerously")));
+});
 
 async function network(t, execute = async () => ({ ok: true, text: "완료" })) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-devices-"));
@@ -147,6 +210,28 @@ test("a cancelled undelivered request cannot run when the PC reconnects", async 
   await a.tick();
   assert.equal(calls.length, 0);
   assert.equal(a.state().messages[0].status, "cancelled");
+});
+
+test("phone unpairing drops the peer, including queued work, even if that PC is offline", async t => {
+  const { a, b, phone, pcs, offline, calls } = await network(t);
+  await a.action({ action: "send", text: "@B-짚 later" });
+  offline.add(pcs[1].host);
+  const result = await phone({ action: "unpair", deviceId: pcs[1].pcId });
+  assert.equal(result.ok, false);
+  assert.equal(a.data.peers.length, 0);
+  assert.equal(Object.keys(a.data.outbox).length, 0);
+  assert.equal(a.state().messages[0].status, "failed");
+  offline.clear();
+  await b.tick();
+  assert.equal(calls.length, 0);
+});
+
+test("phone unpairing makes a reachable PC leave before dropping its token", async t => {
+  const { a, b, phone, pcs } = await network(t);
+  const result = await phone({ action: "unpair", deviceId: pcs[1].pcId });
+  assert.equal(result.ok, true);
+  assert.equal(b.data.joined, false);
+  assert.equal(a.data.peers.length, 0);
 });
 
 test("the phone restores unsent text and device-qualified mentions without running on reconnect", async t => {

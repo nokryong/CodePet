@@ -240,6 +240,7 @@
         }
         setNotice("");
         apply(response);
+        if (settingsOpen && ["join", "leave"].includes(input.action)) toggleSettings(true);
         return response;
       } catch (error) {
         setNotice(error?.message || uiText("요청을 처리하지 못했어요."));

@@ -155,6 +155,28 @@
   async function request(input) {
     const pcs = latestRegistry().pcs;
     const find = id => pcs.find(pc => pcId(pc) === id);
+    if (input.action === "unpair") {
+      const id = input.deviceId;
+      if (!Object.hasOwn(saved.members, id)) return { ok: true };
+      // Tell the departing PC while we still have its token, then remove its
+      // key from reachable peers even if the departing PC is offline.
+      await refresh(pcs);
+      const selected = find(id);
+      let complete = !!live.get(id);
+      if (selected && live.get(id)?.joined) {
+        try { await invoke(selected, { action: "leave", deviceId: id }); }
+        catch { complete = false; }
+      }
+      delete saved.members[id];
+      clients.delete(id);
+      live.delete(id);
+      applied.delete(id);
+      save();
+      const others = pcs.filter(pc => pcId(pc) !== id);
+      try { await link(others); }
+      catch { complete = false; }
+      return { ok: complete && Object.keys(saved.members).every(key => live.has(key)) };
+    }
     if (input.action === "discard") {
       delete saved.pending[input.clientId];
       return view(pcs);
