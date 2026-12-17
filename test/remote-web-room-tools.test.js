@@ -15,6 +15,35 @@ async function phone(t, fixture) {
   return { client, call };
 }
 
+test("remote room creation and participant changes never inherit the host tool approval default", async t => {
+  const fixture = await remoteSettingsFixture(t, { participants: true,
+    general: { defaultPermissionMode: "workspace-write", defaultToolAutoApprove: true } });
+  const { store, root, ipc } = fixture;
+  const { id: projectId } = store.createProject(root);
+  const { client, call } = await phone(t, fixture);
+  const local = await ipc("sessions:create", { projectId });
+  assert.equal(store.readMeta(local.activeSessionId).agents.codex.autoApprove, true);
+  const legacy = await client.createRoom({ projectId });
+  const desktop = await call("sessionsCreate", { projectId });
+  const blank = await call("sessionsCreate");
+  await call("sessionSetProject", { sessionId: blank.activeSessionId, projectId });
+  for (const id of [legacy.room.id, desktop.activeSessionId, blank.activeSessionId]) {
+    const meta = store.readMeta(id);
+    assert.equal(meta.permissionMode, "workspace-write");
+    assert.ok(!meta.agents.codex.autoApprove);
+  }
+  await call("sessionsSelect", { sessionId: local.activeSessionId });
+  await call("agentAdd", { sessionId: local.activeSessionId, providerId: "claude", profileKey: "" });
+  assert.ok(!store.readMeta(local.activeSessionId).agents.claude.autoApprove);
+  const sessionId = local.activeSessionId;
+  await call("sessionSetProject", { sessionId, projectId: null });
+  await assert.rejects(call("sessionSetProject", { sessionId, projectId }), /자동 승인/);
+  assert.equal(store.readMeta(sessionId).permissionMode, "chat");
+  await call("agentConfigure", { sessionId, agentId: "codex", patch: { autoApprove: false } });
+  await call("sessionSetProject", { sessionId, projectId });
+  assert.equal(store.readMeta(sessionId).permissionMode, "workspace-write");
+});
+
 test("phone corrects and pins personal and project memories through the thread it selected", async t => {
   const fixture = await remoteSettingsFixture(t);
   const { store, root, sessionId, local } = fixture;

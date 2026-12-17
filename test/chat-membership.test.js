@@ -24,7 +24,7 @@ function fixture(t) {
   delete require.cache[modulePath];
   const { createChatFeature } = require(modulePath);
   const handlers = new Map();
-  const feature = createChatFeature({ store, getMainAgent: () => settings.main, getDefaultIdentities: () => defaults,
+  const feature = createChatFeature({ store, getGeneralSettings: () => settings, getMainAgent: () => settings.main, getDefaultIdentities: () => defaults,
     getLocalModels: () => local, electron: { ipcMain: { handle: (key, fn) => handlers.set(key, fn), on() {} },
       BrowserWindow: class {}, dialog: {}, shell: {} } });
   t.after(async () => {
@@ -37,6 +37,38 @@ function fixture(t) {
   const invoke = (method, input) => handlers.get("chat:" + method)({}, input);
   return { store, invoke, defs, settings, defaults, feature };
 }
+
+test("tool auto-approval is opt-in for new local writable threads and preserves each CLI override", async t => {
+  const { invoke, store, settings } = fixture(t);
+  const { id: projectId } = store.createProject(store.root);
+  const create = async () => (await invoke("sessions:create", { projectId })).activeSessionId;
+  settings.defaultPermissionMode = "workspace-write";
+  const old = await create();
+  assert.ok(!store.readMeta(old).agents.codex.autoApprove);
+  settings.defaultToolAutoApprove = true;
+  const sessionId = await create();
+  assert.equal(store.readMeta(sessionId).agents.codex.autoApprove, true);
+  assert.ok(!store.readMeta(old).agents.codex.autoApprove);
+  assert.equal((await invoke("agent:configure", { sessionId, agentId: "codex", patch: { autoApprove: false } })).ok, true);
+  await invoke("agent:add", { sessionId, providerId: "claude", profileKey: "" });
+  await invoke("agent:add", { sessionId, providerId: "local", profileKey: "api" });
+  const agents = store.readMeta(sessionId).agents;
+  assert.equal(agents.codex.autoApprove, false);
+  assert.equal(agents.claude.autoApprove, true);
+  assert.ok(!agents["local-1"].autoApprove);
+  const blank = (await invoke("sessions:create")).activeSessionId;
+  assert.ok(!store.readMeta(blank).agents.codex.autoApprove);
+  assert.equal((await invoke("sessions:set-project", { sessionId: blank, projectId })).ok, true);
+  assert.equal(store.readMeta(blank).agents.codex.autoApprove, true);
+  for (const mode of ["workspace-read", "chat"]) {
+    settings.defaultPermissionMode = mode;
+    assert.ok(!store.readMeta(await create()).agents.codex.autoApprove);
+  }
+  settings.defaultToolAutoApprove = false;
+  settings.defaultPermissionMode = "workspace-write";
+  assert.ok(!store.readMeta(await create()).agents.codex.autoApprove);
+  assert.equal(store.readMeta(sessionId).agents.claude.autoApprove, true);
+});
 
 test("new threads use one default CLI, membership and main changes stay with the thread and its forks", async t => {
   const { invoke, store, settings, defs, feature } = fixture(t);

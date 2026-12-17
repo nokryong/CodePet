@@ -1391,6 +1391,13 @@
         summary.append(quickAdd);
       }
 
+      if (group.rooms.some(room => room.busy)) {
+        const dot = document.createElement("span");
+        dot.className = "project-running-dot";
+        dot.setAttribute("role", "img");
+        dot.setAttribute("aria-label", uiText("작업 중"));
+        summary.append(dot);
+      }
       const ul = document.createElement("ul");
       ul.className = "project-group-items";
       ul.append(...group.rooms.map((room) => buildRoomRow(room, { hideProjectTag: true })));

@@ -890,7 +890,9 @@ function renderSessions() {
   const archivedByFolder = new Map();
   const pinnedIds = new Set(sidebarLayout.pinned);
   const pinnedThreads = [];
+  const runningProjects = new Set();
   for (const entry of sessions) {
+    if (entry.status === "running" && entry.projectId) runningProjects.add(entry.projectId);
     if (entry.archived) {
       const project = projectById.get(entry.projectId);
       const hasFolder = Boolean(project && entry.folderId && (project.folders || []).some((folder) => folder.id === entry.folderId));
@@ -924,6 +926,7 @@ function renderSessions() {
     const ordered = (group) => orderEntries(threadsByGroup.get(group) || [], sidebarLayout.threads[group]);
     const folders = (project.folders || []).map((folder) => ({ folder, group: `${project.id}:${folder.id}` }));
     fragment.append(makeProjectGroup(project, {
+      running: runningProjects.has(project.id),
       root: ordered(project.id),
       folders: folders.map(({ folder, group }) => ({
         folder,
@@ -1496,7 +1499,7 @@ function openSessionMenu(anchor, entry) {
   });
 }
 
-function makeProjectGroup(project, { root: rootThreads, folders, archived }) {
+function makeProjectGroup(project, { root: rootThreads, folders, archived, running }) {
   const threads = [
     ...rootThreads,
     ...folders.flatMap(({ threads: inFolder, archived: archivedInFolder = [] }) => [...inFolder, ...archivedInFolder]),
@@ -1577,6 +1580,13 @@ function makeProjectGroup(project, { root: rootThreads, folders, archived }) {
   actions.append(newThread, menu);
   if (!storeReadOnly) bindSidebarReorder(item, head, "projects", "projects", project.id);
   head.append(toggle, name, actions);
+  if (running) {
+    const dot = document.createElement("span");
+    dot.className = "project-running-dot session-status is-running";
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", uiText("작업 중"));
+    head.append(dot);
+  }
   item.append(head, list);
   return item;
 }

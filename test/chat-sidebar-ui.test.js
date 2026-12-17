@@ -623,6 +623,27 @@ test("chat.html and chat.css define unified sidebar action SVG icons without bra
   assert.match(chatCss, /\.sidebar-drag-preview/);
 });
 
+test("collapsed project has one text-free activity dot through the last running thread, including pinned threads", () => {
+  const ui = createFixture();
+  ui.context.projects = [{ id: "p1", name: "Project", path: "/p1", collapsed: true, folders: [{ id: "f1", name: "Folder" }] }];
+  ui.context.sessions = [
+    { id: "s1", title: "Pinned", projectId: "p1", status: "running" },
+    { id: "s2", title: "Nested", projectId: "p1", folderId: "f1", status: "running" },
+    { id: "s3", title: "Other", projectId: null, status: "running" },
+  ];
+  ui.context.sidebarLayout.pinned = ["s1"];
+  const dots = () => {
+    ui.context.renderSessions();
+    return ui.sessionListEl.querySelectorAll(".project-running-dot");
+  };
+  assert.equal(dots().length, 1);
+  assert.equal(dots()[0].textContent, "");
+  ui.context.sessions[1].status = "idle";
+  assert.equal(dots().length, 1);
+  ui.context.sessions[0].status = "idle";
+  assert.equal(dots().length, 0);
+});
+
 test("sidebar rows omit braille grips and render unified SVG icons for pin, rename, and delete", () => {
   const ui = createFixture();
   assert.equal(ui.sessionListEl.querySelector(".sidebar-grip"), null);

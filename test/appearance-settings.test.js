@@ -77,6 +77,7 @@ test("theme and general settings normalize safely with defaults", () => {
   assert.equal(custom.reducedMotion, "on");
 
   assert.deepEqual(normalizeGeneralSettings({}), DEFAULT_GENERAL_SETTINGS);
+  assert.equal(normalizeGeneralSettings({ defaultToolAutoApprove: "true" }).defaultToolAutoApprove, false);
   assert.deepEqual(normalizeGeneralSettings({
     uiLanguage: "ja",
     closeToTray: false,
@@ -84,6 +85,7 @@ test("theme and general settings normalize safely with defaults", () => {
     notifyOnComplete: false,
     sendKey: "ctrl-enter",
     defaultPermissionMode: "workspace-write",
+    defaultToolAutoApprove: true,
     defaultWorkspaceMode: "worktree",
   }), {
     uiLanguage: "ja",
@@ -93,6 +95,7 @@ test("theme and general settings normalize safely with defaults", () => {
     sendKey: "ctrl-enter",
     busyMessageMode: { codex: "steer", claude: "steer", agy: "steer" },
     defaultPermissionMode: "workspace-write",
+    defaultToolAutoApprove: true,
     defaultWorkspaceMode: "worktree",
   });
   assert.equal(normalizeGeneralSettings({ uiLanguage: "fr" }).uiLanguage, "system");

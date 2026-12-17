@@ -322,6 +322,7 @@ class RemoteBridge {
       this.desktopContexts.set(device.id, context);
     }
     context.canManageHost = device.canManageHost === true;
+    context.canEnableAutoApprove = device.canEnableAutoApprove === true;
     return context;
   }
 

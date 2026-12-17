@@ -17,6 +17,30 @@ async function makeTempWorkspace(t) {
   return dir;
 }
 
+test("approval catches equal-size edits even when the filesystem reports identical timestamps", async t => {
+  const workspace = await makeTempWorkspace(t);
+  const file = path.join(workspace, "README.md");
+  const sync = require("node:fs");
+  const lstat = sync.lstatSync;
+  t.mock.method(sync, "lstatSync", (target, options) => {
+    const stat = lstat(target, options);
+    if (target === file && options?.bigint && stat) stat.mtimeNs = stat.ctimeNs = 1n;
+    return stat;
+  });
+  const executor = createWorkspaceToolExecutor({ workspace, permissionMode: "workspace-write",
+    onCommandApproval: async () => { await fs.writeFile(file, "Demo B"); return true; },
+  });
+  for (const name of ["write_file", "delete_file", "edit_file"]) {
+    await fs.writeFile(file, "Demo A");
+    const result = await executor.execute({ name, arguments: {
+      path: "README.md", content: "new", target: "Demo", replacement: "test",
+    } });
+    assert.equal(result.ok, false, name);
+    assert.match(result.error, /승인 대기/);
+    assert.equal(await fs.readFile(file, "utf8"), "Demo B");
+  }
+});
+
 test("approval cannot overwrite or delete concurrent edits, or truncate an oversized file", async t => {
   const workspace = await makeTempWorkspace(t);
   const file = path.join(workspace, "README.md");

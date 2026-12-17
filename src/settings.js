@@ -29,6 +29,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     sendKey: "enter",
     busyMessageMode: { codex: "steer", claude: "steer", agy: "steer" },
     defaultPermissionMode: "chat",
+    defaultToolAutoApprove: false,
     defaultWorkspaceMode: "local",
   };
   const busyMessageModeDraft = new Map();
@@ -652,6 +653,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       select.value = busyMessageModeDraft.get(providerId) || generalDraft.busyMessageMode?.[providerId] || "steer";
     }
     $("#default-permission-mode").value = generalDraft.defaultPermissionMode;
+    $("#default-tool-auto-approve").checked = generalDraft.defaultToolAutoApprove === true;
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
     renderMainAgentChoice();
 
@@ -1368,6 +1370,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       generalDraft.defaultPermissionMode = committedGeneral.defaultPermissionMode;
       if ($("#default-permission-mode")) $("#default-permission-mode").value = committedGeneral.defaultPermissionMode;
     }
+    if (Object.hasOwn(batch, "defaultToolAutoApprove") && !hasPendingKey("defaultToolAutoApprove")) {
+      generalDraft.defaultToolAutoApprove = committedGeneral.defaultToolAutoApprove === true;
+      if ($("#default-tool-auto-approve")) $("#default-tool-auto-approve").checked = generalDraft.defaultToolAutoApprove;
+    }
     if (Object.hasOwn(batch, "defaultWorkspaceMode") && !hasPendingKey("defaultWorkspaceMode")) {
       generalDraft.defaultWorkspaceMode = committedGeneral.defaultWorkspaceMode;
       setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
@@ -1638,6 +1644,15 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     });
     $("#default-main-agent")?.addEventListener("change", () => {
       void queueSettingsSave({ chatMainAgent: $("#default-main-agent").value });
+    });
+    $("#default-tool-auto-approve")?.addEventListener("change", (event) => {
+      const toggle = event.currentTarget;
+      if (toggle.checked && !window.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 모든 프로젝트의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다."))) {
+        toggle.checked = false;
+        return;
+      }
+      generalDraft.defaultToolAutoApprove = toggle.checked;
+      void queueSettingsSave({ defaultToolAutoApprove: toggle.checked });
     });
     $("#default-permission-mode")?.addEventListener("change", () => {
       generalDraft.defaultPermissionMode = $("#default-permission-mode").value;

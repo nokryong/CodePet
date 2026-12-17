@@ -587,6 +587,7 @@ class ChatStore {
       projectId: project?.id ?? null,
       permissionMode: input.permissionMode || "chat",
       agents: input.agents || {},
+      ...(input.pendingToolAutoApprove === true ? { pendingToolAutoApprove: true } : {}),
       ...(Object.hasOwn(input, "mainAgentId") ? { mainAgentId: input.mainAgentId } : {}),
       discussion: { ...(input.discussion || {}) },
       status: "idle",

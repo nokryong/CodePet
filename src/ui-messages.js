@@ -637,6 +637,8 @@
   "새 스레드 기본 권한 모드": ["Default permission mode for new threads", "新しいスレッドの既定の権限モード", "新会话的默认权限模式", "新會話的預設權限模式"],
   "새 스레드 기본 작업 환경": ["Default work environment for new threads", "新しいスレッドの既定の作業環境", "新会话的默认工作环境", "新會話的預設工作環境"],
   "새 스레드 기본값": ["New thread defaults", "新しいスレッドの既定値", "新会话默认设置", "新會話預設設定"],
+  "이 PC에서 쓰기 권한으로 새로 시작하는 스레드의 CLI에 적용합니다.": ["Applies to CLIs in new threads started with write access on this PC.", "このPCで書き込み権限を付けて新しく開始するスレッドの CLI に適用します。", "适用于在本机上以写入权限新建的会话中的 CLI。", "適用於在這台電腦上以寫入權限新建的會話中的 CLI。"],
+  "새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 모든 프로젝트의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다.": ["Auto-approve tools in new threads?\nIn every project, CLIs in new threads started with write access on this PC can run commands and change files without further confirmation. Existing and remotely created threads are unaffected.", "新しいスレッドでツールを自動承認しますか？\nすべてのプロジェクトで、このPCから書き込み権限付きで新しく開始するスレッドの CLI は個別確認なしでコマンドの実行やファイルの変更ができます。既存のスレッドとリモートで作成したスレッドには影響しません。", "自动批准新会话中的工具操作？\n在所有项目中，本机以写入权限新建的会话中的 CLI 可以直接运行命令和修改文件，无需逐次确认。现有会话和远程创建的会话不受影响。", "自動核准新會話中的工具操作嗎？\n在所有專案中，這台電腦以寫入權限新建的會話中的 CLI 可以直接執行命令和修改檔案，無須逐次確認。既有會話和遠端建立的會話不受影響。"],
   "새 스레드를 열 때 적용할 기본 도구 권한": ["Default tool permissions for new threads", "新しいスレッドに適用するツール権限", "新会话的默认工具权限", "新會話的預設工具權限"],
   "새 스레드에 사용할 표시 이름, 호출명, 캐릭터나 펫, 모델과 고속 모드를 설정합니다.": ["Set the display name, mention name, character or pet, model, and Fast mode for new threads in one place.", "新しいスレッドの表示名、メンション名、キャラクターまたはペット、モデル、高速モードをまとめて設定します。", "集中设置新会话的显示名称、提及名称、角色或宠物、模型和快速模式。", "集中設定新會話的顯示名稱、提及名稱、角色或寵物、模型和快速模式。"],
   "새 Codex 로그인": ["New Codex sign-in", "Codex に新規ログイン", "登录新 Codex 账号", "登入新 Codex 帳號"],

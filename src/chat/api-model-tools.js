@@ -1,5 +1,6 @@
 const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
+const { createHash } = require("node:crypto");
 const path = require("node:path");
 const { startWorkspaceCommand } = require("./chat-workspace-tools");
 const { makeStep, finishStep } = require("./chat-run-steps");
@@ -257,15 +258,27 @@ function resolveWritePath(root, requested) {
 
 // Recheck the exact target after waiting for approval. A concurrent edit must
 // not be overwritten with a stale (or truncated) copy of the previous file.
-function fileVersion(file) {
+function fileIdentity(file) {
   const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
   if (!stat) return null;
   if (!stat.isFile() || stat.nlink !== 1n) throw new Error(uiText("일반 파일만 수정할 수 있습니다."));
   return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join("/");
 }
 
-function checkVersion(root, file, version) {
-  if (resolveWritePath(root, file).file !== file || fileVersion(file) !== version) {
+// On Windows, two equal-size writes can share both timestamps. Compare the
+// bytes as well, streaming large files without loading them into memory.
+async function fileVersion(file, signal) {
+  const identity = fileIdentity(file);
+  if (identity === null) return null;
+  const hash = createHash("sha256");
+  for await (const chunk of fs.createReadStream(file, { signal: signal ?? undefined })) hash.update(chunk);
+  if (fileIdentity(file) !== identity) throw new Error(uiText("승인 대기 중 파일이 변경되어 작업을 중단했어요."));
+  return identity + "/" + hash.digest("hex");
+}
+
+async function checkVersion(root, file, version, signal) {
+  if (resolveWritePath(root, file).file !== file || await fileVersion(file, signal) !== version
+      || resolveWritePath(root, file).file !== file) {
     throw new Error(uiText("승인 대기 중 파일이 변경되어 작업을 중단했어요."));
   }
 }
@@ -612,13 +625,13 @@ function createWorkspaceToolExecutor({
           return done({ ok: false, error: uiText("한 번에 쓸 수 있는 파일 크기 한도(512KB)를 초과했습니다.") });
         }
         const { file, relative } = resolveWritePath(root, args.path);
-        const version = fileVersion(file);
+        const version = await fileVersion(file, signal);
         const existed = version !== null;
         const before = existed ? readUtf8File(file, MAX_WRITE_BYTES).text : null;
         if (!(await ensureApproved(formatWriteApproval(relative, existed, args.content)))) {
           return done({ ok: false, denied: true, error: uiText("사용자가 파일 수정 요청을 거부했습니다.") }, uiText("거부됨"));
         }
-        checkVersion(root, file, version);
+        await checkVersion(root, file, version, signal);
         sideEffectsPossible = true;
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, args.content, { encoding: "utf8", flag: existed ? "w" : "wx" });
@@ -634,7 +647,7 @@ function createWorkspaceToolExecutor({
           return done({ ok: false, error: uiText("교체할 내용(replacement)이 문자열이어야 합니다.") });
         }
         const { file, relative } = resolveExistingPath(root, args.path);
-        const version = fileVersion(file);
+        const version = await fileVersion(file, signal);
         const snapshot = readUtf8File(file, MAX_WRITE_BYTES);
         if (snapshot.truncated) throw new Error(uiText("한 번에 쓸 수 있는 파일 크기 한도(512KB)를 초과했습니다."));
         const before = snapshot.text;
@@ -654,7 +667,7 @@ function createWorkspaceToolExecutor({
         if (Buffer.byteLength(after, "utf8") > MAX_WRITE_BYTES) {
           return done({ ok: false, error: uiText("수정 후 파일 크기 한도(512KB)를 초과했습니다.") });
         }
-        checkVersion(root, file, version);
+        await checkVersion(root, file, version, signal);
         sideEffectsPossible = true;
         fs.writeFileSync(file, after, "utf8");
         const delta = lineDeltaDetail(before, after);
@@ -663,11 +676,11 @@ function createWorkspaceToolExecutor({
 
       if (name === "delete_file") {
         const { file, relative } = resolveExistingPath(root, args.path);
-        const version = fileVersion(file);
+        const version = await fileVersion(file, signal);
         if (!(await ensureApproved(formatDeleteApproval(relative)))) {
           return done({ ok: false, denied: true, error: uiText("사용자가 파일 삭제 요청을 거부했습니다.") }, uiText("거부됨"));
         }
-        checkVersion(root, file, version);
+        await checkVersion(root, file, version, signal);
         sideEffectsPossible = true;
         fs.unlinkSync(file);
         return done({ ok: true, path: relative }, uiText("삭제됨"));

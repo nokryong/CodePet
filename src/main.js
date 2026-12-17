@@ -3668,6 +3668,7 @@ function registerIpcHandlers() {
       "sendKey",
       "busyMessageMode",
       "defaultPermissionMode",
+      "defaultToolAutoApprove",
       "defaultWorkspaceMode",
     ];
     if (typeof normalizeGeneralSettings === "function" && generalKeys.some((key) => Object.hasOwn(next, key))) {

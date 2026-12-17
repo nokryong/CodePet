@@ -296,9 +296,15 @@ function createChatFeature(options) {
     return (candidates.find(({ id }) => id === preferred) || candidates[0])?.id || "";
   }
 
-  function createThread(input = {}) {
+  function createThread(input = {}, { local = false } = {}) {
     const mainAgentId = defaultCli(providerRecords());
-    return store.createSession({ ...input, mainAgentId, agents: mainAgentId ? { [mainAgentId]: {} } : {} });
+    const pendingToolAutoApprove = local && generalSettings().defaultToolAutoApprove;
+    return store.createSession({ ...input, pendingToolAutoApprove, mainAgentId, agents: mainAgentId ? { [mainAgentId]: {} } : {} });
+  }
+
+  function initialCliSettings(meta, context) {
+    return !context && meta.defaultToolAutoApprove === true && meta.permissionMode === "workspace-write"
+      ? { autoApprove: true } : {};
   }
 
   // Once initialized, the keys of agents are the roster. A missing mainAgentId
@@ -322,7 +328,7 @@ function createChatFeature(options) {
     const main = defaultCli(records.filter(({ id }) => !ids.length || ids.includes(id)), agents)
       || records.find(({ id, status }) => status === "cli" && ids.includes(id) && !agents[id]?.profileKey)?.id || "";
     if (!legacy && !main) return meta;
-    if (main) agents[main] ??= {};
+    if (main) agents[main] ??= initialCliSettings(meta);
     return store.initializeParticipants(meta, agents, main);
   }
 
@@ -1514,7 +1520,7 @@ function createChatFeature(options) {
     const records = providerRecords();
 
     if (store && !store.readOnly && store.listSessions().length === 0) {
-      createThread();
+      createThread({}, { local: !context });
     }
     const activeSessionId = getActiveSessionId(context);
     if (context && !context.activeSessionId) setActiveSessionId(activeSessionId, context);
@@ -1897,6 +1903,22 @@ function createChatFeature(options) {
 
   function updateThreadWorkspace(sessionId, patch, context) {
     if (workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
+    // Consume the opt-in once, when a new local thread receives its first workspace.
+    // Reopening a room or changing the global setting never overwrites an agent's choice.
+    const current = store.readMeta(sessionId);
+    if (context && !context.canEnableAutoApprove && patch.permissionMode === "workspace-write"
+        && current.permissionMode !== "workspace-write" && Object.values(current.agents || {}).some(agent => agent?.autoApprove)) {
+      throw new Error(uiText("먼저 도구 자동 승인을 꺼 주세요."));
+    }
+    if (current.pendingToolAutoApprove && (patch.workspace || patch.projectId)) {
+      patch = { ...patch, pendingToolAutoApprove: false };
+      if (!context && patch.permissionMode === "workspace-write" && generalSettings().defaultToolAutoApprove) {
+        patch.defaultToolAutoApprove = true;
+        patch.agents = Object.fromEntries(Object.entries(current.agents).map(([id, config]) => [
+          id, config.providerId === "local" || Object.hasOwn(config, "autoApprove") ? config : { ...config, autoApprove: true },
+        ]));
+      }
+    }
     const meta = store.updateMeta(sessionId, patch);
     refreshRoomAgents(sessionId);
     return { meta: publicMeta(meta), ...sessionsPayload(context) };
@@ -1923,22 +1945,22 @@ function createChatFeature(options) {
     }
   }
 
-  async function setInitialProjectWorkspace(sessionId, projectId) {
+  async function setInitialProjectWorkspace(sessionId, projectId, context) {
     const defaults = generalSettings();
     const patch = { projectId, workspace: null, permissionMode: projectId ? defaults.defaultPermissionMode : "chat" };
-    if (!projectId || defaults.defaultWorkspaceMode === "local") return updateThreadWorkspace(sessionId, patch);
+    if (!projectId || defaults.defaultWorkspaceMode === "local") return updateThreadWorkspace(sessionId, patch, context);
     const project = requireProject(projectId);
     workspaceJobs.add(sessionId);
     try {
       const availability = await worktreeAvailability(project.path);
       requireProject(projectId);
-      if (!availability.isRepo) return updateThreadWorkspace(sessionId, patch);
+      if (!availability.isRepo) return updateThreadWorkspace(sessionId, patch, context);
       try {
-        return await useProjectWorktree(sessionId, project, patch, availability);
+        return await useProjectWorktree(sessionId, project, patch, availability, context);
       } catch (error) {
         requireProject(projectId);
         return {
-          ...updateThreadWorkspace(sessionId, { ...patch, permissionMode: "chat" }),
+          ...updateThreadWorkspace(sessionId, { ...patch, permissionMode: "chat" }, context),
           worktreeNotice: uiText`기본 Worktree를 준비하지 못해 대화만 모드로 열었습니다. ${error.message}`,
         };
       }
@@ -2634,9 +2656,9 @@ function createChatFeature(options) {
         const targetProject = inheritProject === true ? (activeId && store.readMeta(activeId)?.projectId) || null : projectId;
         if (folderId != null) store.requireFolder(targetProject, folderId);
         if (targetProject != null) store.updateProject(targetProject, { collapsed: false });
-        const meta = createThread({ projectId: targetProject });
+        const meta = createThread({ projectId: targetProject }, { local: !context });
         if (folderId != null && targetProject != null) store.setSessionFolder(meta.id, folderId);
-        const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject) : null;
+        const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject, context) : null;
         setActiveSessionId(meta.id, context);
         if (context) await prepareRoomSettings(meta.id);
         else refreshProvidersInBackground();
@@ -2678,8 +2700,8 @@ function createChatFeature(options) {
       requireEmptyThread(sessionId);
       if (meta.worktree) throw new Error(uiText("작업 환경을 로컬로 바꾼 뒤 프로젝트를 선택해 주세요."));
       if (projectId !== null) store.updateProject(projectId, { collapsed: false });
-      if (projectId && !meta.workspace) return setInitialProjectWorkspace(sessionId, projectId);
-      return updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" });
+      if (projectId && !meta.workspace) return setInitialProjectWorkspace(sessionId, projectId, context);
+      return updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" }, context);
     }));
 
     register("chat:competition", wrap(async ({ sessionId, action, input }, event, context) => {
@@ -2939,7 +2961,7 @@ function createChatFeature(options) {
         await traceStore?.discard(sessionId).catch(() => {});
         let nextId = getActiveSessionId(context);
         if (!nextId && !store.readOnly) {
-          nextId = createThread().id;
+          nextId = createThread({}, { local: !context }).id;
         }
         if (nextId) setActiveSessionId(nextId, context);
         return { ...sessionsPayload(context), session: nextId ? sessionState(nextId, context) : null, worktreeNotice };
@@ -3175,7 +3197,7 @@ function createChatFeature(options) {
         if (!meta || meta.readOnly || meta.competitionEntry) throw new Error(uiText("스레드를 수정할 수 없습니다."));
         if (!canSelectMainAgent(providerId)) throw new Error(uiText("로그인이 필요합니다."));
         if (Object.hasOwn(meta.agents, providerId)) throw new Error(uiText("이 계정은 이미 참여 중입니다."));
-        const config = { enabled: true, ...(label ? { name: label } : {}), ...(character ? { character } : {}) };
+        const config = { enabled: true, ...initialCliSettings(meta, context), ...(label ? { name: label } : {}), ...(character ? { character } : {}) };
         store.updateMeta(sessionId, { agents: { ...meta.agents, [providerId]: config },
           mainAgentId: meta.mainAgentId || providerId });
         refreshRoomAgents(sessionId);
@@ -3202,7 +3224,7 @@ function createChatFeature(options) {
       const id = `${providerId}-${index}`;
       store.updateMeta(sessionId, { nextAccountAgentIndex: { ...latest.nextAccountAgentIndex, [providerId]: index + 1 }, agents: { ...latest.agents, [id]: {
         providerId, profileKey, name: label || localProfile?.label || `${record.name} ${index}`, enabled: true,
-        ...(localProfile ? { mention: modelMention(label || localProfile.label || localProfile.model, occupiedAliases) } : {}),
+        ...(localProfile ? { mention: modelMention(label || localProfile.label || localProfile.model, occupiedAliases) } : initialCliSettings(latest, context)),
         ...(character ? { character } : {}),
       } } });
       refreshRoomAgents(sessionId);
