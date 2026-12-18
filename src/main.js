@@ -82,7 +82,8 @@ const { claudeDesktopCandidates } = require("./claude-command");
 const { UsageMonitor } = require("./usage-monitor");
 const { releaseHiddenWindow } = require("./idle-window-release");
 const { createUsageWindows, taskbarPreferences } = require("./usage-windows");
-const { repairStartMenuShortcut } = require("./window-icon");
+const { registerWindowIcons, repairStartMenuShortcut } = require("./window-icon");
+registerWindowIcons(app);
 const {
   PROVIDER_DEFS,
   cliCandidates,

@@ -1,16 +1,13 @@
 :root {
-  color-scheme: light;
-  --bubble-bg: rgba(255, 255, 255, 0.9);
-  --bubble-ink: #0f172a;
-  --bubble-muted: #475569;
-  --bubble-border: rgba(15, 23, 42, 0.12);
-  --bubble-line: rgba(15, 23, 42, 0.08);
-  --bubble-accent: #0f766e;
-  --bubble-accent-soft: rgba(15, 118, 110, 0.08);
-  --bubble-on-accent: #ffffff;
-  --bubble-track: rgba(15, 23, 42, 0.08);
-  --bubble-warn: #ca8a04;
-  --bubble-danger: #dc2626;
+  --bubble-muted: var(--muted);
+  --bubble-border: var(--line-strong);
+  --bubble-line: var(--line);
+  --bubble-accent: var(--accent);
+  --bubble-accent-soft: var(--accent-fill);
+  --bubble-on-accent: var(--accent-contrast);
+  --bubble-track: var(--fill-strong);
+  --bubble-warn: var(--warn);
+  --bubble-danger: var(--danger);
 }
 
 html,
@@ -19,7 +16,7 @@ body {
   padding: 0;
   overflow: hidden;
   background: transparent;
-  font-family: var(--user-font, "Segoe UI Variable"), "Segoe UI", system-ui, sans-serif;
+  font-family: var(--user-font, var(--font-body));
   user-select: none;
 }
 
@@ -42,7 +39,7 @@ body {
   -webkit-backdrop-filter: blur(16px);
   color: var(--bubble-ink);
   cursor: pointer;
-  font-size: var(--user-font-size, 12px);
+  font-size: var(--chat-font-size, var(--ui-font-size));
   line-height: 1.5;
   scrollbar-width: none;
 }
@@ -69,7 +66,7 @@ body {
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
-  font-family: var(--user-font, "Segoe UI Variable Display"), "Segoe UI", system-ui, sans-serif;
+  font-family: var(--user-font, var(--font-display));
   font-size: 1em;
   font-weight: 700;
   letter-spacing: -0.01em;

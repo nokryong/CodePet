@@ -56,6 +56,7 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --header-h: 48px;
   --content-max-w: 760px;
+  --user-font: var(--font-body);
   --ui-font-size: 14px;
   --chat-font-size: 14.5px;
   --code-font-size: 12px;

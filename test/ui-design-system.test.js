@@ -118,17 +118,18 @@ function cssViolations(file) {
 }
 
 // Variables a page can rely on: its stylesheets plus anything a script sets.
-function scriptDefinedVariables() {
+function pageScripts(html) {
+  const dir = path.posix.dirname(html);
+  return [...read(html).matchAll(/<script[^>]+src=["']([^"']+\.js)["']/g)]
+    .map(match => path.posix.normalize(path.posix.join(dir, match[1])))
+    .filter(file => fs.existsSync(path.join(SRC, file)));
+}
+
+function scriptDefinedVariables(html) {
   const names = new Set();
-  (function walk(dir) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) { if (!/vendor|node_modules/.test(entry.name)) walk(full); }
-      else if (/\.(js|html)$/.test(entry.name)) {
-        for (const match of fs.readFileSync(full, "utf8").matchAll(/["'`]?(--[a-zA-Z][\w-]*)["'`]?\s*[,:]/g)) names.add(match[1]);
-      }
-    }
-  })(SRC);
+  for (const script of [html, ...pageScripts(html)]) {
+    for (const match of read(script).matchAll(/["'](--[a-zA-Z][\w-]*)["']\s*[,:]/g)) names.add(match[1]);
+  }
   return names;
 }
 
@@ -154,9 +155,9 @@ function pages() {
 }
 
 function undefinedVariableViolations() {
-  const fromScripts = scriptDefinedVariables();
   const found = [];
   for (const { html, css } of pages()) {
+    const fromScripts = scriptDefinedVariables(html);
     const defined = definedVariables(css);
     for (const file of css) {
       for (const { selector, prop, value, line } of declarations(read(file))) {
@@ -172,13 +173,7 @@ function undefinedVariableViolations() {
 }
 
 function rendererScripts() {
-  const files = new Set();
-  for (const { html } of pages()) {
-    const dir = path.posix.dirname(html);
-    for (const match of read(html).matchAll(/<script[^>]+src="([^"]+\.js)"/g)) {
-      files.add(path.posix.normalize(path.posix.join(dir, match[1].replace(/^\.\//, ""))));
-    }
-  }
+  const files = new Set(pages().flatMap(({ html }) => pageScripts(html)));
   for (const file of fs.readdirSync(path.join(SRC, "remote-web"))) if (file.endsWith(".js")) files.add(`remote-web/${file}`);
   return [...files].filter((file) => fs.existsSync(path.join(SRC, file)) && file !== "remote-web/mock-server.js");
 }
@@ -215,7 +210,7 @@ enforce("renderer scripts use app dialogs and stylesheet classes", rendererScrip
     && (!ex.line || ex.line.test(read(ex.file).split("\n")[Number.parseInt(entry.split(":")[1], 10) - 1])))));
 
 test("every app window loads the shared theme", () => {
-  for (const html of ["chat.html", "settings.html", "live.html", "usage.html"]) {
+  for (const html of ["chat.html", "settings.html", "live.html", "usage.html", "bubble.html"]) {
     const source = read(html);
     assert.match(source, /href="(?:\.\/)?app-theme\.css"/, `${html} must load app-theme.css`);
     assert.match(source, /src="(?:\.\/)?appearance-settings\.js"/, `${html} must load appearance-settings.js`);

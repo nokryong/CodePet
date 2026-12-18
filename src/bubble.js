@@ -4,22 +4,10 @@
 // XSS를 피하려고 innerHTML 대신 DOM API + textContent만 사용합니다.
 const bubbleElement = document.querySelector("#bubble");
 let currentBubbleData = null;
-window.bubbleApi.onAppearance((appearance) => {
+let appearance = {};
+function applyAppearance() {
   const root = document.documentElement;
-  if (appearance?.fontFamily) {
-    const fontFamily = String(appearance.fontFamily)
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"');
-    root.style.setProperty("--user-font", `"${fontFamily}"`);
-  } else {
-    root.style.removeProperty("--user-font");
-  }
-
-  if (Number.isFinite(Number(appearance?.fontSize))) {
-    root.style.setProperty("--user-font-size", `${Number(appearance.fontSize)}px`);
-  } else {
-    root.style.removeProperty("--user-font-size");
-  }
+  globalThis.codepetTheme.applyThemeToDocument(root, appearance);
 
   if (appearance?.bubbleBgColor) {
     root.style.setProperty("--bubble-bg", appearance.bubbleBgColor);
@@ -39,14 +27,13 @@ window.bubbleApi.onAppearance((appearance) => {
     root.style.removeProperty("--bubble-muted");
   }
 
-  // Links, the clickable outline and action buttons follow the app theme accent.
-  const palette = globalThis.codepetTheme?.resolveThemeTokens(appearance || {}, { prefersDark: false }).palette;
-  if (palette?.accent) {
-    root.style.setProperty("--bubble-accent", palette.accent);
-    root.style.setProperty("--bubble-on-accent", palette.accentContrast);
-    root.style.setProperty("--bubble-accent-soft", `color-mix(in srgb, ${palette.accent} 10%, transparent)`);
-  }
+  if (currentBubbleData) window.bubbleApi.reportHeight(document.querySelector("#root").offsetHeight);
+}
+window.bubbleApi.onAppearance(value => {
+  appearance = value || {};
+  applyAppearance();
 });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyAppearance);
 
 function createTitle(titleText, busy) {
   const title = document.createElement("div");

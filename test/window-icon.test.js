@@ -1,12 +1,31 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { windowIcon, repairStartMenuShortcut } = require("../src/window-icon");
+const { windowIcon, registerWindowIcons, repairStartMenuShortcut } = require("../src/window-icon");
 
 const APPDATA = "C:\\Users\\me\\AppData\\Roaming";
 const TEMP = "C:\\Users\\me\\AppData\\Local\\Temp";
 const LINK = path.join(APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", "CodePet.lnk");
 const LAUNCHER = "C:\\Users\\me\\Desktop\\CodePet.exe";
+
+test("portable taskbar icons and relaunch commands use the launcher even without a shortcut", () => {
+  const app = new (require("node:events").EventEmitter)();
+  app.isPackaged = true;
+  const launcher = path.join(APPDATA, "CodePet Portable.exe");
+  const icons = [], details = [];
+  registerWindowIcons(app, { platform: "win32", env: { PORTABLE_EXECUTABLE_FILE: launcher },
+    exists: file => file === launcher || file.endsWith("icon.ico") });
+  for (let i = 0; i < 2; i++) app.emit("browser-window-created", {}, {
+    setIcon: value => icons.push(value), setAppDetails: value => details.push(value),
+  });
+  assert.equal(icons.length, 2);
+  assert.equal(details.length, 2);
+  for (const item of details) {
+    assert.equal(item.appId, require("../package.json").build.appId);
+    assert.equal(item.appIconPath, launcher);
+    assert.equal(item.relaunchCommand, `"${launcher}" --chat`);
+  }
+});
 
 function fakeShell(link) {
   const writes = [];

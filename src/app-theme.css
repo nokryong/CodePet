@@ -13,6 +13,8 @@
   --fill: #f1f1f0;
   --fill-strong: #e9e9e7;
   --code-bg: #f6f6f5;
+  --bubble-bg: color-mix(in srgb, var(--surface) 92%, transparent);
+  --bubble-ink: var(--ink);
   /* Text */
   --ink: #171717;
   --ink-soft: #2e2e2e;

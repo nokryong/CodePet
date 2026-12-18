@@ -39,8 +39,7 @@
   --font-body: "Segoe UI Variable", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "D2Coding", Consolas, ui-monospace, monospace;
-  --bubble-bg: rgba(255, 255, 255, 0.92);
-  --bubble-ink: #0f172a;
+
 }
 
 * {
