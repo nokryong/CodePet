@@ -47,7 +47,7 @@ The desktop app supports Windows, Linux, and macOS. From Android, you can follow
 
 ## Recent updates
 
-- **1.8.26** brings agents from multiple PCs into one chat, adds taskbar visibility options and fixes the Windows startup switch.
+- **1.8.26** adds taskbar visibility options and fixes the Windows startup switch.
 - **1.8.25** improves agent handoffs and adds remote participant management, change review and terminal access on desktop and Android.
 - **1.8.24** starts new chats with your chosen main CLI. Add participants per room and use `@all` to reach everyone active.
 - **1.8.23** connects EXAONE to LG’s official API. Revoke and replace any LG key used with the old preset.

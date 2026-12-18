@@ -117,6 +117,31 @@ function collect(stream, predicate) {
   });
 }
 
+test("retired device-room routes cannot start work or alter an existing transcript", async t => {
+  const { feature, sidecars, dir } = setup(t);
+  const file = path.join(dir, "remote", "device-room.json");
+  const transcript = JSON.stringify({ messages: [{ text: "기존 기록" }] });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, transcript);
+  const { bridgePort } = await feature.enable();
+  const call = (route, options) => viaSidecar(bridgePort, sidecars[0].options.secret, route, options);
+  const health = await call("/v1/health");
+  assert.equal(health.status, 200);
+  assert.equal(health.json.deviceConversation, undefined);
+  assert.equal(health.json.deviceRoomEvents, undefined);
+  const { code } = feature.startPairing().pairing;
+  const paired = await call("/v1/pair", { method: "POST", body: { code, deviceName: "Phone" } });
+  const token = paired.json.token;
+  assert.equal((await call("/v1/rooms", { token })).status, 200);
+  for (const path of ["/v1/device-room", "/v1/device-room/sync"]) {
+    assert.equal((await call(path, { token, method: "POST", body: { action: "post", text: "안녕" } })).status, 404);
+  }
+  assert.equal((await call("/v1/device-room/events", { token })).status, 404);
+  assert.equal(feature.deviceRoom, undefined);
+  await feature.close();
+  assert.equal(fs.readFileSync(file, "utf8"), transcript);
+});
+
 test("a paired phone drives a real room through the sidecar: send, stream, approve", async t => {
   const { feature, room, sidecars, getConfig } = setup(t);
   const status = await feature.enable();

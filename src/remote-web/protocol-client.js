@@ -249,7 +249,6 @@
     }
 
     function connectEvents({
-      deviceRoom = false,
       since = null,
       onEvent = () => {},
       onResync = () => {},
@@ -292,7 +291,7 @@
         if (lastId !== null) query.set("since", lastId);
 
         try {
-          const response = await fetchImpl(resolveUrl(deviceRoom ? "/v1/device-room/events" : `/v1/events?${query}`), {
+          const response = await fetchImpl(resolveUrl(`/v1/events?${query}`), {
             method: "GET",
             headers: {
               Accept: "text/event-stream",
@@ -372,7 +371,6 @@
       },
       getToken: () => currentToken,
       health: (signal) => requestJson("/v1/health", { auth: false, signal }),
-      deviceRoom: (body, signal) => requestJson("/v1/device-room", { method: "POST", body, signal }),
       async invoke(method, args = {}, signal) {
         const reply = await requestJson("/v4/invoke", { method: "POST", body: { method, args }, signal });
         const pending = method === "turnSendNow" && (reply?.requested?.length || reply?.uncertain?.length);

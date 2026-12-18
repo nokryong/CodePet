@@ -6162,59 +6162,6 @@ const remotePcSwitcher = !isRemoteMirror
   }) || null)
   : null;
 
-const deviceRoomUi = (() => {
-  const entry = document.getElementById("btn-device-room");
-  const page = document.getElementById("device-room-page");
-  const workspace = document.getElementById("chat-workspace");
-  if (isRemoteMirror || !entry || !page || typeof window.chatApi?.deviceRoom !== "function" || !window.codepetDeviceRoom) return null;
-  let view = null;
-
-  function close() {
-    if (page.hidden) return;
-    view?.close();
-    page.hidden = true;
-    workspace.classList.remove("is-device-room");
-    entry.setAttribute("aria-pressed", "false");
-    entry.classList.remove("is-active");
-  }
-
-  function open() {
-    window.workspacePages?.close?.();
-    view ||= window.codepetDeviceRoom.mount({
-      root: page,
-      request: (input) => window.chatApi.deviceRoom(input),
-      subscribe: typeof window.chatApi?.onDeviceRoomChanged === "function"
-        ? (listener) => window.chatApi.onDeviceRoomChanged(listener)
-        : null,
-      onBack: close,
-      platform: "desktop",
-      renderMarkdown: (node, text, message, agent) => renderAgentMessageContent(node, {
-        text, contentParts: message.contentParts, author: message.agentId,
-        agentMeta: { providerId: agent?.providerId || message.agentId?.split(":").pop() },
-      }),
-    });
-    workspace.classList.add("is-device-room");
-    page.hidden = false;
-    entry.setAttribute("aria-pressed", "true");
-    entry.classList.add("is-active");
-    void view.open();
-  }
-
-  entry.hidden = false;
-  entry.addEventListener("click", () => (page.hidden ? open() : close()));
-  document.addEventListener("workspace-page-open", close);
-  // Selecting a thread, starting one or switching PCs returns to the regular chat.
-  document.getElementById("session-list")?.addEventListener("click", (event) => {
-    if (event.target.closest(".session-select")) close();
-  });
-  document.getElementById("btn-new-session")?.addEventListener("click", close);
-  document.getElementById("pc-switch-list")?.addEventListener("click", close);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !page.hidden && !event.defaultPrevented && !document.querySelector(".popover:not([hidden])")) close();
-  });
-  return { open, close, isOpen: () => !page.hidden };
-})();
-
 (async () => {
   const full = await call(window.chatApi.state({ backgroundProviders: true }));
   if (full) {

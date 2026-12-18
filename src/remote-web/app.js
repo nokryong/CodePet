@@ -76,10 +76,6 @@
   const viewPair = document.getElementById("view-pair");
   const viewRooms = document.getElementById("view-rooms");
   const viewChat = document.getElementById("view-chat");
-  const viewDeviceRoom = document.getElementById("view-device-room");
-  const deviceRoomEntryBtn = document.getElementById("btn-device-room");
-  let deviceRoomView = null;
-  let deviceRoomClient = null;
 
   const pairNav = document.getElementById("pair-nav");
   const pairCancelBtn = document.getElementById("btn-pair-cancel");
@@ -429,12 +425,9 @@
 
   function setScreen(screen) {
     if (screen !== "chat") stopPhotoCamera();
-    if (screen !== "deviceRoom") deviceRoomView?.close();
     viewPair.hidden = screen !== "pair";
     viewRooms.hidden = screen !== "rooms";
     viewChat.hidden = screen !== "chat";
-    if (viewDeviceRoom) viewDeviceRoom.hidden = screen !== "deviceRoom";
-    if (screen === "rooms") updateDeviceRoomEntry();
   }
 
   const sheetConfirm = document.getElementById("sheet-confirm");
@@ -493,56 +486,6 @@
     confirm: (opts) => (typeof opts === "string" ? remoteConfirm(opts) : remoteConfirm(opts?.message || "", opts)),
     alert: (opts) => (typeof opts === "string" ? remoteAlert(opts) : remoteAlert(opts?.message || "", opts)),
   };
-
-  function deviceRoomRequest() {
-    if (deviceRoomClient) return deviceRoomClient;
-    const factory = globalThis.createDeviceRoomClient;
-    if (typeof factory !== "function") return null;
-    const created = factory({ latestRegistry, resolveTailnetBaseUrl, createRemoteClient });
-    if (typeof created === "function") {
-      deviceRoomClient = created;
-    } else if (typeof created?.request === "function") {
-      const fn = created.request.bind(created);
-      if (typeof created.subscribe === "function") fn.subscribe = created.subscribe.bind(created);
-      deviceRoomClient = fn;
-    } else {
-      deviceRoomClient = null;
-    }
-    return deviceRoomClient;
-  }
-
-  function updateDeviceRoomEntry() {
-    if (!deviceRoomEntryBtn) return;
-    // The desktop window has its own sidebar entry, so only the phone shows this one.
-    deviceRoomEntryBtn.hidden = isDesktop || Boolean(embedHost) || !viewDeviceRoom || !globalThis.codepetDeviceRoom
-      || typeof globalThis.createDeviceRoomClient !== "function" || latestRegistry().pcs.length === 0;
-  }
-
-  function openDeviceRoom() {
-    if (!viewDeviceRoom || !globalThis.codepetDeviceRoom) return;
-    if (!deviceRoomView) {
-      const request = deviceRoomRequest();
-      if (!request) return;
-      const subscribe = typeof request.subscribe === "function"
-        ? (listener) => request.subscribe(listener)
-        : null;
-      deviceRoomView = globalThis.codepetDeviceRoom.mount({
-        root: viewDeviceRoom,
-        request,
-        subscribe,
-        onBack: () => setScreen("rooms"),
-        platform: "mobile",
-        renderMarkdown(node, text, message, agent) {
-          const parts = message.contentParts;
-          const body = Array.isArray(parts) ? parts.filter(p => p.type === "text").map(p => p.text).join("\n\n") : text;
-          renderMarkdownInto(node, body, document, { copyLabel: uiText("복사") });
-          if (Array.isArray(parts)) appendChatEmoticons(node, parts.filter(p => p.type === "emoticon").slice(0, 1), agent?.providerId, agent);
-        },
-      });
-    }
-    setScreen("deviceRoom");
-    void deviceRoomView.open();
-  }
 
   function isNearBottom() {
     return chatScrollEl.scrollHeight - chatScrollEl.scrollTop - chatScrollEl.clientHeight < 84;
@@ -3660,16 +3603,6 @@
     streamHandle = null;
     client.revokeBlobUrls();
     if (activePc) {
-      if (!isDesktop && activePc.pcId) {
-        let complete = true;
-        disconnectBtn.disabled = true;
-        try {
-          const result = await deviceRoomRequest()?.({ action: "unpair", deviceId: activePc.pcId });
-          complete = result?.ok !== false;
-        } catch { complete = false; }
-        finally { disconnectBtn.disabled = false; }
-        if (!complete) await remoteAlert(uiText("일부 PC에 연결 해제를 전달하지 못했어요. 해당 PC의 기기간 대화에서 참여 상태를 확인해 주세요."), { title: uiText("연결 해제") });
-      }
       const latest = latestRegistry();
       registry = latest.pcs.some(pc => pc.key === activePc.key && pc.token === activePc.token)
         ? removePcRecord(latest, activePc.key) : latest;
@@ -3679,7 +3612,6 @@
         try { androidBridge?.disconnectTailnet?.(activePc.host); } catch {}
       }
     }
-    updateDeviceRoomEntry();
     const nextPc = getActivePc();
     if (nextPc) {
       void connectToPc(nextPc);
@@ -4004,18 +3936,10 @@
         setScreen("rooms");
         return true;
       }
-      if (viewDeviceRoom && !viewDeviceRoom.hidden) {
-        setScreen("rooms");
-        return true;
-      }
       return false;
     },
     reconnect: () => {
       if (!viewPair.hidden) return;
-      if (viewDeviceRoom && !viewDeviceRoom.hidden) {
-        void deviceRoomView?.refresh();
-        return;
-      }
       if (store.getState().connection === "offline") {
         const activePc = getActivePc();
         if (activePc) void connectToPc(activePc);
@@ -4054,8 +3978,6 @@
   if (typeof androidBridge?.getTailnetStatus === "function") {
     try { renderTailnetStatus(androidBridge.getTailnetStatus()); } catch {}
   }
-  deviceRoomEntryBtn?.addEventListener("click", openDeviceRoom);
-  updateDeviceRoomEntry();
   const initialPc = getActivePc();
   store.setPcs(registry.pcs, embedHost ? initialPc?.key : registry.activeKey);
   if (initialPc?.token) {

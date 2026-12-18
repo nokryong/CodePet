@@ -1,10 +1,8 @@
 const os = require("node:os");
-const fs = require("node:fs");
 const path = require("node:path");
 const { randomBytes } = require("node:crypto");
 const { RemoteAuth } = require("./remote-auth");
 const { RemoteBridge } = require("./remote-bridge");
-const { DeviceRoom } = require("./device-room");
 
 // 설정에서 켜고 끄는 원격 접속 기능 묶음입니다.
 // 원격 창구(브리지)와 tsnet 사이드카를 함께 시작하고 멈춥니다.
@@ -35,35 +33,6 @@ function createRemoteFeature({
   let sidecarState = null;
   let starting = null;
   let lastError = null;
-  let room = null;
-  let syncTimer = null;
-  function deviceRoom() {
-    if (!api.deviceAgents || readOnly()) throw new Error("기기간 대화를 사용할 수 없어요.");
-    if (!room) {
-      // A local member can join before the first phone pairing.
-      if (!fs.existsSync(auth.file)) auth.save();
-      room = new DeviceRoom({
-        dir, pcId: auth.pcId, pcName, agents: api.deviceAgents, run: api.deviceRun,
-        prepare: api.prepareDeviceChat, onChange: api.deviceRoomChanged,
-        ownerActive: id => auth.listDevices().some(device => device.id === id),
-        transport: async (host, packet) => {
-          const response = await sidecar?.requestDesktop?.(`/pc/${host}/v1/device-room/sync`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(packet), signal: AbortSignal.timeout(9000),
-          });
-          if (!response?.ok) throw new Error("기기 연결 대기 중");
-          return response.json();
-        },
-      });
-    }
-    return room;
-  }
-
-  const sync = () => {
-    if (!api.deviceAgents || !sidecar || !room && !fs.existsSync(path.join(dir, "device-room.json"))) return;
-    try { void deviceRoom().tick().catch(error => log("device room", error.message)); }
-    catch (error) { log("device room", error.message); }
-  };
 
   function status() {
     const pairing = auth.pairingStatus();
@@ -103,7 +72,6 @@ function createRemoteFeature({
       const secret = randomBytes(32).toString("base64url");
       bridge = new RemoteBridge({
         auth, api, version, pcName, staticDir, staticFiles, log,
-        deviceRoom: api.deviceAgents ? deviceRoom : null,
         sidecarSecret: createSidecar ? secret : null,
         expectedLogin: () => sidecarState?.login || null,
       });
@@ -115,9 +83,6 @@ function createRemoteFeature({
           sidecar.on?.("status", (state) => { sidecarState = state; notify(); });
           sidecar.on?.("error", (error) => { lastError = String(error?.message || error); notify(); });
           await sidecar.start?.();
-          sync();
-          syncTimer = setInterval(sync, 3000); // Recovery and presence for sleeping / legacy peers.
-          syncTimer.unref?.();
         }
       } catch (error) {
         lastError = String(error?.message || error);
@@ -130,7 +95,6 @@ function createRemoteFeature({
   }
 
   async function stopRuntime() {
-    clearInterval(syncTimer);
     const current = bridge;
     const currentSidecar = sidecar;
     bridge = null;
@@ -142,7 +106,6 @@ function createRemoteFeature({
 
   return {
     status,
-    deviceRoom: input => deviceRoom().action(input),
     hasDesktopClient: () => Boolean(sidecar?.hasDesktopClient?.()),
     requestDesktop: (pathname, options) => sidecar?.requestDesktop?.(pathname, options),
     // 설정에 켜져 있으면 앱 시작 때 자동으로 엽니다.
@@ -158,7 +121,7 @@ function createRemoteFeature({
     async disable({ forgetDevices = false } = {}) {
       setConfig({ ...(getConfig() || {}), enabled: false });
       await stopRuntime();
-      if (forgetDevices) { auth.revokeAll(); room?.checkOwner(); }
+      if (forgetDevices) auth.revokeAll();
       notify();
       return status();
     },
@@ -186,7 +149,6 @@ function createRemoteFeature({
     },
     revoke(deviceId) {
       if (typeof deviceId !== "string" || !auth.revoke(deviceId)) throw new Error("The device was not found.");
-      room?.checkOwner();
       bridge?.disconnectDevice(deviceId);
       notify();
       return status();
@@ -195,10 +157,7 @@ function createRemoteFeature({
       if (bridge?.server) bridge.handleChatEvent(channel, payload);
     },
     // 열려 있는 게 없으면 바로 끝나도록 null을 돌려줍니다.
-    close() {
-      room?.close();
-      return bridge || sidecar || starting ? stopRuntime() : null;
-    },
+    close: () => (bridge || sidecar || starting ? stopRuntime() : null),
   };
 }
 

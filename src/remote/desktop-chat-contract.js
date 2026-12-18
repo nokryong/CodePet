@@ -87,9 +87,6 @@
   };
 
   const unsupported = [
-    // The global room belongs to the outer switcher. It is never proxied to a
-    // host's local IPC (in particular its native folder and enrollment dialogs).
-    "deviceRoom", "onDeviceRoomChanged",
     "diagnosticProbe", "openExternal", "openWebLink", "openLocalLink", "showLocalLinkMenu",
     "memorySleep", "highlightCode",
     "openWorkspaceFile", "runWorkspaceCommand", "stopWorkspaceCommand", "workspacePty", "workspaceBrowser",

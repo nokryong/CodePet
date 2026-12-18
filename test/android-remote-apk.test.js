@@ -167,9 +167,7 @@ test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 
   assert.ok(entries.has("classes.dex"));
   assert.ok(entries.has("assets/index.html"));
   assert.ok(entries.has("assets/app.js"));
-  assert.ok(entries.has("assets/device-room-client.js"));
-  assert.ok(entries.has("assets/device-room-view.js"));
-  assert.ok(entries.has("assets/device-room.css"));
+  assert.deepEqual([...entries].filter(name => name.startsWith("assets/device-room")), []);
   assert.ok(entries.has("assets/app-update.js"));
   assert.ok(entries.has("assets/ui-messages.js"));
   assert.ok(entries.has("assets/ui-i18n.js"));

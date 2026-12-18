@@ -17,7 +17,6 @@
     <link rel="stylesheet" href="./chat-responsive.css" />
     <link rel="stylesheet" href="./app-theme.css" />
     <link rel="stylesheet" href="./workspace-pages.css" />
-    <link rel="stylesheet" href="./remote-web/device-room.css" />
   </head>
   <body>
     <div class="titlebar">
@@ -87,17 +86,6 @@
             autocomplete="off"
             spellcheck="false"
           />
-        </div>
-
-        <div class="sidebar-device-room">
-          <button class="device-room-entry sidebar-device-room-btn" id="btn-device-room" type="button" aria-pressed="false" title="연결한 기기의 AI가 함께 쓰는 대화방" hidden>
-            <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="1.75" y="3" width="7.5" height="5.5" rx="1" />
-              <path d="M4 11h3M5.5 8.5V11" />
-              <rect x="10.75" y="5" width="3.5" height="7" rx="0.8" />
-            </svg>
-            <span class="device-room-entry-label">기기간 대화</span>
-          </button>
         </div>
 
         <ul class="session-list" id="session-list" aria-label="스레드 목록"></ul>
@@ -373,8 +361,6 @@
         </footer>
       </div>
 
-      <section class="device-room-page" id="device-room-page" aria-label="기기간 대화" hidden></section>
-
       <div
         class="side-panel-resizer"
         id="side-panel-resizer"
@@ -567,7 +553,6 @@
     <script src="./settings-remote-access.js"></script>
     <script src="./chat-remote-pcs.js"></script>
     <script src="./chat-remote-mirror.js"></script>
-    <script src="./remote-web/device-room-view.js"></script>
     <script src="./chat-run-steps-ui.js"></script>
     <script src="./chat-agent-room-scene.js"></script>
     <script src="./chat-agent-room.js"></script>

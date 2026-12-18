@@ -35,16 +35,13 @@ const ASSETS = new Map([
   ["/xterm.css", ["../node_modules/@xterm/xterm/css/xterm.css", "text/css; charset=utf-8"]],
   ["/addon-fit.js", ["../node_modules/@xterm/addon-fit/lib/addon-fit.js", SCRIPT_TYPE]],
   ["/styles.css", ["remote-web/styles.css", "text/css; charset=utf-8"]],
-  ["/device-room.css", ["remote-web/device-room.css", "text/css; charset=utf-8"]],
-  ["/chat/remote-web/device-room.css", ["remote-web/device-room.css", "text/css; charset=utf-8"]],
-  ["/chat/remote-web/device-room-view.js", ["remote-web/device-room-view.js", SCRIPT_TYPE]],
   ["/chat/", ["chat.html", "text/html; charset=utf-8"]],
   ...CHAT_STYLES.map(name => [`/chat/${name}.css`, [`${name}.css`, "text/css; charset=utf-8"]]),
   ...CHAT_SCRIPTS.map(name => [`/chat/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
   ...require("../chat-agent-room-scene").assets.map(name =>
     [`/chat/agent-room-assets/${name}.webp`, [`agent-room-assets/${name}.webp`, "image/webp"]]),
   ...["desktop-chat-contract", "desktop-chat-legacy", "remote-chat-api"].map(name => [`/chat/${name}.js`, [`remote/${name}.js`, SCRIPT_TYPE]]),
-  ...["app", "app-update", "host-tools", "protocol-client", "state", "markdown-lite", "device-room-client", "device-room-view"].map(name =>
+  ...["app", "app-update", "host-tools", "protocol-client", "state", "markdown-lite"].map(name =>
     [`/${name}.js`, [`remote-web/${name}.js`, SCRIPT_TYPE]]),
   ...["ui-messages", "ui-i18n"].map(name => [`/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
   ...["claude", "gpt", "gemini"].map(agent =>

@@ -261,18 +261,15 @@ body {
   user-select: none;
 }
 
-.avatar-claude,
-.device-room-avatar.is-provider-claude {
+.avatar-claude {
   background: var(--claude-bg);
 }
 
-.avatar-codex,
-.device-room-avatar.is-provider-codex {
+.avatar-codex {
   background: var(--codex-bg);
 }
 
-.avatar-agy,
-.device-room-avatar.is-provider-agy {
+.avatar-agy {
   background: var(--agy-bg);
 }
 
@@ -2878,32 +2875,6 @@ body.remote-embedded ::-webkit-scrollbar-thumb,
 .diff-comment-form {
   margin: 4px 8px 8px;
   font-family: var(--font-body);
-}
-
-/* Cross-device room entry on the room list. */
-.device-room-entry.device-room-mobile-entry {
-  flex: none;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  width: auto;
-  margin: 0 12px 8px;
-  padding: 10px 12px;
-  border-color: var(--line-strong);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  font-weight: 600;
-}
-
-.device-room-mobile-entry small {
-  flex-basis: 100%;
-  padding-left: 24px;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 400;
-}
-
-.device-room-mobile-entry:active {
-  background: var(--fill);
 }
 
 /* --- Host tools sheet & confirmation sheet (unified with CodePet sheet system) --- */

@@ -19,14 +19,6 @@ test("host-tools.js uses shared sheet classes with zero native dialogs, inline s
   assert.match(src, /aria-selected/);
 });
 
-test("device-room.css uses only theme CSS tokens without hardcoded colors, pixel font sizes, or undefined --ok-soft", () => {
-  const css = fs.readFileSync(path.join(root, "device-room.css"), "utf8");
-  assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
-  assert.doesNotMatch(css, /rgba?\s*\(/);
-  assert.doesNotMatch(css, /font-size\s*:\s*[0-9]+(?:\.[0-9]+)?px/);
-  assert.doesNotMatch(css, /var\(--ok-soft\b/);
-});
-
 test("remote-web app.js replaces native confirm and alert dialogs with the shared confirmation sheet", () => {
   const appSrc = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
@@ -34,5 +26,4 @@ test("remote-web app.js replaces native confirm and alert dialogs with the share
   assert.doesNotMatch(appSrc, /(?:window|globalThis)\.alert\s*\??\.\(/);
   assert.match(html, /id="sheet-confirm"/);
   assert.match(appSrc, /codepetRemoteDialog/);
-  assert.match(appSrc, /request\.subscribe/);
 });

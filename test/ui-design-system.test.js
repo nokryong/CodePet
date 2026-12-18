@@ -219,9 +219,8 @@ test("every app window loads the shared theme", () => {
 
 test("the guard rejects violations on remote screens as well as desktop", () => {
   const scripts = rendererScripts();
-  assert.ok(scripts.includes("remote-web/device-room-view.js"));
+  assert.ok(scripts.includes("remote-web/app.js"));
   assert.ok(scripts.includes("remote-web/host-tools.js"));
   assert.ok(scripts.includes("chat.js"));
   assert.ok(pages().some(page => page.css.includes("remote-web/styles.css")));
-  assert.ok(pages().some(page => page.css.includes("remote-web/device-room.css")));
 });
