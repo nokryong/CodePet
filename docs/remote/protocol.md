@@ -34,10 +34,18 @@ messages directly using the built-in connection, even while the phone is asleep.
 - The phone distributes PC identities, hostnames and Ed25519 public keys.
   `POST /v1/device-room/sync` accepts same-login sidecar requests from enrolled
   peers with a signed room, sender, recipient, timestamp and fresh nonce.
-  Each signed response carries a bounded page of the sender's own events
-  and a separate list of outstanding requests for that destination.
-- Every PC maintains its own sequence and a Lamport clock. Peers pull from
-  their last contiguous sequence every three seconds. The screen shows the
+  A signed `wake` carries no prompt. The recipient immediately pulls from
+  the pinned host and coalesces concurrent wakeups. Each signed page carries
+  up to 20 of the sender's events, a separate list of outstanding requests
+  for that destination, and transient assistant drafts. Full pages trigger
+  another pull, up to 16 pages per burst.
+- Hosts advertising `deviceRoomEvents: true` provide the managing phone
+  with a private authenticated `GET /v1/device-room/events` stream. A fresh
+  connection receives a snapshot. Draft updates use the same message IDs as
+  the final replies and are discarded on cancellation. They never enter the
+  transcript, prompt history, mention dispatch, or general event replay.
+- Every PC maintains its own sequence and a Lamport clock. A three-second
+  recovery pull catches missed notifications and older peers. The screen shows the
   latest 200 messages. Reading history cannot initiate a run. Only the named
   destination accepts a request, keyed by message and participant, and stores
   its state before starting the CLI. An interrupted run becomes **상태 확인 불가**.

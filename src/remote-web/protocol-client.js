@@ -249,6 +249,7 @@
     }
 
     function connectEvents({
+      deviceRoom = false,
       since = null,
       onEvent = () => {},
       onResync = () => {},
@@ -291,7 +292,7 @@
         if (lastId !== null) query.set("since", lastId);
 
         try {
-          const response = await fetchImpl(resolveUrl(`/v1/events?${query}`), {
+          const response = await fetchImpl(resolveUrl(deviceRoom ? "/v1/device-room/events" : `/v1/events?${query}`), {
             method: "GET",
             headers: {
               Accept: "text/event-stream",

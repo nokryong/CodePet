@@ -312,6 +312,7 @@ test("subscribe pushes live updates and streaming replies update in place withou
   let messages = byClass(root, "device-room-message");
   assert.equal(messages.length, 1);
   assert.ok(messages[0].classes.has("is-streaming"));
+  const originalRow = messages[0];
   assert.equal(byClass(messages[0], "device-room-message-text")[0].textContent, "안녕");
 
   listener(roomState({
@@ -322,6 +323,7 @@ test("subscribe pushes live updates and streaming replies update in place withou
   messages = byClass(root, "device-room-message");
   assert.equal(messages.length, 1);
   assert.ok(!messages[0].classes.has("is-streaming"));
+  assert.equal(messages[0], originalRow);
   assert.equal(byClass(messages[0], "device-room-message-text")[0].textContent, "안녕하세요!");
 
   view.close();

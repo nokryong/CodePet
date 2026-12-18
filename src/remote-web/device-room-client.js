@@ -13,6 +13,10 @@
   const applied = new Map();
   const live = new Map();
   const errors = new Map();
+  const listeners = new Set();
+  const streams = new Map();
+  const supportsEvents = new WeakSet();
+  const endpoints = new WeakMap();
   const pcId = pc => pc.pcId || pc.key;
 
   function save() {
@@ -28,10 +32,18 @@
     if (!pc.pcId || health.pcId !== pc.pcId) throw new Error("등록한 PC인지 다시 확인해 주세요.");
     if (health.deviceConversation !== 1) throw new Error("업데이트 필요");
     client.setToken(pc.token);
+    endpoints.set(client, { host: pc.host, port: pc.port, token: pc.token, baseUrl: pc.baseUrl });
+    if (health.deviceRoomEvents && client.connectEvents) supportsEvents.add(client);
     const result = await client.deviceRoom({ action: "state" }, AbortSignal.timeout(12000));
     if (!result.ok) throw new Error(result.error);
     clients.set(id, client);
     update(pc, result);
+  }
+
+  function matches(client, pc) {
+    const endpoint = endpoints.get(client);
+    return endpoint && endpoint.host === pc.host && endpoint.port === pc.port &&
+      endpoint.token === pc.token && endpoint.baseUrl === pc.baseUrl;
   }
 
   function update(pc, result) {
@@ -39,7 +51,8 @@
     if (!result.ok) throw new Error(result.error || "요청을 처리하지 못했어요.");
     const device = result.devices.find(item => item.id === id);
     if (!device) throw new Error("기기 정보가 일치하지 않아요.");
-    live.set(id, result);
+    const prior = live.get(id);
+    if (prior?.instance && prior.instance === result.instance && prior.revision > result.revision) return;
     if (result.joined) {
       if (result.roomId !== saved.roomId) throw new Error("기존 관리 기기에서 방 연결을 해제해 주세요.");
       const previous = saved.members[id];
@@ -50,11 +63,50 @@
       delete saved.members[id];
       applied.delete(id);
     }
+    live.set(id, result);
+  }
+
+  function manageStreams() {
+    const pcs = latestRegistry().pcs;
+    const wanted = new Map(pcs.filter(pc => listeners.size && live.get(pcId(pc))?.joined &&
+      supportsEvents.has(clients.get(pcId(pc))) && matches(clients.get(pcId(pc)), pc)).map(pc => [pcId(pc), pc]));
+    for (const [id, stream] of streams) {
+      if (wanted.has(id) && stream.client === clients.get(id)) continue;
+      streams.delete(id);
+      stream.connection.close();
+    }
+    for (const [id, pc] of wanted) {
+      if (streams.has(id)) continue;
+      const client = clients.get(id);
+      const stream = { client };
+      streams.set(id, stream);
+      stream.connection = client.connectEvents({
+        deviceRoom: true,
+        onEvent({ event, data }) {
+          if (streams.get(id) !== stream || !listeners.size) return;
+          const current = latestRegistry().pcs;
+          if (!current.some(p => pcId(p) === id && matches(client, p))) return;
+          if (!saved.members[id]) return;
+          if (event === "device-room-drafts") {
+            const base = live.get(id);
+            if (!base?.joined || base.instance !== data.instance || data.revision <= base.revision ||
+                !Array.isArray(data.drafts)) return;
+            const messages = base.messages.filter(m => !m.streaming);
+            live.set(id, { ...base, revision: data.revision,
+              messages: messages.concat(data.drafts.filter(d => d.streaming)) });
+          } else if (event === "device-room" && data?.joined && data.roomId === saved.roomId) {
+            update(pc, data);
+          } else return;
+          const snapshot = view(current, event !== "device-room-drafts");
+          for (const fn of listeners) fn(snapshot);
+        },
+      });
+    }
   }
 
   async function invoke(pc, action) {
     const client = clients.get(pcId(pc));
-    if (!client) throw new Error(errors.get(pcId(pc)) || "대상 PC가 오프라인이에요.");
+    if (!client || !matches(client, pc)) throw new Error(errors.get(pcId(pc)) || "대상 PC가 오프라인이에요.");
     const result = await client.deviceRoom(action, AbortSignal.timeout(15000));
     update(pc, result);
     return result;
@@ -77,8 +129,9 @@
     return { ...next, ...current, deliveries, detail };
   }
 
-  function view(pcs) {
+  function view(pcs, persist = true) {
     const messages = new Map(saved.history.map(m => [m.id, m]));
+    const previews = new Map();
     const approvals = [];
     const devices = pcs.map(pc => {
       const id = pcId(pc);
@@ -87,6 +140,11 @@
       const known = saved.members[id];
       if (result?.joined) {
         for (const m of result.messages) {
+          if (m.streaming) {
+            const old = previews.get(m.id);
+            if (!old || m.text.length > old.text.length) previews.set(m.id, m);
+            continue;
+          }
           const old = messages.get(m.id);
           messages.set(m.id, mergeReceipts(old, m, id));
           if (m.clientId) delete saved.pending[m.clientId];
@@ -109,15 +167,24 @@
       if (!owner?.online && ["running", "approval"].includes(m.status)) return { ...m, status: "unknown" };
       return m;
     });
-    save();
+    for (const m of previews.values()) {
+      // Prefer the originating PC; a delayed mirror must not resurrect a cancelled draft.
+      const owner = live.get(m.origin);
+      if (owner && !owner.messages.some(item => item.id === m.id && item.streaming)) continue;
+      if (!messages.has(m.id)) visible.push(m);
+    }
+    if (persist) save();
     const unsent = Object.entries(saved.pending).map(([clientId, { text, ts }]) => ({ clientId, text, ts }));
     return { ok: true, joined: active.length > 0, devices, mainId, messages: visible, approvals, unsent };
   }
 
-  async function refresh(pcs) {
-    live.clear();
-    clients.clear();
-    errors.clear();
+  async function refresh(pcs, progressive = false) {
+    for (const id of clients.keys()) {
+      if (pcs.some(pc => pcId(pc) === id)) continue;
+      clients.delete(id);
+      live.delete(id);
+      errors.delete(id);
+    }
     for (const id of Object.keys(saved.members)) {
       if (!pcs.some(p => pcId(p) === id)) {
         delete saved.members[id];
@@ -126,13 +193,28 @@
     }
     await Promise.all(pcs.map(async pc => {
       const id = pcId(pc);
-      try { await contact(pc); }
+      try {
+        // A connected stream already authenticated this endpoint. Use one
+        // lightweight recovery request, never rebuild all subscriptions on a timer.
+        const current = clients.get(id);
+        const stream = streams.get(id);
+        if (stream && stream.client === current && matches(current, pc)) {
+          const result = await current.deviceRoom({ action: "state" }, AbortSignal.timeout(4000));
+          update(pc, result);
+        } else await contact(pc);
+        errors.delete(id);
+      }
       catch (error) {
         live.delete(id);
         clients.delete(id);
         applied.delete(id);
         errors.set(id, error.message);
         if (error.code === "unauthorized" || error.status === 401) delete saved.members[id];
+      }
+      if (progressive && listeners.size && live.get(id)?.joined) {
+        manageStreams();
+        const snapshot = view(latestRegistry().pcs);
+        for (const fn of listeners) fn(snapshot);
       }
     }));
   }
@@ -185,14 +267,15 @@
       saved.pending[input.clientId] ||= { text: input.text, ts: Date.now() };
       save();
     }
-    if (input.action === "state" || !clients.size) await refresh(pcs);
+    if (input.action === "state" || !clients.size) await refresh(pcs, input.action === "state");
     const selected = find(input.deviceId);
     if (input.action === "join" || input.action === "leave") {
       if (!selected) throw new Error("등록한 기기를 선택해 주세요.");
       await invoke(selected, { ...input, roomId: saved.roomId });
       save();
     }
-    await link(pcs);
+    // A send to an enrolled PC does not need a fresh membership write on every PC.
+    if (input.action !== "send" || !applied.size) await link(pcs);
     const online = pcs.filter(pc => live.get(pcId(pc))?.joined);
     const snapshot = view(pcs);
     switch (input.action) {
@@ -242,10 +325,38 @@
     return view(pcs);
   }
 
-  let queue = Promise.resolve();
-  return input => {
-    const turn = queue.then(() => request(input));
+  let queue = Promise.resolve(), refreshing = null;
+  const sending = new Map();
+  const dispatch = input => {
+    // A sleeping secondary PC must not block input to a reachable host. Keep
+    // enrollment and revocation serialized, including the first membership sync.
+    if (input.action === "send" && refreshing && listeners.size && applied.size &&
+        [...live.values()].some(s => s.joined)) {
+      const id = input.clientId;
+      if (sending.has(id)) return sending.get(id);
+      const delivery = request(input).finally(() => sending.delete(id));
+      sending.set(id, delivery);
+      queue = Promise.allSettled([queue, delivery]);
+      return delivery;
+    }
+    const turn = queue.then(async () => {
+      if (input.action === "state") refreshing = input;
+      try { return await request(input); }
+      finally {
+        if (refreshing === input) refreshing = null;
+        manageStreams();
+      }
+    });
     queue = turn.catch(() => {});
     return turn;
   };
+  dispatch.subscribe = listener => {
+    listeners.add(listener);
+    manageStreams();
+    return () => {
+      listeners.delete(listener);
+      manageStreams();
+    };
+  };
+  return dispatch;
 });

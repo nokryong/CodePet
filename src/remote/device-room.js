@@ -3,6 +3,7 @@ const path = require("node:path");
 const { randomUUID, generateKeyPairSync, sign, verify, createPublicKey } = require("node:crypto");
 const { parseMentions } = require("../chat/chat-mention");
 const { GROUP_ALIASES } = require("../chat/chat-agent-identity");
+const { extractEmoticons } = require("../chat/chat-emoticons");
 
 const ID = /^[a-zA-Z0-9_-]{1,100}$/;
 const HOST = /^codepet-[a-f0-9]{8}(?:-[0-9]+)?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net$/;
@@ -41,13 +42,25 @@ function createStore(file) {
 
 // Only the destination owns job transitions. History replication is passive.
 class DeviceRoom {
-  constructor({ dir, pcId, pcName, agents, run, transport, now = Date.now, ownerActive = () => true }) {
+  constructor({ dir, pcId, pcName, agents, run, transport, prepare, onChange, now = Date.now, ownerActive = () => true }) {
     this.file = path.join(dir, "device-room.json");
     this.id = pcId;
     this.name = pcName;
     this.agents = agents;
     this.run = run;
     this.transport = transport;
+    this.prepare = prepare;
+    this.onChange = onChange;
+    this.listeners = new Set();
+    this.drafts = new Map();
+    this.renderedParts = new WeakMap();
+    this.remoteDrafts = new Map();
+    this.pendingPull = new Set();
+    this.waking = new Set();
+    this.wakeAgain = new Set();
+    this.revision = 0;
+    this.snapshotRevision = 0;
+    this.instance = randomUUID();
     this.now = now;
     this.ownerActive = ownerActive;
     this.online = new Map();
@@ -63,6 +76,91 @@ class DeviceRoom {
     }
   }
 
+  // The durable log is authoritative. Notifications carry no chat or command data.
+  // Coalesce changes in the same turn, including queued -> running -> approval.
+  changed(notifyPeers = false, draftsOnly = false) {
+    if (this.closed || this.broken) return;
+    this.revision++;
+    if (!draftsOnly) this.snapshotRevision = this.revision;
+    this.notifyPeers ||= notifyPeers;
+    if (this.flush) return;
+    this.flush = setImmediate(() => {
+      this.flush = null;
+      if (this.closed || this.broken) return;
+      const wake = this.notifyPeers;
+      this.notifyPeers = false;
+      if (wake && this.data.joined && this.transport) {
+        for (const peer of this.data.peers) this.wake(peer);
+      }
+      try { this.onChange?.(this.state()); } catch {}
+      for (const listener of this.listeners) {
+        try { listener(); } catch {}
+      }
+    });
+  }
+
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async wake(peer) {
+    if (this.waking.has(peer.id)) {
+      this.wakeAgain.add(peer.id);
+      return;
+    }
+    this.waking.add(peer.id);
+    try {
+      do {
+        this.wakeAgain.delete(peer.id);
+        if (this.closed || this.broken || !this.data.peers.includes(peer)) return;
+        await this.transport(peer.host, this.signed({ type: "wake", to: peer.id, nonce: randomUUID() }));
+      } while (this.wakeAgain.has(peer.id));
+    } catch {
+      // An offline or older peer will catch up from its cursor on the next tick.
+    } finally {
+      this.waking.delete(peer.id);
+    }
+  }
+
+  // Only assistant text deltas are shared. Partial text never enters
+  // the durable event log, mention parser, approvals or future prompts.
+  stream(entry, agent, text) {
+    if (!text || entry.job.state !== "running" || entry.controller.signal.aborted || this.closed) return;
+    const id = entry.replyId;
+    let draft = this.drafts.get(id);
+    if (!draft) {
+      draft = { id, origin: this.id, agent: agent.id, authorName: agent.alias, ts: this.now(),
+        clock: this.data.clock + 1, text: "", streaming: true, mine: false };
+      this.drafts.set(id, draft);
+    }
+    if (draft.text.length >= 16000) return;
+    draft.text = limit(draft.text + text);
+    if (!entry.lastSent || performance.now() - entry.lastSent >= 120) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+      entry.lastSent = performance.now();
+      this.changed(true, true);
+      return;
+    }
+    if (entry.timer) return;
+    entry.timer = setTimeout(() => {
+      entry.timer = null;
+      entry.lastSent = performance.now();
+      if (this.drafts.has(id)) this.changed(true, true);
+    }, 120 - (performance.now() - entry.lastSent));
+    entry.timer.unref?.();
+  }
+
+  warm() {
+    if (!this.prepare || !this.data.joined || this.data.workspace || this.closed ||
+        this.warming || this.now() < this.nextWarm) return;
+    if (!this.profile().agents.some(a => a.enabled && a.available && a.id === this.id + ":codex")) return;
+    this.warming = Promise.resolve().then(() => this.prepare())
+      .then(() => { this.nextWarm = this.now() + 60000; }, () => { this.nextWarm = this.now() + 15000; })
+      .finally(() => { this.warming = null; }); // Foreground check remains mandatory.
+  }
+
   save() {
     check(!this.broken, "기기간 대화 저장소에 쓸 수 없어요.");
     const tmp = this.file + "." + process.pid + ".tmp";
@@ -70,6 +168,7 @@ class DeviceRoom {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600, flush: true });
       fs.renameSync(tmp, this.file);
+      this.changed();
     } catch (error) {
       this.broken = true;
       try { fs.unlinkSync(tmp); } catch {}
@@ -82,7 +181,7 @@ class DeviceRoom {
       this.refreshing = Promise.resolve(this.agents(this.data.workspace)).then(list => {
         this.local = list.filter(a => !a.hidden && validId(a.id)).map(a => ({
           id: this.id + ":" + a.id, name: a.name, mention: a.mention || a.name,
-          available: a.available === true, reason: a.reason || "",
+          available: a.available === true, reason: a.reason || "", character: a.character || "",
         }));
       }).finally(() => { this.refreshing = null; });
     }
@@ -161,6 +260,7 @@ class DeviceRoom {
     }
     // Persist all recipients together before starting any local participant.
     this.save();
+    this.changed(true);
     this.acceptLocal();
     this.pump();
   }
@@ -202,6 +302,7 @@ class DeviceRoom {
     job.state = state;
     this.record({ id: randomUUID(), requestId: job.id, state, detail: limit(detail, 240) });
     this.save();
+    this.changed(true);
   }
 
   async approval(job, input, signal) {
@@ -236,7 +337,7 @@ class DeviceRoom {
       } else {
         this.transition(job, "running");
         const controller = new AbortController();
-        const entry = { job, controller };
+        const entry = { job, controller, replyId: "m-" + randomUUID() };
         this.running.set(job.target, entry);
         this.execute(entry, agent).catch(() => { this.broken = true; });
       }
@@ -263,16 +364,17 @@ class DeviceRoom {
         "현재 요청 " + JSON.stringify([message.authorName, message.text]),
       ].join("\n");
       const result = await this.run({ agentId: agent.id.slice(this.id.length + 1), prompt, workspace,
+        onDelta: text => this.stream(entry, agent, text),
         signal: controller.signal, jobId: job.id, onSteer: fn => { entry.steer = fn; },
         onCommandApproval: (input, signal) => this.approval(job, input, signal) });
       if (controller.signal.aborted || this.closed || job.state !== "running") return;
       if (!result?.ok || !result.text?.trim()) this.transition(job, "failed", result?.error || "응답을 받지 못했어요.");
       else {
         const text = limit(result.text, 16000).trim();
-        try { this.post({ text }, job, agent); }
+        try { this.post({ text, clientId: entry.replyId.slice(2) }, job, agent); }
         catch (error) {
           if (this.broken) throw error;
-          this.record({ id: randomUUID(), authorName: agent.alias, agent: agent.id, text, targets: [] });
+          this.record({ id: entry.replyId, authorName: agent.alias, agent: agent.id, text, targets: [] });
           this.record({ id: randomUUID(), authorName: "CodePet", text: limit(error.message, 240) });
         }
         this.transition(job, "done");
@@ -280,6 +382,8 @@ class DeviceRoom {
     } catch (error) {
       if (ACTIVE.has(job.state)) this.transition(job, "failed", error.message);
     } finally {
+      clearTimeout(entry.timer);
+      if (this.drafts.delete(entry.replyId)) this.changed(true);
       this.running.delete(job.target);
       this.pump();
     }
@@ -293,7 +397,10 @@ class DeviceRoom {
     if (!ACTIVE.has(job.state)) return;
     this.transition(job, "cancelled");
     const entry = this.running.get(job.target);
-    if (entry?.job === job) entry.controller.abort();
+    if (entry?.job === job) {
+      this.drafts.delete(entry.replyId);
+      entry.controller.abort();
+    }
     for (const approval of this.approvals.values()) if (approval.job === job) approval.finish(false);
   }
 
@@ -310,6 +417,9 @@ class DeviceRoom {
     d.mainId = "";
     d.generation = randomUUID();
     this.online.clear();
+    this.nonces.clear();
+    this.remoteDrafts.clear();
+    this.drafts.clear();
     this.save();
   }
 
@@ -318,11 +428,21 @@ class DeviceRoom {
     if (d.owner && !this.ownerActive(d.owner)) this.leave();
   }
 
+  previews() {
+    const drafts = [...this.drafts.values()];
+    for (const peer of this.data.peers) {
+      if (this.now() - (this.online.get(peer.id) ?? -Infinity) < 16000) {
+        drafts.push(...(this.remoteDrafts.get(peer.id) || []));
+      }
+    }
+    return drafts.map(draft => ({ ...draft, agentId: draft.agent }));
+  }
+
   state(mobile = false) {
     const d = this.data;
     const devices = this.roster().map((pc, index) => ({
       ...pc, self: !mobile && !index, agents: pc.agents.map(a => ({
-        ...a, mention: label(pc.name) + "-" + label(a.mention || a.name),
+        ...a, providerId: a.id.slice(pc.id.length + 1), mention: label(pc.name) + "-" + label(a.mention || a.name),
       })),
     }));
     const ordered = this.ordered();
@@ -340,12 +460,21 @@ class DeviceRoom {
           name: pc?.name || "", version: status?.clock || 0 };
       });
       const item = items.find(s => !TERMINAL.has(s.status)) || items.find(s => s.status === "failed") || items[0];
-      return { id: e.id, clientId: e.id.slice(2), authorName: e.authorName, mine: !e.agent,
+      // Only derive display parts locally. Never accept asset names or paths from a peer.
+      if (e.agent && e.text.includes("[[CODEPET_EMOTE:") && !this.renderedParts.has(e)) {
+        const parsed = extractEmoticons(e.text, 1, e.agent.slice(e.origin.length + 1));
+        this.renderedParts.set(e, parsed.emoticons.length ? parsed.parts : null);
+      }
+      const parts = this.renderedParts.get(e);
+      return { id: e.id, clientId: e.id.slice(2), authorName: e.authorName, agentId: e.agent || "", mine: !e.agent,
+        ...(parts ? { contentParts: parts } : {}),
         text: e.text, ts: e.ts, clock: e.clock, origin: e.origin, ...item, deliveries: items,
         detail: items.filter(s => s.detail).map(s => [s.name, s.detail].filter(Boolean).join(" · ")).join(" / ") };
     });
+    const ids = new Set(messages.map(m => m.id));
+    for (const draft of this.previews()) if (!ids.has(draft.id)) messages.push(draft);
     const enabled = this.participants();
-    return { ok: true, joined: d.joined, devices, messages,
+    return { ok: true, joined: d.joined, devices, messages, instance: this.instance, revision: this.revision,
       mainId: enabled.find(a => a.id === d.mainId)?.id || enabled[0]?.id || "",
       ...(mobile ? { publicKey: d.publicKey, roomId: d.roomId, profile: this.profile() } : { workspace: d.workspace }),
       approvals: [...this.approvals.values()].map(({ id, summary, detail }) => ({ id, summary, detail, deviceName: this.name })) };
@@ -405,6 +534,8 @@ class DeviceRoom {
         const removed = d.peers.filter(old => !peers.some(p => p.id === old.id));
         d.peers = peers;
         for (const peer of removed) {
+          this.nonces.delete(peer.id);
+          this.remoteDrafts.delete(peer.id);
           for (const job of Object.values(d.jobs)) if (job.origin === peer.id) this.stopJob(job);
           for (const [id, req] of Object.entries(d.outbox)) if (req.target.startsWith(peer.id + ":")) {
             this.record({ id: randomUUID(), requestId: id, state: "failed", detail: "방에서 빠진 참가자예요." });
@@ -458,6 +589,7 @@ class DeviceRoom {
           d.outbox[id].cancelled = true;
           this.record({ id: randomUUID(), requestId: id, state: "pending", detail: "취소 확인 중" });
           this.save();
+          this.changed(true);
         }
         break;
       }
@@ -465,6 +597,8 @@ class DeviceRoom {
     }
     if (d.joined) this.acceptLocal();
     this.pump();
+    if (["join", "configure", "clearWorkspace", "state"].includes(input.action)) this.warm();
+    if (["join", "configure", "clearWorkspace", "workspace"].includes(input.action)) this.changed(true);
     return this.state(mobile);
   }
 
@@ -490,67 +624,112 @@ class DeviceRoom {
     const d = this.data;
     const peer = d.peers.find(p => p.id === packet?.payload?.source);
     const req = this.validate(packet, peer);
-    check(req.type === "pull" && Number.isSafeInteger(req.after) && req.after >= 0);
-    for (const [id, expires] of this.nonces) if (expires <= this.now()) this.nonces.delete(id);
-    check(!this.nonces.has(req.nonce) && this.nonces.size < 4096);
-    this.nonces.set(req.nonce, this.now() + 180000);
+    check(!this.closed && !this.broken && (req.type === "wake" ||
+      (req.type === "pull" && Number.isSafeInteger(req.after) && req.after >= 0)));
+    // Each pinned peer has an independent, bounded replay window. Stream traffic
+    // from one peer must not exhaust the replay budget of the whole room.
+    let seen = this.nonces.get(peer.id);
+    if (!seen) this.nonces.set(peer.id, seen = new Map());
+    const now = this.now();
+    for (const [id, expires] of seen) {
+      if (expires > now) break;
+      seen.delete(id);
+    }
+    check(!seen.has(req.nonce) && seen.size < 4096);
+    seen.set(req.nonce, now + 180000);
+    if (req.type === "wake") {
+      // A valid wake only asks us to pull from the pinned host. Never execute
+      // data from this packet or wait on a reciprocal request to acknowledge.
+      void this.refresh().then(() => this.pull(peer)).catch(() => {});
+      return this.signed({ type: "ack", to: peer.id, nonce: req.nonce });
+    }
     await this.refresh();
     this.checkOwner();
     this.validate(packet, peer);
     const events = d.events.filter(e => e.origin === this.id && e.seq > req.after).slice(0, 20);
     const jobs = Object.values(d.outbox).filter(job => job.target.startsWith(peer.id + ":")).slice(0, 100);
-    return this.signed({ type: "page", to: peer.id, nonce: req.nonce, profile: this.profile(), events, jobs });
+    return this.signed({ type: "page", to: peer.id, nonce: req.nonce, profile: this.profile(), events, jobs,
+      drafts: [...this.drafts.values()].map(d => ({ ...d })) });
   }
 
   async pull(peer) {
-    if (this.syncing.has(peer.id) || this.closed || this.broken) return;
+    if (this.closed || this.broken) return;
+    if (this.syncing.has(peer.id)) {
+      this.pendingPull.add(peer.id);
+      return;
+    }
     this.syncing.add(peer.id);
-    const d = this.data;
     try {
-      this.checkOwner();
-      if (!d.peers.includes(peer)) return;
-      const nonce = randomUUID();
-      const after = d.cursors[peer.id] || 0;
-      const packet = await this.transport(peer.host, this.signed({ type: "pull", to: peer.id, nonce, after }));
-      this.checkOwner();
-      if (this.closed || !d.peers.includes(peer)) return;
-      const reply = this.validate(packet, peer);
-      check(reply.type === "page" && reply.nonce === nonce && Array.isArray(reply.events) && Array.isArray(reply.jobs)
-        && reply.events.length <= 20 && reply.jobs.length <= 100);
-      const profile = cleanProfile(reply.profile, peer.id);
-      const changed = JSON.stringify(peer.profile) !== JSON.stringify(profile);
-      peer.profile = profile;
-      this.online.set(peer.id, this.now());
-      let next = after;
-      for (const e of reply.events) {
-        check(e.origin === peer.id && e.seq === next + 1 && validId(e.id) && Number.isSafeInteger(e.clock)
-          && e.clock > 0 && e.clock < Number.MAX_SAFE_INTEGER - 1000000 && Number.isSafeInteger(e.ts));
-        if (e.requestId) {
-          const [messageId, target] = String(e.requestId).split("/");
-          const originNotice = ["pending", "failed"].includes(e.state) &&
-            [reply.events, d.events].some(events => events.some(m => m.origin === peer.id &&
-              m.id === messageId && Array.isArray(m.targets) && m.targets.includes(target)));
-          check((originNotice || target?.startsWith(peer.id + ":")) &&
-            (e.state === "pending" || TERMINAL.has(e.state) || ACTIVE.has(e.state)));
-        } else check(typeof e.text === "string" && e.text.length <= 16000 && typeof e.authorName === "string"
-          && (!e.targets || Array.isArray(e.targets) && e.targets.every(id => typeof id === "string")));
-        next++;
+      // Bound each burst so a busy peer cannot monopolize the event loop.
+      for (let page = 0; page < 16; page++) {
+        this.pendingPull.delete(peer.id);
+        const full = await this.pullPage(peer);
+        if (this.closed || this.broken || !this.data.peers.includes(peer)) return;
+        if (!full && !this.pendingPull.has(peer.id)) break;
       }
-      for (const e of reply.events) {
-        if (!d.events.some(old => old.id === e.id)) d.events.push(e);
-        d.clock = Math.max(d.clock, e.clock);
-        if (e.requestId && TERMINAL.has(e.state)) delete d.outbox[e.requestId];
-      }
-      d.cursors[peer.id] = next;
-      if (changed || next !== after) this.save();
-      for (const job of reply.jobs) {
-        check(job.origin === peer.id && typeof job.target === "string" && job.target.startsWith(this.id + ":")
-          && job.id === job.messageId + "/" + job.target);
-        if (job.cancelled && d.jobs[job.id]) this.stopJob(d.jobs[job.id]);
-        else this.accept(job);
-      }
-      this.pump();
     } finally { this.syncing.delete(peer.id); }
+  }
+
+  async pullPage(peer) {
+    const d = this.data;
+    this.checkOwner();
+    if (!d.peers.includes(peer)) return;
+    const nonce = randomUUID();
+    const after = d.cursors[peer.id] || 0;
+    const packet = await this.transport(peer.host, this.signed({ type: "pull", to: peer.id, nonce, after }));
+    this.checkOwner();
+    if (this.closed || !d.peers.includes(peer)) return;
+    const reply = this.validate(packet, peer);
+    check(reply.type === "page" && reply.nonce === nonce && Array.isArray(reply.events) && Array.isArray(reply.jobs)
+      && reply.events.length <= 20 && reply.jobs.length <= 100);
+    const profile = cleanProfile(reply.profile, peer.id);
+    const drafts = reply.drafts || [];
+    check(Array.isArray(drafts) && drafts.length <= 64);
+    const previews = drafts.map(m => {
+      check(m.origin === peer.id && validId(m.id) && typeof m.text === "string" && m.text.length <= 16000 &&
+        typeof m.agent === "string" && m.agent.startsWith(peer.id + ":") && validId(m.agent.slice(peer.id.length + 1)) &&
+        Number.isSafeInteger(m.ts) && Number.isSafeInteger(m.clock));
+      return { id: m.id, origin: peer.id, agent: m.agent, authorName: limit(m.authorName, 110),
+        text: m.text, ts: m.ts, clock: m.clock, streaming: true, mine: false };
+    });
+    const changed = JSON.stringify(peer.profile) !== JSON.stringify(profile);
+    let next = after;
+    for (const e of reply.events) {
+      check(e.origin === peer.id && e.seq === next + 1 && validId(e.id) && Number.isSafeInteger(e.clock)
+        && e.clock > 0 && e.clock < Number.MAX_SAFE_INTEGER - 1000000 && Number.isSafeInteger(e.ts));
+      if (e.requestId) {
+        const [messageId, target] = String(e.requestId).split("/");
+        const originNotice = ["pending", "failed"].includes(e.state) &&
+          [reply.events, d.events].some(events => events.some(m => m.origin === peer.id &&
+            m.id === messageId && Array.isArray(m.targets) && m.targets.includes(target)));
+        check((originNotice || target?.startsWith(peer.id + ":")) &&
+          (e.state === "pending" || TERMINAL.has(e.state) || ACTIVE.has(e.state)));
+      } else check(typeof e.text === "string" && e.text.length <= 16000 && typeof e.authorName === "string"
+        && (!e.agent || typeof e.agent === "string" && e.agent.startsWith(peer.id + ":") && validId(e.agent.slice(peer.id.length + 1)))
+        && (!e.targets || Array.isArray(e.targets) && e.targets.every(id => typeof id === "string")));
+      next++;
+    }
+    const wasOffline = this.now() - (this.online.get(peer.id) ?? -Infinity) >= 16000;
+    peer.profile = profile;
+    this.online.set(peer.id, this.now());
+    if (wasOffline) this.changed();
+    else if (JSON.stringify(this.remoteDrafts.get(peer.id) || []) !== JSON.stringify(previews)) this.changed(false, true);
+    this.remoteDrafts.set(peer.id, previews);
+    for (const e of reply.events) {
+      if (!d.events.some(old => old.id === e.id)) d.events.push(e);
+      d.clock = Math.max(d.clock, e.clock);
+      if (e.requestId && TERMINAL.has(e.state)) delete d.outbox[e.requestId];
+    }
+    d.cursors[peer.id] = next;
+    if (changed || next !== after) this.save();
+    for (const job of reply.jobs) {
+      check(job.origin === peer.id && typeof job.target === "string" && job.target.startsWith(this.id + ":")
+        && job.id === job.messageId + "/" + job.target);
+      if (job.cancelled && d.jobs[job.id]) this.stopJob(d.jobs[job.id]);
+      else this.accept(job);
+    }
+    this.pump();
+    return reply.events.length === 20;
   }
 
   async tick() {
@@ -559,6 +738,7 @@ class DeviceRoom {
     if (!this.data.peers.length && !Object.keys(this.data.outbox).length &&
       !Object.values(this.data.jobs).some(j => j.state === "queued")) return;
     await this.refresh();
+    if (!this.warmed) { this.warmed = true; this.warm(); }
     this.acceptLocal();
     await Promise.allSettled(this.data.peers.map(p => this.pull(p)));
     this.pump();
@@ -566,6 +746,9 @@ class DeviceRoom {
 
   close() {
     this.closed = true;
+    clearImmediate(this.flush);
+    this.listeners.clear();
+    for (const entry of this.running.values()) clearTimeout(entry.timer);
     for (const { controller } of this.running.values()) controller.abort();
     for (const a of this.approvals.values()) a.finish(false);
   }
@@ -576,7 +759,8 @@ function cleanProfile(profile, id) {
   return { id, name: limit(profile.name, 100) || id, joined: true, generation: profile.generation,
     agents: profile.agents.map(a => {
       check(typeof a.id === "string" && a.id.startsWith(id + ":") && validId(a.id.slice(id.length + 1)));
-      return { id: a.id, name: limit(a.name, 80), mention: limit(a.mention, 100), available: a.available === true, enabled: a.enabled === true };
+      return { id: a.id, name: limit(a.name, 80), mention: limit(a.mention, 100), character: limit(a.character, 40),
+        available: a.available === true, enabled: a.enabled === true };
     }) };
 }
 

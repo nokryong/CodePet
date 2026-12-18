@@ -44,6 +44,7 @@ function createRemoteFeature({
       if (!fs.existsSync(auth.file)) auth.save();
       room = new DeviceRoom({
         dir, pcId: auth.pcId, pcName, agents: api.deviceAgents, run: api.deviceRun,
+        prepare: api.prepareDeviceChat, onChange: api.deviceRoomChanged,
         ownerActive: id => auth.listDevices().some(device => device.id === id),
         transport: async (host, packet) => {
           const response = await sidecar?.requestDesktop?.(`/pc/${host}/v1/device-room/sync`, {
@@ -114,7 +115,8 @@ function createRemoteFeature({
           sidecar.on?.("status", (state) => { sidecarState = state; notify(); });
           sidecar.on?.("error", (error) => { lastError = String(error?.message || error); notify(); });
           await sidecar.start?.();
-          syncTimer = setInterval(sync, 3000);
+          sync();
+          syncTimer = setInterval(sync, 3000); // Recovery and presence for sleeping / legacy peers.
           syncTimer.unref?.();
         }
       } catch (error) {

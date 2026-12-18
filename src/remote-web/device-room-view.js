@@ -163,7 +163,8 @@
     return device ? `${agent.name} · ${device.name}` : agent.name;
   }
 
-  function renderTextContent(node, text, renderMarkdown) {
+  function renderTextContent(node, message, renderMarkdown, agent) {
+    const text = message.text;
     const value = String(text || "");
     if (!value) {
       node.textContent = "";
@@ -172,7 +173,7 @@
     if (typeof renderMarkdown === "function" && typeof document.createTextNode === "function") {
       try {
         node.replaceChildren();
-        renderMarkdown(node, value);
+        renderMarkdown(node, value, message, agent);
         return;
       } catch {
         // Fall through to plain text if markdown rendering fails.
@@ -216,6 +217,9 @@
     let draftConfig = null;
     let lastError = "";
     let lastMessageKey = "";
+    let lastSnapshot;
+    let rows = new Map();
+    let rowContext;
     let overflowAgents = [];
     const outbox = [];
 
@@ -490,8 +494,18 @@
     }
 
     function apply(response) {
+      if (response.instance && response.instance === lastSnapshot?.instance &&
+          response.revision < lastSnapshot.revision) return;
+      lastSnapshot = { instance: response.instance, revision: response.revision };
+      const prior = state;
       state = normalizeState(response);
+      const onlyMessagesChanged = loaded && !outbox.length && !response.unsent?.length &&
+        JSON.stringify({ ...prior, messages: null }) === JSON.stringify({ ...state, messages: null });
       loaded = true;
+      if (onlyMessagesChanged) {
+        renderMessages();
+        return;
+      }
       for (const entry of response.unsent || []) {
         if (!outbox.some((item) => item.clientId === entry.clientId)) outbox.push({ ...entry, failed: true });
       }
@@ -643,13 +657,13 @@
     }
 
     function renderDevices() {
-      const chips = state.devices.map((device) => {
+      const chips = state.devices.map((device, index) => {
         const status = deviceStatus(device);
         const chip = el("span", `device-room-chip is-${status.tone}`);
         chip.setAttribute("role", "listitem");
         const dot = el("span", "device-room-dot");
         dot.setAttribute("aria-hidden", "true");
-        const name = el("span", "device-room-chip-name", device.name);
+        const name = el("span", "device-room-chip-name", state.devices.length > 1 ? `${index + 1} · ${device.name}` : device.name);
         const label = el("small", "", status.label);
         chip.title = `${device.name} · ${status.label}${typeof device.unsupported === "string" ? ` · ${device.unsupported}` : ""}`;
         chip.append(dot, name, label);
@@ -846,7 +860,7 @@
       if (isMine) {
         textNode.textContent = String(message.text || "");
       } else {
-        renderTextContent(textNode, message.text || "", renderMarkdown);
+        renderTextContent(textNode, message, renderMarkdown, matched?.agent);
       }
       body.append(textNode);
 
@@ -877,17 +891,39 @@
       const stick = isNearBottom();
       const last = state.messages.at(-1);
       const key = `${state.messages.length}:${last?.id || ""}:${String(last?.text || "").length}:${last?.streaming ? 1 : 0}:${outbox.length}`;
-      const nodes = state.messages.map((message) => messageNode(message));
+      // Keep settled Markdown, images, text selection and scroll anchors mounted
+      // while another agent streams. Rebuild controls when the roster changes.
+      const context = JSON.stringify([state.devices, busy]);
+      if (context !== rowContext) rows.clear();
+      rowContext = context;
+      const next = new Map();
+      const nodes = state.messages.map(message => {
+        const previous = rows.get(message.id);
+        const signature = JSON.stringify(message);
+        let node = previous?.node;
+        if (!node || previous.signature !== signature) {
+          const fresh = messageNode(message);
+          if (node) {
+            node.className = fresh.className;
+            node.replaceChildren(...fresh.children);
+          } else node = fresh;
+        }
+        next.set(message.id, { node, signature });
+        return node;
+      });
+      rows = next;
       for (const entry of outbox) {
         nodes.push(messageNode({ id: entry.clientId, authorName: uiText("나"), text: entry.text, ts: entry.ts, mine: true }, { pendingEntry: entry }));
       }
-      list.replaceChildren(...nodes);
+      if (list.children.length !== nodes.length || nodes.some((node, index) => node !== list.children[index])) {
+        list.replaceChildren(...nodes);
+      }
       empty.hidden = !loaded || nodes.length > 0;
       if (key !== lastMessageKey && (stick || !lastMessageKey)) scrollToBottom();
       lastMessageKey = key;
     }
 
-    function buildMentionChip({ device, agent }, { canSend, showDeviceBadge, compact = false, hideBadge = false }) {
+    function buildMentionChip({ device, agent }, { canSend, showDeviceBadge, compact = false }) {
       const offline = !device.online;
       const isMain = agent.id === state.mainId;
       const chip = button(
@@ -900,18 +936,18 @@
         },
       );
       chip.setAttribute("data-mention", agent.mention);
+      chip.setAttribute("aria-label", agentLabel(device, agent));
       const avatar = buildAvatarNode(agent.name, agent.providerId || agent.id || agent.name, {
         platform,
         resolveAvatar,
         small: true,
       });
       chip.append(avatar);
-      if (!compact) {
-        chip.append(el("span", "device-room-mention-name", agent.name));
-        if (showDeviceBadge && !hideBadge) {
-          const badge = el("small", "device-room-device-badge", device.name);
-          chip.append(badge);
-        }
+      if (!compact) chip.append(el("span", "device-room-mention-name", agent.name));
+      if (showDeviceBadge) {
+        const badge = el("small", "device-room-device-badge", String(state.devices.indexOf(device) + 1));
+        badge.setAttribute("aria-hidden", "true");
+        chip.append(badge);
       }
       return chip;
     }
@@ -932,13 +968,12 @@
               : uiText("@로 AI를 불러요.");
     }
 
-    function applyInlineChips(visible, overflow, { canSend, showDeviceBadge, compactAll = false, compactNonMain = false, hideBadge = false }) {
+    function applyInlineChips(visible, overflow, { canSend, showDeviceBadge, compactNonMain = false }) {
       overflowAgents = overflow;
       mentionRow.replaceChildren(...visible.map((entry) => buildMentionChip(entry, {
         canSend,
         showDeviceBadge,
-        compact: compactAll || (compactNonMain && entry.agent.id !== state.mainId),
-        hideBadge,
+        compact: compactNonMain && entry.agent.id !== state.mainId,
       })));
       mentionRow.hidden = visible.length === 0;
       if (overflow.length > 0) {
@@ -992,22 +1027,18 @@
       applyInlineChips(ordered, [], { canSend, showDeviceBadge, compactNonMain: true });
       if (fitsPills()) return;
 
-      // Step 3: drop device badge on main chip if still tight.
-      applyInlineChips(ordered, [], { canSend, showDeviceBadge, compactNonMain: true, hideBadge: true });
-      if (fitsPills()) return;
-
-      // Step 4: progressively fold trailing chips into the +N button until nothing clips.
-      for (let count = ordered.length - 1; count >= 1; count--) {
-        const visible = ordered.slice(0, count);
-        const overflow = ordered.slice(count);
-        applyInlineChips(visible, overflow, { canSend, showDeviceBadge, compactNonMain: true, hideBadge: true });
-        if (fitsPills()) return;
-        applyInlineChips(visible, overflow, { canSend, showDeviceBadge, compactAll: true, hideBadge: true });
-        if (fitsPills()) return;
+      // Keep the main name and device IDs legible. Find the largest prefix
+      // that fits alongside +N, without measuring every possible roster.
+      const show = count => applyInlineChips(ordered.slice(0, count), ordered.slice(count),
+        { canSend, showDeviceBadge, compactNonMain: true });
+      let low = 0, high = ordered.length - 1;
+      while (low < high) {
+        const count = Math.ceil((low + high) / 2);
+        show(count);
+        if (fitsPills()) low = count;
+        else high = count - 1;
       }
-
-      // Extreme narrow fallback: fold all chips into +N.
-      applyInlineChips([], ordered, { canSend, showDeviceBadge });
+      show(low);
     }
 
     function renderComposer(agents) {

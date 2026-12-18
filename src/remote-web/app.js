@@ -532,7 +532,12 @@
         subscribe,
         onBack: () => setScreen("rooms"),
         platform: "mobile",
-        renderMarkdown: (node, text) => renderMarkdownInto(node, text, document, { copyLabel: uiText("복사") }),
+        renderMarkdown(node, text, message, agent) {
+          const parts = message.contentParts;
+          const body = Array.isArray(parts) ? parts.filter(p => p.type === "text").map(p => p.text).join("\n\n") : text;
+          renderMarkdownInto(node, body, document, { copyLabel: uiText("복사") });
+          if (Array.isArray(parts)) appendChatEmoticons(node, parts.filter(p => p.type === "emoticon").slice(0, 1), agent?.providerId, agent);
+        },
       });
     }
     setScreen("deviceRoom");
@@ -934,6 +939,41 @@
     const folder = emote?.folder || EMOTE_FOLDER_BY_AGENT[fallbackProvider];
     const bundled = BUNDLED_EMOTES.find(item => item.folder === folder && item.key === key);
     return bundled ? "./" + bundled.file : null;
+  }
+
+  function appendChatEmoticons(col, emoticonParts, providerKey, participant) {
+    for (const saved of emoticonParts) {
+      const character = participant?.character;
+      const folder = EMOTE_FOLDER_BY_AGENT[character] || character;
+      const emote = folder && saved.folder !== folder
+        ? { key: saved.key, file: saved.file, folder } : saved;
+      const bundledSrc = resolveBundledEmoteSrc(emote, providerKey);
+      const assetPath = emoticonAssetPath(emote);
+      if (!bundledSrc && !assetPath) continue;
+      const wrap = document.createElement("div");
+      wrap.className = "msg-emoticon-wrap";
+      const img = document.createElement("img");
+      img.className = "msg-emoticon-img";
+      img.alt = emote.key || "";
+      if (bundledSrc) {
+        img.src = bundledSrc;
+        if (assetPath) {
+          img.addEventListener("error", () => {
+            if (!img.dataset.retriedRemote) {
+              img.dataset.retriedRemote = "1";
+              hydrateAuthImage(img, assetPath, { auth: false });
+            }
+          });
+        }
+      } else {
+        hydrateAuthImage(img, assetPath, { auth: false });
+      }
+      img.addEventListener("click", () => {
+        if (img.src) openLightbox(img.src, emote.key || "");
+      });
+      wrap.append(img);
+      col.append(wrap);
+    }
   }
 
   function renderMentionChips(activeRoom) {
@@ -1928,40 +1968,7 @@
         col.append(bubble);
       }
 
-      if (emoticonParts.length > 0) {
-        for (const saved of emoticonParts) {
-          const character = participant?.character;
-          const folder = EMOTE_FOLDER_BY_AGENT[character] || character;
-          const emote = folder && saved.folder !== folder
-            ? { key: saved.key, file: saved.file, folder } : saved;
-          const bundledSrc = resolveBundledEmoteSrc(emote, providerKey);
-          const assetPath = emoticonAssetPath(emote);
-          if (!bundledSrc && !assetPath) continue;
-          const wrap = document.createElement("div");
-          wrap.className = "msg-emoticon-wrap";
-          const img = document.createElement("img");
-          img.className = "msg-emoticon-img";
-          img.alt = emote.key || "";
-          if (bundledSrc) {
-            img.src = bundledSrc;
-            if (assetPath) {
-              img.addEventListener("error", () => {
-                if (!img.dataset.retriedRemote) {
-                  img.dataset.retriedRemote = "1";
-                  hydrateAuthImage(img, assetPath, { auth: false });
-                }
-              });
-            }
-          } else {
-            hydrateAuthImage(img, assetPath, { auth: false });
-          }
-          img.addEventListener("click", () => {
-            if (img.src) openLightbox(img.src, emote.key || "");
-          });
-          wrap.append(img);
-          col.append(wrap);
-        }
-      }
+      appendChatEmoticons(col, emoticonParts, providerKey, participant);
 
       if (Array.isArray(msg.steps) && msg.steps.length > 0) {
         col.append(buildStepsDetails(msg.steps, { className: "msg-steps" }));

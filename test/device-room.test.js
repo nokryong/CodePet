@@ -134,6 +134,22 @@ async function network(t, execute = async () => ({ ok: true, text: "완료" })) 
   return { a, b, pcs, phone, mobile, calls, storage, values, active, offline, install, advance: ms => { clock += ms; } };
 }
 
+test("agent artwork is resolved locally, without interpreting user text or changing durable events", async t => {
+  const tag = "[[CODEPET_EMOTE:좋은데]]";
+  const { a, b, phone } = await network(t, async () => ({ ok: true, text: "네\n" + tag }));
+  await a.action({ action: "send", text: "@B-짚 " + tag });
+  await b.tick();
+  await settle();
+  await a.tick();
+  for (const state of [a.state(), b.state(), await phone({ action: "state" })]) {
+    const [request, answer] = state.messages;
+    assert.equal(request.contentParts, undefined);
+    assert.equal(answer.contentParts[1].file, "좋은데.webp");
+    assert.equal(answer.contentParts[0].text, "네");
+  }
+  assert.equal(b.data.events.some(e => e.contentParts), false);
+});
+
 test("Android enrolls two paired hosts and signed PC pulls work with the phone gone", async t => {
   const { a, b, calls, phone, pcs, values } = await network(t);
   const state = await phone({ action: "state" });
@@ -263,11 +279,15 @@ test("a restart during execution leaves an uncertain result and never replays th
   assert.equal(calls.length, 1);
 });
 
-test("two real HTTP bridges pair, enroll and exchange a signed request while the phone is idle",
+test("signed wake, first delta and completion reach real HTTP bridges and the phone without polling",
   { timeout: 18000 }, async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-room-bridge-"));
     const routes = new Map(), hosts = [], pcs = [], ran = [], storage = new Map();
     const finished = Promise.withResolvers();
+    const first = Promise.withResolvers(), complete = Promise.withResolvers(), release = Promise.withResolvers();
+    const next = Promise.withResolvers(), second = Promise.withResolvers();
+    const desktop = Promise.withResolvers();
+    let start, received, generated;
     t.after(async () => {
       await Promise.all(hosts.map(host => host.close()));
       fs.rmSync(root, { recursive: true });
@@ -276,9 +296,19 @@ test("two real HTTP bridges pair, enroll and exchange a signed request while the
       const dir = path.join(root, pcName);
       const api = {
         deviceAgents: () => [{ id: "codex", name: "Codex", mention: "짚", available: true }],
-        deviceRun: async () => {
+        deviceRoomChanged: state => {
+          const draft = state.messages.find(m => m.streaming);
+          if (pcName === "A" && draft) desktop.resolve({ draft, time: performance.now() });
+        },
+        deviceRun: async ({ onDelta }) => {
           ran.push(pcName);
+          received = performance.now();
           finished.resolve();
+          generated = performance.now();
+          onDelta("do");
+          await next.promise;
+          onDelta("n");
+          await release.promise;
           return { ok: true, text: "done" };
         },
       };
@@ -312,11 +342,33 @@ test("two real HTTP bridges pair, enroll and exchange a signed request while the
       latestRegistry: () => ({ pcs }), resolveTailnetBaseUrl: async host => routes.get(host).url, createRemoteClient,
     });
     for (const pc of pcs) await phone({ action: "join", deviceId: pc.pcId });
-    await hosts[0].deviceRoom({ action: "send", text: "@B-짚 hello" });
+    const unsubscribe = phone.subscribe(snapshot => {
+      const draft = snapshot.messages.find(m => m.streaming);
+      if (draft) first.resolve({ draft, time: performance.now() });
+      if (draft?.text === "don") second.resolve(draft);
+      if (snapshot.messages.some(m => m.text === "done")) complete.resolve(snapshot);
+    });
+    t.after(() => { next.resolve(); release.resolve(); unsubscribe(); });
+    start = performance.now();
+    await hosts[0].deviceRoom({ action: "send", text: "@B-짚 안녕" });
     await finished.promise;
-    await settle();
+    const [mobileView, desktopView] = await Promise.all([first.promise, desktop.promise]);
+    assert.equal(mobileView.draft.text, "do");
+    assert.equal(desktopView.draft.id, mobileView.draft.id);
+    next.resolve();
+    assert.equal((await second.promise).id, mobileView.draft.id);
+    assert.ok(![...storage.values()].some(s => s.includes('"streaming":true')));
+    release.resolve();
+    const result = await complete.promise;
+    unsubscribe();
+    const overhead = Math.max(mobileView.time, desktopView.time) - start - (generated - received);
+    t.diagnostic(`HTTP loopback: delivery ${Math.round(received - start)}ms, mobile ${Math.round(mobileView.time - start)}ms, desktop ${Math.round(desktopView.time - start)}ms, completion ${Math.round(performance.now() - start)}ms`);
+    assert.ok(received - start < 1000 && overhead < 1000, "interactive delivery should not wait for the 3s recovery tick");
+    assert.deepEqual(result.messages.map(m => m.text), ["@B-짚 안녕", "done"]);
+    assert.equal(result.messages[1].id, mobileView.draft.id);
+    assert.ok(!result.messages[1].streaming);
     assert.deepEqual(ran, ["B"]);
-    assert.deepEqual((await hosts[1].deviceRoom({ action: "state" })).messages.map(m => m.text), ["@B-짚 hello", "done"]);
+    assert.deepEqual((await hosts[1].deviceRoom({ action: "state" })).messages.map(m => m.text), ["@B-짚 안녕", "done"]);
   });
 
 test("tool approvals stay on the owner and are resolved once, workspace cannot be set remotely", async t => {
@@ -379,7 +431,93 @@ test("the actual HTTP bridge requires a bearer for the mobile entry and rejects 
   assert.equal((await client.deviceRoom(join)).ok, false);
   await room.action(join);
   assert.equal((await client.deviceRoom(join)).joined, true);
+  const events = baseUrl + "/v1/device-room/events";
+  assert.equal((await fetch(events)).status, 401);
+  const other = auth.pair(auth.startPairing().code, "other");
+  assert.equal((await fetch(events, { headers: { Authorization: "Bearer " + other.token } })).status, 403);
   assert.equal((await fetch(baseUrl + "/v1/device-room/sync", { method: "POST" })).status, 403);
   auth.revoke(grant.deviceId);
   await assert.rejects(client.deviceRoom({ action: "state" }), { status: 401 });
+});
+
+test("a signed wake cannot replay, run an embedded request or read another room", async t => {
+  const { a, b, calls } = await network(t);
+  const wake = b.signed({ type: "wake", nonce: randomUUID(), to: a.id, jobs: [{ target: a.id + ":codex" }] });
+  await assert.rejects(a.serve({ ...wake, payload: { ...wake.payload, room: "other" } }));
+  const ack = await a.serve(wake);
+  assert.equal(ack.payload.type, "ack");
+  assert.equal(ack.payload.events, undefined);
+  await assert.rejects(a.serve(wake));
+  await settle();
+  assert.equal(calls.length, 0);
+});
+
+test("a sleeping secondary PC cannot hold an enrolled mobile sender behind a recovery poll",
+  { timeout: 3000 }, async t => {
+    const { phone, b, calls } = await network(t);
+    const wait = Promise.withResolvers(), started = Promise.withResolvers();
+    const original = b.action.bind(b);
+    b.action = async (input, device) => {
+      if (input.action === "state") {
+        started.resolve();
+        await wait.promise;
+      }
+      return original(input, device);
+    };
+    const unsubscribe = phone.subscribe(() => {});
+    t.after(() => { wait.resolve(); unsubscribe(); });
+    const recovering = phone({ action: "state" });
+    await started.promise;
+    const input = { action: "send", text: "@A-짚 hello", clientId: "concurrent" };
+    await Promise.all([phone(input), phone(input)]);
+    assert.deepEqual(calls.map(([name]) => name), ["A"]);
+    wait.resolve();
+    await recovering;
+  });
+
+test("read-only preparation is coalesced, never opens a workspace, and cannot dispatch a prompt", async t => {
+  const { a, calls } = await network(t);
+  let starts = 0;
+  a.prepare = async () => { starts++; };
+  await Promise.all([a.action({ action: "state" }), a.action({ action: "state" })]);
+  await settle();
+  assert.equal(starts, 1);
+  await a.action({ action: "workspace", folder: os.tmpdir() });
+  await a.action({ action: "state" });
+  assert.equal(starts, 1);
+  assert.equal(calls.length, 0);
+});
+
+test("a cancelled stream is transient, cannot trigger a mention, and ignores late tokens", async t => {
+  const done = Promise.withResolvers();
+  const { a, b, calls } = await network(t, (_, input) => {
+    input.onDelta("@A-짚 draft-only");
+    return done.promise;
+  });
+  await a.action({ action: "send", text: "@B-짚 start" });
+  await b.tick();
+  await a.tick();
+  assert.equal(a.state().messages.at(-1).streaming, true);
+  const requestId = b.state().messages[0].requestId;
+  await b.action({ action: "cancel", requestId });
+  calls[0][1].onDelta("late token");
+  done.resolve({ ok: true, text: "late" });
+  await settle();
+  await a.tick();
+  assert.equal(calls.length, 1);
+  for (const room of [a, b]) {
+    assert.equal(room.state().messages.length, 1);
+    assert.equal(room.state().messages[0].status, "cancelled");
+    assert.doesNotMatch(fs.readFileSync(room.file, "utf8"), /draft-only|late token/);
+  }
+});
+
+test("recovery drains multiple signed pages without a timer or duplicate execution", async t => {
+  const { a, b, calls } = await network(t);
+  for (let i = 0; i < 45; i++) a.record({ id: randomUUID(), authorName: "A", text: String(i), targets: [] });
+  await a.action({ action: "send", text: "@B-짚 last" });
+  await b.tick();
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.equal(b.state().messages.length, 47);
 });

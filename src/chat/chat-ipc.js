@@ -1656,7 +1656,10 @@ function createChatFeature(options) {
   // The shared transcript supplies the context. Never reuse the focused project's
   // native session, memory, auto-approval, workspace or selected account profile.
   async function deviceAgents(workspace) {
-    await ensureCapabilityService().discover();
+    // Do not hold a peer's receipt behind probes of unrelated CLIs on cache expiry.
+    const discovery = ensureCapabilityService().discover();
+    if (!providerRecords().length) await discovery;
+    else void discovery.catch(() => {});
     const mode = workspace ? "workspace-write" : "chat";
     const agents = roomAgentsFromCapabilities(providerRecords(), {}, mode,
       options.getDefaultIdentities?.() || {}, options.getModelDefaults?.() || {});
@@ -1664,7 +1667,22 @@ function createChatFeature(options) {
     return agents.filter(agent => !agent.hidden).sort((a, b) => Number(b.id === main) - Number(a.id === main));
   }
 
-  async function deviceRun({ agentId, workspace, prompt, signal, onCommandApproval, onSteer }) {
+  async function prepareDeviceChat() {
+    if (process.platform !== "win32" || shuttingDown) return;
+    const record = ensureCapabilityService().getRecord("codex");
+    if (!record?.commandPath) return;
+    const env = options.env || process.env;
+    const sourceHome = env.CODEX_HOME || path.join(os.homedir(), ".codex");
+    // Prime only the existing read-only sandbox check. No prompts, OAuth
+    // changes, model calls, workspace access or automatic approvals.
+    const pending = codexRuntime.prepareSandbox({ sourceHome, identity: activeAccountKey("codex", {}), record,
+      sandboxSource: options.getCodexAccountSwitcher?.()?.codexHome || sourceHome,
+      permissionMode: "chat", env, cwd: store.runtimeChatDir() });
+    pendingProcesses.add(pending);
+    try { await pending; } finally { pendingProcesses.delete(pending); }
+  }
+
+  async function deviceRun({ agentId, workspace, prompt, signal, onCommandApproval, onSteer, onDelta }) {
     const agent = (await deviceAgents(workspace)).find(entry => entry.id === agentId);
     const provider = ensureCapabilityService().getRecord(agentId);
     if (shuttingDown || signal.aborted || !agent?.available || !provider?.commandPath) {
@@ -1694,6 +1712,7 @@ function createChatFeature(options) {
         prompt, promptTransport: invocation.promptTransport, createInputSession: invocation.createInputSession,
         cwd: invocation.cwd, runId: randomUUID(), timeoutMs: options.timeoutMs,
         parseLine: createLineParser(agentId, null, null, { workspace: invocation.cwd }),
+        onEvent: event => { if (event.kind === "delta" && typeof event.text === "string") onDelta?.(event.text); },
         onCommandApproval,
       });
       const cancel = () => run.cancel();
@@ -1751,6 +1770,10 @@ function createChatFeature(options) {
     };
     return {
       deviceAgents,
+      prepareDeviceChat,
+      deviceRoomChanged(state) {
+        if (chatWindow && !chatWindow.isDestroyed()) chatWindow.webContents.send("chat:device-room:changed", state);
+      },
       deviceRun(input) {
         const pending = deviceRun(input);
         pendingProcesses.add(pending);

@@ -242,7 +242,7 @@ class RemoteBridge {
 
     if (route === "GET /health") return this.json(res, 200, {
       ok: true, pcName: this.pcName, pcId: this.auth.pcId, version: this.version,
-      ...(this.deviceRoom ? { deviceConversation: 1 } : {}),
+      ...(this.deviceRoom ? { deviceConversation: 1, deviceRoomEvents: true } : {}),
       ...(this.api.desktopInvoke ? { desktopMirror: 4, roomActions: true, hostActions: true } : {}),
     });
     if (route === "POST /pair") return this.pair(req, res);
@@ -257,6 +257,7 @@ class RemoteBridge {
 
     const device = this.requireDevice(req);
     switch (route) {
+      case "GET /device-room/events": return this.openDeviceRoomStream(res, device);
       case "POST /device-room": {
         if (!this.deviceRoom) throw new HttpError(404, "not_found");
         const input = await readBody(req, 256 * 1024);
@@ -860,6 +861,43 @@ class RemoteBridge {
     });
   }
 
+  openDeviceRoomStream(res, device) {
+    if (!this.deviceRoom) throw new HttpError(404, "not_found");
+    const room = this.deviceRoom();
+    const authorized = () => room.data.joined && room.data.owner === device.id && room.ownerActive(device.id);
+    if (!authorized()) throw new HttpError(403, "room_owner_required");
+    if ([...this.clients].filter(c => c.deviceRoom && c.deviceId === device.id).length >= 2) {
+      throw new HttpError(429, "too_many_streams");
+    }
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no",
+    });
+    // Keep private room data out of the general replay buffer and desktop mirror.
+    const client = { res, deviceId: device.id, deviceRoom: true };
+    let snapshotRevision;
+    const send = () => {
+      if (!authorized()) return res.end();
+      if (res.writableLength > 1024 * 1024) return res.destroy();
+      if (snapshotRevision === room.snapshotRevision) {
+        this.write(client, { type: "device-room-drafts", data: {
+          instance: room.instance, revision: room.revision, drafts: room.previews(),
+        } });
+        return;
+      }
+      snapshotRevision = room.snapshotRevision;
+      this.write(client, { type: "device-room", data: room.state(true) });
+    };
+    const unsubscribe = room.subscribe(send);
+    this.clients.add(client);
+    res.once("close", () => {
+      unsubscribe();
+      if (this.clients.delete(client)) this.onDevicesChanged?.();
+    });
+    this.onDevicesChanged?.();
+    send();
+  }
+
   openDesktopStream(res, device) {
     if ([...this.clients].filter(client => client.desktop && client.deviceId === device.id).length >= DESKTOP_MAX_STREAMS_PER_DEVICE) {
       throw new HttpError(429, "too_many_streams");
@@ -921,7 +959,7 @@ class RemoteBridge {
     const event = { seq: this.seq, type, data };
     this.events.push(event);
     if (this.events.length > EVENT_BUFFER) this.events.shift();
-    for (const client of this.clients) if (!client.desktop) this.write(client, event);
+    for (const client of this.clients) if (!client.desktop && !client.deviceRoom) this.write(client, event);
   }
 
   rememberRooms() {
@@ -980,7 +1018,7 @@ class RemoteBridge {
           // 단계는 많이 오고 최종 답변에 함께 저장되므로 재연결용 기록(최근 500개)에 넣지 않습니다.
           // 넣으면 긴 작업 하나가 메시지 이벤트를 밀어내 폰이 다시 연결할 때마다 전체를 새로 불러옵니다.
           const event = { type: "run.step", data: { sessionId, agent: payload.agentId, runId: payload.runId, step: payload.step } };
-          for (const client of this.clients) if (!client.desktop) this.write(client, event);
+          for (const client of this.clients) if (!client.desktop && !client.deviceRoom) this.write(client, event);
           return;
         }
         if (payload.kind === "tool-call" || payload.kind === "tool-result") {

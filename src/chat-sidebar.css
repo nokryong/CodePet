@@ -662,7 +662,7 @@ body.is-sidebar-reordering .project-head:hover {
   border-radius: var(--radius-s);
 }
 
-.session-item.is-active {
+:where(.app:not(.is-device-room)) .session-item.is-active {
   background: var(--accent-fill);
 }
 
@@ -699,7 +699,7 @@ body.is-sidebar-reordering .project-head:hover {
   text-overflow: ellipsis;
 }
 
-.session-item.is-active .session-name {
+:where(.app:not(.is-device-room)) .session-item.is-active .session-name {
   color: var(--ink);
   font-weight: 600;
 }
@@ -744,7 +744,7 @@ body.is-sidebar-reordering .project-head:hover {
   .session-status.is-running { animation: session-status-pulse 1.4s ease-in-out infinite; }
 }
 
-.session-item.is-active .session-meta {
+:where(.app:not(.is-device-room)) .session-item.is-active .session-meta {
   color: var(--muted);
 }
 
