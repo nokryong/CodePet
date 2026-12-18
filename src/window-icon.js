@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
-const path = require("node:path").win32;
+const path = require("node:path");
+const { win32 } = path;
 
 // Multi-size ICO for taskbar buttons on Windows. Other platforms use the bundle icon.
 function windowIcon({ platform = process.platform, resourcesPath = process.resourcesPath, exists = fs.existsSync } = {}) {
@@ -10,8 +11,8 @@ function windowIcon({ platform = process.platform, resourcesPath = process.resou
 }
 
 function isInside(file, dir) {
-  const relative = path.relative(path.resolve(dir), path.resolve(file));
-  return Boolean(relative) && !relative.startsWith("..") && !path.isAbsolute(relative);
+  const relative = win32.relative(win32.resolve(dir), win32.resolve(file));
+  return Boolean(relative) && !relative.startsWith("..") && !win32.isAbsolute(relative);
 }
 
 // The shell can use the icon of the Start menu shortcut that shares the
@@ -23,7 +24,7 @@ const OWN_APP_IDS = /^(?:electron\.app\.CodePet|app\.codepet\.desktop)$/;
 
 function launcher(env, execPath, exists) {
   const file = env.PORTABLE_EXECUTABLE_FILE;
-  return file && path.isAbsolute(file) && /\.exe$/i.test(file) && !file.includes('"') && exists(file)
+  return file && win32.isAbsolute(file) && /\.exe$/i.test(file) && !file.includes('"') && exists(file)
     ? file : execPath;
 }
 
@@ -46,7 +47,7 @@ function registerWindowIcons(app, { platform = process.platform, env = process.e
 function repairStartMenuShortcut({
   shell, packaged, env = process.env, execPath = process.execPath, platform = process.platform,
   tempDir = os.tmpdir(), exists = fs.existsSync,
-  file = path.join(env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs", "CodePet.lnk"),
+  file = win32.join(env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs", "CodePet.lnk"),
 } = {}) {
   if (platform !== "win32" || !packaged || typeof shell?.readShortcutLink !== "function") return "skipped";
   if (!env.APPDATA || !exists(file)) return "missing";
@@ -59,7 +60,7 @@ function repairStartMenuShortcut({
   if (isInside(target, tempDir) && link.target === target && link.icon) return "ok";
   try {
     const written = shell.writeShortcutLink(file, "update", {
-      target, cwd: path.dirname(target), icon: target, iconIndex: 0, appUserModelId: link.appUserModelId,
+      target, cwd: win32.dirname(target), icon: target, iconIndex: 0, appUserModelId: link.appUserModelId,
     });
     return written ? "repaired" : "failed";
   } catch { return "failed"; }

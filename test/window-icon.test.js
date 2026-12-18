@@ -67,8 +67,8 @@ test("nothing happens outside packaged Windows builds or without a shortcut", ()
 });
 
 test("windows get the multi-size ICO on Windows only", () => {
-  const resourcesPath = "C:\\app\\resources";
-  assert.equal(windowIcon({ platform: "win32", resourcesPath, exists: (file) => file === path.join(resourcesPath, "icon.ico") }),
-    path.join(resourcesPath, "icon.ico"));
+  const resourcesPath = __dirname;
+  const icon = require("node:path").join(resourcesPath, "icon.ico");
+  assert.equal(windowIcon({ platform: "win32", resourcesPath, exists: file => file === icon }), icon);
   assert.equal(windowIcon({ platform: "darwin", resourcesPath }), undefined);
 });
