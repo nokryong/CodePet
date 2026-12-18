@@ -13,16 +13,22 @@ function taskbarTooltip(rows) {
   return [uiText("CodePet · 남은 한도 · 클릭하여 전체 보기"), ...lines].join("\n");
 }
 
-function taskbarRows(snapshot) {
-  return (snapshot?.providers || []).filter((row) => row.connected).slice(0, 4).map((row) => {
-    return { label: String(row.label).slice(0, 12), remainingPercent: remainingQuotaPercent(row.gauges || []), stale: Boolean(row.stale) };
-  });
+function taskbarRows(snapshot, { taskbarHideUnavailable = false } = {}) {
+  const rows = [];
+  for (const row of snapshot?.providers || []) {
+    if (!row.connected) continue;
+    const remainingPercent = remainingQuotaPercent(row.gauges || []);
+    if (taskbarHideUnavailable && remainingPercent === null) continue;
+    rows.push({ label: String(row.label).slice(0, 12), remainingPercent, stale: Boolean(row.stale) });
+    if (rows.length === 4) break;
+  }
+  return rows;
 }
 
 function createTaskbar({ onClick, onStatus = () => {}, onDiagnostic = () => {}, icon, platform = process.platform,
-  visible = true, spawnProcess = spawn }) {
+  visible = true, preferences = {}, spawnProcess = spawn }) {
   let child, retryTimer, stopped = false, closing = false, failures = 0, bounds = null;
-  let state = { visible, offset: 0, rows: [], tooltip: taskbarTooltip([]), icon: icon?.toString("base64") };
+  let state = { visible, offset: 0, hideIcon: preferences.taskbarHideIcon === true, rows: [], tooltip: taskbarTooltip([]), icon: icon?.toString("base64") };
   const send = () => { if (child?.stdin.writable) child.stdin.write(`${JSON.stringify(state)}\n`); };
   function stopHost() {
     clearTimeout(retryTimer);
@@ -68,9 +74,9 @@ function createTaskbar({ onClick, onStatus = () => {}, onDiagnostic = () => {}, 
   }
   launch();
   return {
-    update(snapshot) {
-      const rows = taskbarRows(snapshot);
-      state = { ...state, rows, tooltip: taskbarTooltip(rows) };
+    update(snapshot, options = preferences) {
+      const rows = taskbarRows(snapshot, options);
+      state = { ...state, rows, hideIcon: options.taskbarHideIcon === true, tooltip: taskbarTooltip(rows) };
       send();
     },
     setVisible(visible) {

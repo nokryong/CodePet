@@ -10,14 +10,15 @@ function setup(initialSettings) {
   monitor.start = monitor.stop = monitor.invalidate = () => {};
   const ipcMain = new EventEmitter();
   ipcMain.handle = ipcMain.removeHandler = () => {};
-  const native = { visible: null, setVisible(value) { this.visible = value; }, update() {}, resetPosition() {}, dispose() {} };
+  const updates = [];
+  const native = { visible: null, setVisible(value) { this.visible = value; }, update(snapshot, options) { updates.push({ snapshot, options }); }, resetPosition() {}, dispose() {} };
   const feature = createUsageWindows({
     electron: { BrowserWindow: class { constructor() { throw new Error("Startup must never create an overlay"); } },
       ipcMain, screen: new EventEmitter(), powerMonitor: new EventEmitter() },
     monitor, readSettings: () => settings, writeSettings: (patch) => { settings = { ...settings, ...patch }; },
     taskbarFactory: () => native,
   });
-  return { feature, native, readSettings: () => settings };
+  return { feature, native, updates, monitor, readSettings: () => settings, editSettings: patch => Object.assign(settings, patch) };
 }
 
 test("the exact old-overlay hidden state does not hide the native taskbar", () => {
@@ -35,6 +36,25 @@ test("an explicit native-taskbar preference is preserved independently", () => {
     assert.equal(app.native.visible, visible);
     app.feature.dispose();
   }
+});
+
+test("saved display options apply on startup, live changes, quota/locale refresh, and restart", () => {
+  const app = setup({ hideDesktopPet: true, workMode: true });
+  assert.deepEqual(app.updates.at(-1).options, { taskbarHideIcon: false, taskbarHideUnavailable: false });
+  const options = { taskbarHideUnavailable: true, taskbarHideIcon: true };
+  app.editSettings(options);
+  app.feature.refreshTaskbarPreferences();
+  assert.deepEqual(app.updates.at(-1).options, options);
+  const snapshot = { providers: [{ label: "Unmetered", connected: true, gauges: [] }] };
+  app.monitor.emit("update", snapshot);
+  assert.deepEqual(app.updates.at(-1), { snapshot, options });
+  app.feature.refreshLocale();
+  assert.deepEqual(app.updates.at(-1).options, options);
+  app.feature.dispose();
+  const restarted = setup(app.readSettings());
+  assert.deepEqual(restarted.updates.at(-1).options, options);
+  assert.equal(restarted.native.visible, true);
+  restarted.feature.dispose();
 });
 
 test("a native taskbar click opens one quota popup, releases it after hiding, and can reopen it", (t) => {

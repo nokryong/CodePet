@@ -39,7 +39,7 @@ public sealed class CodePetTaskbar : Form {
   [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BlendFunction { public byte Operation, Flags, Alpha, Format; }
   [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
   public class Row { public string label; public double? remainingPercent; public bool stale; }
-  public class State { public bool visible = true; public int offset; public string icon, tooltip; public Row[] rows = new Row[0]; }
+  public class State { public bool visible = true; public bool hideIcon; public int offset; public string icon, tooltip; public Row[] rows = new Row[0]; }
   static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
   readonly IntPtr taskbar;
   State state = new State();
@@ -53,6 +53,7 @@ public sealed class CodePetTaskbar : Form {
   bool hover, lightTheme = ReadLightTheme();
   // Column geometry at 100% scale (48px taskbar); keep Position() and DrawContent() in sync.
   const int IconColumn = 36, RowWidth = 52, TrailingPad = 6;
+  int LeadingWidth { get { return state.hideIcon ? TrailingPad : IconColumn; } }
   public CodePetTaskbar(IntPtr parent) {
     taskbar = parent;
     Text = "CodePet taskbar usage";
@@ -87,7 +88,7 @@ public sealed class CodePetTaskbar : Form {
   }
   public void UpdateState(State next) {
     state = next;
-    if (!String.IsNullOrEmpty(next.icon)) {
+    if (!next.hideIcon && !String.IsNullOrEmpty(next.icon)) {
       try {
         using (MemoryStream stream = new MemoryStream(Convert.FromBase64String(next.icon))) {
           using (Image source = Image.FromStream(stream)) { if (picture != null) picture.Dispose(); picture = new Bitmap(source); }
@@ -110,7 +111,7 @@ public sealed class CodePetTaskbar : Form {
     Rect nr;
     if (notify != IntPtr.Zero && GetWindowRect(notify, out nr)) available = Math.Max(0, nr.Left - tr.Left);
     float scale = Math.Max(1f, height / 48f);
-    int width = Math.Min(available, (int)((IconColumn + Math.Max(1, state.rows.Length) * RowWidth + TrailingPad) * scale));
+    int width = Math.Min(available, (int)((LeadingWidth + Math.Max(1, state.rows.Length) * RowWidth + TrailingPad) * scale));
     bool light = ReadLightTheme();
     if (light != lightTheme) { lightTheme = light; needsRender = true; }
     int offset = Math.Max(0, Math.Min(state.offset, Math.Max(0, available - width)));
@@ -196,8 +197,8 @@ public sealed class CodePetTaskbar : Form {
         graphics.FillPath(brush, path);
     }
     int iconSize = (int)(22 * s);
-    if (picture != null) graphics.DrawImage(picture, (int)(9 * s), (height - iconSize) / 2, iconSize, iconSize);
-    float x = IconColumn * s, top = (height - 34 * s) / 2;
+    if (!state.hideIcon && picture != null) graphics.DrawImage(picture, (int)(9 * s), (height - iconSize) / 2, iconSize, iconSize);
+    float x = LeadingWidth * s, top = (height - 34 * s) / 2;
     using (Font labelFont = new Font("Segoe UI", 7.5f * s, FontStyle.Regular, GraphicsUnit.Point))
     using (Font valueFont = new Font("Segoe UI Semibold", 10f * s, FontStyle.Regular, GraphicsUnit.Point))
     using (Brush labelBrush = new SolidBrush(muted))

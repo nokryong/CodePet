@@ -479,3 +479,31 @@ test("설정 펫 패널은 기존 스위치 행 디자인으로 바탕화면 펫
   assert.match(mainJs, /hideDesktopPet:\s*Boolean\(settings\.hideDesktopPet\)/);
   assert.doesNotMatch(chatJs, /hideDesktopPet/);
 });
+
+test("taskbar display controls expose saved choices only on supported hosts and submit independently", () => {
+  const sourceOf = (start, end) => settingsJs.slice(settingsJs.indexOf("  function " + start), settingsJs.indexOf("  function " + end));
+  const controls = ["taskbarHideUnavailable", "taskbarHideIcon"].map(key => {
+    assert.ok(settingsHtml.includes(`data-taskbar-pref="${key}"`));
+    return { dataset: { taskbarPref: key }, checked: false, addEventListener(name, fn) { this[name] = fn; } };
+  });
+  const group = { hidden: true };
+  const patches = [];
+  const context = vm.createContext({
+    state: { taskbarWidget: { taskbarHideUnavailable: true, taskbarHideIcon: false } },
+    $: s => s === "#taskbar-widget-options" ? group : { addEventListener() {} },
+    $$: s => { assert.equal(s, "[data-taskbar-pref]"); return controls; },
+    hasPendingKey: () => false, queueSettingsSave: patch => patches.push({ ...patch }),
+  });
+  vm.runInContext(sourceOf("syncTaskbarControls(", "renderUsage(") +
+    sourceOf("registerProviderControls(", "registerAppearanceUpdates("), context);
+  context.registerProviderControls();
+  context.syncTaskbarControls();
+  assert.equal(group.hidden, false);
+  assert.deepEqual(controls.map(c => c.checked), [true, false]);
+  controls[1].checked = true;
+  controls[1].change();
+  assert.deepEqual(patches, [{ taskbarHideIcon: true }]);
+  context.state.taskbarWidget = null;
+  context.syncTaskbarControls();
+  assert.equal(group.hidden, true);
+});

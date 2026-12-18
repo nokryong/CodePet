@@ -6,14 +6,22 @@ const { avoidWindows } = require("./usage-monitor");
 const { createTaskbar } = require("./windows-taskbar");
 const { releaseHiddenWindow } = require("./idle-window-release");
 
+function taskbarPreferences(settings) {
+  return {
+    taskbarHideUnavailable: settings.taskbarHideUnavailable === true,
+    taskbarHideIcon: settings.taskbarHideIcon === true,
+  };
+}
+
 function createUsageWindows({ electron, monitor, historyOptions, readSettings, writeSettings, openSettings, onVisibilityChange, getObstacles = () => [], taskbarFactory = createTaskbar, taskbarEnabled = true }) {
   const { BrowserWindow, ipcMain, screen, powerMonitor } = electron;
   const history = createUsageHistory(historyOptions);
-  let popup = null;
+  let popup = null, taskbar, preferences;
   const alive = (win) => win && !win.isDestroyed();
   const trusted = (event) => alive(popup) && event.sender === popup.webContents;
+  const updateTaskbar = (value) => taskbar?.update(value, preferences);
   const publish = (value) => {
-    taskbar?.update(value);
+    updateTaskbar(value);
     if (alive(popup)) popup.webContents.send("usage-monitor:update", value);
   };
 
@@ -61,17 +69,18 @@ function createUsageWindows({ electron, monitor, historyOptions, readSettings, w
   const reposition = () => {
     if (alive(popup)) popup.hide();
   };
-  let taskbar;
   if (taskbarEnabled) {
     let icon;
     try { icon = fs.readFileSync(path.join(__dirname, "..", "build", "icon.png")); } catch { }
-    const visible = readSettings().taskbarUsageVisible !== false;
-    taskbar = taskbarFactory({ icon, visible, onClick: (physicalBounds) => {
+    const settings = readSettings();
+    const visible = settings.taskbarUsageVisible !== false;
+    preferences = taskbarPreferences(settings);
+    taskbar = taskbarFactory({ icon, visible, preferences, onClick: (physicalBounds) => {
       const bounds = process.platform === "win32" ? screen.screenToDipRect(null, physicalBounds) : physicalBounds;
       togglePopup(bounds);
     } });
     taskbar.setVisible(visible);
-    taskbar.update(monitor.snapshot());
+    updateTaskbar(monitor.snapshot());
   }
   const resume = () => void monitor.invalidate();
   monitor.on("update", publish);
@@ -97,8 +106,13 @@ function createUsageWindows({ electron, monitor, historyOptions, readSettings, w
   return { toggleBar, togglePopup, loadHistory: history.load,
     bringToFront() { if (alive(popup) && popup.isVisible()) popup.moveTop(); },
     resetPosition() { taskbar?.resetPosition(); },
+    refreshTaskbarPreferences() {
+      if (!taskbar) return;
+      preferences = taskbarPreferences(readSettings());
+      updateTaskbar(monitor.snapshot());
+    },
     refreshLocale() {
-      taskbar?.update(monitor.snapshot());
+      updateTaskbar(monitor.snapshot());
       if (alive(popup)) {
         popup.setTitle(uiText("CodePet 남은 한도"));
         popup.webContents.reload();
@@ -115,4 +129,4 @@ function createUsageWindows({ electron, monitor, historyOptions, readSettings, w
   };
 }
 
-module.exports = { createUsageWindows };
+module.exports = { createUsageWindows, taskbarPreferences };

@@ -44,6 +44,47 @@ test("taskbar displays the smallest remaining quota, including zero and full bal
   assert.equal(taskbarRows({ providers: [agy] })[0].remainingPercent, 58);
   assert.equal(taskbarRows({ providers: [{ ...agy, gauges: agy.gauges.slice(1) }] })[0].remainingPercent, null);
 });
+test("filter unavailable balances before limiting taskbar slots, without hiding zero or stale balances", () => {
+  const snapshot = { providers: [null, 0, 75, 30, 20].map((remaining, index) => ({
+    label: "P" + index, connected: true, stale: index === 2,
+    gauges: remaining === null ? [] : [{ usedPercent: 100 - remaining }],
+  })) };
+  assert.deepEqual(taskbarRows(snapshot).map(row => row.remainingPercent), [null, 0, 75, 30]);
+  assert.deepEqual(taskbarRows(snapshot, { taskbarHideUnavailable: true }).map(row => row.remainingPercent), [0, 75, 30, 20]);
+  assert.equal(taskbarRows(snapshot, { taskbarHideUnavailable: true })[1].stale, true);
+  assert.equal(taskbarRows({ providers: [snapshot.providers[0]] }, { taskbarHideUnavailable: true }).length, 0);
+});
+
+test("the taskbar host can hide/restore the icon and unknown rows independently at runtime", () => {
+  const { EventEmitter } = require("node:events");
+  const { PassThrough, Writable } = require("node:stream");
+  const lines = [];
+  const host = Object.assign(new EventEmitter(), {
+    stdin: new Writable({ write(chunk, encoding, done) { lines.push(String(chunk)); done(); } }),
+    stdout: new PassThrough(), stderr: new PassThrough(), kill() {},
+  });
+  const options = { taskbarHideIcon: true, taskbarHideUnavailable: false };
+  const snapshot = { providers: [{ label: "Unknown", connected: true }, { label: "Known", connected: true, gauges: [{ usedPercent: 100 }] }] };
+  const bar = createTaskbar({ platform: "win32", preferences: options, spawnProcess: () => host });
+  const last = () => JSON.parse(lines.at(-1));
+  assert.equal(last().hideIcon, true, "start with the saved icon setting");
+  try {
+    bar.update(snapshot);
+    assert.equal(last().hideIcon, true);
+    assert.deepEqual(last().rows.map(row => row.label), ["Unknown", "Known"]);
+    bar.update(snapshot, { taskbarHideIcon: false, taskbarHideUnavailable: true });
+    assert.equal(last().hideIcon, false);
+    assert.equal(last().rows[0].remainingPercent, 0);
+    assert.equal(last().rows.length, 1);
+    assert.doesNotMatch(last().tooltip, /Unknown/);
+    bar.update(snapshot, { taskbarHideIcon: false, taskbarHideUnavailable: false });
+    assert.match(last().tooltip, /Unknown/);
+  } finally {
+    bar.dispose();
+    host.emit("close");
+  }
+});
+
 test("non-Windows platforms never launch a floating bar", () => {
   const bar = createTaskbar({ platform: "linux", onClick() { throw new Error("unexpected"); } });
   bar.update({ providers: [] }); bar.setVisible(true); assert.equal(bar.getBounds(), null); bar.dispose();
