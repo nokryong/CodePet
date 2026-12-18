@@ -1263,24 +1263,56 @@ function getLoginItemOptions() {
     : { path: process.execPath, args: [app.getAppPath()] };
 }
 
+function autoLaunchStatus() {
+  if (process.platform === "linux") return { enabled: isLinuxAutoLaunchEnabled() };
+  const options = getLoginItemOptions();
+  const settings = app.getLoginItemSettings(options);
+  if (process.platform !== "win32" || !settings.openAtLogin) return { enabled: settings.openAtLogin };
+
+  // openAtLogin only checks the Run command. Startup Apps can leave it
+  // registered but disabled. Electron filters launchItems by executable.
+  const args = options.args || [];
+  const enabled = settings.executableWillLaunchAtLogin && settings.launchItems.some(item =>
+    item.scope === "user" && item.enabled && item.args.length === args.length &&
+    item.args.every((arg, i) => arg === args[i]));
+  return { enabled, blocked: !enabled };
+}
+
 function isAutoLaunchEnabled() {
-  if (process.platform === "linux") return isLinuxAutoLaunchEnabled();
-  return app.getLoginItemSettings(getLoginItemOptions()).openAtLogin;
+  return autoLaunchStatus().enabled;
+}
+
+function setAutoLaunchEnabled(enabled) {
+  try {
+    const options = getLoginItemOptions();
+    if (process.platform === "linux") {
+      setLinuxAutoLaunchEnabled(enabled, { executable: options.path, args: options.args });
+      return true;
+    }
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      ...(process.platform === "win32" && enabled ? { enabled: true } : {}),
+      ...options,
+    });
+    if (process.platform !== "win32") return true;
+    const actual = autoLaunchStatus();
+    return actual.enabled === enabled && !actual.blocked;
+  } catch {
+    return false;
+  }
+}
+
+function autoLaunchError() {
+  return process.platform === "win32"
+    ? uiText("자동 실행을 변경하지 못했어요. Windows 설정 → 앱 → 시작 프로그램에서 CodePet을 확인해 주세요.")
+    : uiText("자동 실행을 변경하지 못했어요.");
 }
 
 function toggleAutoLaunch() {
-  if (process.platform === "linux") {
-    const options = getLoginItemOptions();
-    setLinuxAutoLaunchEnabled(!isAutoLaunchEnabled(), {
-      executable: options.path,
-      args: options.args,
-    });
-    return;
+  if (!setAutoLaunchEnabled(!isAutoLaunchEnabled())) {
+    dialog.showErrorBox(uiText("로그인 시 자동 실행"), autoLaunchError());
   }
-  app.setLoginItemSettings({
-    openAtLogin: !isAutoLaunchEnabled(),
-    ...getLoginItemOptions(),
-  });
+  refreshTrayMenu();
 }
 
 // 펫 선택 메뉴는 펫 우클릭 메뉴와 시스템 트레이 메뉴에서 같이 사용합니다.
@@ -3730,8 +3762,9 @@ function registerIpcHandlers() {
     if (Object.values(ACTIVITY_BUBBLE_MODES).includes(next.activityBubbleMode)) {
       setActivityBubbleMode(next.activityBubbleMode);
     }
-    if (typeof next.autoStart === "boolean" && next.autoStart !== isAutoLaunchEnabled()) {
-      toggleAutoLaunch();
+    if (typeof next.autoStart === "boolean" && next.autoStart !== isAutoLaunchEnabled() &&
+        !setAutoLaunchEnabled(next.autoStart)) {
+      return { ok: false, error: autoLaunchError() };
     }
 
     if (!writeSettings(patch)) return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") };
@@ -4094,6 +4127,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
   ]);
   const codexAccounts = codexAccountRows();
 
+  const autoLaunch = autoLaunchStatus();
   return {
     appearance: getAppearancePayload(),
     general: normalizeGeneralSettings(settings),
@@ -4110,7 +4144,8 @@ async function getSettingsData({ forceUsage = false } = {}) {
     apiPresets: API_PRESETS,
     chatPetProviders,
     activityBubbleMode: settings.activityBubbleMode || "full",
-    autoStart: isAutoLaunchEnabled(),
+    autoStart: autoLaunch.enabled,
+    autoStartBlocked: Boolean(autoLaunch.blocked),
     providers: [
       { id: "codex", label: "Codex", accounts: codexAccounts },
       { id: "agy", label: "AGY", accounts: agy.accounts },

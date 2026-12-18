@@ -643,7 +643,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
     // General panel
     if ($("#ui-language")) $("#ui-language").value = generalDraft.uiLanguage || "system";
-    $("#autostart").checked = Boolean(state.autoStart);
+    syncAutoStartControl();
     $("#close-to-tray").checked = generalDraft.closeToTray !== false;
     $("#auto-update").checked = generalDraft.autoUpdate !== false;
     $("#notify-on-complete").checked = generalDraft.notifyOnComplete !== false;
@@ -1349,6 +1349,15 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     return Boolean(nested && typeof nested === "object" && Object.hasOwn(nested, nestedKey));
   }
 
+  function syncAutoStartControl() {
+    const input = $("#autostart");
+    if (input) input.checked = Boolean(state.autoStart);
+    const hint = $("#autostart-hint");
+    if (hint) hint.textContent = state.autoStartBlocked
+      ? uiText("Windows에서 자동 실행이 꺼져 있어요. 이 스위치를 켜면 다시 허용해요.")
+      : uiText("로그인하면 CodePet을 자동으로 시작합니다");
+  }
+
   function syncBatchControls(batch, { revert = false } = {}) {
     if (!state || !batch) return;
     if (Object.hasOwn(batch, "taskbarHideUnavailable") || Object.hasOwn(batch, "taskbarHideIcon")) {
@@ -1363,7 +1372,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       if ($("#ui-language")) $("#ui-language").value = committedGeneral.uiLanguage || "system";
     }
     if (Object.hasOwn(batch, "autoStart") && !hasPendingKey("autoStart")) {
-      if ($("#autostart")) $("#autostart").checked = Boolean(state.autoStart);
+      syncAutoStartControl();
     }
     if (Object.hasOwn(batch, "closeToTray") && !hasPendingKey("closeToTray")) {
       generalDraft.closeToTray = committedGeneral.closeToTray;
