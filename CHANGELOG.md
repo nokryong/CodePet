@@ -1,5 +1,47 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.26 — 2026-12-18
+
+### 한국어
+
+- 프로젝트를 오가도 **기기간 대화** 한 방에서 여러 PC의 AI를 부를 수 있습니다. PC와 Android 앱을 함께 업데이트하고, 각 PC에서 원격 접속을 켠 뒤 휴대폰과 페어링하세요. PC 사이드바의 기기간 대화에서 참여하거나 휴대폰의 참가자 설정에서 기기를 관리할 수 있습니다.
+- 각 AI는 자기 PC의 작업 폴더에서 실행됩니다. 연결된 PC끼리는 휴대폰이 꺼져 있어도 대화를 동기화합니다. 30분이 지난 실행 요청은 시작 전에 다시 확인합니다.
+- Windows 채팅 창에 CodePet 아이콘이 표시됩니다. 작업표시줄 한도 위젯에서 한도를 조회할 수 없는 서비스와 왼쪽 캐릭터 아이콘을 각각 숨길 수 있습니다.
+- Windows가 시작 앱을 차단해도 자동 실행이 켜진 것으로 표시되던 문제를 수정했습니다. 설정 → 일반 → 시작 시 자동 실행에서 다시 허용할 수 있으며, 변경이 적용되지 않으면 안내가 표시됩니다.
+- [CodePet Remote 1.8.26 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.26/CodePet-Remote-1.8.26.apk)
+
+### English
+
+- Use **Cross-device chat** to talk to AI agents on several PCs in one room across projects. Update the desktop and Android apps, enable remote access on each PC and pair it with your phone. Join from the desktop sidebar or manage devices in the participant settings on your phone.
+- Each agent runs in its own PC’s workspace. Connected PCs keep syncing when your phone is off. Execution requests older than 30 minutes require confirmation.
+- The Windows chat window now uses the CodePet icon. The taskbar widget has separate options to hide services with unavailable usage limits and the character icon on the left.
+- Fixed a startup switch that could appear on when Windows had disabled CodePet. You can re-enable it in General settings. CodePet now checks the result and reports unsuccessful changes.
+- [CodePet Remote 1.8.26 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.26/CodePet-Remote-1.8.26.apk)
+
+### 日本語
+
+- **デバイス間チャット**では、プロジェクトを切り替えても一つの部屋で複数の PC の AI と話せます。PC と Android のアプリを更新し、各 PC でリモートアクセスを有効にしてスマートフォンとペアリングしてください。PC のサイドバーから参加でき、スマートフォンの参加者設定でデバイスを管理できます。
+- 各 AI は自分の PC の作業フォルダーで動作します。スマートフォンの電源が切れても、接続中の PC 同士で会話を同期します。30 分を過ぎた実行依頼は開始前に再確認します。
+- Windows のチャットウィンドウに CodePet アイコンを表示します。タスクバーのウィジェットで、利用上限を取得できないサービスと左側のキャラクターアイコンを個別に非表示にできます。
+- Windows でスタートアップが無効でも自動起動がオンと表示される問題を修正しました。一般設定で再び有効にできます。変更が反映されなかった場合はお知らせします。
+- [CodePet Remote 1.8.26 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.26/CodePet-Remote-1.8.26.apk)
+
+### 简体中文
+
+- 在**跨设备对话**中，切换项目后仍可在同一个房间与多台电脑上的 AI 对话。请同时更新电脑和 Android 应用，在每台电脑上启用远程访问并与手机配对。可从电脑侧栏加入，也可在手机的参与者设置中管理设备。
+- 每个 AI 在所在电脑的工作目录中运行。即使手机关机，已连接的电脑仍可互相同步对话。超过 30 分钟的执行请求会在开始前再次确认。
+- Windows 聊天窗口现已显示 CodePet 图标。任务栏小组件可分别隐藏无法获取用量上限的服务和左侧的角色图标。
+- 修复了 Windows 已禁用启动项时自动启动开关仍显示为开启的问题。可在常规设置中重新启用，若更改未生效，应用会显示提示。
+- [CodePet Remote 1.8.26 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.26/CodePet-Remote-1.8.26.apk)
+
+### 繁體中文
+
+- 在**跨裝置對話**中，即使切換專案，仍可在同一個房間與多台電腦上的 AI 對話。請同時更新電腦與 Android 應用程式，在每台電腦上啟用遠端存取並與手機配對。可從電腦側欄加入，也可在手機的參與者設定中管理裝置。
+- 每個 AI 在所在電腦的工作資料夾中執行。即使手機關機，已連線的電腦仍會互相同步對話。超過 30 分鐘的執行要求會在開始前再次確認。
+- Windows 聊天視窗現在會顯示 CodePet 圖示。工作列小工具可分別隱藏無法取得用量上限的服務和左側的角色圖示。
+- 修正了 Windows 已停用啟動項目時自動啟動開關仍顯示為開啟的問題。可在一般設定中重新啟用，若變更未生效，應用程式會顯示提示。
+- [CodePet Remote 1.8.26 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.26/CodePet-Remote-1.8.26.apk)
+
 ## 1.8.25 — 2026-12-17
 
 ### 한국어
