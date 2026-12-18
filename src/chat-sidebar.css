@@ -663,7 +663,7 @@ body.is-sidebar-reordering .project-head:hover {
 }
 
 .session-item.is-active {
-  background: var(--fill-strong);
+  background: var(--accent-fill);
 }
 
 .session-select {
@@ -1149,10 +1149,11 @@ button.sidebar-usage-note:hover {
 
 .sidebar-device-room-btn:hover {
   background: var(--fill);
+  color: var(--ink);
 }
 
 .sidebar-device-room-btn.is-active {
-  background: var(--fill-strong);
+  background: var(--accent-fill);
   color: var(--ink);
   font-weight: 600;
 }
@@ -1166,4 +1167,9 @@ button.sidebar-usage-note:hover {
 .device-room-page {
   flex: 1;
   min-width: 0;
+}
+
+.app.is-sidebar-collapsed .device-room-head,
+.app.is-narrow .device-room-head {
+  padding-left: 40px;
 }

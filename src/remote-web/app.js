@@ -437,12 +437,77 @@
     if (screen === "rooms") updateDeviceRoomEntry();
   }
 
+  const sheetConfirm = document.getElementById("sheet-confirm");
+  const confirmSheetTitle = document.getElementById("confirm-sheet-title");
+  const confirmSheetMessage = document.getElementById("confirm-sheet-message");
+  const confirmCancelBtn = document.getElementById("btn-confirm-cancel");
+  const confirmOkBtn = document.getElementById("btn-confirm-ok");
+  const confirmCloseBtn = document.getElementById("btn-confirm-close");
+  let activeConfirmResolver = null;
+
+  function settleConfirmDialog(result) {
+    if (!sheetConfirm || sheetConfirm.hidden) return false;
+    sheetConfirm.hidden = true;
+    const resolve = activeConfirmResolver;
+    activeConfirmResolver = null;
+    resolve?.(result);
+    return true;
+  }
+
+  function openConfirmDialog({ title, message, confirmLabel = uiText("확인"), cancelLabel = uiText("취소"), danger = false, alertOnly = false } = {}) {
+    if (!sheetConfirm || !confirmSheetMessage || !confirmOkBtn) {
+      return Promise.resolve(false);
+    }
+    if (activeConfirmResolver) settleConfirmDialog(false);
+    return new Promise((resolve) => {
+      activeConfirmResolver = resolve;
+      if (confirmSheetTitle) confirmSheetTitle.textContent = title || uiText("확인");
+      confirmSheetMessage.textContent = String(message || "");
+      confirmOkBtn.textContent = confirmLabel;
+      confirmOkBtn.classList.toggle("btn-danger", Boolean(danger));
+      confirmOkBtn.classList.toggle("btn-primary", !danger);
+      if (confirmCancelBtn) {
+        confirmCancelBtn.hidden = Boolean(alertOnly);
+        confirmCancelBtn.textContent = cancelLabel;
+      }
+      sheetConfirm.hidden = false;
+      confirmOkBtn.focus();
+    });
+  }
+
+  function remoteConfirm(message, options = {}) {
+    return openConfirmDialog({ ...options, message, alertOnly: false });
+  }
+
+  function remoteAlert(message, options = {}) {
+    return openConfirmDialog({ ...options, message, alertOnly: true }).then(() => undefined);
+  }
+
+  confirmCancelBtn?.addEventListener("click", () => settleConfirmDialog(false));
+  confirmCloseBtn?.addEventListener("click", () => settleConfirmDialog(false));
+  confirmOkBtn?.addEventListener("click", () => settleConfirmDialog(true));
+  sheetConfirm?.addEventListener("click", (event) => {
+    if (event.target === sheetConfirm) settleConfirmDialog(false);
+  });
+  globalThis.codepetRemoteDialog = {
+    confirm: (opts) => (typeof opts === "string" ? remoteConfirm(opts) : remoteConfirm(opts?.message || "", opts)),
+    alert: (opts) => (typeof opts === "string" ? remoteAlert(opts) : remoteAlert(opts?.message || "", opts)),
+  };
+
   function deviceRoomRequest() {
     if (deviceRoomClient) return deviceRoomClient;
     const factory = globalThis.createDeviceRoomClient;
     if (typeof factory !== "function") return null;
     const created = factory({ latestRegistry, resolveTailnetBaseUrl, createRemoteClient });
-    deviceRoomClient = typeof created === "function" ? created : (typeof created?.request === "function" ? created.request.bind(created) : null);
+    if (typeof created === "function") {
+      deviceRoomClient = created;
+    } else if (typeof created?.request === "function") {
+      const fn = created.request.bind(created);
+      if (typeof created.subscribe === "function") fn.subscribe = created.subscribe.bind(created);
+      deviceRoomClient = fn;
+    } else {
+      deviceRoomClient = null;
+    }
     return deviceRoomClient;
   }
 
@@ -458,11 +523,16 @@
     if (!deviceRoomView) {
       const request = deviceRoomRequest();
       if (!request) return;
+      const subscribe = typeof request.subscribe === "function"
+        ? (listener) => request.subscribe(listener)
+        : null;
       deviceRoomView = globalThis.codepetDeviceRoom.mount({
         root: viewDeviceRoom,
         request,
+        subscribe,
         onBack: () => setScreen("rooms"),
         platform: "mobile",
+        renderMarkdown: (node, text) => renderMarkdownInto(node, text, document, { copyLabel: uiText("복사") }),
       });
     }
     setScreen("deviceRoom");
@@ -486,8 +556,7 @@
       } else {
         const ta = document.createElement("textarea");
         ta.value = value;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
+        ta.className = "sr-only";
         document.body.append(ta);
         ta.select();
         document.execCommand("copy");
@@ -821,7 +890,10 @@
     }
     try { globalThis.CodePetAndroid?.setSystemBarsDark?.(isDark); } catch {}
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", isDark ? "#181818" : "#ffffff");
+    if (metaTheme) {
+      const pageBg = getComputedStyle(document.documentElement).getPropertyValue("--page").trim();
+      if (pageBg) metaTheme.setAttribute("content", pageBg);
+    }
     if (themeModeGroup) {
       for (const btn of themeModeGroup.querySelectorAll("[data-theme-mode]")) {
         btn.classList.toggle("is-active", btn.dataset.themeMode === clean);
@@ -1177,10 +1249,14 @@
         : on ? "" : mode !== "workspace-write" ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
         : !editor.access.canEnableAutoApprove ? uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.")
         : agent.available === false ? uiText("사용 불가") : "";
-      const approval = settingSwitch(uiText("도구 자동 승인"), on, () => {
+      const approval = settingSwitch(uiText("도구 자동 승인"), on, async () => {
         if (on) return change({ autoApprove: false });
         const target = `${state.pcName || state.activePcKey} · ${activeRoom.title}\n\n`;
-        if (globalThis.confirm(target + uiText`${name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`)) {
+        const ok = await remoteConfirm(
+          target + uiText`${name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`,
+          { title: uiText("도구 자동 승인"), confirmLabel: uiText("켜기"), danger: true },
+        );
+        if (ok) {
           change({ autoApprove: true, confirmAutoApprove: true });
         }
       }, reason, locked || Boolean(reason));
@@ -2649,7 +2725,13 @@
 
   async function applyHunk(view, diff, hunk, action) {
     if (view !== changesView || changesDiff.getAttribute("aria-busy") === "true") return;
-    if (action === "revert" && !globalThis.confirm(uiText`‘${view.path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`)) return;
+    if (action === "revert") {
+      const ok = await remoteConfirm(
+        uiText`‘${view.path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`,
+        { title: uiText("변경 되돌리기"), confirmLabel: uiText("되돌리기"), danger: true },
+      );
+      if (!ok) return;
+    }
     changesDiff.setAttribute("aria-busy", "true");
     for (const button of changesDiff.querySelectorAll("button")) button.disabled = true;
     changesNotice("");
@@ -3562,7 +3644,8 @@
     const prompt = registry.pcs.length > 1
       ? uiText`${label}의 연결을 해제할까요?`
       : uiText("이 기기의 연결을 해제할까요?");
-    if (!globalThis.confirm(prompt)) return;
+    const ok = await remoteConfirm(prompt, { title: uiText("연결 해제"), confirmLabel: uiText("해제"), danger: true });
+    if (!ok) return;
     if (sheetAppSettings) sheetAppSettings.hidden = true;
     connectEpoch += 1;
     clearOfflineRetry();
@@ -3578,7 +3661,7 @@
           complete = result?.ok !== false;
         } catch { complete = false; }
         finally { disconnectBtn.disabled = false; }
-        if (!complete) globalThis.alert?.(uiText("일부 PC에 연결 해제를 전달하지 못했어요. 해당 PC의 기기간 대화에서 참여 상태를 확인해 주세요."));
+        if (!complete) await remoteAlert(uiText("일부 PC에 연결 해제를 전달하지 못했어요. 해당 PC의 기기간 대화에서 참여 상태를 확인해 주세요."), { title: uiText("연결 해제") });
       }
       const latest = latestRegistry();
       registry = latest.pcs.some(pc => pc.key === activePc.key && pc.token === activePc.token)
@@ -3876,6 +3959,9 @@
         } else {
           sheetTraces.hidden = true;
         }
+        return true;
+      }
+      if (settleConfirmDialog(false)) {
         return true;
       }
       if (sheetSearch && !sheetSearch.hidden) {

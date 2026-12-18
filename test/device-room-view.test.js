@@ -234,16 +234,111 @@ test("participant settings send the full selection and keep the main inside it",
   assert.ok(sent.agentIds.includes(sent.mainId));
 });
 
-test("mention chips insert the device-qualified handle", async (t) => {
+test("mention chips show short name and device badge, and insert the device-qualified handle", async (t) => {
   const { root, view } = mountWith(t);
   await view.open();
   const chips = byClass(root, "device-room-mention");
-  assert.deepEqual(chips.map((chip) => chip.textContent), ["@Codex-Home", "@Claude-VM"]);
+  assert.deepEqual(chips.map((chip) => chip.getAttribute("data-mention")), ["Codex-Home", "Claude-VM"]);
+  assert.deepEqual(byClass(root, "device-room-mention-name").map((node) => node.textContent), ["Codex", "Claude"]);
   assert.ok(chips[0].classes.has("is-main"));
   assert.ok(chips[1].classes.has("is-offline"));
   const input = byClass(root, "device-room-input")[0];
-  chips.find((chip) => chip.textContent.startsWith("@Claude-VM")).click();
+  chips.find((chip) => chip.getAttribute("data-mention") === "Claude-VM").click();
   assert.equal(input.value, "@Claude-VM ");
+});
+
+test("overflow participants collapse into a +N popover and keep the toolbar on one line", async (t) => {
+  const manyDevices = [
+    {
+      id: "home",
+      name: "Home",
+      online: true,
+      joined: true,
+      self: true,
+      agents: [
+        { id: "home:codex", name: "Codex", mention: "Codex-Home", available: true, enabled: true },
+        { id: "home:claude", name: "Claude", mention: "Claude-Home", available: true, enabled: true },
+        { id: "home:agy", name: "Gemini", mention: "Gemini-Home", available: true, enabled: true },
+      ],
+    },
+    {
+      id: "vm",
+      name: "VM",
+      online: true,
+      joined: true,
+      agents: [
+        { id: "vm:claude", name: "Claude", mention: "Claude-VM", available: true, enabled: true },
+        { id: "vm:codex", name: "Codex", mention: "Codex-VM", available: true, enabled: true },
+        { id: "vm:agy", name: "Gemini", mention: "Gemini-VM", available: true, enabled: true },
+      ],
+    },
+  ];
+  const { root, view } = mountWith(t, { respond: () => roomState({ devices: manyDevices }) });
+  await view.open();
+  const chips = byClass(root, "device-room-mention");
+  assert.equal(chips.length, 4);
+  const moreBtn = byClass(root, "device-room-more-btn")[0];
+  assert.equal(moreBtn.hidden, false);
+  assert.equal(moreBtn.textContent, "+2");
+  moreBtn.click();
+  const rows = byClass(root, "device-room-more-row");
+  assert.equal(rows.length, 2);
+  rows[0].click();
+  assert.equal(byClass(root, "device-room-input")[0].value, "@Codex-VM ");
+});
+
+test("subscribe pushes live updates and streaming replies update in place without waiting for polling", async (t) => {
+  let listener = null;
+  let unsubscribed = false;
+  const { mount } = loadView();
+  const root = new FakeElement("section");
+  const view = mount({
+    root,
+    platform: "desktop",
+    request: async () => roomState(),
+    subscribe: (fn) => {
+      listener = fn;
+      return () => { unsubscribed = true; };
+    },
+  });
+  t.after(() => view.close());
+  await view.open();
+  assert.equal(typeof listener, "function");
+  listener(roomState({
+    messages: [
+      { id: "stream-1", authorName: "Claude", agentId: "vm:claude", text: "안녕", ts: 10, status: "running", streaming: true },
+    ],
+  }));
+  let messages = byClass(root, "device-room-message");
+  assert.equal(messages.length, 1);
+  assert.ok(messages[0].classes.has("is-streaming"));
+  assert.equal(byClass(messages[0], "device-room-message-text")[0].textContent, "안녕");
+
+  listener(roomState({
+    messages: [
+      { id: "stream-1", authorName: "Claude", agentId: "vm:claude", text: "안녕하세요!", ts: 10, status: "done", streaming: false },
+    ],
+  }));
+  messages = byClass(root, "device-room-message");
+  assert.equal(messages.length, 1);
+  assert.ok(!messages[0].classes.has("is-streaming"));
+  assert.equal(byClass(messages[0], "device-room-message-text")[0].textContent, "안녕하세요!");
+
+  view.close();
+  assert.equal(unsubscribed, true);
+});
+
+test("desktop header omits the mobile back button while mobile keeps it", async (t) => {
+  const { mount } = loadView();
+  const desktopRoot = new FakeElement("section");
+  const desktopView = mount({ root: desktopRoot, platform: "desktop", request: async () => roomState(), onBack: () => {} });
+  t.after(() => desktopView.close());
+  assert.equal(byClass(desktopRoot, "device-room-back").length, 0);
+
+  const mobileRoot = new FakeElement("section");
+  const mobileView = mount({ root: mobileRoot, platform: "mobile", request: async () => roomState(), onBack: () => {} });
+  t.after(() => mobileView.close());
+  assert.equal(byClass(mobileRoot, "device-room-back").length, 1);
 });
 
 test("a failed send stays in the outbox and resends with the same client id", async (t) => {

@@ -476,6 +476,23 @@
         </div>
       </div>
 
+      <!-- 공용 확인·알림 바텀시트 -->
+      <div class="sheet-backdrop confirm-sheet-backdrop" id="sheet-confirm" role="dialog" aria-modal="true" aria-label="확인" hidden>
+        <div class="sheet-card">
+          <div class="sheet-head">
+            <strong id="confirm-sheet-title">확인</strong>
+            <button class="icon-btn" id="btn-confirm-close" type="button" aria-label="닫기">×</button>
+          </div>
+          <div class="sheet-body">
+            <p class="confirm-sheet-message" id="confirm-sheet-message"></p>
+            <div class="confirm-sheet-actions">
+              <button class="btn btn-ghost btn-compact" id="btn-confirm-cancel" type="button">취소</button>
+              <button class="btn btn-primary btn-compact" id="btn-confirm-ok" type="button">확인</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- 이미지 라이트박스 모달 -->
       <div class="lightbox-modal" id="lightbox-modal" role="dialog" aria-modal="true" aria-label="이미지 크게 보기" hidden>
         <div class="lightbox-bar">

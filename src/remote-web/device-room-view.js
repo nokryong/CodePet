@@ -1,6 +1,6 @@
 // Shared screen for the cross-device room. The desktop chat window and the
-// Android app both mount it and pass their own `request` function, so the
-// screen never talks to the network or IPC directly.
+// Android app both mount it and pass their own `request` / `subscribe` hooks,
+// reusing the existing CodePet chat visual hierarchy without duplicating styles.
 (function attachDeviceRoomView(root, factory) {
   const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -8,6 +8,9 @@
 })(globalThis, (root) => {
   const uiText = (...args) => (typeof root.uiText === "function" ? root.uiText(...args) : fallbackText(...args));
   const POLL_MS = 3000;
+  const RECOVERY_POLL_MS = 15000;
+  const MAX_INLINE_CHIPS_DESKTOP = 4;
+  const MAX_INLINE_CHIPS_MOBILE = 3;
 
   function fallbackText(source, ...values) {
     if (typeof source === "string") return source;
@@ -79,6 +82,54 @@
     return random || `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   }
 
+  function inferProviderKey(hint) {
+    const raw = String(hint || "").toLowerCase();
+    if (raw.includes("claude") || raw.includes("클")) return "claude";
+    if (raw.includes("codex") || raw.includes("gpt") || raw.includes("짚")) return "codex";
+    if (raw.includes("agy") || raw.includes("gemini") || raw.includes("젬")) return "agy";
+    if (raw.includes("deepseek")) return "deepseek";
+    if (raw.includes("exaone")) return "exaone";
+    return "";
+  }
+
+  function defaultAvatar(hint, platform) {
+    const key = inferProviderKey(hint);
+    if (!key) return { key: "", src: "" };
+    if (platform === "desktop") {
+      const art = root.codepetChatArtwork?.avatarArtwork?.(key);
+      if (art?.src) return { key, src: art.src };
+      const folder = key === "codex" ? "gpt" : key === "agy" ? "gemini" : key;
+      return { key, src: `./chat-assets/${folder}.png` };
+    }
+    const mobileFile = { claude: "./avatar-claude.png", codex: "./avatar-gpt.png", agy: "./avatar-gemini.png" }[key] || "";
+    return { key, src: mobileFile };
+  }
+
+  function buildAvatarNode(name, hint, { platform, resolveAvatar, small = false } = {}) {
+    const resolved = typeof resolveAvatar === "function"
+      ? (resolveAvatar({ name, hint }) || defaultAvatar(hint || name, platform))
+      : defaultAvatar(hint || name, platform);
+    const providerClass = resolved.key ? ` is-provider-${resolved.key}` : "";
+    const sizeClass = small ? " is-sm" : "";
+    const wrap = el("span", `device-room-avatar${providerClass}${sizeClass}`);
+    wrap.setAttribute("aria-hidden", "true");
+    const initial = String(name || "?").trim().slice(0, 1).toUpperCase() || "?";
+    wrap.setAttribute("data-initial", initial);
+    if (resolved.src) {
+      const img = el("img");
+      img.src = resolved.src;
+      img.alt = "";
+      img.addEventListener("error", () => {
+        img.remove?.();
+        wrap.textContent = initial;
+      }, { once: true });
+      wrap.append(img);
+    } else {
+      wrap.textContent = initial;
+    }
+    return wrap;
+  }
+
   function normalizeState(raw) {
     const state = raw && typeof raw === "object" ? raw : {};
     const devices = (Array.isArray(state.devices) ? state.devices : []).map((device) => ({
@@ -92,6 +143,7 @@
         id: String(agent?.id || ""),
         name: String(agent?.name || agent?.id || ""),
         mention: String(agent?.mention || agent?.name || agent?.id || "").replace(/^@+/, ""),
+        providerId: String(agent?.providerId || ""),
         available: agent?.available !== false,
         enabled: agent?.enabled === true,
       })).filter((agent) => agent.id),
@@ -111,25 +163,67 @@
     return device ? `${agent.name} · ${device.name}` : agent.name;
   }
 
-  function mount({ root: container, request, onBack = null, onError = null, platform = "desktop" } = {}) {
+  function renderTextContent(node, text, renderMarkdown) {
+    const value = String(text || "");
+    if (!value) {
+      node.textContent = "";
+      return;
+    }
+    if (typeof renderMarkdown === "function" && typeof document.createTextNode === "function") {
+      try {
+        node.replaceChildren();
+        renderMarkdown(node, value);
+        return;
+      } catch {
+        // Fall through to plain text if markdown rendering fails.
+      }
+    }
+    if (typeof root.codepetRemoteMarkdown?.renderMarkdownInto === "function" && typeof document.createTextNode === "function") {
+      try {
+        node.replaceChildren();
+        root.codepetRemoteMarkdown.renderMarkdownInto(node, value, document, { copyLabel: uiText("복사") });
+        return;
+      } catch {
+        // Fall through to plain text if markdown rendering fails.
+      }
+    }
+    node.textContent = value;
+  }
+
+  function mount({
+    root: container,
+    request,
+    subscribe = null,
+    onBack = null,
+    onError = null,
+    platform = "desktop",
+    renderMarkdown = null,
+    resolveAvatar = null,
+  } = {}) {
     if (!container || typeof request !== "function") throw new Error("device room view needs a container and request function");
     let state = normalizeState(null);
     let loaded = false;
     let open = false;
     let timer = null;
+    let unsubscribe = null;
+    let resizeObserver = null;
     let inflight = null;
     let busy = false;
     let settingsOpen = false;
+    let moreOpen = false;
+    let mentionQuery = null;
+    let mentionIndex = 0;
     let draftConfig = null;
     let lastError = "";
     let lastMessageKey = "";
+    let overflowAgents = [];
     const outbox = [];
 
     container.classList.add("device-room", `device-room-${platform}`);
     container.replaceChildren();
 
     const header = el("header", "device-room-head");
-    if (onBack) {
+    if (onBack && platform === "mobile") {
       const back = button("device-room-icon-btn device-room-back", "", () => onBack(), { title: uiText("뒤로") });
       back.setAttribute("aria-label", uiText("뒤로"));
       back.innerHTML = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m9.5 3.5-4 4.5 4 4.5"/></svg>';
@@ -137,8 +231,12 @@
     }
     const titleBox = el("div", "device-room-title");
     const title = el("strong", "", uiText("기기간 대화"));
+    const titleSep = el("span", "device-room-title-sep", "/");
+    titleSep.setAttribute("aria-hidden", "true");
     const subtitle = el("small", "device-room-subtitle");
-    titleBox.append(title, subtitle);
+    if (platform === "desktop") titleBox.append(title, titleSep, subtitle);
+    else titleBox.append(title, subtitle);
+
     const settingsBtn = button("device-room-text-btn", uiText("참가자 설정"), () => toggleSettings());
     settingsBtn.setAttribute("aria-expanded", "false");
     header.append(titleBox, settingsBtn);
@@ -155,10 +253,6 @@
     const joinBanner = el("div", "device-room-banner");
     joinBanner.hidden = true;
 
-    const settingsPanel = el("section", "device-room-settings");
-    settingsPanel.setAttribute("aria-label", uiText("참가자 설정"));
-    settingsPanel.hidden = true;
-
     const approvalsBox = el("section", "device-room-approvals");
     approvalsBox.setAttribute("aria-label", uiText("승인 요청"));
     approvalsBox.hidden = true;
@@ -166,38 +260,160 @@
     const scroll = el("div", "device-room-scroll");
     const list = el("ol", "device-room-messages");
     list.setAttribute("aria-label", uiText("기기간 대화 메시지"));
-    const empty = el("p", "device-room-empty", uiText("아직 대화가 없어요. 참여한 기기의 AI를 @로 불러 보세요."));
+    const empty = el("div", "device-room-empty");
+    empty.append(
+      el("h2", "device-room-empty-title", uiText("기기간 대화")),
+      el("p", "device-room-empty-copy", uiText("아직 대화가 없어요. 참여한 기기의 AI를 @로 불러 보세요.")),
+    );
     scroll.append(empty, list);
 
     const composer = el("form", "device-room-composer");
-    const mentionRow = el("div", "device-room-mentions");
-    mentionRow.setAttribute("aria-label", uiText("AI 호출"));
+    const composerBox = el("div", "device-room-composer-box");
+    const mentionPopup = el("div", "device-room-mention-popup");
+    mentionPopup.setAttribute("role", "listbox");
+    mentionPopup.hidden = true;
+
+    const morePopover = el("div", "device-room-more-popover");
+    morePopover.setAttribute("role", "dialog");
+    morePopover.setAttribute("aria-label", uiText("참가자 목록"));
+    morePopover.hidden = true;
+
     const inputRow = el("div", "device-room-input-row");
     const input = el("textarea", "device-room-input");
     input.rows = 1;
     input.maxLength = 16000;
     input.setAttribute("aria-label", uiText("메시지 입력"));
-    const sendBtn = el("button", "device-room-send", uiText("보내기"));
-    sendBtn.type = "submit";
-    inputRow.append(input, sendBtn);
-    composer.append(mentionRow, inputRow);
+    inputRow.append(input);
 
-    container.append(header, deviceStrip, notice, joinBanner, settingsPanel, approvalsBox, scroll, composer);
+    const toolbar = el("div", "device-room-toolbar");
+    const pillsWrap = el("div", "device-room-pills");
+    const mentionRow = el("div", "device-room-mentions");
+    mentionRow.setAttribute("role", "group");
+    mentionRow.setAttribute("aria-label", uiText("AI 호출"));
+    const moreBtn = button("device-room-more-btn", "", () => {
+      moreOpen = !moreOpen;
+      renderMorePopover();
+    }, { title: uiText("더 많은 참가자") });
+    moreBtn.setAttribute("aria-expanded", "false");
+    moreBtn.hidden = true;
+    pillsWrap.append(mentionRow, moreBtn);
+
+    const sendBtn = el("button", "device-room-send");
+    sendBtn.type = "submit";
+    sendBtn.setAttribute("aria-label", uiText("보내기"));
+    sendBtn.innerHTML = '<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12.5V3.75M4.25 7.25 8 3.5l3.75 3.75" /></svg>';
+    sendBtn.append(el("span", "", uiText("보내기")));
+
+    toolbar.append(pillsWrap, sendBtn);
+    composerBox.append(mentionPopup, morePopover, inputRow, toolbar);
+    composer.append(composerBox);
+
+    const settingsBackdrop = el("div", "device-room-settings-backdrop");
+    settingsBackdrop.setAttribute("role", "dialog");
+    settingsBackdrop.setAttribute("aria-modal", "true");
+    settingsBackdrop.setAttribute("aria-label", uiText("참가자 설정"));
+    settingsBackdrop.hidden = true;
+    const settingsPanel = el("section", "device-room-settings");
+    settingsPanel.setAttribute("aria-label", uiText("참가자 설정"));
+    settingsPanel.hidden = true;
+    settingsBackdrop.append(settingsPanel);
+    settingsBackdrop.addEventListener("click", (event) => {
+      if (event.target === settingsBackdrop) toggleSettings(false);
+    });
+
+    container.append(header, deviceStrip, notice, joinBanner, approvalsBox, scroll, composer, settingsBackdrop);
 
     composer.addEventListener("submit", (event) => {
       event.preventDefault();
       void send();
     });
     input.addEventListener("keydown", (event) => {
+      if (!mentionPopup.hidden) {
+        const matches = filteredMentionAgents();
+        if (matches.length > 0) {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            mentionIndex = (mentionIndex + 1) % matches.length;
+            renderMentionPopup();
+            return;
+          }
+          if (event.key === "ArrowUp") {
+            event.preventDefault();
+            mentionIndex = (mentionIndex - 1 + matches.length) % matches.length;
+            renderMentionPopup();
+            return;
+          }
+          if (event.key === "Enter" || event.key === "Tab") {
+            event.preventDefault();
+            const chosen = matches[mentionIndex] || matches[0];
+            if (chosen) applyMentionCompletion(chosen.agent.mention);
+            return;
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            mentionQuery = null;
+            renderMentionPopup();
+            return;
+          }
+        }
+      }
       if (event.key !== "Enter" || event.shiftKey || event.isComposing || platform === "mobile") return;
       event.preventDefault();
       void send();
     });
-    input.addEventListener("input", autoGrow);
+    input.addEventListener("input", () => {
+      autoGrow();
+      updateMentionQuery();
+    });
 
     function autoGrow() {
-      input.style.height = "auto";
-      input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+      const lines = String(input.value || "").split("\n").length;
+      const estimated = Math.max(lines, Math.ceil((input.value || "").length / 64));
+      input.rows = Math.max(1, Math.min(6, estimated));
+    }
+
+    function updateMentionQuery() {
+      const cursor = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+      const before = String(input.value || "").slice(0, cursor);
+      const match = /(?:^|\s)@([^\s@]*)$/.exec(before);
+      mentionQuery = match ? match[1].toLowerCase() : null;
+      mentionIndex = 0;
+      renderMentionPopup();
+    }
+
+    function filteredMentionAgents() {
+      if (mentionQuery === null) return [];
+      const agents = enabledAgents();
+      if (!mentionQuery) return agents;
+      return agents.filter(({ device, agent }) => (
+        agent.mention.toLowerCase().includes(mentionQuery)
+        || agent.name.toLowerCase().includes(mentionQuery)
+        || device.name.toLowerCase().includes(mentionQuery)
+      ));
+    }
+
+    function applyMentionCompletion(handle) {
+      const value = String(input.value || "");
+      const cursor = typeof input.selectionStart === "number" ? input.selectionStart : value.length;
+      const before = value.slice(0, cursor);
+      const after = value.slice(cursor);
+      const replaced = before.replace(/(^|\s)@[^\s@]*$/, `$1@${handle} `);
+      input.value = replaced + after;
+      mentionQuery = null;
+      renderMentionPopup();
+      input.focus();
+      autoGrow();
+    }
+
+    function insertMention(handle) {
+      const prefix = input.value && !/\s$/.test(input.value) ? " " : "";
+      input.value = `${input.value}${prefix}@${handle} `;
+      mentionQuery = null;
+      moreOpen = false;
+      renderMentionPopup();
+      renderMorePopover();
+      input.focus();
+      autoGrow();
     }
 
     function setNotice(message) {
@@ -215,6 +431,19 @@
       return null;
     }
 
+    function findAgentByAuthor(authorName) {
+      const target = String(authorName || "").trim();
+      if (!target) return null;
+      for (const device of state.devices) {
+        for (const agent of device.agents) {
+          if (agent.name === target || agent.mention === target || agentLabel(device, agent) === target) {
+            return { device, agent };
+          }
+        }
+      }
+      return null;
+    }
+
     function enabledAgents() {
       const result = [];
       for (const device of state.devices) {
@@ -224,15 +453,24 @@
       return result;
     }
 
+    function orderedAgents(agents) {
+      const mainIndex = agents.findIndex(({ agent }) => agent.id === state.mainId);
+      if (mainIndex <= 0) return agents;
+      const copy = [...agents];
+      const [main] = copy.splice(mainIndex, 1);
+      copy.unshift(main);
+      return copy;
+    }
+
     function selfDevice() {
       return state.devices.find((device) => device.self) || null;
     }
 
-    async function call(input) {
+    async function call(inputPayload) {
       busy = true;
       render();
       try {
-        const response = await request(input);
+        const response = await request(inputPayload);
         if (!response || response.ok === false) {
           setNotice(response?.error || uiText("요청을 처리하지 못했어요."));
           if (response?.devices) apply(response);
@@ -240,7 +478,7 @@
         }
         setNotice("");
         apply(response);
-        if (settingsOpen && ["join", "leave"].includes(input.action)) toggleSettings(true);
+        if (settingsOpen && ["join", "leave"].includes(inputPayload.action)) toggleSettings(true);
         return response;
       } catch (error) {
         setNotice(error?.message || uiText("요청을 처리하지 못했어요."));
@@ -255,10 +493,12 @@
       state = normalizeState(response);
       loaded = true;
       for (const entry of response.unsent || []) {
-        if (!outbox.some(item => item.clientId === entry.clientId)) outbox.push({ ...entry, failed: true });
+        if (!outbox.some((item) => item.clientId === entry.clientId)) outbox.push({ ...entry, failed: true });
       }
       for (let index = outbox.length - 1; index >= 0; index--) {
-        if (state.messages.some((message) => message.clientId === outbox[index].clientId || message.id === outbox[index].clientId)) outbox.splice(index, 1);
+        if (state.messages.some((message) => message.clientId === outbox[index].clientId || message.id === outbox[index].clientId)) {
+          outbox.splice(index, 1);
+        }
       }
       render();
     }
@@ -288,15 +528,30 @@
       clearInterval(timer);
       timer = null;
       if (!open || (typeof document !== "undefined" && document.hidden)) return;
+      const interval = unsubscribe ? RECOVERY_POLL_MS : POLL_MS;
       timer = setInterval(() => {
         if (!busy) void refresh();
-      }, POLL_MS);
+      }, interval);
     }
 
     function onVisibility() {
       if (!open) return;
       if (!document.hidden) void refresh();
       schedule();
+    }
+
+    function onKeyDown(event) {
+      if (event.key !== "Escape" || !open) return;
+      if (settingsOpen) {
+        event.preventDefault();
+        toggleSettings(false);
+        return;
+      }
+      if (moreOpen) {
+        event.preventDefault();
+        moreOpen = false;
+        renderMorePopover();
+      }
     }
 
     async function send(retry = null) {
@@ -306,6 +561,7 @@
       if (!retry) {
         outbox.push(entry);
         input.value = "";
+        mentionQuery = null;
         autoGrow();
       }
       entry.failed = false;
@@ -336,6 +592,7 @@
 
     function toggleSettings(force) {
       settingsOpen = typeof force === "boolean" ? force : !settingsOpen;
+      if (settingsOpen) moreOpen = false;
       draftConfig = settingsOpen ? {
         mainId: state.mainId,
         agentIds: new Set(enabledAgents().map(({ agent }) => agent.id)),
@@ -374,6 +631,8 @@
       renderApprovals();
       renderMessages();
       renderComposer(agents);
+      renderMentionPopup();
+      renderMorePopover(agents);
     }
 
     function deviceStatus(device) {
@@ -413,15 +672,25 @@
     }
 
     function renderSettings() {
+      settingsBackdrop.hidden = !settingsOpen;
       settingsPanel.hidden = !settingsOpen;
       if (!settingsOpen || !draftConfig) {
         settingsPanel.replaceChildren();
         return;
       }
       const nodes = [];
-      const intro = el("p", "device-room-hint", uiText("메인 AI는 멘션 없이 보낸 메시지를 받아요. 각 AI는 자기 기기의 작업 폴더에서 일해요."));
-      nodes.push(intro);
-      if (state.devices.length === 0) nodes.push(el("p", "device-room-hint", uiText("연결된 기기가 없어요. 먼저 원격 접속에서 기기를 연결해 주세요.")));
+      const head = el("div", "device-room-settings-head");
+      head.append(
+        el("strong", "", uiText("참가자 설정")),
+        button("device-room-icon-btn", "×", () => toggleSettings(false), { title: uiText("닫기") }),
+      );
+      nodes.push(head);
+
+      const body = el("div", "device-room-settings-body");
+      body.append(el("p", "device-room-hint", uiText("메인 AI는 멘션 없이 보낸 메시지를 받아요. 각 AI는 자기 기기의 작업 폴더에서 일해요.")));
+      if (state.devices.length === 0) {
+        body.append(el("p", "device-room-hint", uiText("연결된 기기가 없어요. 먼저 원격 접속에서 기기를 연결해 주세요.")));
+      }
       for (const device of state.devices) {
         const group = el("section", "device-room-device");
         group.setAttribute("aria-label", device.name);
@@ -436,12 +705,20 @@
             : button("device-room-btn", uiText("참여시키기"), () => void call({ action: "join", deviceId: device.id }), { disabled: busy }));
         }
         group.append(legend);
-        if (device.agents.length === 0) group.append(el("p", "device-room-hint", uiText("이 기기에서 쓸 수 있는 AI가 없어요.")));
+        if (device.agents.length === 0) {
+          group.append(el("p", "device-room-hint", uiText("이 기기에서 쓸 수 있는 AI가 없어요.")));
+        }
         for (const agent of device.agents) {
           const usable = device.joined && !device.unsupported && agent.available;
           const row = el("div", `device-room-agent${usable ? "" : " is-disabled"}`);
+
           const checkLabel = el("label", "device-room-agent-check");
-          const check = el("input");
+          const avatar = buildAvatarNode(agent.name, agent.providerId || agent.id || agent.name, {
+            platform,
+            resolveAvatar,
+            small: true,
+          });
+          const check = el("input", "device-room-switch-input");
           check.type = "checkbox";
           check.checked = draftConfig.agentIds.has(agent.id);
           check.disabled = !usable || busy;
@@ -451,23 +728,35 @@
             if (!draftConfig.agentIds.has(draftConfig.mainId)) draftConfig.mainId = [...draftConfig.agentIds][0] || "";
             render();
           });
-          checkLabel.append(check, el("span", "", agent.name));
+          const track = el("i", "device-room-switch-track");
+          track.setAttribute("aria-hidden", "true");
+          const copy = el("span", "device-room-agent-name", agent.name);
+          checkLabel.append(avatar, copy);
           if (!agent.available) checkLabel.append(el("small", "device-room-tag is-muted", uiText("사용 불가")));
-          const mainLabel = el("label", "device-room-agent-main");
-          const radio = el("input");
+
+          const controls = el("div", "device-room-agent-controls");
+          const mainSelected = draftConfig.mainId === agent.id;
+          const mainLabel = el("label", `device-room-agent-main${mainSelected ? " is-selected" : ""}`);
+          const radio = el("input", "device-room-main-input");
           radio.type = "radio";
           radio.name = "device-room-main";
-          radio.checked = draftConfig.mainId === agent.id;
+          radio.checked = mainSelected;
           radio.disabled = !usable || !draftConfig.agentIds.has(agent.id) || busy;
           radio.addEventListener("change", () => {
             draftConfig.mainId = agent.id;
             render();
           });
           mainLabel.append(radio, el("span", "", uiText("메인")));
-          row.append(checkLabel, mainLabel);
+
+          const switchWrap = el("label", "device-room-switch");
+          switchWrap.setAttribute("aria-label", agent.name);
+          switchWrap.append(check, track);
+
+          controls.append(mainLabel, switchWrap);
+          row.append(checkLabel, controls);
           group.append(row);
         }
-        nodes.push(group);
+        body.append(group);
       }
       if (state.hasWorkspace) {
         const row = el("div", "device-room-workspace");
@@ -478,10 +767,14 @@
         copy.append(path);
         const actions = el("div", "device-room-actions");
         actions.append(button("device-room-btn", uiText("폴더 선택"), () => void call({ action: "workspace" }), { disabled: busy }));
-        if (state.workspace) actions.append(button("device-room-btn device-room-btn-quiet", uiText("해제"), () => void call({ action: "clearWorkspace" }), { disabled: busy }));
+        if (state.workspace) {
+          actions.append(button("device-room-btn device-room-btn-quiet", uiText("해제"), () => void call({ action: "clearWorkspace" }), { disabled: busy }));
+        }
         row.append(copy, actions);
-        nodes.push(row);
+        body.append(row);
       }
+      nodes.push(body);
+
       const footer = el("div", "device-room-actions device-room-settings-actions");
       footer.append(
         button("device-room-btn device-room-btn-quiet", uiText("취소"), () => toggleSettings(false), { disabled: busy }),
@@ -515,17 +808,51 @@
     }
 
     function messageNode(message, { pendingEntry = null } = {}) {
-      const item = el("li", "device-room-message");
+      const isMine = Boolean(pendingEntry || message.mine);
+      const isStreaming = Boolean(!pendingEntry && message.streaming === true);
+      const item = el("li", `device-room-message${isMine ? " is-mine" : " is-agent"}${isStreaming ? " is-streaming" : ""}`);
+
+      const matched = !isMine ? (findAgent(message.agentId) || findAgentByAuthor(message.authorName)) : null;
+      const authorDisplay = matched?.agent?.name || message.authorName || "";
+      const deviceBadgeName = message.deviceName || matched?.device?.name || "";
+
+      if (!isMine) {
+        const avatar = buildAvatarNode(authorDisplay, matched?.agent?.providerId || matched?.agent?.id || message.agentId || authorDisplay, {
+          platform,
+          resolveAvatar,
+        });
+        item.append(avatar);
+      }
+
+      const body = el("div", "device-room-message-body");
       const meta = el("div", "device-room-message-meta");
-      meta.append(el("strong", "", message.authorName || ""));
+      if (!isMine && authorDisplay) {
+        meta.append(el("strong", "device-room-author-name", authorDisplay));
+      }
+      if (!isMine && deviceBadgeName) {
+        const badge = el("span", "device-room-device-badge", deviceBadgeName);
+        badge.title = deviceBadgeName;
+        meta.append(badge);
+      }
       const time = formatTime(message.ts);
       if (time) meta.append(el("time", "", time));
       const info = pendingEntry
         ? (pendingEntry.failed ? statusInfo("unsent") : statusInfo("sending"))
         : statusInfo(message.status);
       if (info) meta.append(el("span", `device-room-tag is-${info.tone}`, info.label()));
-      item.append(meta, el("div", "device-room-message-text", message.text || ""));
-      if (message.detail && !pendingEntry) item.append(el("p", `device-room-message-detail is-${info?.tone || "muted"}`, message.detail));
+      if (meta.childElementCount) body.append(meta);
+
+      const textNode = el("div", "device-room-message-text");
+      if (isMine) {
+        textNode.textContent = String(message.text || "");
+      } else {
+        renderTextContent(textNode, message.text || "", renderMarkdown);
+      }
+      body.append(textNode);
+
+      if (message.detail && !pendingEntry) {
+        body.append(el("p", `device-room-message-detail is-${info?.tone || "muted"}`, message.detail));
+      }
       const actions = el("div", "device-room-actions");
       if (pendingEntry?.failed) {
         actions.append(
@@ -540,18 +867,19 @@
           actions.append(button("device-room-btn device-room-btn-quiet", uiText("요청 취소"), () => void call({ action: "cancel", requestId: message.requestId }), { disabled: busy }));
         }
       }
-      if (actions.childElementCount) item.append(actions);
+      if (actions.childElementCount) body.append(actions);
       if (info?.confirm) item.classList.add("needs-confirm");
-      if (pendingEntry || message.mine) item.classList.add("is-mine");
+      item.append(body);
       return item;
     }
 
     function renderMessages() {
       const stick = isNearBottom();
-      const key = `${state.messages.length}:${state.messages.at(-1)?.id || ""}:${outbox.length}`;
+      const last = state.messages.at(-1);
+      const key = `${state.messages.length}:${last?.id || ""}:${String(last?.text || "").length}:${last?.streaming ? 1 : 0}:${outbox.length}`;
       const nodes = state.messages.map((message) => messageNode(message));
       for (const entry of outbox) {
-        nodes.push(messageNode({ id: entry.clientId, authorName: uiText("나"), text: entry.text, ts: entry.ts }, { pendingEntry: entry }));
+        nodes.push(messageNode({ id: entry.clientId, authorName: uiText("나"), text: entry.text, ts: entry.ts, mine: true }, { pendingEntry: entry }));
       }
       list.replaceChildren(...nodes);
       empty.hidden = !loaded || nodes.length > 0;
@@ -559,11 +887,38 @@
       lastMessageKey = key;
     }
 
-    function renderComposer(agents) {
+    function buildMentionChip({ device, agent }, { canSend, showDeviceBadge, compact = false, hideBadge = false }) {
+      const offline = !device.online;
+      const isMain = agent.id === state.mainId;
+      const chip = button(
+        `device-room-mention${isMain ? " is-main" : ""}${offline ? " is-offline" : ""}${compact ? " is-compact" : ""}`,
+        "",
+        () => insertMention(agent.mention),
+        {
+          disabled: !canSend,
+          title: `${agentLabel(device, agent)} (@${agent.mention})${offline ? ` · ${uiText("꺼짐")}` : ""}`,
+        },
+      );
+      chip.setAttribute("data-mention", agent.mention);
+      const avatar = buildAvatarNode(agent.name, agent.providerId || agent.id || agent.name, {
+        platform,
+        resolveAvatar,
+        small: true,
+      });
+      chip.append(avatar);
+      if (!compact) {
+        chip.append(el("span", "device-room-mention-name", agent.name));
+        if (showDeviceBadge && !hideBadge) {
+          const badge = el("small", "device-room-device-badge", device.name);
+          chip.append(badge);
+        }
+      }
+      return chip;
+    }
+
+    function updateComposerPlaceholder(agents) {
       const main = findAgent(state.mainId);
-      const canSend = loaded && state.joined && agents.length > 0;
-      input.disabled = !canSend;
-      sendBtn.disabled = !canSend || busy;
+      const narrow = platform === "mobile" || (container.clientWidth > 0 && container.clientWidth < 600);
       input.placeholder = !loaded
         ? uiText("불러오는 중…")
         : !state.joined
@@ -571,27 +926,196 @@
           : agents.length === 0
             ? uiText("참가자 설정에서 AI를 추가해 주세요.")
             : main
-              ? uiText`@로 AI를 불러요. 멘션이 없으면 ${agentLabel(main.device, main.agent)}에게 가요.`
+              ? (narrow
+                ? uiText`@로 AI를 불러요. 멘션이 없으면 ${main.agent.name}에게 가요.`
+                : uiText`@로 AI를 불러요. 멘션이 없으면 ${agentLabel(main.device, main.agent)}에게 가요.`)
               : uiText("@로 AI를 불러요.");
-      mentionRow.replaceChildren(...agents.map(({ device, agent }) => {
+    }
+
+    function applyInlineChips(visible, overflow, { canSend, showDeviceBadge, compactAll = false, compactNonMain = false, hideBadge = false }) {
+      overflowAgents = overflow;
+      mentionRow.replaceChildren(...visible.map((entry) => buildMentionChip(entry, {
+        canSend,
+        showDeviceBadge,
+        compact: compactAll || (compactNonMain && entry.agent.id !== state.mainId),
+        hideBadge,
+      })));
+      mentionRow.hidden = visible.length === 0;
+      if (overflow.length > 0) {
+        moreBtn.hidden = false;
+        moreBtn.disabled = !canSend;
+        moreBtn.textContent = `+${overflow.length}`;
+        moreBtn.setAttribute("aria-expanded", String(moreOpen));
+      } else {
+        moreBtn.hidden = true;
+        moreOpen = false;
+      }
+    }
+
+    function fitsPills() {
+      const available = pillsWrap.clientWidth;
+      if (!available) return true;
+      const moreWidth = moreBtn.hidden ? 0 : (moreBtn.offsetWidth || 34) + 5;
+      return mentionRow.scrollWidth <= Math.max(0, available - moreWidth);
+    }
+
+    function layoutMentionChips(agents = enabledAgents()) {
+      const canSend = loaded && state.joined && agents.length > 0;
+      const ordered = orderedAgents(agents);
+      const deviceCount = new Set(ordered.map(({ device }) => device.id)).size;
+      const showDeviceBadge = deviceCount > 1;
+      const available = pillsWrap.clientWidth || 0;
+
+      if (ordered.length === 0) {
+        applyInlineChips([], [], { canSend, showDeviceBadge });
+        return;
+      }
+
+      // Headless unit test fallback when layout metrics are unavailable.
+      if (!available) {
+        const maxInline = platform === "mobile" ? MAX_INLINE_CHIPS_MOBILE : MAX_INLINE_CHIPS_DESKTOP;
+        const visible = ordered.slice(0, maxInline);
+        const overflow = ordered.slice(maxInline);
+        applyInlineChips(visible, overflow, {
+          canSend,
+          showDeviceBadge,
+          compactNonMain: visible.length >= maxInline,
+        });
+        return;
+      }
+
+      // Step 1: full chips with name and device badge.
+      applyInlineChips(ordered, [], { canSend, showDeviceBadge });
+      if (fitsPills()) return;
+
+      // Step 2: keep main label, collapse non-main chips to avatars.
+      applyInlineChips(ordered, [], { canSend, showDeviceBadge, compactNonMain: true });
+      if (fitsPills()) return;
+
+      // Step 3: drop device badge on main chip if still tight.
+      applyInlineChips(ordered, [], { canSend, showDeviceBadge, compactNonMain: true, hideBadge: true });
+      if (fitsPills()) return;
+
+      // Step 4: progressively fold trailing chips into the +N button until nothing clips.
+      for (let count = ordered.length - 1; count >= 1; count--) {
+        const visible = ordered.slice(0, count);
+        const overflow = ordered.slice(count);
+        applyInlineChips(visible, overflow, { canSend, showDeviceBadge, compactNonMain: true, hideBadge: true });
+        if (fitsPills()) return;
+        applyInlineChips(visible, overflow, { canSend, showDeviceBadge, compactAll: true, hideBadge: true });
+        if (fitsPills()) return;
+      }
+
+      // Extreme narrow fallback: fold all chips into +N.
+      applyInlineChips([], ordered, { canSend, showDeviceBadge });
+    }
+
+    function renderComposer(agents) {
+      const canSend = loaded && state.joined && agents.length > 0;
+      input.disabled = !canSend;
+      sendBtn.disabled = !canSend || busy;
+      updateComposerPlaceholder(agents);
+      layoutMentionChips(agents);
+    }
+
+    function renderMorePopover(agents = enabledAgents()) {
+      const overflow = overflowAgents.length > 0 || pillsWrap.clientWidth > 0
+        ? overflowAgents
+        : orderedAgents(agents).slice(platform === "mobile" ? MAX_INLINE_CHIPS_MOBILE : MAX_INLINE_CHIPS_DESKTOP);
+      if (!moreOpen || overflow.length === 0) {
+        morePopover.hidden = true;
+        morePopover.replaceChildren();
+        moreBtn.setAttribute("aria-expanded", "false");
+        return;
+      }
+      const listEl = el("div", "device-room-more-list");
+      for (const { device, agent } of overflow) {
         const offline = !device.online;
-        const chip = button(`device-room-mention${agent.id === state.mainId ? " is-main" : ""}${offline ? " is-offline" : ""}`, `@${agent.mention}`, () => {
-          const prefix = input.value && !/\s$/.test(input.value) ? " " : "";
-          input.value = `${input.value}${prefix}@${agent.mention} `;
-          input.focus();
-          autoGrow();
-        }, { disabled: !canSend, title: `${agentLabel(device, agent)}${offline ? ` · ${uiText("꺼짐")}` : ""}` });
-        if (!agent.mention.includes(device.name)) chip.append(el("small", "", device.name));
-        return chip;
-      }));
-      mentionRow.hidden = agents.length === 0;
+        const row = button(`device-room-more-row${offline ? " is-offline" : ""}`, "", () => insertMention(agent.mention), {
+          title: `${agentLabel(device, agent)} (@${agent.mention})`,
+        });
+        row.append(
+          buildAvatarNode(agent.name, agent.providerId || agent.id || agent.name, { platform, resolveAvatar, small: true }),
+          (() => {
+            const copy = el("span", "device-room-more-copy");
+            copy.append(
+              el("strong", "", agent.name),
+              el("small", "", `${device.name}${offline ? ` · ${uiText("꺼짐")}` : ""}`),
+            );
+            return copy;
+          })(),
+        );
+        listEl.append(row);
+      }
+      morePopover.replaceChildren(listEl);
+      morePopover.hidden = false;
+      moreBtn.setAttribute("aria-expanded", "true");
+    }
+
+    function renderMentionPopup() {
+      const matches = filteredMentionAgents();
+      if (mentionQuery === null || matches.length === 0) {
+        mentionPopup.hidden = true;
+        mentionPopup.replaceChildren();
+        return;
+      }
+      if (mentionIndex >= matches.length) mentionIndex = 0;
+      const items = matches.map(({ device, agent }, index) => {
+        const item = button(
+          `device-room-mention-option${index === mentionIndex ? " is-active" : ""}${!device.online ? " is-offline" : ""}`,
+          "",
+          () => applyMentionCompletion(agent.mention),
+          { title: `${agentLabel(device, agent)} (@${agent.mention})` },
+        );
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", String(index === mentionIndex));
+        item.append(
+          buildAvatarNode(agent.name, agent.providerId || agent.id || agent.name, { platform, resolveAvatar, small: true }),
+          el("strong", "", agent.name),
+          el("small", "device-room-device-badge", device.name),
+        );
+        return item;
+      });
+      mentionPopup.replaceChildren(...items);
+      mentionPopup.hidden = false;
     }
 
     function openView() {
       if (open) return refresh();
       open = true;
       container.hidden = false;
-      if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", onVisibility);
+        document.addEventListener("keydown", onKeyDown);
+      }
+      if (typeof root.ResizeObserver === "function" && !resizeObserver) {
+        resizeObserver = new root.ResizeObserver(() => {
+          if (!open) return;
+          const agents = enabledAgents();
+          updateComposerPlaceholder(agents);
+          layoutMentionChips(agents);
+          if (moreOpen) renderMorePopover(agents);
+        });
+        resizeObserver.observe(pillsWrap);
+        resizeObserver.observe(container);
+      }
+      if (typeof subscribe === "function" && !unsubscribe) {
+        try {
+          const stop = subscribe((nextState) => {
+            if (!open || !nextState) return;
+            if (nextState.ok === false) {
+              setNotice(nextState.error || uiText("기기간 대화를 불러오지 못했어요."));
+              if (nextState.devices) apply(nextState);
+              return;
+            }
+            if (lastError && !busy) setNotice("");
+            apply(nextState);
+          });
+          if (typeof stop === "function") unsubscribe = stop;
+        } catch {
+          unsubscribe = null;
+        }
+      }
       render();
       schedule();
       const pending = refresh();
@@ -603,9 +1127,21 @@
       open = false;
       clearInterval(timer);
       timer = null;
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      // Drop unsaved participant edits without re-rendering a screen that is going away.
+      if (typeof unsubscribe === "function") {
+        try { unsubscribe(); } catch {}
+        unsubscribe = null;
+      }
+      if (resizeObserver) {
+        try { resizeObserver.disconnect(); } catch {}
+        resizeObserver = null;
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+        document.removeEventListener("keydown", onKeyDown);
+      }
       settingsOpen = false;
+      moreOpen = false;
+      mentionQuery = null;
       draftConfig = null;
     }
 
@@ -619,5 +1155,5 @@
     };
   }
 
-  return { mount, normalizeState, statusInfo, POLL_MS };
+  return { mount, normalizeState, statusInfo, POLL_MS, RECOVERY_POLL_MS };
 });
