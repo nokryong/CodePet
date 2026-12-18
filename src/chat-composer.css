@@ -254,7 +254,7 @@
   outline: 1px solid var(--line-strong);
   border-radius: var(--radius-xl);
   padding: 11px 12px 9px 14px;
-  box-shadow: 0 4px 16px rgba(23, 23, 23, 0.06);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
   transition: transform 120ms var(--ease);
 }
 

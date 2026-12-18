@@ -82,6 +82,7 @@ const { claudeDesktopCandidates } = require("./claude-command");
 const { UsageMonitor } = require("./usage-monitor");
 const { releaseHiddenWindow } = require("./idle-window-release");
 const { createUsageWindows, taskbarPreferences } = require("./usage-windows");
+const { repairStartMenuShortcut } = require("./window-icon");
 const {
   PROVIDER_DEFS,
   cliCandidates,
@@ -3844,6 +3845,8 @@ function registerIpcHandlers() {
 // 앱 수명주기 진입점입니다.
 if (!relaunchingForX11) app.whenReady().then(() => {
   void updater.trackStartup();
+  const shortcut = repairStartMenuShortcut({ shell, packaged: app.isPackaged });
+  if (shortcut === "repaired" || shortcut === "failed") console.log(`[CodePet] Start menu shortcut ${shortcut}`);
   if (process.env.CODEPET_UPDATE_FAILED === "1") {
     delete process.env.CODEPET_UPDATE_FAILED;
     dialog.showErrorBox(uiText("업데이트 실패"), uiText("새 버전을 시작하지 못해 기존 버전으로 복구했습니다. 잠시 후 다시 시도해 주세요."));
@@ -3889,6 +3892,7 @@ if (!relaunchingForX11) app.whenReady().then(() => {
     },
     taskbarEnabled: !nativePetUi,
     onVisibilityChange: refreshTrayMenu,
+    getAppearance: () => getAppearancePayload(),
     getObstacles: () => [petWindow, bubbleWindow].filter((win) => win && !win.isDestroyed()).map((win) => win.getBounds()) });
   if (process.argv.includes("--settings")) {
     openSettingsWindow();
@@ -4002,6 +4006,7 @@ function sendAppearanceToWindows() {
     chatWindow.webContents.send("appearance:update", getChatAppearancePayload(payload));
   }
   liveFeature.getWindow()?.webContents.send("appearance:update", payload);
+  usageWindows?.sendAppearance?.(payload);
 }
 
 function codexAccountRows() {

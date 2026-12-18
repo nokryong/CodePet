@@ -138,7 +138,8 @@ test("설정 renderer는 안전한 DOM API를 쓰고 성공 카드를 남기지 
 
 test("계정 설정은 비활성 프로필 삭제를 확인하고 삭제 중 상태를 표시한다", () => {
   assert.match(settingsJs, /action: "delete", profileKey: account\.key/);
-  assert.match(settingsJs, /window\.confirm/);
+  assert.ok(settingsJs.includes('codepetDialog.confirm(uiText`"${accountLabel}" 저장 계정을 삭제할까요?`'));
+  assert.doesNotMatch(settingsJs, /window\.confirm/);
   assert.match(settingsJs, /deleteButton\.disabled = account\.active/);
   assert.match(settingsJs, /"삭제 중…"/);
   assert.match(settingsCss, /\.danger-button/);

@@ -232,7 +232,7 @@ input:disabled {
 }
 
 .nav-item.is-active {
-  background: var(--fill-strong);
+  background: var(--accent-fill);
   color: var(--ink);
   font-weight: 600;
 }
@@ -2202,11 +2202,11 @@ input[type="text"]::placeholder {
 }
 
 .diff-badge-remove {
-  color: #b91c1c;
+  color: var(--danger-ink);
 }
 
 .diff-badge-add {
-  color: #15803d;
+  color: var(--diff-add-ink);
 }
 
 .instructions-diff {
@@ -2229,13 +2229,13 @@ input[type="text"]::placeholder {
 }
 
 .diff-line-remove {
-  background: rgba(220, 38, 38, 0.12);
-  color: #b91c1c;
+  background: var(--danger-soft);
+  color: var(--danger-ink);
 }
 
 .diff-line-add {
-  background: rgba(22, 163, 74, 0.12);
-  color: #15803d;
+  background: var(--diff-add-bg);
+  color: var(--diff-add-ink);
 }
 
 .diff-line-gap {
@@ -2601,7 +2601,7 @@ input[type="text"]::placeholder {
 
 .remote-pairing-code {
   justify-self: start;
-  font-size: var(--text-base, 15px);
+  font-size: var(--text-lg);
 }
 
 .remote-pairing-countdown {

@@ -308,7 +308,7 @@ test("committed folder deletion refreshes the sidebar and closes its menu before
   for (const indexWarning of [null, warning]) {
     const ui = createFixture();
     withFolders(ui);
-    ui.win.confirm = () => true;
+    ui.context.codepetDialog = { confirm: async () => true };
     const calls = [];
     ui.win.chatApi.foldersDelete = async (projectId, folderId) => {
       calls.push([projectId, folderId]);
@@ -342,7 +342,7 @@ test("committed folder deletion refreshes the sidebar and closes its menu before
 test("failed folder catalog deletion keeps its menu and folder visible with an error notice", async () => {
   const ui = createFixture();
   withFolders(ui);
-  ui.win.confirm = () => true;
+  ui.context.codepetDialog = { confirm: async () => true };
   ui.win.chatApi.foldersDelete = async () => ({ ok: false, error: "fixture catalog write failure" });
   ui.sessionListEl.querySelector(".project-folder").querySelector(".project-action").dispatch("click");
   ui.popover.querySelectorAll("button").find(button => button.textContent === "폴더 삭제").dispatch("click");

@@ -142,7 +142,7 @@
 .header-icon-btn[aria-expanded="true"],
 .header-icon-btn[aria-pressed="true"] {
   color: var(--ink);
-  background: var(--fill-strong);
+  background: var(--accent-fill);
 }
 
 .header-icon-btn:disabled {
@@ -329,7 +329,7 @@
   justify-content: center;
   font-size: var(--text-xs);
   font-weight: 600;
-  color: #ffffff;
+  color: var(--on-color);
   background: var(--agent-bg, var(--agent-color, var(--accent)));
   overflow: hidden;
   isolation: isolate;
@@ -383,7 +383,7 @@
 }
 
 :root:not(.work-mode) [data-pet-provider="local"] {
-  color: #fff;
+  color: var(--on-color);
 }
 
 .agent-avatar.has-pet-avatar img,
@@ -702,7 +702,7 @@
 }
 
 .message.is-user .bubble {
-  background: var(--fill);
+  background: var(--accent-soft);
   color: var(--ink);
   border-radius: 20px;
   padding: 9px 15px;

@@ -38,6 +38,6 @@ test("개별 취소, 현재 응답 개입, 전체 중지를 각각 노출된 IPC
   assert.match(preload, /onTurnState: \(handler\) => subscribe\("chat:turn-state", handler\)/);
   assert.match(renderer, /chatApi\.turnCancel\(activeSessionId, turn\.turnId\)/);
   assert.match(renderer, /chatApi\.turnInterject\(sessionId\)/);
-  assert.match(renderer, /window\.confirm\(prompt\)/);
+  assert.match(renderer, /codepetDialog\.confirm\(prompt, { danger: true }\)/);
   assert.match(renderer, /chatApi\.stop\(sessionId\)/);
 });

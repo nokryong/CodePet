@@ -4,6 +4,7 @@ const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { LiveService, publicError } = require('./live-service');
 const { rendererArguments, t: uiText } = require('../ui-i18n');
+const { windowIcon } = require('../window-icon');
 
 function createLiveFeature({ electron, root, defaultWorkspace = os.homedir(), getAccount, getAppearance, makeService, onWindowReady }) {
   const { BrowserWindow, ipcMain, powerMonitor, dialog } = electron;
@@ -27,6 +28,7 @@ function createLiveFeature({ electron, root, defaultWorkspace = os.homedir(), ge
     const win = new BrowserWindow({
       width: 760, height: 600, minWidth: 300, minHeight: 480, frame: false, resizable: true,
       show: false, title: 'CodePet Live', backgroundColor: '#ffffff', autoHideMenuBar: true,
+      ...(windowIcon() ? { icon: windowIcon() } : {}),
       webPreferences: { preload: path.join(__dirname, '..', 'live-preload.js'), contextIsolation: true,
         additionalArguments: rendererArguments(),
         nodeIntegration: false, sandbox: true, backgroundThrottling: false, partition: 'persist:codepet-live' },

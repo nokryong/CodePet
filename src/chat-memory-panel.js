@@ -395,7 +395,7 @@
       navigateToMessage = () => {},
       formatRelativeTime = defaultFormatTime,
       appendHighlightedText = defaultAppendHighlighted,
-      confirmDelete = (message) => (typeof globalThis.confirm === "function" ? globalThis.confirm(message) : true),
+      confirmDelete = (message) => globalThis.codepetDialog?.confirm(message, { confirmLabel: uiText("삭제"), danger: true }) ?? false,
       debounceMs = SEARCH_DEBOUNCE_MS,
     } = options;
 
@@ -1323,7 +1323,7 @@
         setStatus(uiText("기억을 삭제할 수 없어요."), true);
         return;
       }
-      if (!confirmDelete(uiText("이 기억을 삭제할까요?"))) return;
+      if (!(await confirmDelete(uiText("이 기억을 삭제할까요?"))) || disposed || isBusy(item.id)) return;
       deletingIds.add(item.id);
       setStatus("");
       render();

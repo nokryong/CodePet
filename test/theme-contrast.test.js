@@ -35,8 +35,7 @@ test("보조 텍스트 색은 모든 테마의 기본 배경에서 4.5:1 이상�
 
 test("CSS 기본 토큰은 CodePet 기본 프리셋과 일치한다", () => {
   const preset = THEME_PRESETS.find((item) => item.id === "codepet");
-  // usage.css(작업 표시줄 팝업)는 라이트 팔레트만 가집니다.
-  for (const [file, modes] of [["app-theme.css", ["light", "dark"]], ["usage.css", ["light"]]]) {
+  for (const [file, modes] of [["app-theme.css", ["light", "dark"]]]) {
     const css = source(file);
     for (const mode of modes) {
       assert.ok(css.includes(`--muted: ${preset[mode].muted};`), `${file} ${mode} muted`);
@@ -46,7 +45,7 @@ test("CSS 기본 토큰은 CodePet 기본 프리셋과 일치한다", () => {
 });
 
 test("앱 창 스타일의 고정 글자 크기는 공용 토큰을 쓴다", () => {
-  for (const file of [...chatCssFiles(), "settings.css", "live.css"]) {
+  for (const file of [...chatCssFiles(), "settings.css", "live.css", "usage.css"]) {
     assert.doesNotMatch(source(file), /font-size:\s*[\d.]+px/, file);
   }
 });

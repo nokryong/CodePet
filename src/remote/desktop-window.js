@@ -3,6 +3,7 @@ const path = require("node:path");
 const { avatarFolders, emoticonFile } = require("../chat-artwork");
 const { BUNDLED_EMOTES } = require("../remote-web/protocol-client");
 const { t: uiText, rendererArguments } = require("../ui-i18n");
+const { windowIcon } = require("../window-icon");
 
 const SCHEME = "codepet-remote";
 const ORIGIN = `${SCHEME}://desktop`;
@@ -20,7 +21,7 @@ const CHAT_STYLES = [
 ];
 const CHAT_SCRIPTS = [
   "ui-messages", "ui-i18n", "chat-local-path", "chat-web-url", "chat-markdown", "chat-code-highlight", "quota-display", "chat-diff-lines",
-  "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork", "appearance-settings",
+  "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork", "appearance-settings", "app-dialog",
   "workspace-pages", "chat-terminal", "chat-competition-ui", "chat-images", "chat-invocations-ui", "chat-work-review",
   "chat-sidebar-layout", "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-instructions-sync", "settings-remote-access",
   "chat-remote-pcs", "chat-remote-mirror", "chat-run-steps-ui", "chat-agent-room-scene", "chat-agent-room", "chat",
@@ -205,6 +206,7 @@ function createDesktopRemoteWindow({ BrowserWindow, session, getRemoteSession = 
     }
     const next = new BrowserWindow({
       title: uiText("CodePet 원격"), width: 840, height: 760, minWidth: 360, minHeight: 480, show: false,
+      ...(windowIcon() ? { icon: windowIcon() } : {}),
       webPreferences: desktopRemotePreferences(getRemoteSession(remote)),
     });
     window = next;

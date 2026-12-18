@@ -15,6 +15,11 @@ contextBridge.exposeInMainWorld("usageApi", {
   history: () => ipcRenderer.invoke("usage-monitor:history"),
   refresh: () => ipcRenderer.invoke("usage-monitor:refresh"),
   action: (action) => ipcRenderer.send("usage-monitor:action", action),
+  onAppearance: (handler) => {
+    const listener = (_event, value) => handler(value);
+    ipcRenderer.on("appearance:update", listener);
+    return () => ipcRenderer.removeListener("appearance:update", listener);
+  },
   onUpdate: (handler) => {
     const listener = (_event, value) => handler(value);
     ipcRenderer.on("usage-monitor:update", listener);

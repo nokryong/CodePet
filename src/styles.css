@@ -1,3 +1,10 @@
+/* Pet overlay window. It floats over the desktop, so it keeps its own dark error palette. */
+:root {
+  --overlay-bg: rgba(20, 20, 20, 0.82);
+  --overlay-ink: #ffffff;
+  --overlay-line: rgba(255, 255, 255, 0.35);
+}
+
 html,
 body {
   width: 100vw;
@@ -65,13 +72,13 @@ body:hover #resize-handle {
   padding: 12px;
   display: grid;
   place-items: center;
-  background: rgba(20, 20, 20, 0.82);
-  color: #fff;
-  font-size: 12px;
+  background: var(--overlay-bg);
+  color: var(--overlay-ink);
+  font-size: 0.75rem;
   line-height: 1.45;
   text-align: center;
   word-break: break-word;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid var(--overlay-line);
 }
 
 /* hidden 속성이 붙어 있을 때는 오류 영역을 완전히 숨깁니다. */

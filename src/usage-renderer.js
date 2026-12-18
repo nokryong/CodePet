@@ -1,5 +1,15 @@
 document.title = uiText("CodePet 남은 한도");
 const api = window.usageApi;
+// Same theme, accent and type settings as the settings and chat windows.
+let latestAppearance = null;
+function applyAppearance(appearance) {
+  latestAppearance = appearance || {};
+  globalThis.codepetTheme?.applyThemeToDocument(document.documentElement, latestAppearance);
+}
+api?.onAppearance?.(applyAppearance);
+window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
+  if (latestAppearance) applyAppearance(latestAppearance);
+});
 const element = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;

@@ -7,6 +7,7 @@
   --bubble-line: rgba(15, 23, 42, 0.08);
   --bubble-accent: #0f766e;
   --bubble-accent-soft: rgba(15, 118, 110, 0.08);
+  --bubble-on-accent: #ffffff;
   --bubble-track: rgba(15, 23, 42, 0.08);
   --bubble-warn: #ca8a04;
   --bubble-danger: #dc2626;
@@ -221,7 +222,7 @@ body {
 .action-button:hover {
   border-color: var(--bubble-accent);
   background: var(--bubble-accent);
-  color: #ffffff;
+  color: var(--bubble-on-accent);
 }
 
 .action-button:focus-visible {

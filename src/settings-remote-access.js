@@ -357,8 +357,8 @@
           allow.type = "checkbox";
           allow.checked = device.canEnableAutoApprove === true;
           allow.disabled = busy || status.readOnly || revokingIds.has(device.id);
-          allow.addEventListener("change", () => {
-            if (allow.checked && !globalThis.confirm(uiText`${device.name}에서 도구 자동 승인을 켤 수 있도록 허용할까요?\n이 기기에서 수정 권한이 있는 방의 에이전트가 명령 실행과 파일 변경을 개별 확인 없이 진행하도록 설정할 수 있습니다.`)) {
+          allow.addEventListener("change", async () => {
+            if (allow.checked && !(await globalThis.codepetDialog.confirm(uiText`${device.name}에서 도구 자동 승인을 켤 수 있도록 허용할까요?\n이 기기에서 수정 권한이 있는 방의 에이전트가 명령 실행과 파일 변경을 개별 확인 없이 진행하도록 설정할 수 있습니다.`))) {
               allow.checked = false;
               return;
             }
@@ -373,8 +373,8 @@
           box.type = "checkbox";
           box.checked = device.canManageHost === true;
           box.disabled = busy || status.readOnly || revokingIds.has(device.id);
-          box.addEventListener("change", () => {
-            if (box.checked && !globalThis.confirm(uiText("이 기기에서 PC의 폴더 탐색, 터미널 명령 실행, 브라우저 제어, 설정 변경과 업데이트 설치를 허용할까요?"))) {
+          box.addEventListener("change", async () => {
+            if (box.checked && !(await globalThis.codepetDialog.confirm(uiText("이 기기에서 PC의 폴더 탐색, 터미널 명령 실행, 브라우저 제어, 설정 변경과 업데이트 설치를 허용할까요?")))) {
               box.checked = false;
               return;
             }

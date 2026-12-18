@@ -13,7 +13,7 @@ function taskbarPreferences(settings) {
   };
 }
 
-function createUsageWindows({ electron, monitor, historyOptions, readSettings, writeSettings, openSettings, onVisibilityChange, getObstacles = () => [], taskbarFactory = createTaskbar, taskbarEnabled = true }) {
+function createUsageWindows({ electron, monitor, historyOptions, readSettings, writeSettings, openSettings, onVisibilityChange, getObstacles = () => [], getAppearance = () => null, taskbarFactory = createTaskbar, taskbarEnabled = true }) {
   const { BrowserWindow, ipcMain, screen, powerMonitor } = electron;
   const history = createUsageHistory(historyOptions);
   let popup = null, taskbar, preferences;
@@ -36,7 +36,11 @@ function createUsageWindows({ electron, monitor, historyOptions, readSettings, w
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     win.loadFile(path.join(__dirname, "usage.html"), { query: { mode } });
-    win.webContents.on("did-finish-load", () => win.webContents.send("usage-monitor:update", monitor.snapshot()));
+    win.webContents.on("did-finish-load", () => {
+      const appearance = getAppearance();
+      if (appearance) win.webContents.send("appearance:update", appearance);
+      win.webContents.send("usage-monitor:update", monitor.snapshot());
+    });
     return win;
   }
 
@@ -105,6 +109,7 @@ function createUsageWindows({ electron, monitor, historyOptions, readSettings, w
 
   return { toggleBar, togglePopup, loadHistory: history.load,
     bringToFront() { if (alive(popup) && popup.isVisible()) popup.moveTop(); },
+    sendAppearance(appearance) { if (alive(popup)) popup.webContents.send("appearance:update", appearance); },
     resetPosition() { taskbar?.resetPosition(); },
     refreshTaskbarPreferences() {
       if (!taskbar) return;

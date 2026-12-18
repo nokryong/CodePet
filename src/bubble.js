@@ -38,6 +38,14 @@ window.bubbleApi.onAppearance((appearance) => {
     root.style.removeProperty("--bubble-ink");
     root.style.removeProperty("--bubble-muted");
   }
+
+  // Links, the clickable outline and action buttons follow the app theme accent.
+  const palette = globalThis.codepetTheme?.resolveThemeTokens(appearance || {}, { prefersDark: false }).palette;
+  if (palette?.accent) {
+    root.style.setProperty("--bubble-accent", palette.accent);
+    root.style.setProperty("--bubble-on-accent", palette.accentContrast);
+    root.style.setProperty("--bubble-accent-soft", `color-mix(in srgb, ${palette.accent} 10%, transparent)`);
+  }
 });
 
 function createTitle(titleText, busy) {

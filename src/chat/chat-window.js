@@ -1,15 +1,12 @@
-const fs = require("node:fs");
 const path = require("node:path");
+const { windowIcon } = require("../window-icon");
 const { releaseHiddenWindow } = require("../idle-window-release");
 const { rendererArguments, t: uiText } = require("../ui-i18n");
 
 // 채팅 창 생성. 설정창과 같은 프레임리스 패턴을 따릅니다.
 function createChatWindow({ BrowserWindow, onReady, onClosed, platform = process.platform, resourcesPath = process.resourcesPath }) {
   // On Windows the taskbar button needs its own multi-size ICO, even when the preview already shows an icon.
-  const icon = platform === "win32" && [
-    resourcesPath && path.join(resourcesPath, "icon.ico"),
-    path.join(__dirname, "..", "..", "build", "icon.ico"),
-  ].find((candidate) => candidate && fs.existsSync(candidate));
+  const icon = windowIcon({ platform, resourcesPath });
   const win = new BrowserWindow({
     width: 900,
     height: 700,

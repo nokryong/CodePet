@@ -743,9 +743,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       const deleteButton = createElement("button", "button danger-button", uiText("삭제"));
       deleteButton.type = "button";
       deleteButton.disabled = account.active;
-      deleteButton.addEventListener("click", () => {
+      deleteButton.addEventListener("click", async () => {
         const accountLabel = account.email || account.label || provider.label;
-        if (!window.confirm(uiText`"${accountLabel}" 저장 계정을 삭제할까요?`)) return;
+        if (!(await globalThis.codepetDialog.confirm(uiText`"${accountLabel}" 저장 계정을 삭제할까요?`,
+          { confirmLabel: uiText("삭제"), danger: true }))) return;
         runAccountAction(
           { provider: provider.id, action: "delete", profileKey: account.key },
           deleteButton
@@ -1669,9 +1670,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#default-main-agent")?.addEventListener("change", () => {
       void queueSettingsSave({ chatMainAgent: $("#default-main-agent").value });
     });
-    $("#default-tool-auto-approve")?.addEventListener("change", (event) => {
+    $("#default-tool-auto-approve")?.addEventListener("change", async (event) => {
       const toggle = event.currentTarget;
-      if (toggle.checked && !window.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 모든 프로젝트의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다."))) {
+      if (toggle.checked && !(await globalThis.codepetDialog.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 모든 프로젝트의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다."),
+        { confirmLabel: uiText("켜기") }))) {
         toggle.checked = false;
         return;
       }
@@ -2104,7 +2106,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     const list = $("#instruction-list");
     const button = $("#refresh-instructions");
     const dirty = list.querySelector(".instruction-card.is-dirty");
-    if (dirty && !window.confirm(uiText("저장하지 않은 지침이 있어요. 다시 불러오면 사라집니다. 계속할까요?"))) return;
+    if (dirty && !(await globalThis.codepetDialog.confirm(uiText("저장하지 않은 지침이 있어요. 다시 불러오면 사라집니다. 계속할까요?"),
+      { danger: true }))) return;
     setButtonBusy(button, true, uiText("불러오는 중…"));
     try {
       const response = await api.instructions();

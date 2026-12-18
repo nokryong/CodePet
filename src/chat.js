@@ -1370,7 +1370,8 @@ function openFolderMenu(anchor, project, folder) {
     remove.className = "button button-danger popover-submit";
     remove.textContent = uiText("폴더 삭제");
     remove.addEventListener("click", async () => {
-      if (!window.confirm(uiText`‘${folder.name}’ 폴더를 삭제할까요? 안에 있던 스레드는 프로젝트 루트로 이동합니다.`)) return;
+      if (!(await globalThis.codepetDialog.confirm(uiText`‘${folder.name}’ 폴더를 삭제할까요? 안에 있던 스레드는 프로젝트 루트로 이동합니다.`,
+        { confirmLabel: uiText("삭제"), danger: true }))) return;
       remove.disabled = true;
       const result = await call(window.chatApi.foldersDelete(project.id, folder.id));
       remove.disabled = false;
@@ -1696,7 +1697,8 @@ function openProjectMenu(anchor, project) {
     remove.className = "button button-danger popover-submit";
     remove.textContent = uiText("프로젝트 제거");
     remove.addEventListener("click", async () => {
-      if (!window.confirm(uiText`‘${project.name}’ 프로젝트를 제거할까요? 스레드는 채팅으로 이동하고 작업 폴더는 유지됩니다.`)) return;
+      if (!(await globalThis.codepetDialog.confirm(uiText`‘${project.name}’ 프로젝트를 제거할까요? 스레드는 채팅으로 이동하고 작업 폴더는 유지됩니다.`,
+        { confirmLabel: uiText("프로젝트 제거"), danger: true }))) return;
       remove.disabled = true;
       const result = await call(window.chatApi.projectsDelete(project.id));
       remove.disabled = false;
@@ -1809,8 +1811,9 @@ function makeSessionItem(entry, group, project = null, archived = false) {
   deleteBtn.append(document.getElementById("session-delete-icon").content.cloneNode(true));
   deleteBtn.addEventListener("click", async (event) => {
     event.stopPropagation();
-    const yes = window.confirm(
-      uiText`"${entry.title}" 스레드를 휴지통으로 옮길까요?\n첨부 사본도 함께 이동하며 30일 후 정리됩니다.`
+    const yes = await globalThis.codepetDialog.confirm(
+      uiText`"${entry.title}" 스레드를 휴지통으로 옮길까요?\n첨부 사본도 함께 이동하며 30일 후 정리됩니다.`,
+      { confirmLabel: uiText("휴지통으로 이동"), danger: true }
     );
     if (!yes) return;
     const result = await call(window.chatApi.sessionsDelete(entry.id));
@@ -3092,7 +3095,11 @@ async function showFileDiff(sessionId, path, detail, candidate = null) {
 
   const applyHunk = async (hunk, action) => {
     if (request !== diffRequest || detail.getAttribute("aria-busy") === "true") return;
-    if (action === "revert" && !window.confirm(uiText`‘${path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`)) return;
+    if (action === "revert") {
+      const confirmed = await globalThis.codepetDialog.confirm(uiText`‘${path}’의 변경 묶음 ${hunk + 1}을 되돌릴까요?`,
+        { confirmLabel: uiText("되돌리기"), danger: true });
+      if (!confirmed || request !== diffRequest) return;
+    }
     const controls = [...pre.querySelectorAll("button"), ...modeButtons.values(), ...(selector ? [selector] : [])];
     for (const button of controls) button.disabled = true;
     detail.setAttribute("aria-busy", "true");
@@ -3747,9 +3754,12 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
       const enabled = autoApproveToggle.checked;
       if (enabled) {
         const target = isRemoteMirror ? `${window.chatApi.pcTarget.pcName} · ${sessionMeta.title}\n\n` : "";
-        const confirmed = window.confirm(target +
-          uiText`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`);
-        if (!confirmed) { autoApproveToggle.checked = false; return; }
+        // The remote PC/thread line goes under the question, not above it.
+        const question = uiText`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`;
+        const [title, ...details] = question.split("\n");
+        const confirmed = await globalThis.codepetDialog.confirm([title, target.trim(), ...details].filter(Boolean).join("\n"),
+          { confirmLabel: uiText("켜기") });
+        if (!confirmed || sessionId !== activeSessionId) { autoApproveToggle.checked = false; return; }
       }
       autoApproveToggle.disabled = true;
       const result = await configureAgent(agentId, {
@@ -5703,7 +5713,7 @@ clearTurnsButton.addEventListener("click", async () => {
   const prompt = hasCurrent
     ? uiText("현재 응답과 대기 중인 모든 턴을 중지할까요?")
     : uiText("대기 중인 모든 턴을 비울까요?");
-  if (!window.confirm(prompt)) return;
+  if (!(await globalThis.codepetDialog.confirm(prompt, { danger: true })) || !activeSessionId) return;
   const sessionId = activeSessionId;
   clearTurnsButton.disabled = true;
   await call(window.chatApi.stop(sessionId));
@@ -6173,8 +6183,15 @@ const deviceRoomUi = (() => {
     view ||= window.codepetDeviceRoom.mount({
       root: page,
       request: (input) => window.chatApi.deviceRoom(input),
+      subscribe: typeof window.chatApi?.onDeviceRoomChanged === "function"
+        ? (listener) => window.chatApi.onDeviceRoomChanged(listener)
+        : null,
       onBack: close,
       platform: "desktop",
+      renderMarkdown: (node, text, message, agent) => renderAgentMessageContent(node, {
+        text, contentParts: message.contentParts, author: message.agentId,
+        agentMeta: { providerId: agent?.providerId || message.agentId?.split(":").pop() },
+      }),
     });
     workspace.classList.add("is-device-room");
     page.hidden = false;
