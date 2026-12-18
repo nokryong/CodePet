@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const path = require("node:path");
+const path = require("node:path").win32;
 const { windowIcon, registerWindowIcons, repairStartMenuShortcut } = require("../src/window-icon");
 
 const APPDATA = "C:\\Users\\me\\AppData\\Roaming";

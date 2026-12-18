@@ -180,7 +180,7 @@ function rendererScripts() {
 
 function scriptViolations(file) {
   const found = [];
-  read(file).split("\n").forEach((text, index) => {
+  read(file).split(/\r?\n/).forEach((text, index) => {
     const code = text.replace(/\/\/.*$/, "").replace(/\bfunction\s+(?:confirm|alert|prompt)\s*\(/, "");
     if (/(?:^|[^.\w$])(?:(?:window|globalThis|self)\.)?(?:confirm|alert|prompt)\s*\(/.test(code)) {
       found.push(`${file}:${index + 1} uses a native browser dialog; use the app's own dialog`);

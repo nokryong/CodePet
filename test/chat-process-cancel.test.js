@@ -19,12 +19,22 @@ test('POSIX cancellation kills a TERM-ignoring owned group including descendants
   assert.equal(result.cancelled, true);
   assert.ok(Date.now()-at < 5000);
   // A killed orphan may briefly remain as a zombie until the OS reaps it.
-  let running = true;
-  try {
-    process.kill(descendant, 0);
-    if (process.platform === 'linux') running = !/\) Z /.test(require('fs').readFileSync(`/proc/${descendant}/stat`, 'utf8'));
-  } catch (error) { if (['ESRCH','ENOENT'].includes(error.code)) running=false; else throw error; }
-  assert.equal(running, false);
+  function descendantRunning() {
+    try {
+      process.kill(descendant, 0);
+      return process.platform !== 'linux' ||
+        !/\) Z /.test(require('fs').readFileSync(`/proc/${descendant}/stat`, 'utf8'));
+    } catch (error) {
+      if (['ESRCH', 'ENOENT'].includes(error.code)) return false;
+      throw error;
+    }
+  }
+  // macOS can reap the descendant after the group leader's close event.
+  // Keep the original cancellation deadline, including the wait for reaping.
+  while (descendantRunning() && Date.now() - at < 5000) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(descendantRunning(), false);
 });
 
 test('Windows cancellation preserves the parent until taskkill has terminated the tree', () => {

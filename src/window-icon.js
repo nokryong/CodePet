@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const os = require("node:os");
-const path = require("node:path");
+const path = require("node:path").win32;
 
 // Multi-size ICO for taskbar buttons on Windows. Other platforms use the bundle icon.
 function windowIcon({ platform = process.platform, resourcesPath = process.resourcesPath, exists = fs.existsSync } = {}) {
