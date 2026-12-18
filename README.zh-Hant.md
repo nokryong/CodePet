@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | **繁體中文**
 
-[v1.8.26](https://github.com/nokryong/CodePet/releases/tag/v1.8.26) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
+[v1.8.27](https://github.com/nokryong/CodePet/releases/tag/v1.8.27) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
 
 專為 Codex、Antigravity（AGY）、Claude Code 與本地模型打造的桌面寵物與多代理程式工作空間。隨時追蹤代理程式工作狀態、查看剩餘用量限額、切換帳號，並在共享聊天室中與已安裝的代理程式共同協作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.27** 移除了跨裝置對話，改善了用量視窗和遠端 PC 工具。
 - **1.8.26** 新增工作列顯示選項，並修正了 Windows 自動啟動狀態顯示問題。
 - **1.8.25** 改善了代理程式協作，支援從電腦和 Android 遠端管理成員、檢閱變更和使用終端機。
 - **1.8.24** 新聊天室一開始只有選定的主要 CLI。可為各聊天室新增成員，使用 `@all` 呼叫所有已啟用的成員。
@@ -137,7 +138,7 @@ Claude 在**寫入工作區**模式下可使用已設定的 MCP 伺服器。**�
 
 ## Android 遠端存取
 
-在 Android 8.0 或更新版本上安裝 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.26/CodePet-Remote-1.8.26.apk)。代理程式與工作區都在電腦上，從手機連線時請讓電腦維持開機並執行 CodePet。兩端皆內建 Tailscale，可以透過網際網路連線，無需另外安裝 Tailscale 應用程式。
+在 Android 8.0 或更新版本上安裝 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.27/CodePet-Remote-1.8.27.apk)。代理程式與工作區都在電腦上，從手機連線時請讓電腦維持開機並執行 CodePet。兩端皆內建 Tailscale，可以透過網際網路連線，無需另外安裝 Tailscale 應用程式。
 
 將主機更新至 1.8.18 或更新版本、Android 應用程式更新至 1.8.19 或更新版本後，在手機的**聊天室設定**中展開代理程式，即可變更模型、推理強度、高速模式和工具自動核准設定。舊版 Android 應用程式可在聊天中輸入 `/remote-settings`。若要開啟自動核准，請先在主機的**設定 → 遠端存取**中授權該裝置，再於允許寫入工作區的對話中逐一確認代理程式。
 

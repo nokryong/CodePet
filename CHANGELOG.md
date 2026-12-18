@@ -1,5 +1,47 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.27 — 2026-12-18
+
+### 한국어
+
+- 응답 지연이 길었던 **기기간 대화**를 PC와 Android에서 제거했습니다. 기존 기록은 기기에 남지만 앱에서 해당 방을 열 수 없습니다. 일반 채팅과 원격 PC 전환은 그대로 사용할 수 있습니다.
+- 작업표시줄에서 여는 사용량 창에 테마와 글꼴 설정이 적용됩니다. 선택한 강조색은 채팅과 설정의 선택 항목에도 반영됩니다.
+- Windows 포터블 앱을 다시 실행하면 작업표시줄에 기본 창 아이콘이 나타나던 문제를 수정했습니다.
+- Android 원격 앱의 PC 도구를 하단 시트로 바꾸고, PC와 모바일의 확인창을 각 앱의 디자인에 맞췄습니다.
+- [CodePet Remote 1.8.27 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.27/CodePet-Remote-1.8.27.apk)
+
+### English
+
+- We removed **Cross-device chat** from desktop and Android because of slow replies. Existing history stays on your devices, but the room can no longer be opened in the app. Regular chats and remote PC switching still work.
+- The usage window now follows your theme and font settings. Selected chats and settings items use your accent color.
+- Fixed an issue where Windows could show a generic taskbar icon after restarting the portable app.
+- PC tools now open in a bottom sheet on Android. Confirmation dialogs follow the design of each app.
+- [CodePet Remote 1.8.27 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.27/CodePet-Remote-1.8.27.apk)
+
+### 日本語
+
+- 応答の遅延が大きかったため、PC と Android から**デバイス間チャット**を削除しました。履歴は端末に残りますが、アプリでこの部屋を開くことはできません。通常のチャットとリモート PC の切り替えは引き続き利用できます。
+- 使用量ウィンドウにテーマとフォントの設定が反映されます。チャットと設定の選択項目にもアクセントカラーを適用しました。
+- Windows のポータブル版を再起動した際に、タスクバーに汎用アイコンが表示される問題を修正しました。
+- Android の PC ツールをボトムシートに変更し、確認画面を各アプリのデザインに合わせました。
+- [CodePet Remote 1.8.27 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.27/CodePet-Remote-1.8.27.apk)
+
+### 简体中文
+
+- 由于回复延迟过长，桌面端和 Android 端均已移除**跨设备对话**。原有记录保留在设备上，但无法再从应用中打开该房间。普通聊天和远程电脑切换仍可正常使用。
+- 用量窗口现在会应用主题和字体设置。聊天和设置中的选中项也会使用您选择的强调色。
+- 修复了重启 Windows 便携版后任务栏可能显示通用图标的问题。
+- Android 端的 PC 工具现在从底部展开，确认对话框也已与各端的界面风格保持一致。
+- [CodePet Remote 1.8.27 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.27/CodePet-Remote-1.8.27.apk)
+
+### 繁體中文
+
+- 由於回覆延遲過長，桌面版和 Android 版均已移除**跨裝置對話**。原有紀錄保留在裝置上，但無法再從應用程式開啟該房間。一般聊天和遠端電腦切換仍可正常使用。
+- 用量視窗現在會套用佈景主題和字型設定。聊天和設定中的選取項目也會使用您選擇的強調色。
+- 修正了重新啟動 Windows 可攜版後，工作列可能顯示通用圖示的問題。
+- Android 版的 PC 工具現在從底部展開，確認對話方塊也與各平台的介面風格保持一致。
+- [CodePet Remote 1.8.27 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.27/CodePet-Remote-1.8.27.apk)
+
 ## 1.8.26 — 2026-12-18
 
 ### 한국어
