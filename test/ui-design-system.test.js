@@ -16,8 +16,9 @@ const read = (file) => fs.readFileSync(path.join(SRC, file), "utf8");
 // Intentional fixed colors. Each entry needs a reason; anything else must use tokens.
 const COLOR_EXCEPTIONS = [
   { file: "app-theme.css", selector: /\.btn-close:hover/, reason: "Windows caption close button red" },
-  { file: "settings.css", selector: /mode-thumb|thumb-|swatch|color-pill/, reason: "light/dark/accent pickers preview each choice's own colors" },
-  { file: "settings.css", selector: /remote-qr-wrap/, reason: "QR codes need a white quiet zone to scan" },
+  { file: "settings-cards.css", selector: /swatch/, reason: "accent picker swatch previews the chosen color" },
+  { file: "settings-theme.css", selector: /mode-thumb|thumb-|swatch|color-pill/, reason: "light/dark/accent pickers preview each choice's own colors" },
+  { file: "settings-sync.css", selector: /remote-qr-wrap/, reason: "QR codes need a white quiet zone to scan" },
   { file: "live.css", selector: /\.orb|\.character/, reason: "Live voice orb artwork" },
   { file: "chat-agent-room.css", selector: /^\.room-stage|^\.room-speech/, reason: "pixel-art room scene drawn to match its canvas sprites" },
   { file: "chat-agent-room.css", selector: /^\.room-controls (?:\[data-character="\w+"\] )?strong::before$/, reason: "each agent's fixed identity color" },
@@ -195,7 +196,7 @@ function scriptViolations(file) {
 // Picker overlays drawn into third-party pages and live previews of the user's own choice.
 const SCRIPT_EXCEPTIONS = [
   { file: "chat/chat-browser-picker.js", line: /style\.cssText = style|Object\.assign\((?:box|label)\.style/, reason: "highlight overlay injected into a web page the app does not style" },
-  { file: "settings.js", line: /option\.style\.fontFamily|swatch\.style\.background/, reason: "font and accent previews show the user's selection" },
+  { file: "settings-theme.js", line: /option\.style\.fontFamily|swatch\.style\.background/, reason: "font and accent previews show the user's selection" },
 ];
 
 function enforce(name, violations) {

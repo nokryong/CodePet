@@ -9,7 +9,8 @@ function source(relativePath) {
 
 const html = source("src/chat.html");
 const css = require("./helpers/chat-css").readChatCss();
-const renderer = source("src/chat.js");
+const { readChatRenderer } = require("./helpers/chat-renderer");
+const renderer = readChatRenderer();
 const preload = source("src/chat-preload.js");
 
 test("입력창 위 발언 큐는 현재 발언자와 취소 가능한 대기 턴을 제공한다", () => {

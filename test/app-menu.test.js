@@ -1,15 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const vm = require("node:vm");
+const { createTrayMenu } = require("../src/main/tray-menu");
+const { createPetWindow } = require("../src/main/pet-window");
+const { createAccountActions } = require("../src/main/account-actions");
 
-// Exercise the actual main-process handlers without starting Electron or a UI.
-const source = fs.readFileSync(require.resolve("../src/main.js"), "utf8");
-function declaration(name) {
-  const start = source.indexOf(`function ${name}(`);
-  assert.ok(start >= 0, `${name} exists`);
-  return source.slice(start, source.indexOf("\n}", start) + 2);
-}
 function setup({ petVisible, taskbarVisible }) {
   const calls = { settings: [], toggle: 0, live: 0, petMenus: [] };
   const context = {
@@ -26,8 +20,8 @@ function setup({ petVisible, taskbarVisible }) {
   };
   for (const name of ["openChatWindow", "showPetWindowFromTray", "hidePetWindowToTray", "setCodexProxyMode", "toggleManualPause", "toggleAutoLaunch", "quitApp", "applyChatAttentionBadge"]) context[name] = () => {};
   for (const name of ["buildProviderAccountSubmenu", "buildPetSelectionSubmenu", "buildManualMotionSubmenu"]) context[name] = () => [];
-  vm.createContext(context);
-  vm.runInContext(["buildAppMenu", "refreshTrayMenu", "showContextMenu"].map(declaration).join("\n"), context);
+  Object.assign(context, createTrayMenu({ ...context, desktop: context, app: {}, chatFeature: {},
+    resolveSelectedPet: () => null, listAvailablePets: () => [], detectPetSpriteRows: () => 9 }));
   return { context, calls };
 }
 
@@ -69,6 +63,7 @@ test("트레이 숨기기·보이기 동작은 hideDesktopPet 설정을 영속�
     nativePetUi: false,
     petWindow: {
       isDestroyed: () => false,
+      webContents: { isDestroyed: () => false, send() {} },
       hide: () => { hiddenCalls++; },
       showInactive: () => { shownCalls++; },
       moveTop() {},
@@ -86,13 +81,8 @@ test("트레이 숨기기·보이기 동작은 hideDesktopPet 설정을 영속�
     refreshTrayMenu() {},
     createWindow() {},
   };
-  vm.createContext(context);
-  vm.runInContext(
-    ["shouldHideDesktopPet", "shouldPersistPetVisibility", "hidePetWindowToTray", "showPetWindowFromTray"]
-      .map(declaration)
-      .join("\n"),
-    context
-  );
+  Object.assign(context, createPetWindow({ ...context, desktop: context, IPC_CHANNELS: {},
+    createSpritePayload: () => ({}), resolveSelectedPet: () => null }));
 
   // 시작 복원·회사 모드용 내부 숨김({ persist: false })은 hideDesktopPet을 덮어쓰지 않는다
   context.hidePetWindowToTray({ persist: false });
@@ -126,11 +116,11 @@ test("트레이 숨기기·보이기 동작은 hideDesktopPet 설정을 영속�
 
 test("account notifications leave a hidden desktop pet hidden", () => {
   for (const settings of [{ hideDesktopPet: true }, { workMode: true }]) {
-    const context = vm.createContext({ readSettings: () => settings,
+    const { shouldHideDesktopPet } = createPetWindow({ readSettings: () => settings });
+    const context = createAccountActions({ shouldHideDesktopPet,
       showPetWindowFromTray: () => assert.fail("must not change the tray preference"),
       showBubble: () => assert.fail("must not show a bubble"),
     });
-    vm.runInContext(declaration("shouldHideDesktopPet") + "\n" + declaration("showCodexAccountBubble"), context);
     context.showCodexAccountBubble("account changed");
   }
 });

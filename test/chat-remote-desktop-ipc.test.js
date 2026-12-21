@@ -1,19 +1,30 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const capabilities = require("../src/providers/provider-capabilities");
 const { methods } = require("../src/remote/desktop-chat-contract");
 
-test("every remote desktop method is registered on the remote path, not only on local IPC", () => {
-  const source = fs.readFileSync(path.join(__dirname, "../src/chat/chat-ipc.js"), "utf8");
-  const missing = Object.entries(methods)
-    // Channel names are plain `chat:...` identifiers, so they need no regex escaping.
-    .filter(([, [channel]]) => !new RegExp(String.raw`register\(\s*"` + channel + '"').test(source))
-    .map(([method]) => method);
-  assert.deepEqual(missing, []);
+test("only the desktop contract channels are registered for remote invocation", (t) => {
+  const remote = require("../src/chat/chat-remote-api");
+  const create = remote.createChatRemoteApi;
+  let handlers;
+  t.mock.method(remote, "createChatRemoteApi", options => {
+    handlers = options.desktopHandlers;
+    return create(options);
+  });
+  const modulePath = require.resolve("../src/chat/chat-ipc");
+  delete require.cache[modulePath];
+  t.after(() => { delete require.cache[modulePath]; });
+  const local = new Map();
+  const feature = require(modulePath).createChatFeature({ electron: {
+    ipcMain: { handle: (name, fn) => local.set(name, fn), on() {} }, shell: {}, dialog: {},
+  } });
+  t.after(() => feature.shutdown());
+  feature.registerIpcHandlers();
+  assert.deepEqual(new Set(handlers.keys()), new Set(Object.values(methods).map(([channel]) => channel)));
+  for (const [channel, fn] of handlers) assert.equal(fn, local.get(channel), channel);
 });
 
 test("participant, refresh, hand-off and diff review actions reach their handlers from a remote device", async (t) => {

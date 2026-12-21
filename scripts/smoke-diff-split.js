@@ -73,7 +73,7 @@ async function run() {
   });
   const html = fs.readFileSync(path.join(src, "chat.html"), "utf8")
     .replace("<head>", `<head><base href="${require("node:url").pathToFileURL(src + path.sep).href}">`)
-    .replace(/<script src="\.\/chat\.js"><\/script>/, `<script>
+    .replace(/<script src="\.\/chat-state\.js"><\/script>/, `<script>
       const real = {
         workspaceDiff: async () => (${diffPayload}),
         commentWorkspaceDiff: (_s, _p, input) => fixtureComment(input),
@@ -82,7 +82,7 @@ async function run() {
       };
       window.chatApi = new Proxy(real, { get: (target, key) => target[key]
         || (String(key).startsWith("on") ? () => () => {} : async () => ({ ok: false })) });
-    </script><script src="./chat.js"></script>`);
+    </script><script src="./chat-state.js"></script>`);
   const fixturePath = path.join(profile, "chat.html");
   fs.writeFileSync(fixturePath, html);
   const consoleErrors = [];
@@ -119,11 +119,7 @@ async function run() {
   assert.equal(await js("detail.querySelectorAll('.diff-split-cell.is-empty').length"), 1);
 
   // 3. Dark/light mode updates Shiki token color in split view.
-  const lightColor = await js("getComputedStyle(detail.querySelector('.diff-split-cell .shiki-token')).color");
-  await js("document.documentElement.dataset.colorMode = 'dark'");
-  const darkColor = await js("getComputedStyle(detail.querySelector('.diff-split-cell .shiki-token')).color");
-  assert.notEqual(lightColor, darkColor);
-  await js("delete document.documentElement.dataset.colorMode");
+  await require("./lib/check-token-theme").checkTokenTheme(js, ".diff-split-cell .shiki-token");
 
   // 4. Add a line comment on the deleted left-side cell in split view and keep it when toggling back.
   await js("detail.querySelector('.diff-split-cell.is-del .diff-comment-trigger').click()");

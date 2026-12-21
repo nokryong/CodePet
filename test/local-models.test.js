@@ -120,12 +120,9 @@ test("old EXAONE profiles cannot fetch, save or run against Friendli, even with 
 });
 
 test("settings IPC isolates stored credentials when repairing an old EXAONE connection", async () => {
-  const source = await fs.readFile(path.join(__dirname, "../src/main.js"), "utf8");
-  const start = source.indexOf('  ipcMain.handle("settings:local-model"');
-  const end = source.indexOf('  ipcMain.handle("settings:save"', start);
   const old = { key: "existing", preset: "exaone", baseUrl: "https://api.friendli.ai/serverless/v1", model: "old", hasApiKey: true };
   let handler, reads = 0, writes = [], saved;
-  require("node:vm").runInNewContext(source.slice(start, end), {
+  require("../src/main/model-ipc").registerModelIpc({
     ...require("../src/chat/local-models"),
     ipcMain: { handle(_name, fn) { handler = fn; } }, uiText: s => s,
     readSettings: () => ({ localModels: [old] }), writeSettings: next => saved = next.localModels,

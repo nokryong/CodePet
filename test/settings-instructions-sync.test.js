@@ -232,7 +232,7 @@ test("settings HTML, embedded chat HTML, preload, and settings.js wire instructi
   const settingsHtml = fs.readFileSync(path.join(srcDir, "settings.html"), "utf8");
   const chatHtml = fs.readFileSync(path.join(srcDir, "chat.html"), "utf8");
   const preload = fs.readFileSync(path.join(srcDir, "settings-preload.js"), "utf8");
-  const settingsJs = fs.readFileSync(path.join(srcDir, "settings.js"), "utf8");
+  const settingsJs = require("./helpers/settings-renderer").readSettingsJs();
 
   assert.match(settingsHtml, /id="instructions-sync-toggle"/);
   assert.match(settingsHtml, /src="\.\/settings-instructions-sync\.js"/);

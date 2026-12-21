@@ -20,7 +20,7 @@ async function run() {
   const src = path.resolve(__dirname, "../src");
   const html = fs.readFileSync(path.join(src, "chat.html"), "utf8")
     .replace("<head>", `<head><base href="${pathToFileURL(src + path.sep).href}">`)
-    .replace(/<script src="\.\/chat\.js"><\/script>/, `<script>
+    .replace(/<script src="\.\/chat-state\.js"><\/script>/, `<script>
       // 1x1 PNG
       const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
       window.browserCalls = [];
@@ -38,7 +38,7 @@ async function run() {
         image: { name: "element.png", type: "image/png", data: png, width: 1, height: 1 } });
       window.chatApi = new Proxy(real, { get: (target, key) => target[key]
         || (String(key).startsWith("on") ? () => () => {} : async () => ({ ok: false })) });
-    </script><script src="./chat.js"></script>`);
+    </script><script src="./chat-state.js"></script>`);
   const fixturePath = path.join(profile, "chat.html");
   fs.writeFileSync(fixturePath, html);
   await win.loadFile(fixturePath);

@@ -1,21 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const vm = require("node:vm");
-const { normalizeFontFamily, normalizeFontSize } = require("../src/appearance-settings");
-
-const { characterNames, isCharacter } = require("../src/chat-artwork");
+const { registerPreferencesIpc } = require("../src/main/preferences-ipc");
+const { characterNames } = require("../src/chat-artwork");
 
 function settingsHandler(saved, extras = {}) {
-  const source = fs.readFileSync(require.resolve("../src/main.js"), "utf8");
-  const start = source.indexOf('  ipcMain.handle("settings:save"');
-  const end = source.indexOf('  ipcMain.handle("settings:account"', start);
   let handler;
-  vm.runInNewContext(source.slice(start, end), {
+  registerPreferencesIpc({
+    desktop: extras,
     ipcMain: { handle(_name, callback) { handler = callback; } },
     readSettings: () => ({ ...saved }), writeSettings: patch => Object.assign(saved, patch),
     getSettingsData: async () => saved,
-    isCharacter, ACTIVITY_BUBBLE_MODES: {},
+    ACTIVITY_BUBBLE_MODES: {},
     sendAppearanceToWindows() {}, refreshTrayMenu() {},
     ...extras,
   });
@@ -25,7 +20,6 @@ function settingsHandler(saved, extras = {}) {
 test("settings save accepts a visible signed-in main CLI or automatic selection only", async () => {
   const saved = { chatMainAgent: "claude" };
   const handler = settingsHandler(saved, {
-    PROVIDER_DEFS: [{ id: "claude" }, { id: "codex" }, { id: "agy" }],
     chatFeature: { canSelectMainAgent: id => id !== "agy" }, uiText: text => text,
   });
   for (const id of ["local-1", "agy", null]) {
@@ -43,7 +37,6 @@ test("settings save waits for font discovery only when selecting a different fon
   const saved = { fontFamily: "Saved Font", fontSize: 14 };
   const handler = settingsHandler(saved, {
     getInstalledFonts: async () => { reads++; return ["New Font"]; },
-    normalizeFontFamily, normalizeFontSize,
   });
   await handler(null, { fontFamily: "Saved Font", fontSize: 16 });
   assert.equal(reads, 0);
@@ -62,9 +55,8 @@ test("settings save waits for font discovery only when selecting a different fon
 });
 
 test("settings save keeps other CLIs when one busy message mode changes", async () => {
-  const { normalizeGeneralSettings } = require("../src/appearance-settings");
   const saved = { busyMessageMode: { codex: "steer", claude: "queue", agy: "steer" } };
-  const handler = settingsHandler(saved, { normalizeGeneralSettings });
+  const handler = settingsHandler(saved);
   await handler(null, { busyMessageMode: { claude: "steer" } });
   assert.deepEqual({ ...saved.busyMessageMode }, { codex: "steer", claude: "steer", agy: "steer" });
   await handler(null, { busyMessageMode: { codex: "queue" } });
@@ -134,7 +126,6 @@ test("embedding settings require explicit remote consent and stop previous worke
   const saved = {};
   let resets = 0;
   const handler = settingsHandler(saved, {
-    embeddingSettings: require("../src/chat/chat-memory-embeddings").embeddingSettings,
     chatFeature: { resetMemoryEmbeddings() { resets++; } },
     uiText: text => text,
   });

@@ -3,14 +3,15 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
-const chatSource = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
+const chatSource = readChatRenderer();
 const snippetMatch = chatSource.match(
   /const MEMORY_WARNING_TEXT\s*=[\s\S]*?window\.chatApi\.onMemoryWarning\?\.\(handleMemoryWarning\);/
 );
 
 function loadMemoryWarning(withApi = true) {
-  assert.ok(snippetMatch, "src/chat.js에 onMemoryWarning 연동 코드가 없습니다.");
+  assert.ok(snippetMatch, "채팅 창 스크립트에 onMemoryWarning 연동 코드가 없습니다.");
   let handler = null;
   let uiCalls = 0;
   const notices = [];

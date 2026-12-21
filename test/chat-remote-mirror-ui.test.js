@@ -8,6 +8,7 @@ const {
   applyRemoteMirrorUi,
 } = require("../src/chat-remote-mirror");
 const desktopContract = require("../src/remote/desktop-chat-contract");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 class FakeClassList {
   constructor(el) {
@@ -201,7 +202,7 @@ test("chat.html·chat.css·chat.js에 원격 미러 배너와 pcTarget 가드가
   const root = path.join(__dirname, "..");
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
   const css = fs.readFileSync(path.join(root, "src", "chat.css"), "utf8");
-  const chatJs = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
+  const chatJs = readChatRenderer();
 
   assert.match(html, /id="remote-mirror-banner"/);
   assert.match(html, /src="\.\/chat-remote-mirror\.js"/);

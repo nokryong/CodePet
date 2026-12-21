@@ -19,7 +19,9 @@ test("every preload entry has an explicit mirror disposition and every v4 action
   const dispositions = [...Object.keys(methods), ...Object.keys(events), ...unsupported, ...adapters];
   assert.deepEqual(Object.keys(api).filter(k => !dispositions.includes(k)), []);
   assert.equal(new Set(dispositions).size, dispositions.length);
-  const phone = ["app", "host-tools"].map(f => fs.readFileSync(require.resolve("../src/remote-web/" + f), "utf8")).join("\n");
+  const phone = require("../src/remote/web-assets").WEB_ASSET_FILES
+    .filter(file => /^(?:app(?:-[a-z-]+)?|host-tools)\.js$/.test(file))
+    .map(file => fs.readFileSync(require.resolve("../src/remote-web/" + file), "utf8")).join("\n");
   const mobileV4 = "hostTools projectsCreate workspaceChoose workspaceClear worktreeAvailability setThreadWorkspace sessionExport memoriesCorrect memoriesPin sessionsFork sessionSetProject sessionsSelect sessionsSetArchived turnSendNow accountsList agentAdd agentRemove providersRefresh continueWork applyWorkspaceHunk commentWorkspaceDiff workTrace workspaceChanges workspaceDiff".split(" ");
   for (const method of mobileV4) assert.ok(phone.includes('"' + method + '"'), method);
   const rest = "state messagesHistory memoriesList memoriesDelete sessionsCreate send listSkills stop turnInterject turnCancel discussionStart approvalRespond permissionSet agentConfigure attachmentsAddPasted attachmentsRemove attachmentsPreview".split(" ");

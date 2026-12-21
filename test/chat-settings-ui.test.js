@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 function source(relativePath) {
   return fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
@@ -12,7 +13,7 @@ function source(relativePath) {
 test("채팅의 설정, 계정, 한도 버튼이 안전한 preload API에 연결된다", () => {
   const html = source("src/chat.html");
   const preload = source("src/chat-preload.js");
-  const renderer = source("src/chat.js");
+  const renderer = readChatRenderer();
   const mirror = source("src/remote/remote-chat-api.js");
 
   assert.match(html, /id="btn-settings"[^>]*aria-label="설정 열기"[^>]*title="설정"/);

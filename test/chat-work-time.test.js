@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { ChatRoom } = require("../src/chat/chat-room");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 const agents = () => [{ id: "claude", providerId: "claude", name: "Claude", aliases: ["claude"], available: true, enabled: true }];
 
@@ -54,7 +55,7 @@ test("failed replies keep the work time and stopped runs disappear from the turn
 });
 
 test("work time is formatted in seconds, minutes and hours", () => {
-  const source = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
+  const source = readChatRenderer();
   const body = source.match(/function formatWorkTime\(ms\) \{[\s\S]*?\r?\n\}/)[0];
   const format = vm.runInNewContext(`(${body})`, { uiText: require("../src/ui-i18n").t });
   assert.deepEqual([0, 9_400, 192_000, 3_600_000 + 5 * 60_000].map((ms) => format(ms)), ["0초", "9초", "3분 12초", "1시간 5분"]);

@@ -40,7 +40,7 @@ async function run() {
   const src = path.resolve(__dirname, "../src");
   const html = fs.readFileSync(path.join(src, "chat.html"), "utf8")
     .replace("<head>", `<head><base href="${require("node:url").pathToFileURL(src + path.sep).href}">`)
-    .replace(/<script src="\.\/chat\.js"><\/script>/, `<script>
+    .replace(/<script src="\.\/chat-state\.js"><\/script>/, `<script>
       const real = {
         searchWorkspaceText: (_, query) => fixture("searchText", query),
         searchWorkspaceFiles: (_, query) => fixture("search", query),
@@ -50,7 +50,7 @@ async function run() {
       };
       window.chatApi = new Proxy(real, { get: (target, key) => target[key]
         || (String(key).startsWith("on") ? () => () => {} : async () => ({ ok: false })) });
-    </script><script src="./chat.js"></script>`);
+    </script><script src="./chat-state.js"></script>`);
   const fixturePath = path.join(profile, "chat.html");
   fs.writeFileSync(fixturePath, html);
   win.webContents.on("console-message", (event) => {
@@ -74,11 +74,7 @@ async function run() {
   assert.equal(await js("document.querySelector('#md-test-root .code-block code').textContent"),
     "const ok = true;\n// <img src=x onerror=alert(1)>");
   assert.equal(await js("document.querySelectorAll('#md-test-root img').length"), 0);
-  const lightColor = await js("getComputedStyle(document.querySelector('#md-test-root .shiki-token')).color");
-  await js("document.documentElement.dataset.colorMode = 'dark'");
-  const darkColor = await js("getComputedStyle(document.querySelector('#md-test-root .shiki-token')).color");
-  assert.notEqual(lightColor, darkColor, "token color must switch between light and dark mode");
-  await js("delete document.documentElement.dataset.colorMode");
+  await require("./lib/check-token-theme").checkTokenTheme(js, "#md-test-root .shiki-token");
 
   // 2. Files tab preview highlighting + search result jump to line 320
   await js(`(() => {

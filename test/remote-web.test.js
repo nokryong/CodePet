@@ -615,3 +615,25 @@ test("v3 E2E: 사용량·검색·스킬·대기열·토론·작업기록·모델
   assert.equal(store.getState().turnStateByRoom[roomId].queue.length, 1);
   assert.equal(store.getState().usageProviders.length, 2);
 });
+
+test("분리된 remote-web 스타일시트와 모듈 스크립트는 모두 index.html에 연결되고 평탄 경로로 로드된다", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const dir = path.join(__dirname, "..", "src", "remote-web");
+  const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+  const cssFiles = [...html.matchAll(/href="\.\/([^"]+\.css)"/g)].map((m) => m[1]);
+  const jsFiles = [...html.matchAll(/src="\.\/([^"]+\.js)"/g)].map((m) => m[1]);
+  assert.ok(cssFiles.length >= 2);
+  assert.ok(jsFiles.includes("app.js"));
+  for (const file of [...cssFiles, ...jsFiles]) {
+    assert.match(file, /^[A-Za-z0-9][A-Za-z0-9._-]*$/, file);
+    assert.equal(fs.existsSync(path.join(dir, file)), true, file);
+  }
+  assert.equal(typeof require("../src/remote-web/app-ui").createRemoteUi, "function");
+  assert.equal(typeof require("../src/remote-web/app-rooms").createRemoteRooms, "function");
+  assert.equal(typeof require("../src/remote-web/app-room-settings").createRemoteRoomSettings, "function");
+  assert.equal(typeof require("../src/remote-web/app-chat-render").createRemoteChatRender, "function");
+  assert.equal(typeof require("../src/remote-web/app-sheets").createRemoteSheets, "function");
+  assert.equal(typeof require("../src/remote-web/app-workspace").createRemoteWorkspace, "function");
+  assert.equal(typeof require("../src/remote-web/app-connection").createRemoteConnection, "function");
+});

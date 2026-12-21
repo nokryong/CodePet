@@ -4,13 +4,12 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 // Exercise the actual handlers without touching the user's startup entries.
-const source = fs.readFileSync(require.resolve("../src/main.js"), "utf8");
-const handlers = source.slice(source.indexOf("function getLoginItemOptions("), source.indexOf("function buildPetSelectionSubmenu("));
+const { createAutoLaunch } = require("../src/main/auto-launch");
 const portable = "C:\\Apps and Tools\\CodePet.exe";
 function fixture({ enabled = false, registered = true, ignoreWrite = false, platform = "win32", other = [] } = {}) {
   const writes = [], errors = [];
   const context = {
-    process: { platform, env: { PORTABLE_EXECUTABLE_FILE: portable }, execPath: "C:\\Temp\\app\\CodePet.exe" },
+    host: { platform, env: { PORTABLE_EXECUTABLE_FILE: portable }, execPath: "C:\\Temp\\app\\CodePet.exe" },
     app: {
       isPackaged: true,
       getLoginItemSettings(options) {
@@ -29,7 +28,7 @@ function fixture({ enabled = false, registered = true, ignoreWrite = false, plat
     },
     uiText: text => text, dialog: { showErrorBox: (...args) => errors.push(args) }, refreshTrayMenu() {},
   };
-  vm.runInNewContext(handlers, context);
+  Object.assign(context, createAutoLaunch(context));
   return { context, writes, errors };
 }
 

@@ -3,17 +3,23 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { readChatRenderer } = require("./helpers/chat-renderer");
+const { readSettingsCss, readSettingsJs } = require("./helpers/settings-renderer");
+const { createSettingsAgents } = require("../src/settings-agents");
+const { createSettingsAccountsUsage } = require("../src/settings-accounts-usage");
 
 function source(relativePath) {
   return fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
 }
 
 const settingsHtml = source("src/settings.html");
-const settingsJs = source("src/settings.js");
-const settingsCss = source("src/settings.css");
+const settingsEntryJs = source("src/settings.js");
+const settingsJs = readSettingsJs();
+const settingsCss = readSettingsCss();
 const bubbleCss = source("src/bubble.css");
 const bubbleJs = source("src/bubble.js");
-const mainJs = source("src/main.js");
+const mainJs = [source("src/main.js"), ...fs.readdirSync(path.join(__dirname, "../src/main"))
+  .filter(file => file.endsWith(".js")).map(file => source("src/main/" + file))].join("\n");
 const rendererJs = source("src/renderer.js");
 const packageJson = JSON.parse(source("package.json"));
 
@@ -118,9 +124,10 @@ test("프로젝트 연결과 Codex 현재 저장·재실행 UI는 제거됐다",
 });
 
 test("사용량 카드는 한도만 렌더링하고 계정 action을 넣지 않는다", () => {
-  const usageRenderer = settingsJs.slice(
-    settingsJs.indexOf("function renderUsage"),
-    settingsJs.indexOf("function renderAll")
+  const accountsUsageJs = source("src/settings-accounts-usage.js");
+  const usageRenderer = accountsUsageJs.slice(
+    accountsUsageJs.indexOf("function renderUsage"),
+    accountsUsageJs.indexOf("function registerProviderControls")
   );
   assert.match(settingsJs, /function createUsageGauge/);
   assert.match(settingsJs, /function renderUsage/);
@@ -167,7 +174,7 @@ test("메뉴에서 사용량 보기와 활동 말풍선 항목을 제거하고 �
   assert.doesNotMatch(mainJs, /readSettings\(\)\.codexProxyMode === true/);
   assert.match(
     mainJs,
-    /function showWatcherActivityBubble[\s\S]*pendingBubbleData && !pendingBubbleData\.activityPrivacy/
+    /function showWatcherActivityBubble[\s\S]*pendingBubbleData && !desktop\.pendingBubbleData\.activityPrivacy/
   );
 });
 
@@ -202,9 +209,9 @@ test("설정 UI는 적용 버튼 없이 즉시 저장하고 에이전트 탭에 
 });
 
 test("즉시 저장은 실패 시 이전 값으로 복구하고 연속 변경에서 마지막 값을 유지한다", async () => {
-  const saveSource = settingsJs.slice(
-    settingsJs.indexOf("  function mergeSavePatch("),
-    settingsJs.indexOf("  function registerThemeControls(")
+  const saveSource = settingsEntryJs.slice(
+    settingsEntryJs.indexOf("  function mergeSavePatch("),
+    settingsEntryJs.indexOf("  function registerThemeControls(")
   );
   const elements = new Map();
   const makeEl = (props = {}) => ({ value: "", checked: false, dataset: {}, ...props });
@@ -293,10 +300,6 @@ test("즉시 저장은 실패 시 이전 값으로 복구하고 연속 변경에
 });
 
 test("에이전트 탭의 환경 진단·CLI 다시 탐지는 document 이벤트 규약과 미응답 처리를 따른다", async () => {
-  const diagSource = settingsJs.slice(
-    settingsJs.indexOf("  function registerCliDiagnosticsControls("),
-    settingsJs.indexOf("  function registerProviderControls(")
-  );
   const makeButton = (label) => ({
     textContent: label,
     disabled: false,
@@ -312,12 +315,10 @@ test("에이전트 탭의 환경 진단·CLI 다시 탐지는 document 이벤트
   const errors = [];
   let hiddenCount = 0;
 
-  const context = vm.createContext({
+  const agents = createSettingsAgents({
     uiText: require("../src/ui-i18n").t,
     embedded: true,
     providerRefreshTimeoutMs: 30,
-    setTimeout,
-    clearTimeout,
     CustomEvent: class CustomEvent {
       constructor(type, init = {}) {
         this.type = type;
@@ -353,8 +354,7 @@ test("에이전트 탭의 환경 진단·CLI 다시 탐지는 document 이벤트
     hideError() { hiddenCount++; },
     showError(message) { errors.push(message); },
   });
-  vm.runInContext(diagSource, context);
-  context.registerCliDiagnosticsControls();
+  agents.registerCliDiagnosticsControls();
 
   // 리스너 없음 -> 미응답 안내 및 버튼 복구
   doctorBtn.events.click();
@@ -405,10 +405,6 @@ test("텍스트 입력 설정은 input이 아닌 change(변경 확정) 시점에
 });
 
 test("설정 사용량 탭은 optional 한도를 기본 접고 5시간을 7일 위에 표시한다", () => {
-  const usageSource = settingsJs.slice(
-    settingsJs.indexOf("  function clampPercent("),
-    settingsJs.indexOf("  const localServer =")
-  );
   class FakeEl {
     constructor(tag) { this.tag = tag; this.children = []; this.style = {}; this.events = {}; this.textContent = ""; }
     append(...nodes) { this.children.push(...nodes); }
@@ -417,34 +413,36 @@ test("설정 사용량 탭은 optional 한도를 기본 접고 5시간을 7일 �
     addEventListener(name, fn) { this.events[name] = fn; }
   }
   const usageCards = new FakeEl("div");
-  const context = vm.createContext({
+  const state = {
+    usage: [{
+      id: "agy",
+      label: "Antigravity",
+      gauges: [
+        { label: "7일", groupLabel: "", optional: false, usedPercent: 44, resetText: "" },
+        { label: "5시간", groupLabel: "", optional: false, usedPercent: 4, resetText: "" },
+        { label: "7일", groupLabel: "Gemini 4 Argon", optional: false, usedPercent: 51, resetText: "" },
+        { label: "7일", groupLabel: "Claude and GPT models", optional: true, usedPercent: 88, resetText: "" },
+        { label: "5시간", groupLabel: "Claude and GPT models", optional: true, usedPercent: 0, resetText: "" },
+      ],
+    }],
+  };
+  const controller = createSettingsAccountsUsage({
     uiText: require("../src/ui-i18n").t,
     codepetI18n: require("../src/ui-i18n"),
     codepetQuotaDisplay: require("../src/quota-display"),
     embedded: false,
     $: (selector) => (selector === "#usage-cards" ? usageCards : { hidden: false }),
+    $$: () => [],
     createElement(tag, className, text) {
       const el = new FakeEl(tag);
       if (className) el.className = className;
       if (text !== undefined && text !== null) el.textContent = String(text);
       return el;
     },
-    state: {
-      usage: [{
-        id: "agy",
-        label: "Antigravity",
-        gauges: [
-          { label: "7일", groupLabel: "", optional: false, usedPercent: 44, resetText: "" },
-          { label: "5시간", groupLabel: "", optional: false, usedPercent: 4, resetText: "" },
-          { label: "7일", groupLabel: "Gemini 4 Argon", optional: false, usedPercent: 51, resetText: "" },
-          { label: "7일", groupLabel: "Claude and GPT models", optional: true, usedPercent: 88, resetText: "" },
-          { label: "5시간", groupLabel: "Claude and GPT models", optional: true, usedPercent: 0, resetText: "" },
-        ],
-      }],
-    },
+    getState: () => state,
+    hasPendingKey: () => false,
   });
-  vm.runInContext(usageSource, context);
-  context.renderUsage();
+  controller.renderUsage();
 
   const card = usageCards.children[0];
   const primaryRows = card.children.filter((el) => el.className === "usage-gauge");
@@ -466,12 +464,12 @@ test("설정 사용량 탭은 optional 한도를 기본 접고 5시간을 7일 �
   // 펼침 상태는 재렌더 후에도 유지된다
   details.open = true;
   details.events.toggle();
-  context.renderUsage();
+  controller.renderUsage();
   assert.equal(usageCards.children[0].children.find((el) => el.tag === "details").open, true);
 });
 
 test("설정 펫 패널은 기존 스위치 행 디자인으로 바탕화면 펫만 숨기기 옵션을 제공한다", () => {
-  const chatJs = source("src/chat.js");
+  const chatJs = readChatRenderer();
   assert.match(
     settingsHtml,
     /<label class="settings-row switch-row" for="hide-desktop-pet">[\s\S]*?<input id="hide-desktop-pet" type="checkbox"\s*\/>[\s\S]*?<label class="settings-row switch-row" for="work-mode">/
@@ -482,29 +480,28 @@ test("설정 펫 패널은 기존 스위치 행 디자인으로 바탕화면 펫
 });
 
 test("taskbar display controls expose saved choices only on supported hosts and submit independently", () => {
-  const sourceOf = (start, end) => settingsJs.slice(settingsJs.indexOf("  function " + start), settingsJs.indexOf("  function " + end));
   const controls = ["taskbarHideUnavailable", "taskbarHideIcon"].map(key => {
     assert.ok(settingsHtml.includes(`data-taskbar-pref="${key}"`));
     return { dataset: { taskbarPref: key }, checked: false, addEventListener(name, fn) { this[name] = fn; } };
   });
   const group = { hidden: true };
   const patches = [];
-  const context = vm.createContext({
-    state: { taskbarWidget: { taskbarHideUnavailable: true, taskbarHideIcon: false } },
+  const state = { taskbarWidget: { taskbarHideUnavailable: true, taskbarHideIcon: false } };
+  const controller = createSettingsAccountsUsage({
+    getState: () => state,
     $: s => s === "#taskbar-widget-options" ? group : { addEventListener() {} },
     $$: s => { assert.equal(s, "[data-taskbar-pref]"); return controls; },
-    hasPendingKey: () => false, queueSettingsSave: patch => patches.push({ ...patch }),
+    hasPendingKey: () => false,
+    queueSettingsSave: patch => patches.push({ ...patch }),
   });
-  vm.runInContext(sourceOf("syncTaskbarControls(", "renderUsage(") +
-    sourceOf("registerProviderControls(", "registerAppearanceUpdates("), context);
-  context.registerProviderControls();
-  context.syncTaskbarControls();
+  controller.registerProviderControls();
+  controller.syncTaskbarControls();
   assert.equal(group.hidden, false);
   assert.deepEqual(controls.map(c => c.checked), [true, false]);
   controls[1].checked = true;
   controls[1].change();
   assert.deepEqual(patches, [{ taskbarHideIcon: true }]);
-  context.state.taskbarWidget = null;
-  context.syncTaskbarControls();
+  state.taskbarWidget = null;
+  controller.syncTaskbarControls();
   assert.equal(group.hidden, true);
 });

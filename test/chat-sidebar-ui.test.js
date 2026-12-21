@@ -3,10 +3,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 const chatHtml = fs.readFileSync(path.join(__dirname, "../src/chat.html"), "utf8");
 const chatCss = require("./helpers/chat-css").readChatCss();
-const chatJs = fs.readFileSync(path.join(__dirname, "../src/chat.js"), "utf8");
+const chatJs = readChatRenderer();
 const sidebarLayoutLib = require("../src/chat-sidebar-layout");
 
 const sidebarSource = [

@@ -3,8 +3,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
-const renderer = fs.readFileSync(path.join(__dirname, "../src/chat.js"), "utf8");
+const renderer = readChatRenderer();
 const css = require("./helpers/chat-css").readChatCss();
 const mentionUiSource = renderer.slice(
   renderer.indexOf("function recordPeerInvocation("),

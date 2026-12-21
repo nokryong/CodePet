@@ -6,6 +6,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { ChatStore } = require("../src/chat/chat-store");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 function makeRepo(root, folder, names) {
   const cwd = path.join(root, folder);
@@ -73,7 +74,7 @@ test("changed files and diff IPC resolve the current project and allow only list
 test("work panel allows unrestricted width resizing up to full window width", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "src", "chat.html"), "utf8");
   const css = require("./helpers/chat-css").readChatCss();
-  const js = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
+  const js = readChatRenderer();
 
   assert.match(html, /id="btn-side-panel-expand"/);
   assert.match(html, /id="btn-side-panel-close"/);

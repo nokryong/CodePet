@@ -9,7 +9,8 @@ function source(relativePath) {
 
 const html = source("src/chat.html");
 const css = require("./helpers/chat-css").readChatCss();
-const renderer = source("src/chat.js");
+const { readChatRenderer } = require("./helpers/chat-renderer");
+const renderer = readChatRenderer();
 const preload = source("src/chat-preload.js");
 
 test("메시지 인용 버튼과 작성 중 인용 미리보기·해제 UI가 연결된다", () => {

@@ -61,6 +61,16 @@ test("desktop mirror serves only packaged renderer assets and forwards the two v
   const handler = createDesktopRemoteHandler(remote);
   const call = (path, method = "GET") => handler(new Request(origin + path, { method }));
   const document = await (await call("/chat/")).text();
+  for (const [base, html] of [["/chat/", document], ["/", await (await call("/")).text()]]) {
+    for (const [, asset] of html.matchAll(/<(?:link|script)\b[^>]*?\b(?:src|href)="([^"]+\.(?:js|css))"/g)) {
+      const route = new URL(asset, "https://desktop" + base).pathname;
+      const response = await call(route);
+      assert.equal(response.status, 200, route);
+      assert.match(response.headers.get("Content-Type"), route.endsWith(".js") ? /javascript/ : /css/, route);
+      await response.body.cancel();
+    }
+  }
+  assert.equal((await call("/mock-server.js")).status, 404);
   assert.match(document, /remote-chat-api\.js[\s\S]*?chat\.js/u);
   assert.equal((await call("/chat/chat-remote-mirror.js")).status, 200);
   for (const file of ["chat-agent-room.js", "chat-agent-room-scene.js", "chat-agent-room.css"]) {

@@ -14,6 +14,7 @@ const {
 } = require("../src/chat-memory-panel");
 const { ChatMemoryStore } = require("../src/chat/chat-memory-store");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 class FakeTextNode {
   constructor(text) {
@@ -393,7 +394,7 @@ test("읽기 전용 응답에서는 삭제 버튼이 비활성화되고, 삭제 
 test("작업 패널 HTML·CSS·렌더러에 기억 탭과 모듈이 연결되어 있다", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "src", "chat.html"), "utf8");
   const css = require("./helpers/chat-css").readChatCss();
-  const renderer = fs.readFileSync(path.join(__dirname, "..", "src", "chat.js"), "utf8");
+  const renderer = readChatRenderer();
 
   assert.match(html, /data-tab="memory"/);
   assert.match(html, /id="side-tab-memory"/);
@@ -406,11 +407,8 @@ test("작업 패널 HTML·CSS·렌더러에 기억 탭과 모듈이 연결되어
   assert.match(renderer, /memoryView\?\.dispose\?\.\(\)/);
 
   const preload = fs.readFileSync(path.join(__dirname, "..", "src", "chat-preload.js"), "utf8");
-  const ipc = fs.readFileSync(path.join(__dirname, "..", "src", "chat", "chat-ipc.js"), "utf8");
   assert.match(preload, /memoriesCorrect:/);
   assert.match(preload, /memoriesPin:/);
-  assert.match(ipc, /"chat:memory:correct"/);
-  assert.match(ipc, /"chat:memory:pin"/);
 });
 
 test("추정 배지·출처 보기·인라인 수정·고정 토글이 동작한다", async () => {

@@ -6,6 +6,7 @@ const path = require("node:path");
 
 const { ChatStore } = require("../src/chat/chat-store");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 test("worker search matches synchronous results while keeping the main loop responsive", async t => {
   const store = makeStore(t);
@@ -159,7 +160,7 @@ test("검색 UI는 preload, 디바운스, 안전한 강조 렌더링과 연결�
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
   const css = require("./helpers/chat-css").readChatCss();
   const preload = fs.readFileSync(path.join(root, "src", "chat-preload.js"), "utf8");
-  const renderer = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
+  const renderer = readChatRenderer();
 
   assert.match(html, /id="session-search-input"[^>]*type="search"/s);
   assert.match(preload, /sessionsSearch: \(query\) => ipcRenderer\.invoke\(INVOKE\.SESSIONS_SEARCH, \{ query \}\)/);

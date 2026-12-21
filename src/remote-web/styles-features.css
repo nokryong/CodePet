@@ -1,0 +1,453 @@
+/* --- v3: Usage mini bar, Turn queue, Skills, Search, Traces, Agent model/effort --- */
+.usage-mini-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 8px;
+  overflow-x: auto;
+  background: var(--sidebar);
+  scrollbar-width: none;
+}
+
+.usage-mini-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.usage-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--text-xs);
+  color: var(--ink-soft);
+}
+
+.usage-pill.is-stale {
+  opacity: 0.58;
+}
+
+.usage-pill strong {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.usage-pill.is-low strong {
+  color: var(--warn-ink);
+}
+
+.turn-queue-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-m);
+  background: var(--surface-muted);
+  border: 1px solid var(--line-strong);
+  font-size: var(--text-xs);
+}
+
+.turn-queue-chips {
+  min-width: 0;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.turn-queue-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.turn-queue-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  box-shadow: var(--shadow-sm);
+  font-weight: 600;
+}
+
+.turn-queue-chip button:not(.btn) {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.selected-skills-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px 0 9px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.skill-chip button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.composer-skill-btn {
+  font-weight: 700;
+  font-size: var(--text-sm);
+}
+
+.agent-toggle-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-muted);
+}
+
+#sheet-room-settings .sheet-body > * { flex: none; }
+
+.room-setting-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--ui-font-size);
+  font-weight: 650;
+}
+
+.room-setting-switch > div:not(.avatar) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.room-setting-switch small, .room-settings-note, .agent-config-row small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.room-setting-switch .switch-btn { min-height: 38px; flex-shrink: 0; }
+.room-setting-switch button:disabled, .agent-config-field select:disabled { opacity: .58; }
+.agent-toggle-card summary {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.approval-badge {
+  display: inline-block;
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+  padding: 3px 7px;
+  margin-inline-start: 6px;
+  font-size: calc(var(--text-xs) * .92);
+  border-radius: 99px;
+}
+.agent-approval { margin-top: 10px; }
+.agent-approval .is-on { background: var(--danger-ink); color: var(--surface); }
+#room-settings-error { position: sticky; bottom: 0; background: var(--danger-soft); padding: 8px; }
+
+.agent-config-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.agent-config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.agent-config-field span {
+  font-size: calc(var(--text-xs) * .92);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.participant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.participant-actions .btn { flex: 1 1 auto; min-height: 40px; }
+.agent-config-field input,
+.agent-config-field select {
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--ui-font-size);
+}
+
+.search-result-list,
+.trace-list,
+.trace-events-list,
+.skills-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.search-hit-btn,
+.trace-row-btn,
+.skill-row-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-muted);
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.skill-row-btn.is-selected {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.search-hit-head,
+.trace-row-head,
+.skill-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.search-hit-snippet,
+.skill-row-desc {
+  margin: 0;
+  font-size: calc(var(--text-xs) * 1.04);
+  color: var(--muted);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.trace-event-card {
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+
+.trace-event-card pre {
+  margin: 4px 0 0;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--code-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+/* --- Desktop Embed Mode (?embed=1&pc=<host>) — unified with desktop CodePet chat UI --- */
+body.remote-embedded,
+:root[data-embed="1"],
+body[data-embed="1"],
+body.is-embed,
+.remote-app.is-embed {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+body.remote-embedded .pc-switcher-bar,
+body.remote-embedded #settings-pc-list,
+body.remote-embedded [data-app-update],
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .pc-switcher-bar,
+.remote-app.is-embed .pc-switcher-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) [data-app-update],
+.remote-app.is-embed [data-app-update] {
+  display: none !important;
+}
+
+body.remote-embedded .top-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .top-bar,
+.remote-app.is-embed .top-bar {
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--page);
+}
+
+body.remote-embedded .rooms-top-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .rooms-top-bar,
+.remote-app.is-embed .rooms-top-bar {
+  background: var(--sidebar);
+}
+
+body.remote-embedded .view-rooms,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .view-rooms,
+.remote-app.is-embed .view-rooms {
+  background: var(--sidebar);
+}
+
+body.remote-embedded .view-chat,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .view-chat,
+.remote-app.is-embed .view-chat {
+  background: var(--page);
+}
+
+body.remote-embedded .chat-scroll,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .chat-scroll,
+.remote-app.is-embed .chat-scroll {
+  padding: 18px 24px 12px;
+}
+
+body.remote-embedded .message-list,
+body.remote-embedded .live-steps-host,
+body.remote-embedded .turn-status-bar,
+body.remote-embedded .room-approvals,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .message-list,
+.remote-app.is-embed .message-list,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .live-steps-host,
+.remote-app.is-embed .live-steps-host,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .turn-status-bar,
+.remote-app.is-embed .turn-status-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .room-approvals,
+.remote-app.is-embed .room-approvals {
+  width: 100%;
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+body.remote-embedded .composer,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .composer,
+.remote-app.is-embed .composer {
+  padding: 8px 24px 16px;
+  background: var(--page);
+  border-top: none;
+}
+
+body.remote-embedded .composer-box,
+body.remote-embedded .turn-queue-bar,
+body.remote-embedded .composer-error,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .composer-box,
+.remote-app.is-embed .composer-box,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .turn-queue-bar,
+.remote-app.is-embed .turn-queue-bar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .composer-error,
+.remote-app.is-embed .composer-error {
+  width: 100%;
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+body.remote-embedded .pair-shell,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .pair-shell,
+.remote-app.is-embed .pair-shell {
+  padding-top: 32px;
+  padding-bottom: 32px;
+}
+
+/* Split 2-pane desktop layout whenever rooms and chat views are both visible */
+@media (min-width: 760px) {
+  body.remote-embedded .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])),
+  :is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])),
+  .remote-app.is-embed:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) {
+    flex-direction: row;
+  }
+
+  body.remote-embedded .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) > #view-rooms,
+  :is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) > #view-rooms,
+  .remote-app.is-embed:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) > #view-rooms {
+    width: 248px;
+    flex: none;
+    border-right: 1px solid var(--line);
+  }
+
+  body.remote-embedded .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) #btn-chat-back,
+  :is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) .remote-app:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) #btn-chat-back,
+  .remote-app.is-embed:has(> #view-rooms:not([hidden])):has(> #view-chat:not([hidden])) #btn-chat-back {
+    display: none;
+  }
+}
+
+/* Desktop slim scrollbars matching chat.css */
+body.remote-embedded ::-webkit-scrollbar,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) ::-webkit-scrollbar,
+.remote-app.is-embed ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+body.remote-embedded ::-webkit-scrollbar-track,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) ::-webkit-scrollbar-track,
+.remote-app.is-embed ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+body.remote-embedded ::-webkit-scrollbar-thumb,
+:is(:root[data-embed="1"], body[data-embed="1"], body.is-embed) ::-webkit-scrollbar-thumb,
+.remote-app.is-embed ::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}

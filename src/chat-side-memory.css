@@ -1,0 +1,357 @@
+/* --- 사이드 패널: 프로젝트 기억 탭 --- */
+#side-tab-memory {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+#side-tab-memory[hidden] {
+  display: none;
+}
+
+.memory-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.memory-scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--fill);
+  flex: none;
+}
+
+.memory-scope-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: calc(var(--radius-s) - 2px);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.memory-scope-btn:hover {
+  color: var(--ink);
+}
+
+.memory-scope-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.memory-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.memory-search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.memory-search-input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.memory-search-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.memory-refresh-btn,
+.memory-action-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.memory-refresh-btn:hover:not(:disabled),
+.memory-action-btn:hover:not(:disabled) {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.memory-refresh-btn:disabled,
+.memory-action-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.memory-delete-btn:hover:not(:disabled) {
+  border-color: var(--danger-ink);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.memory-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  min-height: 18px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.memory-status.is-error,
+.memory-empty.is-error {
+  color: var(--danger-ink);
+}
+
+.memory-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.memory-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.memory-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+}
+
+.memory-card.is-pinned {
+  border-color: var(--accent-strong);
+}
+
+.memory-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.memory-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.memory-kind,
+.memory-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink-soft);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.memory-pinned-badge {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.memory-inferred-badge {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+}
+
+.memory-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-edit-type {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-xs);
+}
+
+.memory-edit-input {
+  width: 100%;
+  min-height: 68px;
+  padding: 7px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.memory-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.memory-save-btn {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.memory-save-btn:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--accent-contrast);
+}
+
+.memory-pin-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.memory-source-details {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.memory-source-details > summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.memory-source-list {
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.memory-source-row {
+  display: flex;
+  gap: 8px;
+  line-height: 1.45;
+}
+
+.memory-source-row dt {
+  flex: none;
+  min-width: 56px;
+  color: var(--faint);
+}
+
+.memory-source-row dd {
+  margin: 0;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.memory-card-meta {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-card-text {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-highlight {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--fill-strong);
+  color: var(--ink);
+}
+
+.memory-history {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.memory-history > summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.memory-history-list {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.memory-history-item {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.memory-history-time {
+  margin-left: 6px;
+  color: var(--faint);
+}
+
+.memory-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}

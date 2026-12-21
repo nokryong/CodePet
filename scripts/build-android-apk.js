@@ -8,17 +8,7 @@ const ROOT = path.resolve(__dirname, "..");
 const ANDROID_DIR = path.join(ROOT, "android");
 const REMOTE_WEB_DIR = path.join(ROOT, "src", "remote-web");
 const APP_ICON_PATH = path.join(ROOT, "build", "icon.png");
-const WEB_ASSET_FILES = [
-  "index.html",
-  "styles.css",
-  "protocol-client.js",
-  "markdown-lite.js",
-  "state.js",
-  "app-update.js",
-  "host-tools.js",
-  "app.js",
-];
-const SHARED_ASSET_FILES = ["ui-messages.js", "ui-i18n.js"];
+const { WEB_ASSET_FILES, SHARED_ASSET_FILES } = require("../src/remote/web-assets");
 const AVATAR_ASSET_SOURCES = ["claude", "gpt", "gemini"].map(folder => ({
   src: path.join(ROOT, "src", "chat-assets", folder + ".png"),
   dest: `avatar-${folder}.png`,

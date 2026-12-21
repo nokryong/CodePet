@@ -288,8 +288,9 @@ test("기존 gh 계정이 감지되면 해당 계정 연결 또는 다른 계정
 test("설정 HTML·CSS·JS와 채팅 임베드 HTML에 기억 동기화 섹션이 연결되어 있다", () => {
   const settingsHtml = fs.readFileSync(path.join(__dirname, "..", "src", "settings.html"), "utf8");
   const chatHtml = fs.readFileSync(path.join(__dirname, "..", "src", "chat.html"), "utf8");
-  const settingsJs = fs.readFileSync(path.join(__dirname, "..", "src", "settings.js"), "utf8");
-  const settingsCss = fs.readFileSync(path.join(__dirname, "..", "src", "settings.css"), "utf8");
+  const { readSettingsJs, readSettingsCss } = require("./helpers/settings-renderer");
+  const settingsJs = readSettingsJs();
+  const settingsCss = readSettingsCss();
 
   assert.match(settingsHtml, /id="memory-sync-section"/);
   assert.match(settingsHtml, /id="memory-sync-toggle"/);

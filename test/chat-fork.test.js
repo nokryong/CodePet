@@ -6,6 +6,7 @@ const path = require("node:path");
 const { ChatStore } = require("../src/chat/chat-store");
 const { NativeSessionLink } = require("../src/chat/chat-native-sessions");
 const capabilities = require("../src/providers/provider-capabilities");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-fork-"));
@@ -185,7 +186,7 @@ test("분기 UI가 헤더 메뉴, 메시지 액션, preload, 렌더러에 연결
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
   const css = require("./helpers/chat-css").readChatCss();
   const preload = fs.readFileSync(path.join(root, "src", "chat-preload.js"), "utf8");
-  const renderer = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
+  const renderer = readChatRenderer();
 
   assert.match(html, /id="btn-fork-session"[\s\S]*?여기서 분기/);
   assert.match(css, /\.message:hover \.message-fork[\s\S]*?opacity:\s*1/);

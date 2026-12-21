@@ -5,6 +5,8 @@ const { BUNDLED_EMOTES } = require("../remote-web/protocol-client");
 const { t: uiText, rendererArguments } = require("../ui-i18n");
 const { windowIcon } = require("../window-icon");
 
+const { WEB_ASSET_FILES, SHARED_ASSET_FILES } = require("./web-assets");
+
 const SCHEME = "codepet-remote";
 const ORIGIN = `${SCHEME}://desktop`;
 const PARTITION = "persist:codepet-desktop-remote";
@@ -16,15 +18,24 @@ const API_METHODS = new Set(["GET", "POST", "PATCH", "DELETE"]);
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const SCRIPT_TYPE = "application/javascript; charset=utf-8";
 const CHAT_STYLES = [
-  "chat", "chat-side-panel", "chat-sidebar", "chat-thread", "chat-work-review", "chat-composer",
-  "chat-content", "chat-competition", "chat-overlays", "chat-responsive", "app-theme", "workspace-pages", "chat-agent-room",
+  "chat", "chat-side-panel", "chat-side-diff", "chat-side-memory", "chat-memory-sleep",
+  "chat-agent-room", "chat-sidebar", "chat-sidebar-threads", "chat-sidebar-footer", "chat-thread",
+  "chat-work-review", "chat-competition", "chat-composer", "chat-content", "chat-overlays",
+  "chat-responsive", "app-theme", "workspace-pages",
 ];
 const CHAT_SCRIPTS = [
-  "ui-messages", "ui-i18n", "chat-local-path", "chat-web-url", "chat-markdown", "chat-code-highlight", "quota-display", "chat-diff-lines",
-  "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork", "appearance-settings", "app-dialog",
-  "workspace-pages", "chat-terminal", "chat-competition-ui", "chat-images", "chat-invocations-ui", "chat-work-review",
-  "chat-sidebar-layout", "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-instructions-sync", "settings-remote-access",
-  "chat-remote-pcs", "chat-remote-mirror", "chat-run-steps-ui", "chat-agent-room-scene", "chat-agent-room", "chat",
+  "ui-messages", "ui-i18n", "chat-local-path", "chat-web-url", "chat-markdown", "chat-code-highlight",
+  "chat-diff-lines", "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork",
+  "appearance-settings", "app-dialog", "workspace-pages", "chat-terminal", "chat-images",
+  "chat-invocations-ui", "chat-work-review", "chat-competition-ui", "chat-sidebar-layout",
+  "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-instructions-sync",
+  "settings-remote-access", "chat-remote-pcs", "chat-remote-mirror", "chat-run-steps-ui",
+  "chat-agent-room-scene", "chat-agent-room", "quota-display", "chat-state", "chat-layout",
+  "chat-appearance", "chat-doctor", "chat-avatars", "chat-sidebar", "chat-sidebar-folders",
+  "chat-sidebar-sessions", "chat-header", "chat-workspace", "chat-workspace-files",
+  "chat-workspace-browser", "chat-workspace-diff", "chat-agent-chips", "chat-agent-picker",
+  "chat-rich-text", "chat-messages", "chat-stream", "chat-turn-queue", "chat-composer-assist",
+  "chat-composer", "chat-thread-actions", "chat",
 ];
 const MIRROR_BOOTSTRAP = [
   "../state.js", "../protocol-client.js", "desktop-chat-contract.js", "desktop-chat-legacy.js", "../host-tools.js", "remote-chat-api.js",
@@ -34,16 +45,15 @@ const ASSETS = new Map([
   ["/xterm.js", ["../node_modules/@xterm/xterm/lib/xterm.js", SCRIPT_TYPE]],
   ["/xterm.css", ["../node_modules/@xterm/xterm/css/xterm.css", "text/css; charset=utf-8"]],
   ["/addon-fit.js", ["../node_modules/@xterm/addon-fit/lib/addon-fit.js", SCRIPT_TYPE]],
-  ["/styles.css", ["remote-web/styles.css", "text/css; charset=utf-8"]],
   ["/chat/", ["chat.html", "text/html; charset=utf-8"]],
   ...CHAT_STYLES.map(name => [`/chat/${name}.css`, [`${name}.css`, "text/css; charset=utf-8"]]),
   ...CHAT_SCRIPTS.map(name => [`/chat/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
   ...require("../chat-agent-room-scene").assets.map(name =>
     [`/chat/agent-room-assets/${name}.webp`, [`agent-room-assets/${name}.webp`, "image/webp"]]),
   ...["desktop-chat-contract", "desktop-chat-legacy", "remote-chat-api"].map(name => [`/chat/${name}.js`, [`remote/${name}.js`, SCRIPT_TYPE]]),
-  ...["app", "app-update", "host-tools", "protocol-client", "state", "markdown-lite"].map(name =>
-    [`/${name}.js`, [`remote-web/${name}.js`, SCRIPT_TYPE]]),
-  ...["ui-messages", "ui-i18n"].map(name => [`/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
+  ...WEB_ASSET_FILES.filter(file => file !== "index.html").map(file =>
+    ["/" + file, ["remote-web/" + file, file.endsWith(".css") ? "text/css; charset=utf-8" : SCRIPT_TYPE]]),
+  ...SHARED_ASSET_FILES.map(file => ["/" + file, [file, SCRIPT_TYPE]]),
   ...["claude", "gpt", "gemini"].map(agent =>
     [`/avatar-${agent}.png`, [`chat-assets/${agent}.png`, "image/png"]]),
   ...BUNDLED_EMOTES.map(({ folder, key, file }) =>

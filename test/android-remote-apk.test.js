@@ -165,6 +165,8 @@ test("빌드된 APK에는 웹 자산·다국어·DEX·ARM64/x86-64 네이티브 
   const entries = new Set(listing.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
   assert.ok(entries.has("AndroidManifest.xml"));
   assert.ok(entries.has("classes.dex"));
+  const { WEB_ASSET_FILES, SHARED_ASSET_FILES } = require("../src/remote/web-assets");
+  for (const file of [...WEB_ASSET_FILES, ...SHARED_ASSET_FILES]) assert.ok(entries.has("assets/" + file), file);
   assert.ok(entries.has("assets/index.html"));
   assert.ok(entries.has("assets/app.js"));
   assert.deepEqual([...entries].filter(name => name.startsWith("assets/device-room")), []);

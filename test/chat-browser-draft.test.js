@@ -4,8 +4,9 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 const { parseMentions } = require("../src/chat/chat-mention");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
-const renderer = fs.readFileSync(path.join(__dirname, "../src/chat.js"), "utf8");
+const renderer = readChatRenderer();
 const source = renderer.slice(renderer.indexOf("function browserPickReference("), renderer.indexOf("function mountWorkspaceBrowser("));
 const pick = {
   selector: "main > button.primary", rect: { width: 81.4, height: 32.8 },

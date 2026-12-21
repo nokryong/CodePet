@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 const {
   normalizeRemotePcState,
   formatBounds,
@@ -284,8 +285,10 @@ test("chat.html·CSS·chat.js·remote-web/styles.css에 PC 전환기와 embed �
   const root = path.join(__dirname, "..");
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
   const sidebarCss = fs.readFileSync(path.join(root, "src", "chat-sidebar.css"), "utf8");
-  const chatJs = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
-  const remoteCss = fs.readFileSync(path.join(root, "src", "remote-web", "styles.css"), "utf8");
+  const chatJs = readChatRenderer();
+  const remoteCss = require("../src/remote/web-assets").WEB_ASSET_FILES
+    .filter(name => name.endsWith(".css"))
+    .map(name => fs.readFileSync(path.join(root, "src", "remote-web", name), "utf8")).join("\n");
 
   assert.match(html, /id="sidebar-pc-switcher"[\s\S]*?<div class="app" id="chat-workspace">\s*<aside class="sidebar"/);
   assert.match(html, /id="pc-remote-badge"/);

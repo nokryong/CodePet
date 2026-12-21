@@ -68,7 +68,7 @@ async function run() {
   const src = path.join(__dirname, "../src");
   const html = fs.readFileSync(path.join(src, "chat.html"), "utf8")
     .replace("<head>", '<head><base href="' + pathToFileURL(src + path.sep).href + '">')
-    .replace('<script src="./chat.js"></script>', "<script>(" + fixture.toString() + ')()</script><script src="./chat.js"></script>');
+    .replace('<script src="./chat-state.js"></script>', "<script>(" + fixture.toString() + ')()</script><script src="./chat-state.js"></script>');
   const file = path.join(profile, "fixture.html");
   fs.writeFileSync(file, html);
   const win = new BrowserWindow({

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { chatCssFiles } = require("./helpers/chat-css");
+const { settingsCssFiles } = require("./helpers/settings-renderer");
 const { THEME_PRESETS } = require("../src/appearance-settings");
 
 const source = (file) => fs.readFileSync(path.join(__dirname, "..", "src", file), "utf8");
@@ -45,7 +46,7 @@ test("CSS 기본 토큰은 CodePet 기본 프리셋과 일치한다", () => {
 });
 
 test("앱 창 스타일의 고정 글자 크기는 공용 토큰을 쓴다", () => {
-  for (const file of [...chatCssFiles(), "settings.css", "live.css", "usage.css"]) {
+  for (const file of [...chatCssFiles(), ...settingsCssFiles(), "live.css", "usage.css"]) {
     assert.doesNotMatch(source(file), /font-size:\s*[\d.]+px/, file);
   }
 });

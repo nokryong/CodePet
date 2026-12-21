@@ -53,7 +53,7 @@ async function run() {
   });
   const html = fs.readFileSync(path.join(src, "chat.html"), "utf8")
     .replace("<head>", '<head><base href="' + pathToFileURL(src + path.sep).href + '">')
-    .replace('<script src="./chat.js"></script>', `<script>
+    .replace('<script src="./chat-state.js"></script>', `<script>
       window.sent = 0;
       window.fixturePick = {
         selector: "#save", tag: "button", text: "page-text", html: "<input value='private'>",
@@ -67,7 +67,7 @@ async function run() {
       };
       window.chatApi = new Proxy(api, { get: (target, key) => target[key] ||
         (String(key).startsWith("on") ? () => () => {} : async () => ({ ok: false })) });
-    </script><script src="./chat.js"></script>`);
+    </script><script src="./chat-state.js"></script>`);
   const file = path.join(profile, "fixture.html");
   fs.writeFileSync(file, html);
   const errors = [];

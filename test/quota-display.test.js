@@ -5,7 +5,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 const display = require("../src/quota-display");
 const i18n = require("../src/ui-i18n");
-const source = fs.readFileSync(path.join(__dirname, "../src/chat.js"), "utf8");
+const { readChatRenderer } = require("./helpers/chat-renderer");
+const source = readChatRenderer();
 const snippet = source.slice(source.indexOf("const USAGE_MINI_COLORS ="), source.indexOf("\nlet projectPickerKey ="));
 
 class Element {

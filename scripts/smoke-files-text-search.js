@@ -37,7 +37,7 @@ async function run() {
   const src = path.resolve(__dirname, "../src");
   const html = fs.readFileSync(path.join(src, "chat.html"), "utf8")
     .replace("<head>", `<head><base href="${require("node:url").pathToFileURL(src + path.sep).href}">`)
-    .replace(/<script src="\.\/chat\.js"><\/script>/, `<script>
+    .replace(/<script src="\.\/chat-state\.js"><\/script>/, `<script>
       const real = {
         searchWorkspaceText: (_, query) => fixture("searchText", query),
         searchWorkspaceFiles: (_, query) => fixture("search", query),
@@ -46,7 +46,7 @@ async function run() {
       };
       window.chatApi = new Proxy(real, { get: (target, key) => target[key]
         || (String(key).startsWith("on") ? () => () => {} : async () => ({ ok: false })) });
-    </script><script src="./chat.js"></script>`);
+    </script><script src="./chat-state.js"></script>`);
   const fixturePath = path.join(profile, "chat.html");
   fs.writeFileSync(fixturePath, html);
   win.webContents.on("console-message", (event) => { if (event.level === "error" || event.level === 3) console.error("[renderer]", event.message); });

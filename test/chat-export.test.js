@@ -10,6 +10,7 @@ const {
 } = require("../src/chat/chat-export");
 const { ChatStore } = require("../src/chat/chat-store");
 const { createChatFeature } = require("../src/chat/chat-ipc");
+const { readChatRenderer } = require("./helpers/chat-renderer");
 
 function localTime(year, month, day, hours, minutes) {
   return new Date(year, month - 1, day, hours, minutes).getTime();
@@ -122,7 +123,7 @@ test("내보내기 UI와 preload 호출이 현재 세션에 연결된다", () =>
   const html = fs.readFileSync(path.join(root, "src", "chat.html"), "utf8");
   const css = require("./helpers/chat-css").readChatCss();
   const preload = fs.readFileSync(path.join(root, "src", "chat-preload.js"), "utf8");
-  const renderer = fs.readFileSync(path.join(root, "src", "chat.js"), "utf8");
+  const renderer = readChatRenderer();
 
   assert.match(html, /id="btn-export-session"/);
   assert.match(css, /@media \(max-width: 620px\)[\s\S]*?\.room-bar\s*\{[\s\S]*?flex-direction:\s*column/);
