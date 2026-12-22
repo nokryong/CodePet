@@ -1,5 +1,47 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.28 — 2026-12-22
+
+### 한국어
+
+- 공유 기억을 검색할 때 에이전트 호출명이나 흔한 단어만 일치하는 결과를 줄였어요. 답변에서 기억을 활용한 흔적이 있을 때만 사용 횟수를 올려요.
+- 서로 다른 버전이나 기기에서 나온 기록을 통합 후보로 묶는 일을 줄였어요. 배포가 남았던 커밋이 이후 버전에 포함됐을 가능성이 있으면 다시 확인하도록 안내해요.
+- PC의 **환경 진단**에서 CodePet이 사용하는 CLI 경로와 다른 설치본, 모델과 추론 설정을 확인할 수 있어요. 지침 파일과 공유 기억에서 서로 충돌할 수 있는 규칙을 발견하면 출처를 표시해요.
+- 데스크톱과 Android 원격 화면의 코드를 기능별로 나눠 유지보수를 쉽게 했어요.
+- [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
+### English
+
+- Shared memory search gives less weight to agent mentions and common words. Usage counts increase only when a reply shows evidence of using a memory.
+- CodePet is less likely to group records from different versions or devices. It flags pending release notes for review when a later version may include the commit.
+- On desktop, **Environment diagnostics** shows the selected CLI path, other installations, model and reasoning settings, and the sources of potential conflicts between instruction files and shared memories.
+- We split the desktop and Android remote interface code into smaller modules for easier maintenance.
+- [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
+### 日本語
+
+- 共有メモリの検索で、エージェントの呼び名や一般的な単語だけが一致する結果を減らしました。回答にメモリを活用した形跡がある場合のみ使用回数を増やします。
+- 異なるバージョンや端末の記録を統合候補にまとめにくくしました。未リリースと記録したコミットが後のバージョンに含まれている可能性がある場合は再確認を促します。
+- PC の**環境診断**で、使用中の CLI のパス、他のインストール、モデルと推論の設定を確認できます。指示ファイルと共有メモリに競合の可能性がある場合は出典を表示します。
+- 保守性を高めるため、デスクトップ版と Android リモート画面のコードを機能別に分割しました。
+- [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
+### 简体中文
+
+- 共享记忆搜索减少了仅匹配智能体称呼或常用词的结果。只有回复中出现使用记忆的迹象时，才会增加使用次数。
+- 减少了将不同版本或设备的记录列为合并候选的情况。如果标记为待发布的提交可能已包含在后续版本中，应用会提示复查。
+- 在电脑端的**环境诊断**中，可以查看当前 CLI 路径、其他安装、模型和推理设置，以及指令文件与共享记忆中可能发生冲突的规则来源。
+- 按功能拆分了桌面端和 Android 远程界面的代码，方便维护。
+- [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
+### 繁體中文
+
+- 共用記憶搜尋減少了僅符合代理程式稱呼或常用詞的結果。只有回覆中出現使用記憶的跡象時，才會增加使用次數。
+- 減少了將不同版本或裝置的紀錄列為合併候選的情況。若標記為待發佈的提交可能已包含在後續版本中，應用程式會提示複查。
+- 在電腦端的**環境診斷**中，可以查看目前的 CLI 路徑、其他安裝、模型和推理設定，以及指令檔案與共用記憶中可能發生衝突的規則來源。
+- 依功能拆分桌面版和 Android 遠端介面的程式碼，方便維護。
+- [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
 ## 1.8.27 — 2026-12-18
 
 ### 한국어
