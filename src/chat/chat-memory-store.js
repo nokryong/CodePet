@@ -6,7 +6,7 @@ const { execFileSync } = require("node:child_process");
 const { readJsonlTolerant } = require("./chat-store");
 const { repairAppendBoundary } = require("./chat-history");
 const { cleanWork } = require("./chat-memory-evidence");
-const { expansion } = require("./chat-memory-search");
+const { AGENT_NAMES, expansion, isWeakTerm, termWeights } = require("./chat-memory-search");
 const memoryWeight = require("./chat-memory-weight");
 const { isPendingMemory, isWorkFollowUp, workSummary } = require("./chat-memory-finish");
 
@@ -54,7 +54,10 @@ const STATUS_RANK = Object.freeze({ active: 0, superseded: 1, deleted: 2 });
 // 검색어 끝에 붙은 한국어 조사를 떼어 "테스트는"으로도 "테스트"를 찾습니다.
 const KOREAN_PARTICLE = /(으로|에서|에게|까지|부터|은|는|이|가|을|를|에|의|도|로|와|과|랑)$/;
 const QUERY_FILLERS = new Set(["어떻게", "뭐", "뭐야", "뭐였지", "뭐였더라", "해", "해요", "하죠",
-  "그거", "그건", "그걸", "그때", "아까", "방금", "이어서", "계속", "하자", "해줘", "쓰는", "거"]);
+  "그거", "그건", "그걸", "그때", "아까", "방금", "이어서", "계속", "하자", "해줘", "쓰는", "거",
+  "및", "등", "같은", "대해", "대한", "모두", "이번", "지금", "이제", "그럼", "좋아", "어때", "나에게", "말해줘", "진행해", "실제로", "다시"]);
+// "@클 어때"의 @클은 부르는 말이라 검색어가 아닙니다. @scope/package 같은 이름은 그대로 둡니다.
+const MENTION = /(^|\s)@[\p{L}\p{N}_-]+(?=$|[\s,.!?:~])/gu;
 const FOLLOW_UP = /(?:^|\s)(?:그거|그건|그걸|그때|아까|방금|이어서|계속)/u;
 const DETAIL_REQUEST = /원문|상세|자세히|세부|구체적|\b(?:details?|full text|verbatim)\b/iu;
 const QUERY_ALIASES = new Map([["컴", "pc"], ["컴퓨터", "pc"], ["폰", "모바일"], ["휴대폰", "모바일"]]);
@@ -96,10 +99,10 @@ function cleanSource(source, now) {
 
 function queryTerms(query) {
   const terms = new Set();
-  for (const raw of foldText(query).replaceAll("\\", "/").split(/[^\p{L}\p{N}_./:-]+/u)) {
+  for (const raw of foldText(query).replace(MENTION, " ").replaceAll("\\", "/").split(/[^\p{L}\p{N}_./:-]+/u)) {
     const term = raw.replace(/^[.:-]+|[.:/-]+$/g, "");
     if (!term || QUERY_FILLERS.has(term)) continue;
-    const stem = term.length > 2 ? term.replace(KOREAN_PARTICLE, "") : term;
+    const stem = term.length > 2 || AGENT_NAMES.has(term[0]) ? term.replace(KOREAN_PARTICLE, "") : term;
     if (QUERY_FILLERS.has(stem)) continue;
     if (stem.length >= 2 || /\p{Script=Hangul}|\p{N}/u.test(stem)) terms.add(QUERY_ALIASES.get(stem) || stem);
   }
@@ -398,6 +401,10 @@ class ChatMemoryStore {
       lastUsedAt = Math.max(lastUsedAt, Number.isFinite(usage.lastUsedAt) ? usage.lastUsedAt : 0);
     }
     return { count, lastUsedAt };
+  }
+
+  episodes(state) {
+    return memoryWeight.episodeClock(state.data.memories, { personal: state.key === USER_SCOPE });
   }
 
   // 화면에 보여 줄 기억에 선명도와 사용 기록을 붙입니다.
@@ -890,7 +897,7 @@ class ChatMemoryStore {
     if (!state) return [];
     const totals = withWeight ? usage || this.usageSource() || {} : null;
     const now = this.now();
-    const episodes = withWeight ? memoryWeight.episodeClock(state.data.memories) : null;
+    const episodes = withWeight ? this.episodes(state) : null;
     return state.data.memories
       .filter((record) => record.status === "active" || (includeHistory && record.status === "superseded"))
       .filter((record) => includeArchived || !record.archivedAt)
@@ -926,7 +933,7 @@ class ChatMemoryStore {
     if (!state || !this.writable(state)) return { archived: [], restored: [] };
     const totals = this.usageSource() || {};
     const now = this.now();
-    const episodes = memoryWeight.episodeClock(state.data.memories);
+    const episodes = this.episodes(state);
     const archived = [];
     const restored = [];
     const changed = [];
@@ -956,10 +963,11 @@ class ChatMemoryStore {
     const excluded = new Set(excludeKeys.map(foldText));
     const totals = usage || this.usageSource() || {};
     const now = this.now();
-    const episodes = memoryWeight.episodeClock(state.data.memories);
+    const episodes = this.episodes(state);
     const scored = [];
     const eligible = state.data.memories.filter(r => r.status === "active" && (!type || r.type === type) && !excluded.has(foldText(r.key)));
     const expand = expansion(eligible, terms);
+    const frequency = new Map();
     for (const record of eligible) {
       const used = this.usageFor(state.data, record, totals);
       const dormant = memoryWeight.isDormant(record, used, now, episodes);
@@ -990,15 +998,19 @@ class ChatMemoryStore {
         }
         if (detail) matched = [...new Set([...matched, ...detail.hits])];
       }
+      for (const term of matched) frequency.set(term, (frequency.get(term) || 0) + 1);
+      const keyWords = new Set(queryTerms(record.key || ""));
+      const weak = matched.length > 0 && matched.every(term => isWeakTerm(term) && !(AGENT_NAMES.has(term) && keyWords.has(term)));
       const contextScore = recent.filter(matches).length;
       const extra = dormant ? 0 : expand(record, words);
       if (matched.length || extra || (contextScore && FOLLOW_UP.test(query))) {
-        scored.push({ record, extra, matched, contextScore, dormant, detail, weight: memoryWeight.score(record, used, now, episodes) });
+        scored.push({ record, extra, matched, weak, contextScore, dormant, detail, weight: memoryWeight.score(record, used, now, episodes) });
       }
     }
     if (!scored.length) return empty;
-    // 맞은 검색어 수에 선명도를 곱해 순서를 정합니다. 흐려진 기억은 검색어가 하나 더 맞아야 선명한 기억을 앞섭니다.
-    const relevance = item => item.matched.length * (0.5 + item.weight);
+    // 맞은 검색어의 드문 정도를 더하고 선명도를 곱해 순서를 정합니다. 흔한 말 여러 개보다 고유한 말 하나가 앞섭니다.
+    const weights = termWeights(terms, eligible.length, frequency);
+    const relevance = item => item.matched.reduce((sum, term) => sum + weights.get(term), 0) * (0.5 + item.weight);
     scored.sort((a, b) => relevance(b) - relevance(a) || b.extra - a.extra || b.contextScore - a.contextScore ||
       b.weight - a.weight || b.record.updatedAt - a.record.updatedAt);
     const top = scored.slice(0, limit);
@@ -1008,6 +1020,7 @@ class ChatMemoryStore {
       status: uncoveredTerms.length ? "partial" : "found",
       results: top.map((item) => ({ ...publicMemory(item.record), score: item.weight, matchedTerms: item.matched,
         ...(item.detail ? { originalDetail: item.detail.text } : {}),
+        ...(item.weak ? { weak: true } : {}),
         ...(item.dormant ? { dormant: true } : {}) })),
       uncoveredTerms,
     };
@@ -1015,8 +1028,7 @@ class ChatMemoryStore {
 
   // 한 턴에 세 에이전트가 똑같이 받을 기억 묶음입니다.
   // 고정한 기억, 질문 또는 최근 대화에 연결된 기억, 남는 칸에는 아주 선명한 핵심 기억을 넣습니다.
-  // 잠든 기억은 넣지 않습니다. selectedBy는 사용 횟수를 셀 때 씁니다. 질문과 맞아서 들어간 match만 세야
-  // 핵심 기억이 매 턴 들어간다는 이유만으로 점점 더 선명해지는 일이 없습니다.
+  // 잠든 기억은 넣지 않습니다. selectedBy는 들어간 이유일 뿐이며, 사용 횟수는 답변이 실제로 활용했을 때만 셉니다.
   snapshot(projectId, { query = "", context = [], excludeKeys = [], limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS,
     usage, sessionId, reviewIds = [], files = [], semantic = [] } = {}) {
     const state = this.load(projectId);
@@ -1037,10 +1049,11 @@ class ChatMemoryStore {
       .filter(record => record.status === "active" && record.pinned === true)
       .sort((a, b) => b.updatedAt - a.updatedAt);
     for (const record of pinned) add(record, "pinned");
-    const found = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length + RECALL_LIMIT, usage }).results;
+    const found = this.search(projectId, query, { context, excludeKeys, limit: limit + pinned.length + RECALL_LIMIT, usage }).results
+      .filter(result => !result.weak);
     const totals = usage || this.usageSource() || {};
     const now = this.now();
-    const episodes = memoryWeight.episodeClock(data.memories);
+    const episodes = this.episodes(state);
     // Reserve one place within the existing budget. Exposure alone never counts as use.
     const priority = new Set(data.memories.filter(r => r.status === "active" && !r.archivedAt &&
       r.source?.author === "user" && r.source.guidanceId).map(r => r.source.guidanceId));

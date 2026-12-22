@@ -771,6 +771,7 @@ function createChatFeature(options) {
       register,
     });
     registerDiagnosticsIpc({
+      buildRoomAgents,
       services, options, ipcMain, shell, localLinks, pendingProcesses, diagnosticProbes, accountService,
       participantRecord, discoverParticipants, participantProviders, rooms, ensureCapabilityService,
       sessionDiagnostics, refreshVisibleQuotas, getActiveSessionId, activeAccountKey, refreshRoomAgents,

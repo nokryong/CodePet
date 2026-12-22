@@ -33,9 +33,80 @@ function doctorStatus(diagnostic) {
   return { tone: "ready", label: uiText("준비됨"), detail: diagnostic.version || uiText("CLI와 로그인을 확인했습니다.") };
 }
 
+const doctorEnvironments = new WeakMap();
+let doctorRequest = 0;
+
+async function loadDoctorEnvironment() {
+  const sessionId = activeSessionId;
+  const request = ++doctorRequest;
+  const rows = diagnostics;
+  if (!sessionId || isRemoteMirror || !window.chatApi.diagnosticEnvironment) return;
+  let result;
+  try { result = await window.chatApi.diagnosticEnvironment(sessionId); } catch {}
+  if (request !== doctorRequest || doctorBackdrop.hidden || sessionId !== activeSessionId || rows !== diagnostics) return;
+  for (const row of rows) {
+    if (row.provider === "local") continue;
+    doctorEnvironments.set(row, result?.environments?.find(entry => entry.id === row.agentId) || null);
+  }
+  renderDoctor();
+}
+
+function environmentWarnings(environment) {
+  if (environment === undefined) return [];
+  const warnings = [];
+  const cli = environment?.installation;
+  if (cli?.pathStatus === "different") warnings.push(uiText("PATH와 다른 CLI를 사용해요."));
+  else if (cli?.other.length) warnings.push(uiText("다른 CLI 설치본이 있어요."));
+  if (environment?.rules?.conflicts.length) warnings.push(uiText("지침 충돌 가능성"));
+  if (!environment?.rules || environment.rules.incomplete) warnings.push(uiText("일부 지침을 확인하지 못했어요."));
+  return warnings;
+}
+
+function appendDoctorEnvironment(item, environment, warnings) {
+  if (environment === undefined) return;
+  const details = document.createElement("details");
+  details.className = "doctor-environment";
+  const summary = document.createElement("summary");
+  summary.textContent = warnings.join(" · ") || uiText("실행 환경과 지침");
+  if (warnings.length) summary.className = "doctor-attention";
+  details.append(summary);
+  const add = value => {
+    const row = document.createElement("p");
+    row.textContent = value;
+    details.append(row);
+  };
+  const cli = environment?.installation;
+  if (cli) {
+    add(["CodePet", cli.version, cli.file].filter(Boolean).join(" · "));
+    if (cli.pathStatus === "missing") add(uiText("PATH에서 CLI를 찾지 못했어요."));
+    if (cli.pathStatus === "unknown") add(uiText("PATH를 확인하지 못했어요."));
+    for (const other of cli.other) {
+      add([uiText("다른 설치본"), other.version || uiText("버전 미확인"), other.file].join(" · "));
+    }
+  }
+  if (environment) {
+    const value = key => !key || key === "default" ? uiText("CLI 기본값") : key;
+    add([uiText("모델 / 추론"), value(environment.model), value(environment.effort),
+      environment.autoApprove ? uiText("자동 승인 켜짐") : uiText("자동 승인 꺼짐")].join(" · "));
+  }
+  const topics = { push: "Git push", commit: "Git commit", test: uiText("테스트 실행"),
+    deploy: uiText("배포"), language: uiText("답변 언어"), approval: uiText("승인") };
+  const scopes = { global: uiText("에이전트 전역 지침"), workspace: uiText("작업 폴더"),
+    user: uiText("내 기억"), project: uiText("프로젝트 기억") };
+  const values = { ko: "한국어", en: "English", deny: uiText("금지"), require: uiText("필수"), skip: uiText("승인 없이 진행") };
+  const source = rule => [scopes[rule.scope], rule.ref + (["global", "workspace"].includes(rule.scope)
+    ? "#" + rule.line : ""), values[rule.value]].join(" · ");
+  for (const { topic, left, right } of environment?.rules?.conflicts || []) {
+    add(topics[topic] + " — " + source(left) + " ↔ " + source(right));
+  }
+  if (environment?.rules) add(uiText("지침 파일과 활성 기억에서 명시적으로 상반된 규칙만 찾아요."));
+  item.append(details);
+}
+
 function renderDoctor() {
   doctorList.textContent = "";
-  const readyCount = diagnostics.filter((diagnostic) => doctorStatus(diagnostic).tone === "ready").length;
+  const readyCount = diagnostics.filter(row => doctorStatus(row).tone === "ready"
+    && !environmentWarnings(doctorEnvironments.get(row)).length).length;
   const attentionCount = diagnostics.length - readyCount;
   doctorSummary.textContent = attentionCount > 0
     ? uiText`${readyCount}개 준비됨 · ${attentionCount}개 확인이 필요해요.`
@@ -43,6 +114,12 @@ function renderDoctor() {
 
   for (const diagnostic of diagnostics) {
     const status = doctorStatus(diagnostic);
+    const environment = doctorEnvironments.get(diagnostic);
+    const warnings = environmentWarnings(environment);
+    if (warnings.length && status.tone === "ready") {
+      status.tone = "warning";
+      status.label = uiText("확인 필요");
+    }
     const item = document.createElement("article");
     item.className = `doctor-item is-${status.tone}`;
 
@@ -120,6 +197,7 @@ function renderDoctor() {
       actions.append(probe);
     }
     item.append(marker, body, actions);
+    appendDoctorEnvironment(item, environment, warnings);
     doctorList.append(item);
   }
 }
@@ -133,6 +211,7 @@ function openDoctor({ firstRun = false } = {}) {
   }
   renderDoctor();
   doctorBackdrop.hidden = false;
+  void loadDoctorEnvironment();
   if (firstRun) doctorBackdrop.dataset.firstRun = "true";
   doctorDone.focus();
 }

@@ -27,6 +27,10 @@ const EPISODIC_TYPES = Object.freeze(["fact", "error"]);
 const EPISODE_HALF_LIFE = 12;
 // 주인님이 직접 말한 선호·결정·절차와 아주 중요한 기억만 오래 지나도 잠들지 않는 바닥값을 가집니다.
 const LASTING_FLOOR = 0.35;
+// 일상이나 취향 이야기는 작업 결과처럼 활용 흔적이 남지 않으므로, 주인님이 직접 말한 개인 기억은 더 천천히 흐려집니다.
+const PERSONAL_HALF_LIFE_DAYS = 180;
+// 예전에는 프롬프트에 넣기만 해도 횟수가 올랐습니다. 그렇게 부풀려진 횟수가 계속 앞서지 않도록 상한을 둡니다.
+const MAX_COUNTED_USES = 8;
 
 function finite(value, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
@@ -50,11 +54,12 @@ function lastTouched(record, usage) {
 }
 
 // 뒤에 쌓인 일화를 세기 위한 시각 목록입니다. 범위 안의 활성 일화 기억 시각을 오름차순으로 둡니다.
-function episodeClock(records) {
-  return (Array.isArray(records) ? records : [])
+function episodeClock(records, { personal = false } = {}) {
+  const clock = (Array.isArray(records) ? records : [])
     .filter(record => record?.status === "active" && EPISODIC_TYPES.includes(record.type))
     .map(record => Math.max(finite(record.source?.ts), finite(record.createdAt)))
     .sort((a, b) => a - b);
+  return Object.assign(clock, { personal });
 }
 
 function countAfter(clock, ts) {
@@ -78,14 +83,15 @@ function lasting(record) {
 function score(record, usage = null, now = Date.now(), episodes = null) {
   if (!record || record.status === "deleted") return 0;
   if (record.pinned === true) return 1;
-  const count = Math.max(0, finite(usage?.count));
-  const { halfLifeDays } = TYPE_WEIGHT[record.type] || DEFAULT_WEIGHT;
+  const count = Math.min(MAX_COUNTED_USES, Math.max(0, finite(usage?.count)));
+  const personal = Boolean(episodes?.personal) && record.type === "fact" && trustOf(record) === 1;
+  const halfLifeDays = personal ? PERSONAL_HALF_LIFE_DAYS : (TYPE_WEIGHT[record.type] || DEFAULT_WEIGHT).halfLifeDays;
   // 자주 쓰인 기억일수록 천천히 잊습니다.
   const halfLife = halfLifeDays * (1 + Math.log2(1 + count));
   const touched = lastTouched(record, usage);
   const ageDays = Math.max(0, now - touched) / DAY_MS;
   let freshness = Math.pow(0.5, ageDays / halfLife);
-  if (episodes && EPISODIC_TYPES.includes(record.type) && !isPendingMemory(record)) {
+  if (episodes && !personal && EPISODIC_TYPES.includes(record.type) && !isPendingMemory(record)) {
     freshness *= Math.pow(0.5, countAfter(episodes, touched) / (EPISODE_HALF_LIFE * (1 + Math.log2(1 + count))));
   }
   const floor = lasting(record) ? LASTING_FLOOR : 0;

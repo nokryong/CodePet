@@ -4,8 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { normalizeClaudeAccountMetadata } = require("../claude-account-metadata");
 const { commandNeedsShell, selectCommandPath } = require("../command-resolution");
-const { claudeDesktopCandidates } = require("../claude-command");
-const { cliCandidates } = require("../providers/provider-capabilities");
+const { resolveProviderCommand, lookupCommandSync } = require("../providers/provider-command");
 const { buildWindowsCodexLaunchScript } = require("../codex-desktop-launch");
 const { linuxTerminalInvocation, writeUnixLoginScript } = require("../unix-login");
 
@@ -87,7 +86,7 @@ function createProviderLogin({
   // CodePet은 토큰을 직접 받지 않고, pending profile CODEX_HOME 안에서 `codex login`만 실행하게 합니다.
   function writeCodexLoginScript(profile) {
     if (["darwin", "linux"].includes(process.platform)) {
-      const codexCommand = resolveCommand("codex", codexCommandCandidates());
+      const codexCommand = resolveProviderCommand("codex", lookupCommandSync);
       const fileName = process.platform === "darwin"
         ? "codepet-codex-login.command"
         : "codepet-codex-login.sh";
@@ -267,50 +266,15 @@ function createProviderLogin({
   }
 
   function resolveCommand(command, candidates = []) {
-    for (const candidate of candidates) {
-      if (candidate && fs.existsSync(candidate)) return candidate;
-    }
-    try {
-      const lookup = process.platform === "win32" ? "where.exe" : "which";
-      const result = spawnSync(lookup, [command], {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 5000,
-      });
-      if (result.status !== 0) return null;
-      return selectCommandPath(result.stdout, process.platform);
-    } catch {
-      return null;
-    }
-  }
-
-  // GUI로 실행된 macOS 앱은 셸 PATH를 물려받지 않으므로 자주 쓰이는 설치 경로를 후보로 함께 넘깁니다.
-  function claudeCommandCandidates() {
-    if (process.platform === "win32") {
-      return [path.join(os.homedir(), ".local", "bin", "claude.exe")];
-    }
-    return [
-      path.join(os.homedir(), ".local", "bin", "claude"),
-      "/opt/homebrew/bin/claude",
-      "/usr/local/bin/claude",
-    ];
+    return candidates.find(file => file && fs.existsSync(file)) || selectCommandPath(lookupCommandSync(command));
   }
 
   function resolveClaudeCommand() {
-    return resolveCommand("claude", claudeCommandCandidates()) || claudeDesktopCandidates()[0] || null;
-  }
-
-  function codexCommandCandidates() {
-    if (process.platform === "win32") return [];
-    return [
-      path.join(os.homedir(), ".local", "bin", "codex"),
-      "/opt/homebrew/bin/codex",
-      "/usr/local/bin/codex",
-    ];
+    return resolveProviderCommand("claude", lookupCommandSync);
   }
 
   function resolveAgyCommand() {
-    return resolveCommand("agy", cliCandidates("agy", process.platform, process.env, os.homedir()));
+    return resolveProviderCommand("agy", lookupCommandSync);
   }
 
   function resolveAntigravityExecutable() {
@@ -509,7 +473,7 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
   // 현재 ~/.codex/auth.json 기준으로 Codex Desktop App을 실행합니다.
   function launchCodexDesktopApp() {
     if (process.platform === "darwin") {
-      const codexCommand = resolveCommand("codex", codexCommandCandidates());
+      const codexCommand = resolveProviderCommand("codex", lookupCommandSync);
       const child = codexCommand
         ? spawn(codexCommand, ["app"], { detached: true, stdio: "ignore" })
         : spawn("open", ["-a", "Codex"], { detached: true, stdio: "ignore" });

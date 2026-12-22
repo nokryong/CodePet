@@ -111,6 +111,7 @@ contextBridge.exposeInMainWorld("chatApi", {
     onChange: (handler) => subscribe("chat:memory-sleep:status", handler),
   },
   providersRefresh: () => ipcRenderer.invoke(INVOKE.PROVIDERS_REFRESH),
+  diagnosticEnvironment: sessionId => ipcRenderer.invoke("chat:diagnostics:environment", { sessionId }),
   diagnosticProbe: (sessionId, agentId, check = "sandbox") => ipcRenderer.invoke("chat:diagnostics:probe", { sessionId, agentId, check }),
   openExternal: (url) => ipcRenderer.invoke(INVOKE.OPEN_EXTERNAL, { url }),
   openWebLink: (url) => ipcRenderer.invoke(INVOKE.WEB_LINK_OPEN, { url }),

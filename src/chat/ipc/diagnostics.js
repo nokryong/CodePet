@@ -4,10 +4,12 @@ const path = require("node:path");
 const { normalizeWebUrl } = require("../../chat-web-url");
 const { toPublicProviders } = require("../../providers/provider-capabilities");
 const { probeAccountShell, probeAccountGeneralShell } = require("../chat-account-diagnostics");
+const { inspectInstallations } = require("../../providers/cli-installations");
+const { memoryGuides, inspectInstructions } = require("../instruction-conflicts");
 
 function registerDiagnosticsIpc({
   services, options, ipcMain, shell, localLinks, pendingProcesses, diagnosticProbes, accountService,
-  participantRecord, discoverParticipants, participantProviders, rooms, ensureCapabilityService,
+  participantRecord, discoverParticipants, participantProviders, rooms, ensureCapabilityService, buildRoomAgents,
   sessionDiagnostics, refreshVisibleQuotas, getActiveSessionId, activeAccountKey, refreshRoomAgents,
   requireSession, wrap, requireLocalLinkWindow, register,
 }) {
@@ -24,6 +26,43 @@ function registerDiagnosticsIpc({
         diagnostics: sessionDiagnostics(getActiveSessionId(context)) };
     })
   );
+
+  // Installed paths stay in this local, on-demand response, never in room state or remote events.
+  ipcMain.handle("chat:diagnostics:environment", wrap(async ({ sessionId }, event) => {
+    requireLocalLinkWindow(event);
+    requireSession(sessionId);
+    if (sessionId !== getActiveSessionId()) throw new Error(uiText("현재 스레드의 참가자만 검사할 수 있습니다."));
+    const meta = services.store.readMeta(sessionId);
+    const installations = new Map();
+    let guides = [], memoryUnavailable = false;
+    try { guides = memoryGuides(services.memoryStore, meta.projectId); }
+    catch { memoryUnavailable = true; }
+    const agents = buildRoomAgents(meta).filter(agent => agent.providerId !== "local");
+    const environments = await Promise.all(agents.map(async agent => {
+      const { id, providerId, model, effort } = agent;
+      const record = participantRecord(meta, id);
+      if (!installations.has(providerId)) {
+        installations.set(providerId, inspectInstallations(record).catch(() => null));
+      }
+      const key = meta.agents?.[id]?.profileKey;
+      let rules = null;
+      try {
+        let env = options.env || process.env;
+        if (key && providerId === "codex") env = accountService(providerId).environment(key).env;
+        if (key && providerId === "claude") {
+          const dir = accountService(providerId).instructionHome(key);
+          if (!dir) throw new Error();
+          env = { CLAUDE_CONFIG_DIR: dir };
+        }
+        rules = await inspectInstructions(providerId, { env, guides,
+          workspace: meta.permissionMode === "chat" ? null : meta.workspace });
+        if (rules && memoryUnavailable) rules.incomplete = true;
+      } catch { /* A missing profile must not fall back to another account's instructions. */ }
+      return { id, model, effort, rules, installation: await installations.get(providerId),
+        autoApprove: meta.permissionMode === "workspace-write" && Boolean(agent.autoApprove) };
+    }));
+    return { environments };
+  }));
 
   ipcMain.handle("chat:diagnostics:probe", wrap(async ({ sessionId, agentId, check = "sandbox" }) => {
     requireSession(sessionId);

@@ -27,16 +27,50 @@ function overlap(a, b) {
   return shared / Math.min(a.size, b.size);
 }
 
+const VERSION = /(?<![\d.])v?(\d+\.\d+\.\d+)(?!\d|\.\d)/iu;
+const SUBJECT = /[a-z0-9]+(?:[-_][a-z0-9]+)+/giu;
+
+// 배포 기록처럼 문장 틀이 같아도 버전·PR 번호·컴퓨터가 다르면 다른 사건입니다.
+// 본문에는 지나가는 언급이 많으므로 주제(key)를 먼저 보고, 버전만 작업 기록 본문의 첫 값을 씁니다.
+function subjectOf(entry) {
+  const key = String(entry.key || "").normalize("NFKC").toLowerCase();
+  const inText = ["fact", "error"].includes(entry.type) ? VERSION.exec(String(entry.text).normalize("NFKC")) : null;
+  return {
+    version: (VERSION.exec(key) || inText)?.[1] || null,
+    issue: /#(\d+)/u.exec(key)?.[1] || null,
+    device: ["fact", "error"].includes(entry.type) ? entry.source?.device?.toLowerCase() : null,
+    names: new Set((key.match(SUBJECT) || []).map(name => name.replaceAll("_", "-"))),
+  };
+}
+
+function differentEvents(a, b) {
+  if (a.version && b.version && a.version !== b.version) return true;
+  if (a.issue && b.issue && a.issue !== b.issue) return true;
+  if (a.device && b.device && a.device !== b.device) return true;
+  return a.names.size > 0 && b.names.size > 0 && ![...a.names].some(name => b.names.has(name));
+}
+
 function findMergeCandidates(entries, { minOverlap = MIN_OVERLAP, maxGroups = MAX_GROUPS } = {}) {
   const items = (Array.isArray(entries) ? entries : [])
     .filter(entry => entry && typeof entry.id === "string" && typeof entry.text === "string")
-    .map(entry => ({ entry, scope: entry.scope || "project", grams: bigrams(`${entry.key || ""} ${entry.text}`) }));
+    .map(entry => ({ entry, scope: entry.scope || "project", grams: bigrams(`${entry.key || ""} ${entry.text}`), subject: subjectOf(entry) }));
   const parent = items.map((_, index) => index);
   const root = index => (parent[index] === index ? index : (parent[index] = root(parent[index])));
+  const members = items.map((_, index) => [index]);
+  const join = (i, j) => {
+    const [to, from] = [root(i), root(j)];
+    if (to === from) return;
+    parent[from] = to;
+    members[to].push(...members[from]);
+  };
+  // 버전이 없는 기억이 다리가 되어 서로 다른 사건이 한 묶음이 되지 않도록 묶음 전체를 비교합니다.
+  const compatible = (i, j) => members[root(i)].every(a => members[root(j)].every(b => !differentEvents(items[a].subject, items[b].subject)));
   for (let i = 0; i < items.length; i += 1) {
     for (let j = i + 1; j < items.length; j += 1) {
       if (items[i].scope !== items[j].scope) continue;
-      if (sameUtterance(items[i].entry, items[j].entry) || overlap(items[i].grams, items[j].grams) >= minOverlap) parent[root(j)] = root(i);
+      if (root(i) === root(j)) continue;
+      if ((sameUtterance(items[i].entry, items[j].entry) || overlap(items[i].grams, items[j].grams) >= minOverlap)
+        && compatible(i, j)) join(i, j);
     }
   }
   const groups = new Map();

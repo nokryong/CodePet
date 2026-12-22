@@ -1,5 +1,5 @@
 const { isWorkFollowUp } = require("./chat-memory-finish");
-const { checkWork, captureWork, workPaths } = require("./chat-memory-evidence");
+const { awaitsRelease, checkReleased, checkWork, captureWork, workPaths } = require("./chat-memory-evidence");
 const { embeddingSettings, MemoryEmbeddings } = require("./chat-memory-embeddings");
 const { finishMemoryTurn } = require("./chat-memory-protocol");
 
@@ -25,8 +25,9 @@ function createChatTurnMemory({
     const sameTask = recent && memoryScopeMatches(snapshot, recent) &&
       isWorkFollowUp(request.query);
     const files = workPaths(snapshot.workspace, handoff?.files || (sameTask ? recent.files : []));
-    if (!files.length && config.mode === "off" && !snapshot.entries.some(e => e.source?.work)) return null;
+    if (!files.length && config.mode === "off" && !snapshot.entries.some(e => e.source?.work || awaitsRelease(e))) return null;
     if (!files.length && preparedTurns.has(snapshot)) return preparedTurns.get(snapshot);
+    const check = async current => checkReleased(await checkWork(current));
     const task = (async () => {
       let user = [], project = [];
       if (config.mode !== "off" && !services.store.readOnly && request.query.trim()) {
@@ -39,10 +40,10 @@ function createChatTurnMemory({
       if (files.length || user.length || project.length) {
         const next = readProjectMemory(sessionId, request.query, request.previousReview, { files, user, project });
         if (next && next.revision.project === snapshot.revision.project && next.revision.user === snapshot.revision.user) {
-          return checkWork({ ...next, writable: snapshot.writable && next.writable });
+          return check({ ...next, writable: snapshot.writable && next.writable });
         }
       }
-      return checkWork(snapshot);
+      return check(snapshot);
     })().catch(() => snapshot);
     if (!files.length) preparedTurns.set(snapshot, task);
     return task;

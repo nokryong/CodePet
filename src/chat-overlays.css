@@ -282,7 +282,25 @@
   font-weight: 600;
 }
 
-.doctor-item-body p {
+.doctor-environment {
+  grid-column: 2 / -1;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.doctor-environment summary {
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.doctor-environment .doctor-attention {
+  color: var(--ink);
+}
+
+.doctor-item-body p,
+.doctor-environment p {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: var(--text-xs);

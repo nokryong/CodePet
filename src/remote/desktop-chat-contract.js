@@ -87,7 +87,7 @@
   };
 
   const unsupported = [
-    "diagnosticProbe", "openExternal", "openWebLink", "openLocalLink", "showLocalLinkMenu",
+    "diagnosticProbe", "diagnosticEnvironment", "openExternal", "openWebLink", "openLocalLink", "showLocalLinkMenu",
     "memorySleep", "highlightCode",
     "openWorkspaceFile", "runWorkspaceCommand", "stopWorkspaceCommand", "workspacePty", "workspaceBrowser",
     "pathForFile", "attachmentImageMenu",

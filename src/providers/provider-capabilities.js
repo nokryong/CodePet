@@ -4,8 +4,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile, spawn } = require("node:child_process");
 const { providerCliEnv } = require("./cli-env");
-const { selectCommandPath, commandNeedsShell } = require("../command-resolution");
-const { claudeDesktopCandidates } = require("../claude-command");
+const { commandNeedsShell } = require("../command-resolution");
+const { cliCandidates, resolveProviderCommand } = require("./provider-command");
 const { CATALOG_ERROR, normalizeCatalog, parseAgyModels,
   probeClaudeModelCatalog, fastModeOption } = require("./provider-model-catalog");
 
@@ -196,40 +196,6 @@ const PROVIDER_DEFS = Object.freeze([
   }),
 ]);
 
-function cliCandidates(providerId, platform, env, home) {
-  const pathApi = platform === "win32" ? path.win32 : path;
-  if (providerId === "claude") {
-    if (platform === "win32") return [pathApi.join(home, ".local", "bin", "claude.exe")];
-    return [
-      pathApi.join(home, ".local", "bin", "claude"),
-      "/opt/homebrew/bin/claude",
-      "/usr/local/bin/claude",
-    ];
-  }
-  if (providerId === "codex") {
-    if (platform === "win32") return [];
-    return [
-      pathApi.join(home, ".local", "bin", "codex"),
-      "/opt/homebrew/bin/codex",
-      "/usr/local/bin/codex",
-    ];
-  }
-  if (providerId === "agy") {
-    if (platform === "win32") {
-      return [
-        pathApi.join(env.LOCALAPPDATA || "", "agy", "bin", "agy.exe"),
-        pathApi.join(env.LOCALAPPDATA || "", "Antigravity", "agy.exe"),
-      ].filter((candidate) => candidate && !candidate.startsWith(pathApi.sep));
-    }
-    return [
-      pathApi.join(home, ".local", "bin", "agy"),
-      "/opt/homebrew/bin/agy",
-      "/usr/local/bin/agy",
-    ];
-  }
-  return [];
-}
-
 // GUI 설치 흔적은 "설치됨" 안내에만 쓰고, 절대 CLI처럼 실행하지 않습니다.
 function guiEvidencePaths(providerId, platform, env) {
   if (providerId !== "agy") return [];
@@ -264,13 +230,6 @@ function defaultRunCommand(file, args, { timeoutMs = PROBE_TIMEOUT_MS, shell = f
       resolve({ ok: false, probeFailed: true, stdout: "", stderr: String(error?.message || error) });
     }
   });
-}
-
-async function whichCommand(command, { platform, runCommand }) {
-  const finder = platform === "win32" ? "where.exe" : "which";
-  const result = await runCommand(finder, [command], { timeoutMs: PROBE_TIMEOUT_MS });
-  if (!result.ok) return null;
-  return selectCommandPath(result.stdout, platform) || null;
 }
 
 function createCapabilityService(options = {}) {
@@ -309,15 +268,12 @@ function createCapabilityService(options = {}) {
     }
   }
 
-  async function resolveCommandPath(def) {
-    for (const candidate of cliCandidates(def.id, platform, env, home)) {
-      if (candidate && existsSafe(candidate)) return candidate;
-    }
-    const found = await whichCommand(def.command, { platform, runCommand });
-    if (found) return found;
-    return def.id === "claude"
-      ? claudeDesktopCandidates({ platform, env, home, fsApi })[0] || null
-      : null;
+  function resolveCommandPath(def) {
+    return resolveProviderCommand(def.id, async () => {
+      const finder = platform === "win32" ? "where.exe" : "which";
+      const result = await runCommand(finder, [def.command], { timeoutMs: PROBE_TIMEOUT_MS });
+      return result.ok ? result.stdout : "";
+    }, { platform, env, home, fsApi });
   }
 
   async function probeVersion(def, commandPath, needsShell) {

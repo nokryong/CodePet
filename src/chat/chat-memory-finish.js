@@ -57,12 +57,28 @@ function isWorkFollowUp(query) {
   return /^(?:계속|이어서|진행|마무리|고쳐|해결|푸시|커밋|배포|빌드|서명|릴리즈|릴리스|검증|테스트|완료|올려|끝내|push\b|release\b|continue\b|ship\b)(?:\s*(?:해|하|했|줘|주세요|부탁|가자|좀|만|됐|되|진행|please|now|it)|[.!?~]|$)/iu.test(action);
 }
 
+// 저장된 기억에서 남은 일을 찾는 표현입니다. 답변 문장을 보는 BLOCKED보다 좁게 봅니다.
+// "main만 남아 있다", "감지하지 못하는 현상", "미완료 작업을 기억하는 지침"처럼 상태나 기능을 설명한 글은 남은 일이 아닙니다.
+const TASK = "(?:작업|검증|확인|재확인|배포|릴리[스즈]|출시|서명|빌드|테스트|수정|구현|연결|처리|단계|일|푸시|병합|정리|업데이트|동기화|개발|완성)";
+const MEMORY_PENDING = new RegExp([
+  "미(?:배포|검증|해결|확인|실시|반영|구현)(?!\\s*(?:기록|기억|항목|목록))",
+  "미완료(?!\\s*(?:작업|기록|기억|항목|상태|목록|사항|·))",
+  "미완료\\s*(?:작업|항목|사항)\\s*(?:이|은|가|는)?\\s*(?:있|남)",
+  `${TASK}(?:이|가|은|는|만|도)?\\s*(?:아직\\s*)?(?:남았|남아\\s*있)`,
+  `${TASK}(?:을|를|은|는)?\\s*(?:하지|되지)\\s*(?:않았|못\\s*(?:했|함))`,
+  `${TASK}(?:을|를|은|는)?\\s*못\\s*(?:했|함)`,
+  "아직\\s*(?:[^.。\\n]{0,30}(?:않|못|미정)|안\\s|이다|이에요|입니다)",
+  "실패(?:[.!]|$|했|해서|함|로\\s*(?:중단|보류))",
+  "막혔|막혀\\s*있|막힘|보류(?:했|함|\\s*중)|중단(?:했|됨)",
+  "\\b(?:failed|blocked|couldn'?t|not\\s+yet)\\b",
+].join("|"), "iu");
+
 function isPendingMemory(entry) {
   if (!entry || typeof entry.text !== "string") return false;
   const text = entry.text.normalize("NFKC").replace(OK_NEG, " ");
   if (/구상\s*중/u.test(text)) return true;
   if (!["fact", "error"].includes(entry.type)) return false;
-  if (/(?:서명|출시|릴리즈|배포)\s*전(?:[.,\s]|$)|(?:빌드|배포|서명|테스트)\s*실패(?!\s*없이)/u.test(text) || BLOCKED.test(text)) return true;
+  if (/(?:서명|출시|릴리즈|배포)\s*전(?:[.,\s]|$)|(?:빌드|배포|서명|테스트)\s*실패(?!\s*없이)/u.test(text) || MEMORY_PENDING.test(text)) return true;
   return EXTRA_PENDING.test(text) && !/(?:남은\s*(?:작업|단계|일)(?:이|은)?\s*없|nothing remaining|no pending)/iu.test(text);
 }
 
@@ -152,4 +168,4 @@ function checkMemoryFinish({ entries, responseText, userText, sessionId, updates
   return result;
 }
 
-module.exports = { checkMemoryFinish, completedWork, isPendingMemory, isWorkFollowUp, preservesWorkResult, revisionRefs, workSummary };
+module.exports = { checkMemoryFinish, completedWork, isPendingMemory, isWorkFollowUp, preservesWorkResult, revisionRefs, tokens, workSummary };

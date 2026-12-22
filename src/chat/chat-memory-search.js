@@ -7,6 +7,26 @@ for (const group of [
   ["branch", "브랜치"], ["merge", "병합", "머지"], ["sync", "동기화"], ["cache", "캐시"],
 ]) for (const term of group) aliases.set(term, group);
 
+// 거의 모든 기억에 나오는 낱말입니다. 다른 검색어와 함께 맞을 때 순서만 거들고, 혼자서는 관련 근거가 되지 않습니다.
+const GENERIC = new Set(["결과", "실제", "상태", "내용", "작업", "확인", "문제", "사용", "사용자", "주인님"]);
+// 에이전트를 부르는 이름입니다. 주제(key)에 그 이름이 있을 때만 관련 근거로 봅니다.
+const AGENT_NAMES = new Set(["클", "짚", "젬", "클로드", "지피티"]);
+const WEAK_RATIO = 0.25;
+
+function isWeakTerm(term) {
+  return GENERIC.has(term) || AGENT_NAMES.has(term);
+}
+
+// 검색어가 드물수록 1에 가깝고, 모든 기억에 나오면 0.5까지 낮아집니다.
+function termWeights(terms, total, frequency) {
+  const max = Math.log(1 + total);
+  return new Map(terms.map(term => {
+    const count = Math.max(1, frequency.get(term) || 0);
+    const rarity = max > 0 ? Math.min(1, Math.log(1 + total / count) / max) : 1;
+    return [term, (0.5 + 0.5 * rarity) * (isWeakTerm(term) ? WEAK_RATIO : 1)];
+  }));
+}
+
 const stop = new Set("전에 직전 에서 에는 해요 한다 했어 했다 했지 하는 하고 뭘해 습니 니다 으로".split(" "));
 function grams(text) {
   const result = new Map();
@@ -49,4 +69,4 @@ function expansion(records, terms) {
   };
 }
 
-module.exports = { expansion };
+module.exports = { AGENT_NAMES, expansion, isWeakTerm, termWeights };

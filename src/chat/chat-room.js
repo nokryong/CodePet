@@ -8,6 +8,7 @@ const { buildAgentPrompt, DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
 const { repeatFailureNotice } = require("./chat-repeat-failure");
 const { extractMemoryUpdates, memoryEventFilter } = require("./chat-memory-protocol");
+const { usedMemories } = require("./chat-memory-use");
 const { MAX_STEPS_PER_RUN, settleSteps } = require("./chat-run-steps");
 const { characterFor } = require("../chat-artwork");
 
@@ -459,7 +460,6 @@ class ChatRoom extends EventEmitter {
           active.promptContext.steeredMessageIds.add(messageId);
           if (item.context.memorySnapshot) {
             active.promptContext.steeredMemory = item.context.memorySnapshot;
-            this.noteMemoryUse(messageId, item.context.memorySnapshot);
           }
           if (!this.steeredMessages.has(item.agent.id)) this.steeredMessages.set(item.agent.id, new Map());
           this.steeredMessages.get(item.agent.id).set(messageId, item.context.userMessage);
@@ -634,10 +634,11 @@ class ChatRoom extends EventEmitter {
     this.emit("typing", { agentId, busy: nextCount > 0 });
   }
 
-  noteMemoryUse(turnId, snapshot) {
+  // 프롬프트에 넣은 기억이 아니라 답변이 실제로 활용한 기억만 셉니다. 한 메시지에 여럿이 답해도 기억마다 한 번입니다.
+  noteMemoryUse(turnId, snapshot, evidence) {
     if (!this.recordMemoryUse || !turnId || !snapshot?.entries.length) return;
     const seen = this.usedMemories.get(turnId) || new Set();
-    const fresh = snapshot.entries.filter(({ id, selectedBy }) => !seen.has(id) && (!selectedBy || selectedBy === "match"));
+    const fresh = usedMemories(snapshot.entries.filter(({ id }) => !seen.has(id)), { ...evidence, workspace: snapshot.workspace });
     if (!fresh.length) return;
     if (this.recordMemoryUse(snapshot, fresh) === false) return;
     for (const { id } of fresh) seen.add(id);
@@ -935,7 +936,6 @@ class ChatRoom extends EventEmitter {
           autoApprove: agent.autoApprove || approvedRetry,
           onCommandApproval: (approval, signal) => this.requestApproval(agent, approval, signal),
         });
-        this.noteMemoryUse(promptContext.workTaskMessageId, promptContext.memorySnapshot);
         this.cancels.add(run.cancel);
         const activeSteer = { run, runId, promptContext, turnId: context.turnId };
         this.steerRuns.set(agent.id, activeSteer);
@@ -1107,6 +1107,14 @@ class ChatRoom extends EventEmitter {
       ...(result.workEvidence?.traceId ? { workTrace: { id: result.workEvidence.traceId, agentId: agent.id } } : {}),
       ...(contextUsage ? { contextUsage } : {}),
     });
+    for (const snapshot of new Set([promptContext.memorySnapshot, promptContext.steeredMemory])) {
+      this.noteMemoryUse(promptContext.workTaskMessageId, snapshot, {
+        responseText: text,
+        knownText: this.messages.slice(-21).filter(message => message.id !== responseMessage.id).map(message => message.text || "").join("\n"),
+        updates: parsedMemory.updates,
+        files: result.workEvidence?.files,
+      });
+    }
     if (memory?.writable && this.writeMemory) {
       const userMessages = [context.userMessage, ...this.messages.filter(message => promptContext.steeredMessageIds.has(message.id))]
         .filter(Boolean);

@@ -2,6 +2,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
+const { isPendingMemory } = require("./chat-memory-finish");
 const run = promisify(execFile);
 const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 
@@ -80,4 +81,38 @@ async function checkWork(snapshot, runGit = git) {
   return { ...snapshot, entries: snapshot.entries.map(e => warnings.has(e) ? { ...e, validity: warnings.get(e) } : e) };
 }
 
-module.exports = { captureWork, checkWork, cleanWork, workPaths };
+const RELEASE_PENDING = /(?:배포|릴리[스즈]|출시)[^.。\n]{0,40}(?:남았|남아|미배포|않았|못\s*했|전이다)|미배포|(?:배포|릴리[스즈]|출시)\s*전(?:[.,\s]|$)/u;
+const COMMIT = /(?<![0-9a-f])(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![0-9a-f])/gu;
+const RELEASE_VERSION = /^v?\d+\.\d+(?:\.\d+)?(?:[-+][\w.-]+)?$/u;
+
+function awaitsRelease(entry) {
+  return entry.scope === "project" && isPendingMemory(entry) && RELEASE_PENDING.test(entry.text) && entry.text.search(COMMIT) >= 0;
+}
+
+// 배포가 남았다고 적힌 기억의 커밋이 이미 버전에 들어갔는지 저장소에서 봅니다.
+// 기억을 고치지는 않고, 다시 확인하라는 표시만 붙입니다.
+async function checkReleased(snapshot, runGit = git) {
+  const waiting = snapshot.workspace ? snapshot.entries.filter(awaitsRelease) : [];
+  if (!waiting.length) return snapshot;
+  const versionAt = async revision => {
+    const { version } = JSON.parse(await runGit(snapshot.workspace, ["show", `${revision}:package.json`]));
+    return typeof version === "string" && version.length <= 80 && RELEASE_VERSION.test(version) ? version : null;
+  };
+  const notes = new Map();
+  await Promise.all(waiting.map(async entry => {
+    try {
+      const commit = entry.text.match(COMMIT).at(-1);
+      const tags = (await runGit(snapshot.workspace, ["tag", "--contains", commit, "--sort=version:refname"])).split(/\r?\n/);
+      const tag = tags.find(name => name.length <= 80 && RELEASE_VERSION.test(name));
+      if (tag) return notes.set(entry, `${commit} 커밋은 ${tag}에 포함됨. 배포가 남았다는 내용 재확인 필요`);
+      await runGit(snapshot.workspace, ["merge-base", "--is-ancestor", commit, "HEAD"]);
+      const [before, current] = await Promise.all([versionAt(commit), versionAt("HEAD")]);
+      if (before && current && before !== current) notes.set(entry, `${commit} 커밋 뒤 버전이 ${before}에서 ${current}로 바뀜. 배포가 남았다는 내용 재확인 필요`);
+    } catch { /* 이 컴퓨터에 없는 커밋이거나 Git 저장소가 아니면 표시하지 않습니다. */ }
+  }));
+  if (!notes.size) return snapshot;
+  return { ...snapshot, entries: snapshot.entries.map(entry => notes.has(entry)
+    ? { ...entry, validity: [entry.validity, notes.get(entry)].filter(Boolean).join(" · ") } : entry) };
+}
+
+module.exports = { awaitsRelease, captureWork, checkReleased, checkWork, cleanWork, workPaths };

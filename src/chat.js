@@ -183,7 +183,7 @@ window.chatApi.onProvidersChanged(({ sessionId, providers: nextProviders, diagno
   diagnostics = nextDiagnostics || diagnostics;
   renderHeader();
   renderAgents();
-  if (!doctorBackdrop.hidden) renderDoctor();
+  if (!doctorBackdrop.hidden) { renderDoctor(); void loadDoctorEnvironment(); }
   else if (!isRemoteMirror && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
 });
 function showNextApproval() {

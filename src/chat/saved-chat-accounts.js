@@ -71,6 +71,11 @@ class SavedChatAccounts {
     return this.switcher.store.list().map(({ key, label, email, plan }) => ({ key, label: label || email || key, email, plan }));
   }
 
+  instructionHome(key) {
+    const profile = this.list().find(entry => entry.key === key);
+    return profile ? path.join(this.switcher.store.root, "chat", profile.key) : null;
+  }
+
   prepare(key) {
     const profile = this.switcher.store.get(key);
     if (!profile) throw new Error(uiText`저장된 ${this.label} 계정이 없습니다. 설정에서 다시 로그인해 주세요.`);

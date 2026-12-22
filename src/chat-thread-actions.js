@@ -125,7 +125,7 @@ function refreshProviders() {
         providers = result.providers;
         diagnostics = result.diagnostics || diagnostics;
         renderHeader();
-        if (!doctorBackdrop.hidden) renderDoctor();
+        if (!doctorBackdrop.hidden) { renderDoctor(); await loadDoctorEnvironment(); }
       }
       return { ok: true, message: uiText("CLI 탐지를 새로 고쳤습니다.") };
     } catch (error) {
