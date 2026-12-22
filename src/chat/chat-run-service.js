@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { FILE_AUTH_ARGS } = require("./codex-chat-accounts");
 const { buildAgentInvocation, buildDeliveries } = require("./chat-argv");
+const { MAX_ARGV_PROMPT_CHARS } = require("./chat-agent-runner");
 const { createLineParser } = require("./chat-events");
 const { withRealPwshPath } = require("./windows-pwsh-path");
 const { runWithTraceAccess } = require("./chat-trace-access");
@@ -163,6 +164,10 @@ function createChatRunService({
           }
           const continuedInvocation = buildAgentInvocation({ ...invocationInput, cliSessionId: native.cliSessionId });
           if (!continuedInvocation.ok) throw new Error(continuedInvocation.error);
+          if (promptContext?.memorySnapshot?.fullReview && continuedInvocation.promptTransport === "argv"
+            && processPrompt.length > MAX_ARGV_PROMPT_CHARS) {
+            throw new Error(uiText("전체 기억이 AGY 명령줄 한도를 넘어요. AGY CLI를 1.5.0 이상으로 업데이트해 주세요."));
+          }
           const nativeSessions = new Set();
           const resumedId = native.cliSessionId;
           const imagesBefore = runtime ? codexImageFiles(runtime.home, resumedId) : null;

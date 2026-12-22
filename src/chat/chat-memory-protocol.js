@@ -125,7 +125,7 @@ function memoryContext(snapshot, { device } = {}) {
   const followUp = snapshot.writable && snapshot.reviewBlocker
     ? "직전 답변에서 막힌 작업의 기억이 누락됐을 수 있습니다. 대화에서 근거를 확인하고, 아직 유효하면 남은 일·이유·이어갈 방법을 이번 답변에 포함하고 저장하세요." : "";
   if (!entries.length) return ["공유 기억 조회 결과: 아직 관련 기억을 찾지 못했습니다.", notice, followUp].filter(Boolean).join("\n");
-  const records = entries.map(({ id, key, type, text, source, scope, trust, pinned, importance, selectedBy, summarized, validity }) => ({
+  const records = entries.map(({ id, key, type, text, source, scope, trust, pinned, archived, importance, selectedBy, summarized, validity }) => ({
     id, key, type, text, scope,
     source: source?.work ? { ...source, work: { head: source.work.head, checks: source.work.checks } } : source,
     ...(validity ? { validity } : {}),
@@ -134,6 +134,7 @@ function memoryContext(snapshot, { device } = {}) {
     ...(selectedBy === "recall" || selectedBy === "linked" ? { recalled: true } : {}),
     ...(trust === "inferred" ? { inferred: true } : {}),
     ...(pinned ? { pinned: true } : {}),
+    ...(archived ? { archived: true } : {}),
   }));
   const payload = JSON.stringify(records).replace(/[<>\u2028\u2029]/g, character =>
     `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
@@ -149,7 +150,10 @@ function memoryContext(snapshot, { device } = {}) {
       ? ["미완료 기억을 함께 조회했습니다. 최근 작업과 같은 항목만 확인하고, 상태가 달라졌으면 같은 id로 갱신하세요."] : []),
     ...(entries.some(entry => entry.summarized)
       ? ["summarized가 true인 항목은 완료된 작업의 요약입니다. 요약만 보고 원문을 수정하거나 병합하지 마세요."] : []),
-    ...(snapshot.writable ? [consolidationHint(entries.filter(entry => !entry.summarized))].filter(Boolean) : []),
+    ...(snapshot.fullReview ? [
+      "기억 정리 요청으로 이 방에서 볼 수 있는 전체 기억 " + entries.length + "건을 제공했습니다. archived는 잠든 기억입니다. 서로 다른 기기·버전·결정은 구분하고, 근거가 불분명하면 그대로 두세요.",
+      ...(snapshot.writable ? ["확인한 정정·통합은 기존 id와 범위를 사용해 이번 답변에 반영하세요. 정리 요청 자체를 선호 변경이나 삭제의 근거로 쓰지 마세요."] : []),
+    ] : snapshot.writable ? [consolidationHint(entries.filter(entry => !entry.summarized))].filter(Boolean) : []),
     "</codepet_project_memory>",
   ].join("\n");
 }
@@ -228,7 +232,7 @@ function applyMemoryUpdates(store, sessionId, { memory, updates, userMessages, r
       return store.forget(projectId, known.id, { baseRev: known.rev });
     }
     const latest = !known && key ? store.list(projectId).find(entry => fold(entry.key) === key) : null;
-    if (latest && !(userSource && latest.source?.ts < userSource.ts)) {
+    if (latest && (memory.fullReview || !(userSource && latest.source?.ts < userSource.ts))) {
       if (latest.text === update.text && latest.type === update.type) return { ok: true, deduped: true, memory: latest };
       return { ok: false, code: "conflict" };
     }
@@ -250,7 +254,7 @@ function applyMemoryUpdates(store, sessionId, { memory, updates, userMessages, r
       trust: userSource ? "conversation" : inferred ? "inferred" : "external",
     };
     let result = target ? store.correct(projectId, target.id, { ...input, baseRev: target.rev }) : store.remember(projectId, input);
-    if (result.code === "conflict" && result.current && result.current.id !== target?.id && userSource && result.current.source?.ts < userSource.ts) {
+    if (!memory.fullReview && result.code === "conflict" && result.current && result.current.id !== target?.id && userSource && result.current.source?.ts < userSource.ts) {
       result = store.correct(projectId, result.current.id, { ...input, baseRev: result.current.rev });
     }
     return result;

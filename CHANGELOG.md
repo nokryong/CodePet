@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.29 — 2026-12-22
+
+### 한국어
+
+- “기억 정리하자”라고 요청하면 개인 기억과 현재 프로젝트의 기억을 잠든 항목까지 함께 검토하고 수정할 수 있어요.
+- 한 답변에서 기억을 세 건까지만 바꿀 수 있던 제한을 없앴어요. 평소 대화에서는 기존처럼 관련 기억만 찾아요.
+- Android 앱은 변경 없이 1.8.28을 사용해요. [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
+### English
+
+- Ask an agent to “review all my memories” to review and update personal and current project memories, including archived entries.
+- A reply can now update more than three memories. Regular conversations still retrieve only relevant entries.
+- The Android app remains at 1.8.28. [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
+### 日本語
+
+- 「記憶を整理して」と頼むと、休眠中の項目を含め、個人と現在のプロジェクトの記憶をまとめて確認・修正できます。
+- 1 回の回答で変更できる記憶の上限（3 件）を撤廃しました。通常の会話ではこれまでどおり関連する記憶だけを検索します。
+- Android 版は引き続き 1.8.28 です。 [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
+### 简体中文
+
+- 说“整理所有记忆”即可检查和更新个人及当前项目的全部记忆，包括休眠中的记忆。
+- 取消了每次回复最多修改三条记忆的限制。普通对话仍只检索相关记忆。
+- Android 版仍为 1.8.28。 [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
+### 繁體中文
+
+- 說「整理所有記憶」即可檢查和更新個人及目前專案的所有記憶，包含休眠中的記憶。
+- 取消了每次回覆最多修改三筆記憶的限制。一般對話仍只檢索相關記憶。
+- Android 版維持 1.8.28。 [CodePet Remote 1.8.28 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.28/CodePet-Remote-1.8.28.apk)
+
 ## 1.8.28 — 2026-12-22
 
 ### 한국어

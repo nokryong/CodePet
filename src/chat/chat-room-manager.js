@@ -67,8 +67,8 @@ const TURN_SETTLE_MS = 300;
         filter: (message) => message.authorType !== "system" && !message.error,
       }).messages,
       runAgent: makeRunAgent(sessionId),
-      readMemory: (query, review) => {
-        const snapshot = readProjectMemory(sessionId, query, review);
+      readMemory: (query, review, origin) => {
+        const snapshot = readProjectMemory(sessionId, query, review, origin);
         // Unselected drafts must not publish competing changes to shared memory.
         if (snapshot && meta.competitionEntry) snapshot.writable = false;
         if (snapshot) retrievals.set(snapshot, { query, previousReview: review });

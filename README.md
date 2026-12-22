@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.28](https://github.com/nokryong/CodePet/releases/tag/v1.8.28) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.29](https://github.com/nokryong/CodePet/releases/tag/v1.8.29) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -47,6 +47,7 @@ The desktop app supports Windows, Linux, and macOS. From Android, you can follow
 
 ## Recent updates
 
+- **1.8.29** Ask an agent to “review all my memories” to review and update personal and current project memories, including archived entries.
 - **1.8.28** improves shared memory retrieval and flags duplicate CLI installations and potential instruction conflicts in diagnostics.
 - **1.8.27** removes cross-device chat and updates the usage window and remote PC tools.
 - **1.8.26** adds taskbar visibility options and fixes the Windows startup switch.

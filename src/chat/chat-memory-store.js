@@ -1030,10 +1030,15 @@ class ChatMemoryStore {
   // 고정한 기억, 질문 또는 최근 대화에 연결된 기억, 남는 칸에는 아주 선명한 핵심 기억을 넣습니다.
   // 잠든 기억은 넣지 않습니다. selectedBy는 들어간 이유일 뿐이며, 사용 횟수는 답변이 실제로 활용했을 때만 셉니다.
   snapshot(projectId, { query = "", context = [], excludeKeys = [], limit = DEFAULT_SNAPSHOT_LIMIT, maxChars = DEFAULT_SNAPSHOT_CHARS,
-    usage, sessionId, reviewIds = [], files = [], semantic = [] } = {}) {
+    usage, sessionId, reviewIds = [], files = [], semantic = [], fullReview = false } = {}) {
     const state = this.load(projectId);
     if (!state) return { projectId, revision: 0, ids: [], memories: [] };
     const data = state.data;
+    if (fullReview) {
+      // Include sleeping memories and original text, but never superseded or deleted records.
+      const memories = this.list(projectId, { includeArchived: true });
+      return { projectId, scopeKey: state.key, revision: data.revision, ids: memories.map(m => m.id), memories };
+    }
     const picked = [];
     const seen = new Set(excludeKeys.map(key => `key:${foldText(key)}`));
     let chars = 0;

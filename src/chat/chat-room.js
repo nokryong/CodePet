@@ -248,7 +248,7 @@ class ChatRoom extends EventEmitter {
     }
 
     if (respondents.length > 0) {
-      const memorySnapshot = this.readMemory?.(entry.text, this.pendingMemoryReview) ?? null;
+      const memorySnapshot = this.readMemory?.(entry.text, this.pendingMemoryReview, { directUser: true }) ?? null;
       if (memorySnapshot) this.pendingMemoryReview = null;
       respondents.forEach((agent, index) => {
         this.scheduleResponse(agent, {

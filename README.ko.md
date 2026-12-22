@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.28](https://github.com/nokryong/CodePet/releases/tag/v1.8.28) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.8.29](https://github.com/nokryong/CodePet/releases/tag/v1.8.29) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫이자 멀티 에이전트 작업 공간입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 협업할 수 있습니다.
 
@@ -47,6 +47,7 @@ Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫�
 
 ## 최근 업데이트
 
+- **1.8.29** “기억 정리하자”라고 요청하면 개인 기억과 현재 프로젝트의 기억을 잠든 항목까지 함께 검토하고 수정할 수 있어요.
 - **1.8.28** 공유 기억 검색을 개선하고 환경 진단에 CLI 중복 설치와 지침 충돌 안내를 추가했어요.
 - **1.8.27** 기기간 대화를 제거하고 사용량 창과 원격 PC 도구의 디자인을 개선했습니다.
 - **1.8.26** 작업표시줄 위젯 표시 옵션을 추가하고 Windows 자동 실행 상태 표시를 수정했습니다.

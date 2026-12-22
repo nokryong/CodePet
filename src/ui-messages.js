@@ -1311,6 +1311,7 @@
   "현재 스레드의 변경사항만 볼 수 있습니다.": ["Only changes in the current thread can be viewed.", "表示できるのは現在のスレッドの変更だけです。", "只能查看当前会话的更改。", "只能檢視目前會話的更改。"],
   "현재 스레드의 프로젝트 기억만 볼 수 있어요.": ["Only the current thread’s project memories can be viewed.", "現在のスレッドのプロジェクトの記憶だけを表示できます。", "只能查看当前会话的项目记忆。", "只能檢視目前會話的專案記憶。"],
   "스레드의 프로젝트가 바뀌었어요.": ["This thread’s project has changed.", "スレッドのプロジェクトが変わりました。", "此会话的项目已更改。", "此會話的專案已變更。"],
+  "전체 기억이 AGY 명령줄 한도를 넘어요. AGY CLI를 1.5.0 이상으로 업데이트해 주세요.": ["The full memory list exceeds the AGY command line limit. Update AGY CLI to 1.5.0 or later.", "全メモリが AGY のコマンドライン上限を超えています。AGY CLI を 1.5.0 以降に更新してください。", "全部记忆超出 AGY 命令行长度限制。请将 AGY CLI 更新到 1.5.0 或更高版本。", "全部記憶超出 AGY 命令列長度限制。請將 AGY CLI 更新到 1.5.0 或更新版本。"],
   "기억이 바뀌었거나 이미 삭제됐어요. 목록을 새로고침해 주세요.": ["This memory changed or was deleted. Refresh the list.", "記憶が変更または削除されました。一覧を更新してください。", "此记忆已更改或删除，请刷新列表。", "此記憶已變更或刪除，請重新整理清單。"],
   "현재 스레드의 참가자만 검사할 수 있습니다.": ["Only participants in the current thread can be checked.", "確認できるのは現在のスレッドの参加者だけです。", "只能检查当前会话的参与者。", "只能檢查目前會話的參與者。"],
   "현재 실행은 작업 중 전달을 지원하지 않아 응답 후 전달해요": ["The current run does not support mid-task delivery, so the message is sent after the reply", "現在の実行は作業中の受け渡しに対応していないため、応答後に渡します", "当前运行不支持中途传递，将在回复后传递", "目前執行不支援中途傳遞，將在回覆後傳遞"],
