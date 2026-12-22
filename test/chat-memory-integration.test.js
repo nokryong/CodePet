@@ -120,6 +120,29 @@ test("memory control lines are hidden from streaming output and unsupported entr
   assert.deepEqual(extractMemoryUpdates("본문\n[[CODEPET_MEMORY:{bad}]]"), { text: "본문", updates: [] });
 });
 
+test("one reply persists every supported memory change in order and still checks evidence", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-memory-batch-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new ChatMemoryStore({ root });
+  const many = Array.from({ length: 12 }, (_, index) => ({
+    op: "remember", key: `항목 ${index}`, type: "fact", text: `내용 ${index}`, evidence: "정리",
+  }));
+  const unsupported = { ...many[0], key: "근거 없음", evidence: "없는 문구" };
+  const { text, updates } = extractMemoryUpdates(["정리", ...many.map(control), control(unsupported)].join("\n"),
+    () => assert.fail("valid control lines were dropped"));
+  assert.equal(text, "정리");
+  assert.deepEqual(updates.map(update => update.key), [...many, unsupported].map(update => update.key));
+  const result = finishMemoryTurn(store, "room", {
+    memory: { projectId: "project-a", entries: [], writable: true }, updates,
+    userMessages: [{ id: "q", author: "user", text: "기억 정리", ts: 1 }],
+    responseMessage: { id: "a", author: "claude", text, ts: 2 },
+  });
+  assert.equal(result.changed, true);
+  assert.equal(result.reason, "failed");
+  const saved = new ChatMemoryStore({ root }).list("project-a");
+  assert.deepEqual(saved.map(entry => entry.key).sort(), many.map(entry => entry.key).sort());
+});
+
 test("remembers a user's unfinished project idea and everyday preferences with low importance", t => {
   const { store, projectId, snapshot, user, reply } = memoryHarness(t);
   const instructions = memoryInstructions(true).join("\n");
