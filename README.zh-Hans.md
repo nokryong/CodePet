@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.30](https://github.com/nokryong/CodePet/releases/tag/v1.8.30) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[PC v1.8.29](https://github.com/nokryong/CodePet/releases/tag/v1.8.29) · [Android v1.8.30](https://github.com/nokryong/CodePet/releases/tag/v1.8.30) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,7 +47,7 @@
 
 ## 最近更新
 
-- **1.8.30** 修复了 Android 版开启工具自动审批时确认窗口只显示标题的问题。现在可以看到说明和两个操作按钮。
+- **Android 1.8.30** 修复了 Android 版开启工具自动审批时确认窗口只显示标题的问题。现在可以看到说明和两个操作按钮。
 - **1.8.29** 说“整理所有记忆”即可检查和更新个人及当前项目的全部记忆，包括休眠中的记忆。
 - **1.8.28** 改进了共享记忆搜索，并在环境诊断中提示重复安装的 CLI 和潜在指令冲突。
 - **1.8.27** 移除了跨设备对话，改进了用量窗口和远程 PC 工具。

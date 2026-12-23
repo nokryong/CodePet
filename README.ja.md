@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.30](https://github.com/nokryong/CodePet/releases/tag/v1.8.30) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[PC v1.8.29](https://github.com/nokryong/CodePet/releases/tag/v1.8.29) · [Android v1.8.30](https://github.com/nokryong/CodePet/releases/tag/v1.8.30) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -47,7 +47,7 @@ Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデ�
 
 ## 最近の更新
 
-- **1.8.30** Android 版でツールの自動承認を有効にする際、確認画面にタイトルしか表示されない問題を修正しました。説明文と両方のボタンが表示されます。
+- **Android 1.8.30** Android 版でツールの自動承認を有効にする際、確認画面にタイトルしか表示されない問題を修正しました。説明文と両方のボタンが表示されます。
 - **1.8.29** 「記憶を整理して」と頼むと、休眠中の項目を含め、個人と現在のプロジェクトの記憶をまとめて確認・修正できます。
 - **1.8.28** では共有メモリの検索を改善し、CLI の重複インストールと指示の競合を環境診断に表示します。
 - **1.8.27** ではデバイス間チャットを終了し、使用量ウィンドウとリモート PC ツールを改善しました。
