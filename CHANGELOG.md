@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.30 — 2026-12-23
+
+### 한국어
+
+- Android 원격에서 ‘도구 자동 승인’을 켤 때 확인창에 제목만 보이던 문제를 고쳤어요. 이제 안내문과 ‘취소’·‘켜기’ 버튼이 보여요.
+- 휴대폰에 아래 APK를 설치해 업데이트해 주세요. 기존 기기 권한과 방 설정은 그대로 유지돼요. [CodePet Remote 1.8.30 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.30/CodePet-Remote-1.8.30.apk)
+
+### English
+
+- Fixed a blank confirmation dialog in CodePet Remote for Android. When you turn on tool auto-approval, the prompt and both action buttons now appear.
+- Install the APK below on your phone. Your existing device permissions and room settings stay the same. [CodePet Remote 1.8.30 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.30/CodePet-Remote-1.8.30.apk)
+
+### 日本語
+
+- Android 版でツールの自動承認を有効にする際、確認画面にタイトルしか表示されない問題を修正しました。説明文と両方のボタンが表示されます。
+- スマートフォンに下記の APK をインストールしてください。既存の端末の権限とルーム設定は維持されます。 [CodePet Remote 1.8.30 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.30/CodePet-Remote-1.8.30.apk)
+
+### 简体中文
+
+- 修复了 Android 版开启工具自动审批时确认窗口只显示标题的问题。现在可以看到说明和两个操作按钮。
+- 请在手机上安装下方的 APK 进行更新。原有的设备权限和房间设置会保留。 [CodePet Remote 1.8.30 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.30/CodePet-Remote-1.8.30.apk)
+
+### 繁體中文
+
+- 修正 Android 版開啟工具自動核准時，確認視窗只顯示標題的問題。現在可以看到說明和兩個操作按鈕。
+- 請在手機上安裝下方的 APK 進行更新。原有的裝置權限和房間設定會保留。 [CodePet Remote 1.8.30 APK](https://github.com/nokryong/CodePet/releases/download/v1.8.30/CodePet-Remote-1.8.30.apk)
+
 ## 1.8.29 — 2026-12-22
 
 ### 한국어
