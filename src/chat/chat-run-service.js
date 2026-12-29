@@ -34,6 +34,8 @@ function createChatRunService({
         prompt = [buildAgentPrompt(promptContext), promptContext.delegationNote].filter(Boolean).join("\n\n");
       }
       const config = meta.agents?.[agent.id] || {};
+      // A retry cannot opt in, and a setting revoked after queuing takes effect immediately.
+      const allowAutomaticEdits = meta.permissionMode === "workspace-write" && Boolean(config.autoApprove && autoApprove);
       const attachmentsDir = services.store.attachmentsDir(sessionId);
       const enriched = (attachments || []).map((attachment) => ({
         ...attachment,
@@ -53,7 +55,7 @@ function createChatRunService({
             : null,
           permissionMode,
           workspace: permissionMode === "chat" ? null : meta.workspace || null,
-          autoApprove: permissionMode === "workspace-write" && Boolean(config.autoApprove || autoApprove),
+          autoApprove: allowAutomaticEdits,
           emitEvent,
           onCommandApproval,
         });
@@ -80,7 +82,7 @@ function createChatRunService({
         chatCwd: services.store.runtimeChatDir(),
         attachmentsDir,
         outputFile,
-        autoApprove: (meta.permissionMode || "chat") === "workspace-write" && Boolean(config.autoApprove || autoApprove),
+        autoApprove: allowAutomaticEdits,
       };
       const invocation = buildAgentInvocation(invocationInput);
       if (!invocation.ok) {
@@ -176,6 +178,7 @@ function createChatRunService({
           const processRun = runAgentProcess({
             commandPath: record.commandPath,
             liveCodex: providerId === "codex",
+            autoApprove: invocationInput.autoApprove,
             onCommandApproval,
             needsShell: record.needsShell,
             argv: runtime ? [...continuedInvocation.argv, ...(account ? FILE_AUTH_ARGS : []), ...runtime.argv] : continuedInvocation.argv,

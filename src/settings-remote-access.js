@@ -358,7 +358,8 @@
           allow.checked = device.canEnableAutoApprove === true;
           allow.disabled = busy || status.readOnly || revokingIds.has(device.id);
           allow.addEventListener("change", async () => {
-            if (allow.checked && !(await globalThis.codepetDialog.confirm(uiText`${device.name}에서 도구 자동 승인을 켤 수 있도록 허용할까요?\n이 기기에서 수정 권한이 있는 방의 에이전트가 명령 실행과 파일 변경을 개별 확인 없이 진행하도록 설정할 수 있습니다.`))) {
+            if (allow.checked && !(await globalThis.codepetDialog.confirm(uiText`${device.name}에서 쓰기 권한이 있는 방의 도구 자동 승인을 켤 수 있도록 허용할까요?`
+              + "\n" + uiText("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다.")))) {
               allow.checked = false;
               return;
             }

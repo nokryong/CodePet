@@ -332,6 +332,10 @@
 
 .approval-dialog {
   width: min(520px, 100%);
+  min-width: 0;
+  max-height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
   background: var(--surface);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-dialog);

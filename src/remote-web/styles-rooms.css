@@ -206,6 +206,8 @@
 .global-approvals,
 .room-approvals {
   flex: none;
+  max-height: 55dvh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -255,13 +257,14 @@
 
 .approval-detail pre {
   margin: 6px 0 0;
+  max-height: 24dvh;
   padding: 8px 10px;
   border-radius: var(--radius-s);
   background: var(--code-bg);
   color: var(--code-ink);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  overflow-x: auto;
+  overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -274,6 +277,7 @@
 .approval-actions .btn {
   flex: 1 1 0;
   min-height: 38px;
+  white-space: normal;
 }
 
 /* --- Rooms / Sidebar list (CodePet desktop sidebar aesthetic) --- */

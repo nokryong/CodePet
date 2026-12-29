@@ -64,8 +64,7 @@ const APPROVAL_HINT_PATTERNS = [
   /승인(?:이|을)? ?(?:필요|요청)/,
 ];
 
-// 샌드박스가 실행 자체를 차단한 경우도 승인(=샌드박스 해제 재시도)으로 풀 수
-// 있으므로 별도 안내 문구와 함께 승인 요청으로 취급합니다.
+// 샌드박스 차단은 재시도하더라도 권한을 바꾸지 않습니다.
 const SANDBOX_BLOCK_PATTERNS = [
   /windows sandbox/i,
   /blocked by (?:the )?sandbox/i,
@@ -85,7 +84,7 @@ function matchApprovalHint(text) {
   }
   if (SANDBOX_BLOCK_PATTERNS.some((pattern) => pattern.test(text))) {
     return {
-      summary: uiText("샌드박스 제한으로 실행이 차단되었습니다. 승인하면 샌드박스 없이 다시 시도합니다."),
+      summary: uiText("샌드박스 제한으로 실행이 차단되었습니다."),
     };
   }
   return null;

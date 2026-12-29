@@ -28,8 +28,8 @@ function accountDiagnostic(record, agent, permissionMode, platform) {
     ...(provider === "local" && record.status === "cli" ? { loggedIn: null, errorCode: null, message: uiText("서버 연결은 로컬 · API 모델 설정에서 확인해 주세요.") } : {}),
     shellProbe: {
       supported,
-      separate: autoApprove,
-      message: supported && autoApprove ? uiText("현재 자동 승인 작업은 샌드박스를 사용하지 않아요. 이 검사는 별도로 작업 폴더 샌드박스만 확인해요.")
+      separate: false,
+      message: supported && autoApprove ? uiText("자동 승인 작업에도 작업 폴더 샌드박스가 적용됩니다.")
         : supported ? uiText("현재 방의 권한으로 셸 실행을 확인할 수 있어요.")
         : provider === "local" ? uiText("도구 실행은 워크스페이스 권한을 따릅니다.")
         : provider !== "codex" ? uiText("이 CLI는 모델 호출 없이 셸 권한을 검사하는 기능을 제공하지 않아요.")
@@ -39,7 +39,7 @@ function accountDiagnostic(record, agent, permissionMode, platform) {
   };
 }
 
-async function probeAccountShell({ runtime, sourceHome, identity, record, cwd, permissionMode, env, separate = false }) {
+async function probeAccountShell({ runtime, sourceHome, identity, record, cwd, permissionMode, env }) {
   const home = runtime.homeFor(sourceHome, identity);
   if (!fs.existsSync(home)) {
     return { status: "uninitialized", message: uiText("이 계정의 전용 실행 환경이 아직 준비되지 않았어요. 첫 작업을 실행한 뒤 다시 확인해 주세요.") };
@@ -47,17 +47,14 @@ async function probeAccountShell({ runtime, sourceHome, identity, record, cwd, p
   try {
     await runtime.sandbox.verify(home, record, cwd, permissionMode === "workspace-write" ? ":workspace" : ":read-only", env,
       { force: true, timeoutMs: 15000 });
-    return { status: "ready", message: separate
-      ? uiText("별도의 작업 폴더 샌드박스에서 명령을 실행했어요. 현재 자동 승인 작업의 일반 셸과는 별도 검사예요.")
-      : uiText("이 계정과 현재 방의 권한으로 셸 명령을 실행했어요.") };
+    return { status: "ready", message: uiText("이 계정과 현재 방의 권한으로 셸 명령을 실행했어요.") };
   } catch (error) {
     // Runtime errors can include private home/config paths. Keep these out of the renderer.
     let message = String(error?.message || uiText("셸 실행을 확인하지 못했습니다."));
     for (const privatePath of [home, sourceHome]) {
       if (privatePath) message = message.split(privatePath).join("[계정 경로]");
     }
-    return { status: "failed", message: (separate ? uiText("별도 샌드박스 검사 실패 · 현재 자동 승인 작업의 실패를 뜻하지 않아요. ") : "")
-      + redactSensitiveText(message).slice(0, 1200) };
+    return { status: "failed", message: redactSensitiveText(message).slice(0, 1200) };
   }
 }
 

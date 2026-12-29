@@ -570,7 +570,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     });
     $("#default-tool-auto-approve")?.addEventListener("change", async (event) => {
       const toggle = event.currentTarget;
-      if (toggle.checked && !(await globalThis.codepetDialog.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 모든 프로젝트의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다."),
+      if (toggle.checked && !(await globalThis.codepetDialog.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작한 스레드에만 적용합니다. 기존 스레드와 원격에서 만든 스레드는 유지됩니다.")
+        + "\n" + uiText("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다."),
         { confirmLabel: uiText("켜기") }))) {
         toggle.checked = false;
         return;

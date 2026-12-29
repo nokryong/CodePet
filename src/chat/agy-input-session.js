@@ -1,7 +1,7 @@
 const { t: uiText } = require("../ui-i18n");
 const { version } = require("../../package.json");
 const { textTail } = require("./chat-agent-runner");
-const { redactSensitiveText } = require("./chat-run-diagnostics");
+const { previewToolInput, redactSensitiveText } = require("./chat-run-diagnostics");
 
 function deliveryUnknown() {
   const error = new Error(uiText("AGY가 추가 메시지를 수신했는지 확인할 수 없습니다."));
@@ -75,7 +75,8 @@ function createAgyInputSession(io, options = {}) {
     sessionId = result.sessionId || options.cliSessionId;
     if (!sessionId) throw new Error(uiText("AGY 세션 ID를 받지 못했습니다."));
     if (options.cliSessionId && sessionId !== options.cliSessionId) throw new Error(uiText("AGY가 요청한 대화와 다른 세션을 반환했습니다."));
-    const modeId = options.permissionMode === "workspace-write" ? "accept-edits" : "plan";
+    const modeId = options.permissionMode !== "workspace-write" ? "plan"
+      : options.autoApprove ? "accept-edits" : "default";
     await request("session/set_mode", { sessionId, modeId });
     if (options.model && options.model !== "default") {
       await request("session/set_model", { sessionId, modelId: options.model });
@@ -166,7 +167,7 @@ function createAgyInputSession(io, options = {}) {
     const allowOnce = once("allow_once");
     const rejectOnce = once("reject_once");
     const tool = { ...tools.get(toolCall?.toolCallId), ...toolCall };
-    const input = typeof tool.rawInput === "string" ? tool.rawInput : JSON.stringify(tool.rawInput, null, 2);
+    const input = previewToolInput(tool.rawInput);
     const locations = Array.isArray(tool.locations) ? tool.locations.flatMap(location =>
       typeof location?.path === "string" ? [location.path] : []) : [];
     const detail = [tool.title, tool.kind, input, ...locations]

@@ -5,10 +5,11 @@ const { killTree, quoteForShell, quoteArgForShell, matchApprovalHint } = require
 const { buildRunDiagnostics, redactSensitiveText } = require("./chat-run-diagnostics");
 const { createLineParser } = require("./chat-events");
 const { watchProcessClose } = require("./chat-process-close");
+const { createCodexApprovals } = require("./codex-approvals");
 
 // Keep accepting the validated exec invocation so account/runtime configuration
 // has a single owner. Only the transport changes to the native app-server API.
-function liveInvocation(argv, cwd) {
+function liveInvocation(argv, cwd, autoApprove = false) {
   const serverArgv = ["app-server", "--stdio"];
   const thread = { cwd };
   const input = [];
@@ -24,17 +25,20 @@ function liveInvocation(argv, cwd) {
     }
     if (["--model", "-m"].includes(arg)) { thread.model = argv[++index]; continue; }
     if (["--cd", "-C"].includes(arg)) { thread.cwd = argv[++index]; continue; }
-    if (["--sandbox", "-s"].includes(arg)) { thread.sandbox = argv[++index]; continue; }
-    if (arg === "--image") { input.push({ type: "localImage", path: argv[++index] }); continue; }
-    if (arg === "--dangerously-bypass-approvals-and-sandbox") {
-      thread.sandbox = "danger-full-access";
+    if (["--sandbox", "-s"].includes(arg) && ["read-only", "workspace-write"].includes(argv[index + 1])) {
+      thread.sandbox = argv[++index];
       continue;
     }
+    if (arg === "--image") { input.push({ type: "localImage", path: argv[++index] }); continue; }
     throw new Error(uiText`Codex 실시간 전달에서 지원하지 않는 인자입니다: ${arg}`);
   }
-  // Workspace sessions use Codex's effective approval policy. Chat-only and
-  // read-only sessions must not request execution outside their sandbox.
+  // Keep the user's normal policy unless they explicitly selected automatic
+  // workspace work. Requests for extra access still go to the user.
   if (thread.sandbox !== "workspace-write") thread.approvalPolicy = "never";
+  else if (autoApprove) {
+    thread.approvalPolicy = "on-request";
+    thread.approvalsReviewer = "user";
+  }
   return { serverArgv, thread, input, resumeId };
 }
 
@@ -76,7 +80,6 @@ function runCodexLive(options) {
   let finishing = false;
   let resolveResult;
   const pending = new Map();
-  const commandApprovals = new Map();
   const promise = new Promise(resolve => { resolveResult = resolve; });
   const decoder = new StringDecoder("utf8");
   const stderrDecoder = new StringDecoder("utf8");
@@ -87,6 +90,16 @@ function runCodexLive(options) {
   let readyResolve;
   const ready = new Promise(resolve => { readyResolve = resolve; });
   let turnRequested = false;
+  let invocation;
+  const approvals = createCodexApprovals({
+    current: () => ({ threadId, turnId, writable: invocation?.thread.sandbox === "workspace-write" }),
+    ready, onCommandApproval,
+    respond(id, result) {
+      if (!finishing && !cancelled && child?.stdin?.writable) {
+        child.stdin.write(JSON.stringify({ id, result }) + "\n");
+      }
+    },
+  });
 
   function emit(event) {
     if (!event || settled || cancelled) return;
@@ -152,8 +165,7 @@ function runCodexLive(options) {
     clearTimeout(timer);
     readyResolve(false);
     rejectPending();
-    for (const approval of commandApprovals.values()) approval.abort();
-    commandApprovals.clear();
+    approvals.close();
     try {
       await shutdown(result.ok);
     } catch (error) {
@@ -187,12 +199,7 @@ function runCodexLive(options) {
   function notification(message) {
     const params = message.params || {};
     if (params.threadId && threadId && params.threadId !== threadId) return;
-    if (message.method === "serverRequest/resolved") {
-      const approval = commandApprovals.get(params.requestId);
-      commandApprovals.delete(params.requestId);
-      approval?.abort();
-      return;
-    }
+    approvals.observe(message.method, params);
     if (message.method === "turn/started") turnId = params.turn?.id || turnId;
     if (message.method === "thread/tokenUsage/updated") {
       const { last, modelContextWindow: limit } = params.tokenUsage || {};
@@ -237,45 +244,6 @@ function runCodexLive(options) {
       } else failure(turn?.error?.message || (turn?.status === "interrupted" ? uiText("중지됨") : lastError || uiText("Codex 실행 실패")));
     }
   }
-  function respondToCommandApproval(id, approved) {
-    if (!settled && !finishing && !cancelled && child?.stdin?.writable) {
-      child.stdin.write(`${JSON.stringify({ id, result: { decision: approved ? "accept" : "decline" } })}\n`);
-    }
-  }
-  async function handleCommandApproval({ id, params }) {
-    if (commandApprovals.has(id)) return;
-    const { threadId: requestThread, turnId: requestTurn, command, cwd: commandCwd, reason,
-      availableDecisions, networkApprovalContext, additionalPermissions } = params || {};
-    const canApprove = invocation?.thread.sandbox === "workspace-write" && typeof onCommandApproval === "function"
-      && typeof command === "string" && command.trim() && command.length <= 12000
-      && !networkApprovalContext && !additionalPermissions
-      && (availableDecisions == null || (Array.isArray(availableDecisions) && availableDecisions.includes("accept")));
-    if (!canApprove || !threadId || requestThread !== threadId || !requestTurn) {
-      respondToCommandApproval(id, false);
-      return;
-    }
-    const controller = new AbortController();
-    commandApprovals.set(id, controller);
-    // A server request can arrive in the same data chunk as the turn/start result.
-    if (!turnId) await ready;
-    if (controller.signal.aborted) return;
-    if (settled || finishing || cancelled || requestTurn !== turnId) {
-      commandApprovals.delete(id);
-      respondToCommandApproval(id, false);
-      return;
-    }
-
-    let approved = false;
-    try {
-      const detail = [command, commandCwd && uiText`작업 폴더: ${commandCwd}`, reason].filter(Boolean).join("\n\n");
-      approved = await onCommandApproval({ summary: uiText("명령 실행 승인이 필요합니다."),
-        detail: redactSensitiveText(detail), retryScope: "command" }, controller.signal) === true;
-    } catch {}
-    if (commandApprovals.get(id) !== controller) return;
-    commandApprovals.delete(id);
-    respondToCommandApproval(id, approved && requestTurn === turnId);
-  }
-  let invocation;
   function receive(message) {
     if (message.id != null && !message.method) {
       const entry = pending.get(message.id);
@@ -292,8 +260,8 @@ function runCodexLive(options) {
       return;
     }
     if (message.id != null && message.method) {
-      if (message.method === "item/commandExecution/requestApproval") {
-        void handleCommandApproval(message);
+      if (approvals.supports(message.method)) {
+        approvals.handle(message).catch(error => { if (!finishing) failure(error); });
       } else {
         child.stdin.write(`${JSON.stringify({ id: message.id, error: { code: -32601, message: "This interactive request is unavailable in CodePet." } })}\n`);
       }
@@ -302,7 +270,7 @@ function runCodexLive(options) {
     notification(message);
   }
   try {
-    invocation = liveInvocation(argv, cwd);
+    invocation = liveInvocation(argv, cwd, options.autoApprove);
     child = spawnProcess(needsShell ? quoteForShell(commandPath) : commandPath,
       needsShell ? invocation.serverArgv.map(quoteArgForShell) : invocation.serverArgv,
       { cwd, env, shell: Boolean(needsShell), windowsHide: true, detached: platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
@@ -344,7 +312,7 @@ function runCodexLive(options) {
       await request("initialize", { clientInfo: { name: "code-pet", version: require("../../package.json").version }, capabilities: { experimentalApi: true } });
       child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);
       const approvalOverrides = {};
-      if (invocation.resumeId && invocation.thread.sandbox === "workspace-write") {
+      if (invocation.resumeId && invocation.thread.sandbox === "workspace-write" && !invocation.thread.approvalPolicy) {
         // A fresh thread resolves defaults and managed settings. Reading raw config
         // misses unset values and would let resume restore the old thread's choices.
         const current = await request("thread/start", { ...invocation.thread, ephemeral: true });
@@ -364,6 +332,13 @@ function runCodexLive(options) {
       });
       threadId = response.thread?.id;
       if (!threadId) throw new Error(uiText("Codex 대화 식별자가 없습니다."));
+      // Older servers omit this field. Reject an explicitly wider policy
+      // before any prompt is sent, including when resuming an old thread.
+      const sandbox = response.sandbox?.type;
+      if (sandbox != null && sandbox !== "readOnly"
+          && !(sandbox === "workspaceWrite" && invocation.thread.sandbox === "workspace-write")) {
+        throw new Error(uiText("현재 Codex 승인 설정을 확인할 수 없습니다."));
+      }
       synthetic({ type: "thread.started", thread_id: threadId });
       turnRequested = true;
       const responseTurn = await request("turn/start", { threadId, input: [{ type: "text", text: String(prompt), text_elements: [] }, ...invocation.input] });

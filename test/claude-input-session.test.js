@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createClaudeInputSession } = require("../src/chat/claude-input-session");
 
-function fixture() {
+function fixture(options) {
   const sent = [];
   const received = [];
   const failures = [];
@@ -13,7 +13,7 @@ function fixture() {
     end: () => { ends++; },
     fail: message => failures.push(message),
   };
-  const session = createClaudeInputSession(io);
+  const session = createClaudeInputSession(io, options);
   return { session, io, sent, received, failures, get ends() { return ends; } };
 }
 
@@ -177,6 +177,70 @@ test("permission requests are denied and all native rows remain observable", () 
   assert.equal(f.sent[1].response.request_id, "permission");
   assert.equal(f.received[0], request);
   f.session.close();
+});
+
+const toolRequest = (id, input = { command: "node check.js" }) => ({
+  type: "control_request", request_id: id,
+  request: { subtype: "can_use_tool", tool_name: "Bash", input, tool_use_id: "tool-" + id,
+    permission_suggestions: [{ type: "setMode", mode: "bypassPermissions" }] },
+});
+
+test("Claude approves only the displayed input, never a suggested permission update", async () => {
+  const f = fixture({ permissionMode: "workspace-write" });
+  f.session.start("run");
+  const prompts = [];
+  f.io.onCommandApproval = (approval, signal) => new Promise(resolve => prompts.push({ approval, signal, resolve }));
+  const request = toolRequest("once", { command: "echo ok", token: "opaque-value", headers: { Authorization: "private-value" } });
+  f.session.receive(request);
+  f.session.receive(request);
+  assert.equal(f.sent.length, 1);
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0].approval.retryScope, "tool");
+  assert.match(prompts[0].approval.detail, /Bash[\s\S]*echo ok/);
+  assert.doesNotMatch(prompts[0].approval.detail, /opaque-value|private-value/);
+  prompts[0].resolve(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(f.sent[1].response, { subtype: "success", request_id: "once",
+    response: { behavior: "allow", updatedInput: request.request.input, toolUseID: "tool-once" } });
+  assert.equal(f.session.handledPermissionRequest, true);
+  f.session.receive(toolRequest("next"));
+  prompts[1].resolve(false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.sent[2].response.response.behavior, "deny");
+  f.session.close();
+});
+
+test("Claude ignores late answers after cancellation or session shutdown", async () => {
+  for (const action of ["cancel", "close", "result"]) {
+    const f = fixture({ permissionMode: "workspace-write" });
+    f.session.start("run");
+    let signal, answer;
+    f.io.onCommandApproval = (_, current) => new Promise(resolve => { signal = current; answer = resolve; });
+    f.session.receive(toolRequest("stale"));
+    if (action === "cancel") f.session.receive({ type: "control_cancel_request", request_id: "stale" });
+    if (action === "close") f.session.close();
+    if (action === "result") f.session.receive(result([f.sent[0].uuid]));
+    assert.equal(signal.aborted, true);
+    answer(true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.sent.length, 1);
+    f.session.close();
+  }
+});
+
+test("Claude denies restricted, missing-input and failed requests without granting persistent access", async () => {
+  for (const permissionMode of ["chat", "workspace-read", "workspace-write"]) {
+    const f = fixture({ permissionMode });
+    f.session.start("run");
+    let calls = 0;
+    f.io.onCommandApproval = () => { calls++; throw new Error("dialog failed"); };
+    f.session.receive(toolRequest("bad", null));
+    f.session.receive(toolRequest("no"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls, permissionMode === "workspace-write" ? 1 : 0);
+    assert.deepEqual(f.sent.slice(1).map(row => row.response.response.behavior), ["deny", "deny"]);
+    f.session.close();
+  }
 });
 
 test("failed result rejects unconfirmed followups and never reports acceptance", async () => {

@@ -824,6 +824,7 @@ class ChatRoom extends EventEmitter {
     let runId;
     let invocationId;
     let steps;
+    const autoApprove = Boolean(agent.autoApprove);
     let approvedRetry = false;
     // 승인 대기 시간은 빼고, 실제로 실행한 시간만 더합니다.
     let durationMs = 0;
@@ -921,7 +922,7 @@ class ChatRoom extends EventEmitter {
       };
       try {
         if (typeof this.prepareAgent === "function") {
-          await this.prepareAgent({ agent, runId, autoApprove: agent.autoApprove || approvedRetry });
+          await this.prepareAgent({ agent, runId, autoApprove });
           if (generation !== this.generation) return;
         }
         run = this.runAgent({
@@ -933,7 +934,7 @@ class ChatRoom extends EventEmitter {
           // Skills the user named apply to the agents that message addressed, not to later handoffs.
           skills: context.userMessage?.skills || [],
           emitEvent: promptContext.memorySnapshot ? memoryEventFilter(emitEvent) : emitEvent,
-          autoApprove: agent.autoApprove || approvedRetry,
+          autoApprove,
           onCommandApproval: (approval, signal) => this.requestApproval(agent, approval, signal),
         });
         this.cancels.add(run.cancel);
@@ -1007,8 +1008,13 @@ class ChatRoom extends EventEmitter {
         return;
       }
       emitEvent({ kind: "run-end", ok: Boolean(result?.ok) });
-      if (!result?.approvalRequired || result?.text || result?.attachments?.length || result?.sideEffectsPossible || agent.autoApprove || approvedRetry) break;
-      const approved = await this.requestApproval(agent, result.approval);
+      if (!result?.approvalRequired || result?.text || result?.attachments?.length || result?.sideEffectsPossible
+        || result?.terminationFailed || autoApprove || approvedRetry) break;
+      // A finished CLI can no longer accept a decision for a single tool.
+      // Consent here only permits one fresh attempt under the same policy.
+      const approved = await this.requestApproval(agent, { ...result.approval, retryScope: "retry",
+        summary: uiText("현재 권한으로 한 번 더 시도할까요?"),
+        detail: [result.approval?.summary, result.approval?.detail].filter(Boolean).join("\n\n") });
       if (generation !== this.generation) return;
       if (!approved) {
         result = { ok: false, error: uiText("권한 요청을 거부했습니다.") };
@@ -1024,13 +1030,13 @@ class ChatRoom extends EventEmitter {
     if (!result?.ok) {
       // 진단 기록에 자동 승인/재시도 맥락을 더해 transcript에 함께 저장합니다.
       const diagnostics = result?.diagnostics
-        ? { ...result.diagnostics, autoApprove: Boolean(agent.autoApprove), approvedRetry }
+        ? { ...result.diagnostics, autoApprove, approvedRetry }
         : null;
       this.appendMessage({
         authorType: "agent",
         author: agent.id,
         text: [result?.text, describeRunFailure(result, {
-          autoApprove: Boolean(agent.autoApprove),
+          autoApprove,
           approvedRetry,
         })].filter(Boolean).join("\n\n"),
         status: result?.status || "failed",

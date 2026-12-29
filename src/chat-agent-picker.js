@@ -213,6 +213,11 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
     const accessHint = document.createElement("p");
     accessHint.className = "popover-hint";
     let access;
+    function approvalScope() {
+      return isRemoteMirror && !access?.workspaceAutoApprove
+        ? uiText("이전 버전의 호스트에서는 자동 승인 시 작업 폴더 밖까지 전체 권한이 허용될 수 있습니다.")
+        : uiText("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다.");
+    }
     function renderApprovalAccess() {
       const reason = isRemoteMirror && !access ? uiText("대상 PC의 CodePet을 업데이트해 주세요.")
         : autoApproveToggle.checked ? ""
@@ -220,7 +225,7 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
         : sessionMeta?.permissionMode !== "workspace-write" ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
         : isRemoteMirror && !access.canEnableAutoApprove ? uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.") : "";
       autoApproveToggle.disabled = Boolean(reason || storeReadOnly || sessionMeta?.readOnly);
-      autoApproveToggle.title = reason || uiText("이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다");
+      autoApproveToggle.title = reason || approvalScope();
       accessHint.hidden = !isRemoteMirror || !reason;
       accessHint.textContent = reason;
     }
@@ -228,11 +233,10 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
       if (sessionId !== activeSessionId) return;
       const enabled = autoApproveToggle.checked;
       if (enabled) {
-        const target = isRemoteMirror ? `${window.chatApi.pcTarget.pcName} · ${sessionMeta.title}\n\n` : "";
+        const target = isRemoteMirror ? `${window.chatApi.pcTarget.pcName} · ${sessionMeta.title}` : "";
         // The remote PC/thread line goes under the question, not above it.
-        const question = uiText`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`;
-        const [title, ...details] = question.split("\n");
-        const confirmed = await globalThis.codepetDialog.confirm([title, target.trim(), ...details].filter(Boolean).join("\n"),
+        const question = uiText`${agent.name}의 도구 자동 승인을 켤까요?`;
+        const confirmed = await globalThis.codepetDialog.confirm([question, target, approvalScope()].filter(Boolean).join("\n"),
           { confirmLabel: uiText("켜기") });
         if (!confirmed || sessionId !== activeSessionId) { autoApproveToggle.checked = false; return; }
       }

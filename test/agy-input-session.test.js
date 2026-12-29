@@ -151,7 +151,7 @@ test("permissions are declined and surfaced, tool metadata survives status updat
   const f = fixture({ permissionMode: "workspace-write" });
   t.after(() => f.session.close());
   await f.boot();
-  assert.equal(f.writes[2].params.modeId, "accept-edits");
+  assert.equal(f.writes[2].params.modeId, "default");
   f.update({ sessionUpdate: "tool_call", toolCallId: "tool", title: "run_command", rawInput: { command: "pwd" }, status: "pending" });
   f.update({ sessionUpdate: "tool_call_update", toolCallId: "tool", status: "completed", content: [{ type: "content", content: { type: "text", text: "C:/fixture" } }] });
   assert.equal(f.events.at(-1).step_update.tool_name, "run_command");
@@ -161,12 +161,13 @@ test("permissions are declined and surfaced, tool metadata survives status updat
   assert.equal(f.events.at(-1).step_update.state, "ERROR");
 });
 
-test("AGY keeps a write turn open for approval and applies the selected option to that tool", async t => {
+test("AGY auto-approves edits only and still requires a one-time decision for additional requests", async t => {
   const approvals = [];
-  const f = fixture({ permissionMode: "workspace-write", onCommandApproval: (approval, signal) =>
+  const f = fixture({ permissionMode: "workspace-write", autoApprove: true, onCommandApproval: (approval, signal) =>
     new Promise(resolve => approvals.push({ approval, signal, resolve })) });
   t.after(() => f.session.close());
   const prompt = await f.boot();
+  assert.equal(f.writes[2].params.modeId, "accept-edits");
   f.update({ sessionUpdate: "tool_call", toolCallId: "tool", title: "Read report", kind: "execute",
     rawInput: { command: "Get-Content report.txt" }, status: "pending" });
 

@@ -2,7 +2,7 @@ const { t: uiText } = require("../ui-i18n");
 // 프로바이더별 실행 인자를 만드는 순수 모듈입니다.
 // - 사용자 프롬프트는 stdin 또는 임시 파일로 전달합니다. argv 전달은 stdin을
 //   지원하지 않는 AGY의 호환 경로에서만 길이를 제한해 사용합니다.
-// - 위험 플래그는 사용자가 에이전트별 자동 승인을 명시한 workspace-write에서만 허용합니다.
+// - 도구 자동 승인을 켜도 CLI의 권한 검사와 작업 폴더 제한은 유지합니다.
 // - 모델/노력 문자열은 허용 문자만 통과시켜 .cmd 셸 경유 시 주입을 차단합니다.
 
 const PERMISSION_MODES = Object.freeze(["chat", "workspace-read", "workspace-write"]);
@@ -12,10 +12,6 @@ const { createAgyInputSession } = require("./agy-input-session");
 const INLINE_TEXT_LIMIT = 16 * 1024;
 
 const SAFE_OPTION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
-const AUTO_APPROVE_FLAGS = new Set([
-  "--dangerously-skip-permissions",
-  "--dangerously-bypass-approvals-and-sandbox",
-]);
 
 function normalizeChoice(value) {
   const text = String(value || "").trim();
@@ -24,10 +20,10 @@ function normalizeChoice(value) {
   return text;
 }
 
-function assertSafeArgv(argv, { autoApprove = false } = {}) {
+function assertSafeArgv(argv) {
   for (const arg of argv) {
     const text = String(arg);
-    if (/dangerously|bypass/i.test(text) && !(autoApprove && AUTO_APPROVE_FLAGS.has(text))) {
+    if (/dangerously|bypass|^danger-full-access$/i.test(text)) {
       throw new Error(uiText`금지된 실행 플래그가 생성되었습니다: ${arg}`);
     }
   }
@@ -59,7 +55,7 @@ function supportsLiveInput(provider) {
   return true;
 }
 
-function claudeArgv({ permissionMode, workspace, model, effort, fastMode, attachmentsDir, hasPathDeliveries, autoApprove }) {
+function claudeArgv({ permissionMode, workspace, model, effort, fastMode, attachmentsDir, hasPathDeliveries, autoApprove, liveInput }) {
   const argv = [
     "-p",
     "--output-format",
@@ -82,16 +78,15 @@ function claudeArgv({ permissionMode, workspace, model, effort, fastMode, attach
     if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
     return argv;
   }
-  // workspace-write: 편집 자동 승인까지만. Bash 등 파괴 가능 도구는 기본 정책에 맡기고
-  // 위험 우회 플래그는 절대 쓰지 않습니다.
-  argv.push("--permission-mode", "acceptEdits");
-  if (autoApprove) argv.push("--dangerously-skip-permissions");
+  // Older one-shot clients cannot ask about individual edits. Retain their
+  // existing edit policy; only live sessions can opt into manual review.
+  argv.push("--permission-mode", autoApprove || !liveInput ? "acceptEdits" : "default");
   argv.push("--add-dir", workspace);
   if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
   return argv;
 }
 
-function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile, imagePaths, autoApprove, cliSessionId }) {
+function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile, imagePaths, cliSessionId }) {
   // exec-only options must precede the resume subcommand (notably sandbox/cd/color).
   const argv = ["exec", ...(cliSessionId ? [] : ["-"]), "--skip-git-repo-check", "--color", "never", "--json"];
   if (outputFile) argv.push("-o", outputFile);
@@ -105,19 +100,17 @@ function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile,
   } else if (permissionMode === "workspace-read") {
     argv.push("--sandbox", "read-only", "--cd", workspace);
   } else {
-    if (autoApprove) argv.push("--dangerously-bypass-approvals-and-sandbox", "--cd", workspace);
-    else argv.push("--sandbox", "workspace-write", "--cd", workspace);
+    argv.push("--sandbox", "workspace-write", "--cd", workspace);
   }
   if (cliSessionId) argv.push("resume", cliSessionId, "-");
   return argv;
 }
 
-// agy 1.1.10 검증 플래그 기반 매핑. 자동 승인 플래그는 사용자가 승인한
-// workspace-write 실행에만 추가하며 --sandbox는 유지합니다.
+// AGY의 실시간 권한 모드는 ACP 세션을 시작하거나 재개한 후 지정합니다.
 // - chat: plan 모드(수정 불가) + 샌드박스 + 슬래시 명령 차단
 // - workspace-read: plan 모드 + 샌드박스 + add-dir
-// - workspace-write: accept-edits 모드 + 샌드박스 + add-dir
-function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, autoApprove, acp }) {
+// - workspace-write: 샌드박스 + add-dir. 실시간 수동 승인은 default, 자동 승인은 accept-edits.
+function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, acp }) {
   const argv = acp ? ["acp", "--stdio", "--sandbox"] : ["--sandbox", "--disable-slash-commands", "--output-format", "stream-json"];
   if (!acp) {
     if (model) argv.push("--model", model);
@@ -126,7 +119,6 @@ function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, has
   }
   if (permissionMode !== "chat") {
     argv.push("--add-dir", workspace);
-    if (autoApprove) argv.push("--dangerously-skip-permissions");
     if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
   }
   return argv;
@@ -237,10 +229,12 @@ function buildAgentInvocation(input = {}) {
       attachmentsDir,
       hasPathDeliveries,
       autoApprove,
+      liveInput,
     });
     if (liveInput) {
       argv.push("--input-format", "stream-json", "--replay-user-messages");
-      createInputSession = createClaudeInputSession;
+      if (permissionMode === "workspace-write") argv.push("--permission-prompt-tool", "stdio");
+      createInputSession = io => createClaudeInputSession(io, { permissionMode });
     }
   } else if (provider.id === "codex") {
     argv = codexArgv({
@@ -252,7 +246,6 @@ function buildAgentInvocation(input = {}) {
       tier: fastOption && typeof fastMode === "boolean" ? (fastMode ? "fast" : "default") : null,
       outputFile,
       imagePaths,
-      autoApprove,
       cliSessionId,
     });
   } else if (provider.id === "agy") {
@@ -263,12 +256,11 @@ function buildAgentInvocation(input = {}) {
       effort: normalizedEffort,
       attachmentsDir,
       hasPathDeliveries,
-      autoApprove,
       acp: liveInput,
     });
     if (liveInput) {
       createInputSession = io => createAgyInputSession(io, {
-        cwd, permissionMode, model: normalizedModel, effort: normalizedEffort, cliSessionId,
+        cwd, permissionMode, autoApprove, model: normalizedModel, effort: normalizedEffort, cliSessionId,
       });
     }
   } else {
@@ -282,7 +274,7 @@ function buildAgentInvocation(input = {}) {
 
   return {
     ok: true,
-    argv: assertSafeArgv(argv, { autoApprove }),
+    argv: assertSafeArgv(argv),
     cwd,
     stdinPrompt: provider.id !== "agy" || liveInput,
     promptTransport: liveInput ? "protocol" : provider.id === "agy" ? "argv" : "stdin",

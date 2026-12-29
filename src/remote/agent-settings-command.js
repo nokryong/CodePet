@@ -69,7 +69,8 @@ function settingsCommand({ text, room, pcName, device, context, now, apply }) {
         if (!agent.available) throw new Error(t("사용 불가"));
         const code = randomBytes(4).toString("hex");
         context.pendingAutoApprove = { agentId: agent.id, sessionId: room.id, updatedAt: room.updatedAt, code, expires: now + 60_000 };
-        return [header, t`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`,
+        return [header, t`${agent.name}의 도구 자동 승인을 켤까요?`,
+          t("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다."),
           t("60초 안에 다음 명령을 입력해 주세요."), `${prefix} ${ko ? "확인" : "confirm"} ${code}`].join("\n\n");
       }
     } else return invalid();

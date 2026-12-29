@@ -256,7 +256,7 @@ class RemoteBridge {
         return this.json(res, 200, {
           room: this.roomView(this.api.getRoom(parts[2])),
           // Device permissions must never enter the shared room snapshot or event stream.
-          agentSettings: { canEnableAutoApprove: current.canEnableAutoApprove === true, fastMode: true,
+          agentSettings: { canEnableAutoApprove: current.canEnableAutoApprove === true, workspaceAutoApprove: true, fastMode: true,
             ...(this.api.desktopInvoke ? { characterNames } : {}) },
         });
       }
@@ -1004,6 +1004,7 @@ class RemoteBridge {
           agentName: payload.agentId ? this.api.agentName(sessionId, payload.agentId) || payload.agentId : "",
           summary: String(payload.summary || ""),
           detail: String(payload.detail || ""),
+          retryScope: payload.retryScope,
         };
         this.approvals.set(payload.approvalId, approval);
         return this.publish("approval.requested", approval);

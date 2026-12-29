@@ -1044,27 +1044,33 @@ test("사용자 개입은 동시 실행을 모두 중지하고 늦은 결과를 
   assert.match(room.messages.at(-1).text, /다음 차례는 사용자/);
 });
 
-test("권한 요청을 승인하면 같은 턴을 자동 승인으로 한 번 다시 실행한다", async () => {
+test("재시도를 허용해도 준비와 실행 모두 기존 권한을 유지한다", async () => {
   const calls = [];
+  const prepared = [];
   const room = new ChatRoom({
     agents: makeAgents(),
+    prepareAgent: ({ autoApprove }) => { prepared.push(autoApprove); },
     runAgent: ({ agent, autoApprove }) => {
       calls.push({ agentId: agent.id, autoApprove });
       return {
-        promise: Promise.resolve(autoApprove
+        promise: Promise.resolve(calls.length === 2
           ? { ok: true, text: "승인 후 완료" }
           : { ok: false, approvalRequired: true, approval: { summary: "명령 권한" } }),
         cancel: () => {},
       };
     },
   });
-  room.once("approval-request", ({ approvalId }) => room.resolveApproval(approvalId, "approve"));
+  room.once("approval-request", ({ approvalId, retryScope }) => {
+    assert.equal(retryScope, "retry");
+    room.resolveApproval(approvalId, "approve");
+  });
   room.sendUserMessage("@codex 실행해줘");
   await settle(room);
   assert.deepEqual(calls, [
     { agentId: "codex", autoApprove: false },
-    { agentId: "codex", autoApprove: true },
+    { agentId: "codex", autoApprove: false },
   ]);
+  assert.deepEqual(prepared, [false, false]);
   assert.equal(room.messages.at(-1).text, "승인 후 완료");
 });
 

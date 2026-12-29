@@ -108,7 +108,7 @@ const TURN_SETTLE_MS = 300;
         const latestMeta = services.store?.readMeta(sessionId);
         const providerId = payload?.agent?.providerId || payload?.agent?.id;
         const participant = latestMeta?.agents?.[payload?.agent?.id];
-        if (providerId === "codex" && !(latestMeta.permissionMode === "workspace-write" && (participant?.autoApprove || payload.autoApprove))) {
+        if (providerId === "codex") {
           const account = participant?.profileKey ? accountService("codex")?.prepare(participant.profileKey) : null;
           const env = account?.env || options.env || process.env;
           const sourceHome = env.CODEX_HOME || path.join(os.homedir(), ".codex");

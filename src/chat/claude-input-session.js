@@ -1,8 +1,11 @@
 const { t: uiText } = require("../ui-i18n");
 const { randomUUID } = require("node:crypto");
+const { previewToolInput, redactSensitiveText } = require("./chat-run-diagnostics");
 
-function createClaudeInputSession(io) {
+function createClaudeInputSession(io, { permissionMode } = {}) {
   const outstanding = new Map();
+  const approvals = new Map();
+  let handledPermissionRequest = false;
   let started = false;
   let closed = false;
   let ended = false;
@@ -22,6 +25,7 @@ function createClaudeInputSession(io) {
   function close() {
     if (closed) return;
     closed = true;
+    dismissApprovals();
     for (const entry of outstanding.values()) {
       entry.reject?.(unknownDelivery());
     }
@@ -31,7 +35,39 @@ function createClaudeInputSession(io) {
   function end() {
     if (ended || closed) return;
     ended = true;
+    dismissApprovals();
     io.end();
+  }
+
+  function dismissApprovals() {
+    for (const controller of approvals.values()) controller.abort();
+    approvals.clear();
+  }
+
+  async function requestPermission({ request_id: id, request }) {
+    if (closed || ended || approvals.has(id) || typeof id !== "string" || !id) return;
+    handledPermissionRequest = true;
+    const { tool_name: name, input, tool_use_id: toolUseID, blocked_path: blockedPath, decision_reason: reason } = request;
+    let approved = false;
+    if (started && permissionMode === "workspace-write" && typeof io.onCommandApproval === "function"
+        && typeof name === "string" && name.trim() && input && typeof input === "object" && !Array.isArray(input)) {
+      const controller = new AbortController();
+      approvals.set(id, controller);
+      try {
+        const detail = [name, previewToolInput(input), blockedPath, reason]
+          .filter(value => typeof value === "string" && value.trim()).join("\n\n");
+        approved = await io.onCommandApproval({ summary: uiText("도구 실행에 권한 승인이 필요합니다."),
+          detail: redactSensitiveText(detail), retryScope: "tool" }, controller.signal) === true;
+      } catch {}
+      if (approvals.get(id) !== controller) return;
+      approvals.delete(id);
+    }
+    // Echo the original input only. Permission suggestions can change rules
+    // or the permission mode for subsequent calls and must never be applied.
+    const response = approved
+      ? { behavior: "allow", updatedInput: input, ...(typeof toolUseID === "string" ? { toolUseID } : {}) }
+      : { behavior: "deny", message: uiText("CodePet의 현재 권한으로 승인되지 않은 도구 요청입니다.") };
+    io.write({ type: "control_response", response: { subtype: "success", request_id: id, response } });
   }
 
   function writeMessage(text, followup) {
@@ -79,14 +115,11 @@ function createClaudeInputSession(io) {
       if (entry) accept(entry);
     }
     if (row?.type === "control_request" && row.request?.subtype === "can_use_tool") {
-      io.write({
-        type: "control_response",
-        response: {
-          subtype: "success",
-          request_id: row.request_id,
-          response: { behavior: "deny", message: uiText("CodePet의 현재 권한으로 승인되지 않은 도구 요청입니다.") },
-        },
-      });
+      requestPermission(row).catch(error => { if (!closed) io.fail(error.message); });
+    }
+    if (row?.type === "control_cancel_request") {
+      approvals.get(row.request_id)?.abort();
+      approvals.delete(row.request_id);
     }
     if (row?.type === "result" && row.terminal_reason === "aborted_streaming" && row.queued_turn_count > 0) {
       const answered = new Set(row.user_message_uuids || []);
@@ -138,6 +171,7 @@ function createClaudeInputSession(io) {
       return writeMessage(text, true);
     },
     get canSteer() { return started && !closed && !ended && writable; },
+    get handledPermissionRequest() { return handledPermissionRequest; },
     close,
   };
 }

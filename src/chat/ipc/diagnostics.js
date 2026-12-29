@@ -84,7 +84,6 @@ function registerDiagnosticsIpc({
     const pending = probe({ runtime: services.codexRuntime, sourceHome,
       identity: activeAccountKey("codex", config), record: participantRecord(meta, agentId), env,
       permissionMode: meta.permissionMode || "chat",
-      separate: diagnostic.shellProbe.separate,
       cwd: meta.permissionMode === "chat" ? services.store.runtimeChatDir() : meta.workspace || services.store.runtimeChatDir(),
     }).then(result => ({ agentId, [field]: result })).finally(() => {
       diagnosticProbes.delete(key);

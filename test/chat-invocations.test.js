@@ -87,17 +87,20 @@ test("cancelling queued work records only the actual execution", async (t) => {
 test("approval retries are separate executions with the original requester", async (t) => {
   const store = fixture(t);
   const session = store.createSession({});
+  const calls = [];
   const room = makeRoom(store, session.id, {
-    runAgent: ({ autoApprove }) => ({
-      promise: Promise.resolve(autoApprove ? { ok: true, text: "approved" }
-        : { ok: false, approvalRequired: true, approval: { summary: "permission" } }),
-      cancel() {},
-    }),
+    runAgent: ({ autoApprove }) => {
+      calls.push(autoApprove);
+      const result = calls.length === 2 ? { ok: true, text: "approved" }
+        : { ok: false, approvalRequired: true, approval: { summary: "permission" } };
+      return { promise: Promise.resolve(result), cancel() {} };
+    },
   });
   room.once("approval-request", ({ approvalId }) => room.resolveApproval(approvalId, "approve"));
   const request = room.sendUserMessage("@codex run");
   await room.waitForIdle();
   const result = await readInvocations(store);
+  assert.deepEqual(calls, [false, false]);
   assert.equal(result.total, 2);
   assert.deepEqual(result.rows.map(row => row.status).sort(), ["completed", "failed"]);
   assert.ok(result.rows.every(row => row.source.kind === "user" && row.source.messageId === request.id));

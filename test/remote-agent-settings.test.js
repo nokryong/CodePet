@@ -122,6 +122,7 @@ test("phone selects per-model reasoning, respects defaults, rejects partial upda
   await ipc("sessions:select", { sessionId });
   const first = await phone.room();
   assert.equal(first.agentSettings.canEnableAutoApprove, false);
+  assert.equal(first.agentSettings.workspaceAutoApprove, true);
   assert.deepEqual(first.room.providers[0].efforts, ["low", "high"]);
   assert.equal(first.room.providers[0].modelOptions[2].efforts[0], "medium");
   const agent = response => response.room.agents.find(item => item.id === "codex");

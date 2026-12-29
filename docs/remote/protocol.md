@@ -134,9 +134,11 @@ data: <json>
 | `run.step` | `{sessionId, agent, runId, step:Step}`. Within a run, replace a previous step with the same `step.id`. Sent without an `id:` line and not kept for replay. After a reconnect, read the steps from the finished message's `steps` instead. |
 | `message.done` | `{message, streamId?}` final text and status. Replace the streaming bubble `streamId` with `message` |
 | `turn.status` | `{sessionId, agent, state:"thinking\|running\|done\|error"}` |
-| `approval.requested` | `{approvalId, sessionId, agent, agentName, summary, detail}`. Sent again for pending requests when a stream opens without `since` |
+| `approval.requested` | `{approvalId, sessionId, agent, agentName, summary, detail, retryScope?}`. Sent again for pending requests when a stream opens without `since` |
 | `approval.resolved` | `{approvalId, decision}` |
 | `ping` | `{}` every 25 s |
+
+For `retryScope`, `command` and `tool` approve one request. `permissions` grants the listed Codex permissions through the end of the current turn. `retry` repeats the attempt once with the same permissions. Older hosts may omit the scope or send `turn` for a retry with expanded permissions.
 
 Reconnect with `?since=<last id>`; the bridge replays up to the last 500 events,
 otherwise sends `event: resync` and the client reloads `/v1/rooms`.
@@ -224,7 +226,7 @@ All additions are backward compatible.
 
 `GET /v1/rooms/:id` returns `room.providers` with the host's models and the supported reasoning levels for each model in `modelOptions[].efforts`. Each agent reports its effective `model` and `effort`, the saved `modelOverride` and `effortOverride`, and its auto-approval and fast mode state. An empty override inherits the app setting. The value `default` selects the CLI default.
 
-The response also includes `agentSettings: {canEnableAutoApprove, fastMode: true}` next to `room`. These are capabilities for the requesting device. Clients should disable unavailable controls on older hosts. Only the host's local Remote access settings can grant a paired device permission to enable auto-approval. The permission starts off. The host checks the grant again when applying the change, requires a workspace-write thread, and rejects changes bundled with an approval toggle. Revoking the grant prevents future activation. To disable an existing setting, switch it off for that agent in the thread.
+The response also includes `agentSettings: {canEnableAutoApprove, workspaceAutoApprove: true, fastMode: true}` next to `room`. These are capabilities for the requesting device. `workspaceAutoApprove` indicates that automatic edits retain the CLI's workspace policy. Warn before enabling auto-approval on older hosts that omit this flag, as they may grant full access. Clients should disable unavailable controls on older hosts. Only the host's local Remote access settings can grant a paired device permission to enable auto-approval. The permission starts off. The host checks the grant again when applying the change, requires a workspace-write thread, and rejects changes bundled with an approval toggle. Revoking the grant prevents future activation. To disable an existing setting, switch it off for that agent in the thread.
 
 Clients with an older composer can send these single-line commands without attachments using the normal message endpoint on a 1.8.18 or later host. The response is a device-local system message. Commands are neither saved to the thread nor sent to a model.
 

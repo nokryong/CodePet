@@ -227,7 +227,7 @@ test("messages page by message id, sending is idempotent, and cancel and approva
 test("chat events stream as protocol events with replay and resync", async t => {
   const { api, bridge, call, pairDevice } = await startBridge(t);
   const token = await pairDevice();
-  bridge.handleChatEvent("chat:approval-request", { sessionId: "s1", approvalId: "a9", agentId: "codex", summary: "승인" });
+  bridge.handleChatEvent("chat:approval-request", { sessionId: "s1", approvalId: "a9", agentId: "codex", summary: "승인", retryScope: "permissions" });
 
   const stream = await call("/v1/events?turnSnapshot=1", { token });
   assert.equal(stream.headers.get("content-type"), "text/event-stream; charset=utf-8");
@@ -240,6 +240,7 @@ test("chat events stream as protocol events with replay and resync", async t => 
   api.rooms = [{ ...api.rooms[0], busy: true }];
   bridge.handleChatEvent("chat:sessions-changed", {});
   const events = await pending;
+  assert.equal(events[0].data.retryScope, "permissions");
   assert.deepEqual(events.map(event => event.event),
     ["approval.requested", "turns.snapshot", "turn.status", "message.delta", "turn.status", "message.done", "room.updated"]);
   assert.equal(events[3].data.messageId, "stream-r1");

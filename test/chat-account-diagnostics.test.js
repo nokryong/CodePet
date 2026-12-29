@@ -18,9 +18,9 @@ test("account diagnostics identify each login and describe unsupported checks ac
   assert.equal(accountDiagnostic(record, {}, "chat", "linux").shellProbe.supported, false);
   const approved = accountDiagnostic(record, { autoApprove: true }, "workspace-write", "win32");
   assert.equal(approved.shellProbe.supported, true);
-  assert.equal(approved.shellProbe.separate, true);
+  assert.equal(approved.shellProbe.separate, false);
   assert.equal(approved.generalProbe.supported, true);
-  assert.match(approved.shellProbe.message, /별도로/);
+  assert.match(approved.shellProbe.message, /샌드박스가 적용/);
   assert.equal(accountDiagnostic({ ...record, providerId: "claude" }, {}, "chat", "win32").shellProbe.supported, false);
   assert.equal(accountDiagnostic({ ...record, providerId: "local" }, {}, "chat", "win32").loggedIn, null);
   const staleAccount = accountDiagnostic({ ...record, catalogStatus: "unavailable", reason: "Saved login lookup failed" }, {}, "chat", "win32");
@@ -50,8 +50,7 @@ test("shell checks use the account's existing runtime and selected permission wi
   const failed = await probeAccountShell(input);
   assert.equal(failed.status, "failed");
   assert.doesNotMatch(failed.message, /isolated|selected-home|sk-test-private/);
-  const separateFailed = await probeAccountShell({ ...input, separate: true });
-  assert.match(separateFailed.message, /자동 승인 작업의 실패를 뜻하지 않아요/);
+  assert.doesNotMatch(failed.message, /별도 샌드박스/);
 });
 
 test("approved-mode general shell probe runs only a fixed echo in the selected account environment", async t => {

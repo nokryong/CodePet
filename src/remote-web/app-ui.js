@@ -295,6 +295,12 @@
         summary.className = "approval-summary";
         summary.textContent = approval.summary || uiText("도구 실행을 승인해 주세요.");
         card.append(head, summary);
+        if (!["command", "tool", "permissions", "retry"].includes(approval.retryScope)) {
+          const warning = document.createElement("p");
+          warning.className = "approval-summary";
+          warning.textContent = uiText("이전 버전의 호스트에서는 이 턴 전체가 제한 없이 다시 실행될 수 있습니다.");
+          card.append(warning);
+        }
 
         if (approval.detail) {
           const details = document.createElement("details");
@@ -321,7 +327,10 @@
         const approveBtn = document.createElement("button");
         approveBtn.type = "button";
         approveBtn.className = "btn btn-primary";
-        approveBtn.textContent = uiText("승인");
+        approveBtn.textContent = approval.retryScope === "permissions" ? uiText("이번 턴에만 허용")
+          : approval.retryScope === "retry" ? uiText("같은 권한으로 재시도")
+          : approval.retryScope === "command" ? uiText("이 명령만 승인")
+          : approval.retryScope === "tool" ? uiText("이 작업만 승인") : uiText("승인");
         approveBtn.disabled = pending;
         approveBtn.addEventListener("click", () => void handleApprovalDecision(approval.approvalId, "approve"));
 

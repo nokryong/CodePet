@@ -194,8 +194,11 @@ function showNextApproval() {
   approvalSummary.textContent = `${agent?.name || activeApproval.agentId}: ${activeApproval.summary}`;
   approvalDetail.textContent = activeApproval.detail || uiText("세부 정보가 없습니다.");
   const scope = activeApproval.retryScope;
-  document.getElementById("approval-warning").hidden = scope === "command" || scope === "tool";
+  // An older remote host can still send a turn-wide approval request.
+  document.getElementById("approval-warning").hidden = ["command", "tool", "permissions", "retry"].includes(scope);
   approvalApprove.textContent = scope === "command" ? uiText("이 명령만 승인")
+    : scope === "permissions" ? uiText("이번 턴에만 허용")
+    : scope === "retry" ? uiText("같은 권한으로 재시도")
     : scope === "tool" ? uiText("이 작업만 승인") : uiText("이 턴 승인 후 다시 실행");
   approvalBackdrop.hidden = false;
 }

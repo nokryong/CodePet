@@ -93,21 +93,18 @@ test("영문·한국어 README가 저장소·권한·첨부·AGY 구분을 함�
   assert.match(readmeKo, /CLI 자격 증명을 채팅 저장소에 복사하지 않으며/);
 });
 
-test("위험 우회 플래그는 명시적 자동 승인 경로에만 있다", () => {
+test("자동 승인을 포함한 채팅 실행 경로에는 전역 권한 우회 플래그가 없다", () => {
   const targets = [
     "src/chat/chat-argv.js",
     "src/chat/chat-ipc.js",
     "src/chat/chat-agent-runner.js",
+    "src/chat/chat-codex-live.js",
+    "src/chat/chat-run-service.js",
     "src/providers/provider-capabilities.js",
   ];
   for (const target of targets) {
     const source = fs.readFileSync(path.join(ROOT, target), "utf8");
-    if (target === "src/chat/chat-argv.js") {
-      assert.match(source, /autoApprove/);
-      assert.match(source, /permissionMode !== "workspace-write"/);
-    } else {
-      assert.ok(!source.includes('"--dangerously') && !source.includes("'--dangerously"));
-    }
+    assert.doesNotMatch(source, /--dangerously-|["'](?:danger-full-access|bypassPermissions)["']/, target);
   }
 });
 

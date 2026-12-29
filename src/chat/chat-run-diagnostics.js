@@ -231,6 +231,15 @@ function redactSensitiveText(text) {
     .replace(/\/(?:home|Users)\/[^/\s]+/g, "~");
 }
 
+// Only the preview is redacted. The CLI needs the original arguments to
+// execute exactly the tool call the user was asked to review.
+function previewToolInput(input) {
+  if (typeof input === "string") return input;
+  return JSON.stringify(input, (key, value) =>
+    /(?:api[_-]?key|private[_-]?key|token|secret|password|credential|authorization|cookie)$/i.test(key)
+      ? "[REDACTED]" : value, 2);
+}
+
 function truncateEnd(text, maximumLength) {
   if (text.length <= maximumLength) {
     return text;
@@ -283,5 +292,6 @@ function buildRunDiagnostics(input) {
 
 module.exports = {
   redactSensitiveText,
+  previewToolInput,
   buildRunDiagnostics,
 };

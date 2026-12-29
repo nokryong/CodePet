@@ -278,8 +278,11 @@
         const approval = settingSwitch(uiText("도구 자동 승인"), on, async () => {
           if (on) return change({ autoApprove: false });
           const target = `${state.pcName || state.activePcKey} · ${activeRoom.title}\n\n`;
+          const scope = editor.access?.workspaceAutoApprove
+            ? uiText("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다.")
+            : uiText("이전 버전의 호스트에서는 자동 승인 시 작업 폴더 밖까지 전체 권한이 허용될 수 있습니다.");
           const ok = await ctx.remoteConfirm(
-            target + uiText`${name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`,
+            target + uiText`${name}의 도구 자동 승인을 켤까요?` + "\n" + scope,
             { title: uiText("도구 자동 승인"), confirmLabel: uiText("켜기"), danger: true },
           );
           if (ok) {

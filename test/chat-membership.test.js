@@ -7,7 +7,7 @@ const { ChatStore } = require("../src/chat/chat-store");
 const capabilities = require("../src/providers/provider-capabilities");
 const { ChatRoom } = require("../src/chat/chat-room");
 
-function fixture(t) {
+function fixture(t, options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-members-"));
   const store = new ChatStore({ root }).init();
   const defs = ["claude", "codex", "agy"].map(id => ({
@@ -24,7 +24,7 @@ function fixture(t) {
   delete require.cache[modulePath];
   const { createChatFeature } = require(modulePath);
   const handlers = new Map();
-  const feature = createChatFeature({ store, getGeneralSettings: () => settings, getMainAgent: () => settings.main, getDefaultIdentities: () => defaults,
+  const feature = createChatFeature({ store, ...options, getGeneralSettings: () => settings, getMainAgent: () => settings.main, getDefaultIdentities: () => defaults,
     getLocalModels: () => local, electron: { ipcMain: { handle: (key, fn) => handlers.set(key, fn), on() {} },
       BrowserWindow: class {}, dialog: {}, shell: {} } });
   t.after(async () => {
@@ -68,6 +68,32 @@ test("tool auto-approval is opt-in for new local writable threads and preserves 
   settings.defaultPermissionMode = "workspace-write";
   assert.ok(!store.readMeta(await create()).agents.codex.autoApprove);
   assert.equal(store.readMeta(sessionId).agents.claude.autoApprove, true);
+});
+
+test("a writable auto-approved thread prepares the Codex sandbox before starting the CLI", async t => {
+  const calls = [];
+  const runner = require("../src/chat/chat-agent-runner");
+  t.mock.method(runner, "runAgentProcess", input => {
+    calls.push({ stage: "run", autoApprove: input.autoApprove, sandbox: input.argv[input.argv.indexOf("--sandbox") + 1] });
+    return { promise: Promise.resolve({ ok: true, text: "finished" }), cancel() {} };
+  });
+  const { invoke, settings, store, defs } = fixture(t, {
+    codexRuntime: {
+      async prepareSandbox({ cwd, permissionMode }) { calls.push({ stage: "prepare", cwd, permissionMode }); },
+      prepare() { return { home: store.root, env: {}, argv: [], finish() {} }; },
+    },
+  });
+  defs.find(record => record.id === "codex").permissions = { "workspace-write": { supported: true } };
+  const { id: projectId } = store.createProject(store.root);
+  settings.defaultPermissionMode = "workspace-write";
+  settings.defaultToolAutoApprove = true;
+  const { activeSessionId: sessionId } = await invoke("sessions:create", { projectId });
+  assert.equal((await invoke("send", { sessionId, text: "check" })).ok, true);
+  for (let i = 0; i < 100 && calls.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(calls, [
+    { stage: "prepare", cwd: store.root, permissionMode: "workspace-write" },
+    { stage: "run", autoApprove: true, sandbox: "workspace-write" },
+  ]);
 });
 
 test("new threads use one default CLI, membership and main changes stay with the thread and its forks", async t => {

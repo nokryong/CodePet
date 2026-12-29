@@ -131,7 +131,7 @@ In **Settings → Agents → Local models**, enter the base URL of your local Op
 
 Claude uses its configured MCP servers in workspace-write mode. Chat-only and workspace-read modes retain their tool restrictions.
 
-Tool auto-approval is optional, configured per agent, and available only in workspace-write mode. Enable it only for trusted folders.
+Tool auto-approval is optional and available per agent in workspace-write mode. It keeps the CLI's workspace policy in effect. Retries keep the same permissions. Approving a tool covers one request, and additional permissions requested separately by Codex expire at the end of the turn. Use trusted folders only. Depending on the CLI and operating system, tools may read outside the workspace and approved scripts may access other paths.
 
 ### Attachments
 
