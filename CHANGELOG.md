@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.33 — 2026-12-30
+
+### 한국어
+
+- 폰의 **방 설정**에서 에이전트 이름 아래 **도구 승인 → 전체 권한**을 직접 선택하고 확인할 수 있어요.
+- PC와 [Android 앱](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)을 업데이트하세요. 새 원격 스레드는 PC의 기본값을 따릅니다. 기존 스레드에서 직접 선택한 값과 PC에서 명시적으로 제한한 기기별 승인 범위는 유지돼요.
+
+### English
+
+- On a paired phone, open **Room settings** and select **Tool approval → Full access** under the agent’s name. Confirm on the phone.
+- Update the host PC and the [Android app](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk). New remote threads follow the host default. Existing thread choices and explicit per-device limits stay in place.
+
+### 日本語
+
+- 接続したスマートフォンの**ルーム設定**で、エージェント名の下にある**ツール承認 → フルアクセス**を選び、その場で確認できます。
+- 接続先の PC と [Android アプリ](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)を更新してください。新しいリモートスレッドは PC の既定値に従います。既存のスレッドの選択と、明示的に設定した端末ごとの上限は維持されます。
+
+### 简体中文
+
+- 在已配对手机的**聊天室设置**中，直接在智能体名称下选择**工具批准 → 完全权限**并在手机上确认。
+- 请更新主机和 [Android 应用](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)。新建的远程会话沿用主机默认值。已有会话的选择和明确设置的设备权限上限会保留。
+
+### 繁體中文
+
+- 在已配對手機的**聊天室設定**中，直接在代理程式名稱下選擇**工具核准 → 完整權限**並在手機上確認。
+- 請更新主機和 [Android 應用程式](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)。新建的遠端會話沿用主機預設值。現有會話的選擇和明確設定的裝置權限上限都會保留。
+
 ## 1.8.32 — 2026-12-30
 
 ### 한국어

@@ -80,7 +80,7 @@ function registerSessionsIpc({
       await services.traceStore?.discard(sessionId).catch(() => {});
       let nextId = getActiveSessionId(context);
       if (!nextId && !services.store.readOnly) {
-        nextId = createThread({}, { local: !context }).id;
+        nextId = createThread({}, context).id;
       }
       if (nextId) setActiveSessionId(nextId, context);
       return { ...sessionsPayload(context), session: nextId ? sessionState(nextId, context) : null, worktreeNotice };

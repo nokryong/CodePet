@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.32](https://github.com/nokryong/CodePet/releases/tag/v1.8.32) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.33](https://github.com/nokryong/CodePet/releases/tag/v1.8.33) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -47,7 +47,7 @@ The desktop app supports Windows, Linux, and macOS. From Android, you can follow
 
 ## Recent updates
 
-- **1.8.32** Choose a tool approval default in Settings. Each CLI in a thread can follow that default or use Manual approval, Auto-approval, or Full access.
+- **1.8.33** On a paired phone, open **Room settings** and select **Tool approval → Full access** under the agent’s name. Confirm on the phone.
 - **1.8.31** Fixed replies getting stuck behind background processes. Auto-approval and retries keep the CLI's workspace policy. Review individual requests on desktop and Android.
 - **Android 1.8.30** Fixed a blank confirmation dialog in CodePet Remote for Android. When you turn on tool auto-approval, the prompt and both action buttons now appear.
 - **1.8.29** Ask an agent to “review all my memories” to review and update personal and current project memories, including archived entries.
@@ -133,7 +133,7 @@ In **Settings → Agents → Local models**, enter the base URL of your local Op
 
 Claude uses its configured MCP servers in workspace-write mode. Chat-only and workspace-read modes retain their tool restrictions.
 
-Choose a tool approval default in Settings. Each CLI in a thread can follow that default or use Manual approval, Auto-approval, or Full access. This applies in workspace-write mode. New local threads follow the default. Existing threads keep their previous choice. Changes apply to the next run. With Auto-approval, supported CLIs use AI to assess tool risks. Full access removes CLI approval prompts and workspace limits. Use it only for trusted tasks. Existing auto-approval settings stay at Auto-approval.
+Choose a tool approval default in Settings. Each CLI in a thread can follow that default or use Manual approval, Auto-approval, or Full access. This applies in workspace-write mode. New local and remote threads follow the default. Existing threads keep their previous choice. Changes apply to the next run. With Auto-approval, supported CLIs use AI to assess tool risks. Full access removes CLI approval prompts and workspace limits. Use it only for trusted tasks. Existing auto-approval settings stay at Auto-approval.
 
 ### Attachments
 
@@ -143,9 +143,9 @@ Attachments are copied into the thread. Images can be delivered to Codex, and to
 
 ## Android remote access
 
-Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
+Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
 
-Update the host PC and the Android app. Set the maximum tool access for each device under **Settings → Remote access** on the host. Expand an agent in **Room settings** on your phone to choose a mode.
+On a paired phone, open **Room settings** and select **Tool approval → Full access** under the agent’s name. Confirm on the phone. Update the host PC and the Android app. New remote threads follow the host default. Existing thread choices and explicit per-device limits stay in place.
 
 1. On the PC, open **Settings → General → Remote access** and enable **Allow remote access from phone**.
 2. Complete Tailscale sign-in with the same GitHub account on the PC and in the Android app.

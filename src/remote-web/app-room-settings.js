@@ -248,12 +248,6 @@
         const summary = document.createElement("summary");
         summary.textContent = [selected?.label || (model === "default" ? uiText("CLI 설정") : model),
           efforts.length ? effortName(agent.effort || "default") : ""].filter(Boolean).join(" · ");
-        if (agent.autoApprove || agent.toolApproval === "full") {
-          const badge = document.createElement("span");
-          badge.className = "approval-badge";
-          badge.textContent = agent.toolApproval === "full" ? uiText("전체 권한") : uiText("자동 승인");
-          summary.append(badge);
-        }
         details.append(summary);
         const config = document.createElement("div");
         config.className = "agent-config-row";
@@ -282,7 +276,7 @@
         heading.textContent = uiText("도구 승인");
         field.append(heading, approval.select);
         if (!approval.hint.hidden) field.append(approval.hint);
-        config.append(field);
+        head.after(field);
         li.append(details);
         return li;
       });
@@ -360,6 +354,7 @@
         if (res.agentSettings) editor.access = res.agentSettings;
         if (Array.isArray(res.room.providers)) store.setRoomProviders(roomId, res.room.providers);
         store.upsertRoom(res.room);
+        return true;
       } catch (error) {
         if (epoch !== ctx.state.connectEpoch || editor !== ctx.state.roomEditor) return;
         dom.roomSettingsError.textContent = error?.message || uiText("설정을 변경하지 못했어요.");

@@ -255,7 +255,8 @@
         const copy = el("div", "remote-pairing-copy");
         copy.append(
           el("strong", "", uiText("기기 짝짓기")),
-          el("small", "", uiText("QR 코드나 8자리 일회용 코드로 폰과 PC를 연결해요."))
+          el("small", "", uiText("QR 코드나 8자리 일회용 코드로 폰과 PC를 연결해요.")),
+          el("small", "", uiText("연결한 기기에서 에이전트에 전체 권한을 줄 수 있어요. 신뢰하는 기기만 연결하세요."))
         );
         const startBtn = el("button", "button button-compact button-primary remote-start-pairing-btn", uiText("새 기기 연결 (QR)"));
         startBtn.type = "button";

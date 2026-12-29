@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | **繁體中文**
 
-[v1.8.32](https://github.com/nokryong/CodePet/releases/tag/v1.8.32) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
+[v1.8.33](https://github.com/nokryong/CodePet/releases/tag/v1.8.33) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
 
 專為 Codex、Antigravity（AGY）、Claude Code 與本地模型打造的桌面寵物與多代理程式工作空間。隨時追蹤代理程式工作狀態、查看剩餘用量限額、切換帳號，並在共享聊天室中與已安裝的代理程式共同協作。
 
@@ -47,7 +47,7 @@
 
 ## 最近更新
 
-- **1.8.32** 可在設定中選擇工具核准的預設值。各會話中的 CLI 可沿用應用程式預設值，或個別選擇手動核准、自動核准或完整權限。
+- **1.8.33** 在已配對手機的**聊天室設定**中，直接在代理程式名稱下選擇**工具核准 → 完整權限**並在手機上確認。
 - **1.8.31** 修正背景程序造成回覆卡住的問題。自動核准和重試會保留原有權限，電腦和 Android 版均可逐項核准要求。
 - **Android 1.8.30** 修正 Android 版開啟工具自動核准時，確認視窗只顯示標題的問題。現在可以看到說明和兩個操作按鈕。
 - **1.8.29** 說「整理所有記憶」即可檢查和更新個人及目前專案的所有記憶，包含休眠中的記憶。
@@ -133,7 +133,7 @@ CodePet 透過已安裝 AGY CLI 的 `/usage` 指令讀取使用量，並將結�
 
 Claude 在**寫入工作區**模式下可使用已設定的 MCP 伺服器。**僅聊天（無工具）**與**讀取工作區**模式會維持原有的工具限制。
 
-可在設定中選擇工具核准的預設值。各會話中的 CLI 可沿用應用程式預設值，或個別選擇手動核准、自動核准或完整權限。 僅在寫入工作區模式下生效。新建的本機會話沿用應用程式預設值，現有會話保留原先的設定。變更會在下次執行時生效。 自動核准由支援此功能的 CLI 使用 AI 判斷風險。完整權限會解除 CLI 的工具核准提示及工作區限制，請僅用於信任的作業。原有的自動核准設定會保留。
+可在設定中選擇工具核准的預設值。各會話中的 CLI 可沿用應用程式預設值，或個別選擇手動核准、自動核准或完整權限。 僅在寫入工作區模式下生效。新建的本機和遠端會話沿用應用程式預設值，現有會話保留原先的設定。變更會在下次執行時生效。 自動核准由支援此功能的 CLI 使用 AI 判斷風險。完整權限會解除 CLI 的工具核准提示及工作區限制，請僅用於信任的作業。原有的自動核准設定會保留。
 
 ### 附件
 
@@ -143,9 +143,9 @@ Claude 在**寫入工作區**模式下可使用已設定的 MCP 伺服器。**�
 
 ## Android 遠端存取
 
-在 Android 8.0 或更新版本上安裝 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)。代理程式與工作區都在電腦上，從手機連線時請讓電腦維持開機並執行 CodePet。兩端皆內建 Tailscale，可以透過網際網路連線，無需另外安裝 Tailscale 應用程式。
+在 Android 8.0 或更新版本上安裝 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)。代理程式與工作區都在電腦上，從手機連線時請讓電腦維持開機並執行 CodePet。兩端皆內建 Tailscale，可以透過網際網路連線，無需另外安裝 Tailscale 應用程式。
 
-請更新主機和 Android 應用程式。在主機的**設定 → 遠端存取**中為各裝置設定工具權限上限，再於手機的**聊天室設定**中展開代理程式並選擇模式。
+在已配對手機的**聊天室設定**中，直接在代理程式名稱下選擇**工具核准 → 完整權限**並在手機上確認。 請更新主機和 Android 應用程式。新建的遠端會話沿用主機預設值。現有會話的選擇和明確設定的裝置權限上限都會保留。
 
 1. 在電腦上開啟 **設定 → 一般 → 遠端存取 → 允許從手機遠端存取**。
 2. 在電腦與 Android 應用程式上使用同一個 GitHub 帳號登入 Tailscale。

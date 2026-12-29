@@ -15,12 +15,34 @@ async function phone(t, fixture) {
   return { client, call };
 }
 
-test("remote room creation and participant changes never inherit the host tool approval default", async t => {
+test("new phone and mirrored threads and participants follow the host default just like desktop", async t => {
+  const general = { defaultPermissionMode: "workspace-write", defaultToolApproval: "full" };
+  const fixture = await remoteSettingsFixture(t, { participants: true, general });
+  const { store, root } = fixture;
+  const { id: projectId } = store.createProject(root);
+  const { client, call } = await phone(t, fixture);
+  const mobile = await client.createRoom({ projectId });
+  const desktop = await call("sessionsCreate", { projectId });
+  for (const sessionId of [mobile.room.id, desktop.activeSessionId]) {
+    assert.equal(store.readMeta(sessionId).agents.codex.toolApproval, "default");
+    await call("sessionsSelect", { sessionId });
+    await call("agentAdd", { sessionId, providerId: "claude", profileKey: "" });
+    assert.equal(store.readMeta(sessionId).agents.claude.toolApproval, "default");
+    const agents = (await client.getRoom(sessionId)).room.agents;
+    assert.equal(agents.find(a => a.id === "codex").toolApproval, "full");
+    assert.equal(agents.find(a => a.id === "claude").toolApproval, "full");
+  }
+});
+
+test("an explicitly restricted device cannot inherit or reactivate a stronger host default", async t => {
   const fixture = await remoteSettingsFixture(t, { participants: true,
     general: { defaultPermissionMode: "workspace-write", defaultToolAutoApprove: true } });
   const { store, root, ipc } = fixture;
   const { id: projectId } = store.createProject(root);
-  const { client, call } = await phone(t, fixture);
+  const device = await fixture.pair("Restricted");
+  await device.grant(false);
+  const client = createRemoteClient(device);
+  const call = (method, args = {}) => client.invoke(method, args);
   const local = await ipc("sessions:create", { projectId });
   assert.equal(local.session.agents.find(a => a.id === "codex").toolApproval, "auto");
   const legacy = await client.createRoom({ projectId });

@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.32](https://github.com/nokryong/CodePet/releases/tag/v1.8.32) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.8.33](https://github.com/nokryong/CodePet/releases/tag/v1.8.33) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫이자 멀티 에이전트 작업 공간입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 협업할 수 있습니다.
 
@@ -47,7 +47,7 @@ Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫�
 
 ## 최근 업데이트
 
-- **1.8.32** 설정에서 도구 승인 기본값을 정하고, 스레드마다 각 CLI가 기본값을 따르거나 수동 승인·자동 승인·전체 권한을 쓰도록 선택할 수 있어요.
+- **1.8.33** 폰의 **방 설정**에서 에이전트 이름 아래 **도구 승인 → 전체 권한**을 직접 선택하고 확인할 수 있어요.
 - **1.8.31** 백그라운드 작업 때문에 답변이 멈추던 문제를 고쳤어요. 자동 승인과 재시도 시 기존 권한을 유지하고, PC와 Android에서 요청별로 승인할 수 있어요.
 - **Android 1.8.30** Android 원격에서 ‘도구 자동 승인’을 켤 때 확인창에 제목만 보이던 문제를 고쳤어요. 이제 안내문과 ‘취소’·‘켜기’ 버튼이 보여요.
 - **1.8.29** “기억 정리하자”라고 요청하면 개인 기억과 현재 프로젝트의 기억을 잠든 항목까지 함께 검토하고 수정할 수 있어요.
@@ -133,7 +133,7 @@ Windows 포터블 버전은 자동 업데이트 확인이 켜져 있으면 새 �
 
 Claude는 워크스페이스 쓰기 모드에서 설정된 MCP 서버를 사용할 수 있습니다. 대화만 모드와 워크스페이스 읽기 모드의 도구 제한은 유지됩니다.
 
-설정에서 도구 승인 기본값을 정하고, 스레드마다 각 CLI가 기본값을 따르거나 수동 승인·자동 승인·전체 권한을 쓰도록 선택할 수 있어요. 워크스페이스 쓰기에서 적용됩니다. 새 로컬 스레드는 기본값을 따르고, 기존 스레드의 승인 설정은 유지됩니다. 변경한 권한은 다음 실행부터 적용됩니다. 자동 승인은 지원되는 CLI에서 AI가 위험을 판단합니다. 전체 권한은 도구 승인과 작업 폴더 제한을 해제하므로 신뢰하는 작업에서만 선택하세요. 기존 자동 승인 설정은 전체 권한으로 바뀌지 않습니다.
+설정에서 도구 승인 기본값을 정하고, 스레드마다 각 CLI가 기본값을 따르거나 수동 승인·자동 승인·전체 권한을 쓰도록 선택할 수 있어요. 워크스페이스 쓰기에서 적용됩니다. 새 로컬·원격 스레드는 기본값을 따르고, 기존 스레드의 승인 설정은 유지됩니다. 변경한 권한은 다음 실행부터 적용됩니다. 자동 승인은 지원되는 CLI에서 AI가 위험을 판단합니다. 전체 권한은 도구 승인과 작업 폴더 제한을 해제하므로 신뢰하는 작업에서만 선택하세요. 기존 자동 승인 설정은 전체 권한으로 바뀌지 않습니다.
 
 ### 첨부 파일
 
@@ -143,9 +143,9 @@ Claude는 워크스페이스 쓰기 모드에서 설정된 MCP 서버를 사용�
 
 ## Android 원격 접속
 
-Android 8.0 이상에서 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)를 설치하세요. 에이전트와 작업 폴더는 PC에 있으므로 폰에서 접속하는 동안 PC와 CodePet을 켜 두세요. 양쪽 앱에 Tailscale이 내장되어 있어 별도 Tailscale 앱 설치 없이 인터넷으로 연결됩니다.
+Android 8.0 이상에서 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)를 설치하세요. 에이전트와 작업 폴더는 PC에 있으므로 폰에서 접속하는 동안 PC와 CodePet을 켜 두세요. 양쪽 앱에 Tailscale이 내장되어 있어 별도 Tailscale 앱 설치 없이 인터넷으로 연결됩니다.
 
-PC와 Android 앱을 모두 업데이트하세요. PC의 **설정 → 원격 접속**에서 기기별로 허용할 도구 승인 범위를 정한 뒤, 휴대폰의 **방 설정**에서 에이전트를 펼쳐 선택할 수 있습니다.
+폰의 **방 설정**에서 에이전트 이름 아래 **도구 승인 → 전체 권한**을 직접 선택하고 확인할 수 있어요. PC와 Android 앱을 업데이트하세요. 새 원격 스레드는 PC의 기본값을 따릅니다. 기존 스레드에서 직접 선택한 값과 PC에서 명시적으로 제한한 기기별 승인 범위는 유지돼요.
 
 1. PC에서 **설정 → 일반 → 원격 접속 → 폰에서 원격 접속 허용**을 켭니다.
 2. PC와 Android 앱에서 같은 GitHub 계정으로 Tailscale 로그인을 완료합니다.

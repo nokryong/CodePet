@@ -223,10 +223,13 @@ All additions are backward compatible.
 | GET | `/v1/rooms/:id/traces/:traceId` | `?offset=` | trace page (same shape agents receive) |
 | PATCH | `/v1/rooms/:id` | `model`, `effort` with `agentId`, or a room-level `fastMode` boolean | The host validates the requested changes against its models and the thread's permissions before saving. |
 | PATCH | `/v1/rooms/:id` | `{"agentId":"codex","autoApprove":true,"confirmAutoApprove":true}` | A separate, confirmed change for one agent. To disable, send `{"agentId":"codex","autoApprove":false}`. |
+| PATCH | `/v1/rooms/:id` | `{"agentId":"codex","toolApproval":"full","confirmToolApproval":"full"}` | Use `default`, `manual`, `auto` or `full`. For auto or full, confirm the effective mode, including when following the default. |
 
 `GET /v1/rooms/:id` returns `room.providers` with the host's models and the supported reasoning levels for each model in `modelOptions[].efforts`. Each agent reports its effective `model` and `effort`, the saved `modelOverride` and `effortOverride`, and its auto-approval and fast mode state. An empty override inherits the app setting. The value `default` selects the CLI default.
 
-The response also includes `agentSettings: {canEnableAutoApprove, workspaceAutoApprove: true, fastMode: true}` next to `room`. These are capabilities for the requesting device. `workspaceAutoApprove` indicates that automatic edits retain the CLI's workspace policy. Warn before enabling auto-approval on older hosts that omit this flag, as they may grant full access. Clients should disable unavailable controls on older hosts. Only the host's local Remote access settings can grant a paired device permission to enable auto-approval. The permission starts off. The host checks the grant again when applying the change, requires a workspace-write thread, and rejects changes bundled with an approval toggle. Revoking the grant prevents future activation. To disable an existing setting, switch it off for that agent in the thread.
+The response includes `agentSettings` next to `room`. The flags `canEnableAutoApprove` and `canEnableFullAccess` describe what the authenticated device can select. As of 1.8.33, paired devices can select any mode by default. Explicit per-device limits still apply. New remote threads follow the host default on unrestricted devices. Existing threads keep their saved choices. The host checks the limit again when saving, requires a writable workspace for auto or full access, and rejects unrelated changes bundled with the selection.
+
+Use the boolean toggle only when the host omits `toolApprovalModes`. On older hosts without `workspaceAutoApprove`, warn that automatic approval can grant full access.
 
 Clients with an older composer can send these single-line commands without attachments using the normal message endpoint on a 1.8.18 or later host. The response is a device-local system message. Commands are neither saved to the thread nor sent to a model.
 

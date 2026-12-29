@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.32](https://github.com/nokryong/CodePet/releases/tag/v1.8.32) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.33](https://github.com/nokryong/CodePet/releases/tag/v1.8.33) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,7 +47,7 @@
 
 ## 最近更新
 
-- **1.8.32** 可在设置中选择工具批准的默认值。每个会话中的 CLI 都可以使用应用默认值，或单独选择手动批准、自动批准或完全权限。
+- **1.8.33** 在已配对手机的**聊天室设置**中，直接在智能体名称下选择**工具批准 → 完全权限**并在手机上确认。
 - **1.8.31** 修复了后台进程导致回复卡住的问题。自动批准和重试会保留原有权限，电脑和 Android 端均可逐项批准请求。
 - **Android 1.8.30** 修复了 Android 版开启工具自动审批时确认窗口只显示标题的问题。现在可以看到说明和两个操作按钮。
 - **1.8.29** 说“整理所有记忆”即可检查和更新个人及当前项目的全部记忆，包括休眠中的记忆。
@@ -133,7 +133,7 @@ CodePet 通过已安装 AGY CLI 的 `/usage` 命令读取用量，并将结果�
 
 Claude 在写入工作区模式下可使用已配置的 MCP 服务器；仅聊天和读取工作区模式会保持原有工具限制。
 
-可在设置中选择工具批准的默认值。每个会话中的 CLI 都可以使用应用默认值，或单独选择手动批准、自动批准或完全权限。 仅在写入工作区模式下生效。新建的本地会话使用应用默认值，已有会话保留原来的设置。更改从下次运行开始生效。 自动批准由支持该功能的 CLI 使用 AI 判断风险。完全权限会取消 CLI 的工具批准提示及工作区限制，请仅用于可信任务。原有的自动批准设置将继续保留。
+可在设置中选择工具批准的默认值。每个会话中的 CLI 都可以使用应用默认值，或单独选择手动批准、自动批准或完全权限。 仅在写入工作区模式下生效。新建的本地和远程会话使用应用默认值，已有会话保留原来的设置。更改从下次运行开始生效。 自动批准由支持该功能的 CLI 使用 AI 判断风险。完全权限会取消 CLI 的工具批准提示及工作区限制，请仅用于可信任务。原有的自动批准设置将继续保留。
 
 ### 附件
 
@@ -143,9 +143,9 @@ Claude 在写入工作区模式下可使用已配置的 MCP 服务器；仅聊�
 
 ## Android 远程访问
 
-在 Android 8.0 或更高版本上安装 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)。智能体和工作区都在电脑上，使用手机连接时请保持电脑开机并运行 CodePet。两端均内置 Tailscale，可以通过互联网连接，无需另外安装 Tailscale 应用。
+在 Android 8.0 或更高版本上安装 [CodePet Remote APK](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)。智能体和工作区都在电脑上，使用手机连接时请保持电脑开机并运行 CodePet。两端均内置 Tailscale，可以通过互联网连接，无需另外安装 Tailscale 应用。
 
-请更新主机和 Android 应用。在主机的**设置 → 远程访问**中为各设备设置工具权限上限，再在手机的**聊天室设置**中展开智能体并选择模式。
+在已配对手机的**聊天室设置**中，直接在智能体名称下选择**工具批准 → 完全权限**并在手机上确认。 请更新主机和 Android 应用。新建的远程会话沿用主机默认值。已有会话的选择和明确设置的设备权限上限会保留。
 
 1. 在电脑上打开 **设置 → 常规 → 远程访问 → 允许从手机远程访问**。
 2. 在电脑和 Android 应用上使用同一个 GitHub 账号登录 Tailscale。

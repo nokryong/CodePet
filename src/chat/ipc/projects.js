@@ -19,7 +19,7 @@ function registerProjectsIpc({
       const targetProject = inheritProject === true ? (activeId && services.store.readMeta(activeId)?.projectId) || null : projectId;
       if (folderId != null) services.store.requireFolder(targetProject, folderId);
       if (targetProject != null) services.store.updateProject(targetProject, { collapsed: false });
-      const meta = createThread({ projectId: targetProject }, { local: !context });
+      const meta = createThread({ projectId: targetProject }, context);
       if (folderId != null && targetProject != null) services.store.setSessionFolder(meta.id, folderId);
       const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject, context) : null;
       setActiveSessionId(meta.id, context);

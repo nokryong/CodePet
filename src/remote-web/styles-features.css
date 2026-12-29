@@ -153,7 +153,7 @@
   overflow-wrap: anywhere;
 }
 
-.room-setting-switch small, .room-settings-note, .agent-config-row small {
+.room-setting-switch small, .room-settings-note, .agent-config-row small, .agent-approval small {
   display: block;
   color: var(--muted);
   font-size: var(--text-xs);
@@ -172,15 +172,7 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.approval-badge {
-  display: inline-block;
-  background: var(--danger-soft);
-  color: var(--danger-ink);
-  padding: 3px 7px;
-  margin-inline-start: 6px;
-  font-size: calc(var(--text-xs) * .92);
-  border-radius: 99px;
-}
+.agent-toggle-card > .agent-approval { min-width: 0; }
 #room-settings-error { position: sticky; bottom: 0; background: var(--danger-soft); padding: 8px; }
 
 .agent-config-row {

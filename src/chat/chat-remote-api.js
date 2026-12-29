@@ -101,11 +101,11 @@ function createChatRemoteApi({
         return { ...view, providers };
       },
       listProjects: () => (ensureStore() ? services.store.listProjects().map(project => ({ id: project.id, name: project.name, workspace: project.path || null })) : []),
-      createRoom: async ({ projectId = null, title } = {}) => {
+      createRoom: async ({ projectId = null, title } = {}, context) => {
         requireWritableStore();
         if (projectId != null && !services.store.listProjects().some(project => project.id === projectId)) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
-        const meta = createThread({ projectId, title: typeof title === "string" ? title : undefined });
-        if (projectId != null) await setInitialProjectWorkspace(meta.id, projectId);
+        const meta = createThread({ projectId, title: typeof title === "string" ? title : undefined }, context);
+        if (projectId != null) await setInitialProjectWorkspace(meta.id, projectId, context);
         refreshProvidersInBackground();
         notifySessions();
         const session = services.store.listSessions().find(entry => entry.id === meta.id);

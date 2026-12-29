@@ -122,15 +122,20 @@ function createChatParticipants({
     return (candidates.find(({ id }) => id === preferred) || candidates[0])?.id || "";
   }
 
-  function createThread(input = {}, { local = false } = {}) {
+  function canFollowDefault(context) {
+    return !context || context.canEnableFullAccess === true;
+  }
+
+  function createThread(input = {}, context) {
     const mainAgentId = defaultCli(providerRecords());
-    const config = local ? { toolApproval: "default" } : {};
-    return services.store.createSession({ ...input, inheritToolApproval: local, mainAgentId,
+    const inheritToolApproval = canFollowDefault(context);
+    const config = inheritToolApproval ? { toolApproval: "default" } : {};
+    return services.store.createSession({ ...input, inheritToolApproval, mainAgentId,
       agents: mainAgentId ? { [mainAgentId]: config } : {} });
   }
 
   function initialCliSettings(meta, context) {
-    return !context && meta.inheritToolApproval === true ? { toolApproval: "default" } : {};
+    return canFollowDefault(context) && meta.inheritToolApproval === true ? { toolApproval: "default" } : {};
   }
 
   // Once initialized, the keys of agents are the roster. A missing mainAgentId

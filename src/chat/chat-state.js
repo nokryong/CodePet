@@ -130,7 +130,7 @@ function createChatState({
     const records = providerRecords();
 
     if (services.store && !services.store.readOnly && services.store.listSessions().length === 0) {
-      createThread({}, { local: !context });
+      createThread({}, context);
     }
     const activeSessionId = getActiveSessionId(context);
     if (context && !context.activeSessionId) setActiveSessionId(activeSessionId, context);

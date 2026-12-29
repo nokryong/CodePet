@@ -26,6 +26,13 @@ function cleanName(value) {
   return String(value || "").replace(/[\x00-\x1f\x7f]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "Phone";
 }
 
+// Pairing lets the user choose a mode. It does not select a mode for any agent.
+// Older clients stored only the auto-approval switch, never a full-access limit.
+function toolApprovalAccess(device) {
+  const canEnableAutoApprove = device.canEnableAutoApprove !== false;
+  return { canEnableAutoApprove, canEnableFullAccess: canEnableAutoApprove && device.canEnableFullAccess !== false };
+}
+
 function newCode() {
   const bytes = randomBytes(CODE_LENGTH);
   let code = "";
@@ -112,6 +119,7 @@ class RemoteAuth {
       name: cleanName(deviceName),
       tokenHash: hashToken(token),
       ...(installationHash ? { pairingKeyHash: installationHash } : {}),
+      ...(prior && toolApprovalAccess(prior)),
       createdAt: now,
       lastSeenAt: now,
     };
@@ -138,14 +146,14 @@ class RemoteAuth {
       device.lastSeenAt = now;
       try { this.save(); } catch {}
     }
-    return { id: device.id, name: device.name, ...(device.canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: device.canEnableAutoApprove === true,
-      ...(device.canEnableFullAccess === true && { canEnableFullAccess: true }) };
+    return { id: device.id, name: device.name, ...(device.canManageHost === true ? { canManageHost: true } : {}),
+      ...toolApprovalAccess(device) };
   }
 
   listDevices() {
-    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canEnableAutoApprove, canEnableFullAccess, canManageHost }) =>
-      ({ id, name, createdAt, lastSeenAt, ...(canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: canEnableAutoApprove === true,
-        ...(canEnableFullAccess === true && { canEnableFullAccess: true }) }));
+    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canManageHost, ...device }) =>
+      ({ id, name, createdAt, lastSeenAt, ...(canManageHost === true ? { canManageHost: true } : {}),
+        ...toolApprovalAccess(device) }));
   }
 
   // Only the local settings window can grant this. A new pairing starts without it.

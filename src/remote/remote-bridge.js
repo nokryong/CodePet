@@ -494,7 +494,8 @@ class RemoteBridge {
     const body = await readBody(req);
     const projectId = typeof body.projectId === "string" ? body.projectId : null;
     const title = typeof body.title === "string" ? body.title.slice(0, 80) : undefined;
-    const room = await this.callAsync(() => this.api.createRoom({ projectId, title }));
+    const context = this.desktopContext(this.requireDevice(req));
+    const room = await this.callAsync(() => this.api.createRoom({ projectId, title }, context));
     return this.json(res, 200, { room: this.roomView(room) });
   }
 
