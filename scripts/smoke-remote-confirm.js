@@ -25,7 +25,8 @@ if (!process.versions.electron) {
     const src = path.resolve(__dirname, "../src/remote-web");
     const html = fs.readFileSync(path.join(src, "index.html"), "utf8")
       .replace("<head>", `<head><base href="${pathToFileURL(src + path.sep).href}">`)
-      .replaceAll('src="/ui-', 'src="../ui-');
+      .replaceAll('src="/ui-', 'src="../ui-')
+      .replace('src="/tool-approval-select.js"', 'src="../tool-approval-select.js"');
     const file = path.join(profile, "index.html");
     fs.writeFileSync(file, html);
     for (const [width, height, mode] of [[480, 668, "light"], [320, 568, "dark"], [640, 320, "dark"]]) {

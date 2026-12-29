@@ -38,36 +38,62 @@ function fixture(t, options = {}) {
   return { store, invoke, defs, settings, defaults, feature };
 }
 
-test("tool auto-approval is opt-in for new local writable threads and preserves each CLI override", async t => {
+test("CLI tool approval follows the current default until overridden, even across forks and read-only mode", async t => {
+  const { invoke, store, settings, feature } = fixture(t);
+  const { id: projectId } = store.createProject(store.root);
+  settings.defaultPermissionMode = "workspace-write";
+  settings.defaultToolAutoApprove = true;
+  const { activeSessionId: sessionId, session } = await invoke("sessions:create", { projectId });
+  const choose = (agentId, patch) => invoke("agent:configure", { sessionId, agentId, patch });
+  const view = async id => (await invoke("sessions:select", { sessionId: id })).session.agents
+    .map(a => [a.id, a.toolApprovalChoice, a.toolApproval]);
+  assert.equal(session.agents[0].toolApproval, "auto");
+  assert.equal((await choose("codex", { toolApproval: "full" })).ok, false);
+  assert.equal((await choose("codex", { toolApproval: "full", autoApprove: false, confirmToolApproval: "full" })).ok, false);
+  assert.equal((await choose("codex", { toolApproval: "unknown" })).ok, false);
+  assert.equal((await choose("codex", { autoApprove: false })).ok, true);
+  await invoke("agent:add", { sessionId, providerId: "claude", profileKey: "" });
+  await invoke("agent:add", { sessionId, providerId: "agy", profileKey: "" });
+  await invoke("agent:add", { sessionId, providerId: "local", profileKey: "api" });
+  assert.equal((await choose("local-1", { toolApproval: "full", confirmToolApproval: "full" })).ok, false);
+  assert.equal((await choose("agy", { toolApproval: "auto" })).ok, true);
+  settings.defaultToolApproval = "full";
+  feature.refreshAgents();
+  const expected = [["claude", "default", "full"], ["codex", "manual", "manual"], ["agy", "auto", "auto"], ["local-1", undefined, undefined]];
+  assert.deepEqual(await view(sessionId), expected);
+  assert.equal((await choose("codex", { toolApproval: "default" })).ok, false);
+  assert.equal((await choose("codex", { toolApproval: "default", confirmToolApproval: "full" })).ok, true);
+  assert.equal((await choose("agy", { toolApproval: "full", confirmToolApproval: "full" })).ok, true);
+  assert.equal(store.readMeta(sessionId).agents.agy.confirmToolApproval, undefined);
+  const fork = (await invoke("sessions:fork", { sessionId })).activeSessionId;
+  settings.defaultToolApproval = "manual";
+  feature.refreshAgents();
+  for (const id of [fork, sessionId]) {
+    assert.deepEqual((await view(id)).slice(0, 3), [["claude", "default", "manual"], ["codex", "default", "manual"], ["agy", "full", "full"]]);
+  }
+  for (const mode of ["workspace-read", "chat"]) {
+    await invoke("permission:set", { sessionId, mode });
+    assert.equal((await choose("codex", { toolApproval: "full", confirmToolApproval: "full" })).ok, false);
+    assert.ok((await view(sessionId)).slice(0, 3).every(a => a[2] === "manual"));
+  }
+  assert.equal((await choose("agy", { autoApprove: false })).ok, true);
+  await invoke("permission:set", { sessionId, mode: "workspace-write" });
+  assert.equal((await view(sessionId))[2][2], "manual");
+});
+
+test("legacy rooms stay at their saved permission and a later workspace choice resolves the default", async t => {
   const { invoke, store, settings } = fixture(t);
   const { id: projectId } = store.createProject(store.root);
-  const create = async () => (await invoke("sessions:create", { projectId })).activeSessionId;
   settings.defaultPermissionMode = "workspace-write";
-  const old = await create();
-  assert.ok(!store.readMeta(old).agents.codex.autoApprove);
-  settings.defaultToolAutoApprove = true;
-  const sessionId = await create();
-  assert.equal(store.readMeta(sessionId).agents.codex.autoApprove, true);
-  assert.ok(!store.readMeta(old).agents.codex.autoApprove);
-  assert.equal((await invoke("agent:configure", { sessionId, agentId: "codex", patch: { autoApprove: false } })).ok, true);
-  await invoke("agent:add", { sessionId, providerId: "claude", profileKey: "" });
-  await invoke("agent:add", { sessionId, providerId: "local", profileKey: "api" });
-  const agents = store.readMeta(sessionId).agents;
-  assert.equal(agents.codex.autoApprove, false);
-  assert.equal(agents.claude.autoApprove, true);
-  assert.ok(!agents["local-1"].autoApprove);
-  const blank = (await invoke("sessions:create")).activeSessionId;
-  assert.ok(!store.readMeta(blank).agents.codex.autoApprove);
-  assert.equal((await invoke("sessions:set-project", { sessionId: blank, projectId })).ok, true);
-  assert.equal(store.readMeta(blank).agents.codex.autoApprove, true);
-  for (const mode of ["workspace-read", "chat"]) {
-    settings.defaultPermissionMode = mode;
-    assert.ok(!store.readMeta(await create()).agents.codex.autoApprove);
-  }
-  settings.defaultToolAutoApprove = false;
-  settings.defaultPermissionMode = "workspace-write";
-  assert.ok(!store.readMeta(await create()).agents.codex.autoApprove);
-  assert.equal(store.readMeta(sessionId).agents.claude.autoApprove, true);
+  settings.defaultToolApproval = "full";
+  const old = store.createSession({ projectId, permissionMode: "workspace-write", mainAgentId: "codex",
+    agents: { codex: {}, claude: { autoApprove: true }, agy: { autoApprove: false } } });
+  const selected = await invoke("sessions:select", { sessionId: old.id });
+  assert.deepEqual(Object.fromEntries(selected.session.agents.map(a => [a.id, a.toolApproval])), { codex: "manual", claude: "auto", agy: "manual" });
+  const { activeSessionId: sessionId, session } = await invoke("sessions:create");
+  assert.equal(session.agents[0].toolApproval, "manual");
+  await invoke("sessions:set-project", { sessionId, projectId });
+  assert.equal((await invoke("sessions:select", { sessionId })).session.agents[0].toolApproval, "full");
 });
 
 test("a writable auto-approved thread prepares the Codex sandbox before starting the CLI", async t => {

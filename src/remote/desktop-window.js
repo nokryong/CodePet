@@ -25,7 +25,7 @@ const CHAT_STYLES = [
 ];
 const CHAT_SCRIPTS = [
   "ui-messages", "ui-i18n", "chat-local-path", "chat-web-url", "chat-markdown", "chat-code-highlight",
-  "chat-diff-lines", "chat-clipboard", "sprite-layout", "chat-model-labels", "chat-artwork",
+  "chat-diff-lines", "chat-clipboard", "sprite-layout", "tool-approval-select", "chat-model-labels", "chat-artwork",
   "appearance-settings", "app-dialog", "workspace-pages", "chat-terminal", "chat-images",
   "chat-invocations-ui", "chat-work-review", "chat-competition-ui", "chat-sidebar-layout",
   "chat-memory-panel", "qr-svg", "settings-memory-sync", "settings-instructions-sync",

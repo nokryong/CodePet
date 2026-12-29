@@ -174,6 +174,8 @@ class ChatRoom extends EventEmitter {
       ...(agent.fastModeSupported ? { fastModeSupported: true, fastMode: Boolean(agent.fastMode) } : {}),
       version: agent.version || "",
       autoApprove: Boolean(agent.autoApprove),
+      ...(agent.toolApprovalChoice && { toolApproval: agent.toolApproval, toolApprovalChoice: agent.toolApprovalChoice,
+        defaultToolApproval: agent.defaultToolApproval }),
     }));
   }
 
@@ -1009,7 +1011,7 @@ class ChatRoom extends EventEmitter {
       }
       emitEvent({ kind: "run-end", ok: Boolean(result?.ok) });
       if (!result?.approvalRequired || result?.text || result?.attachments?.length || result?.sideEffectsPossible
-        || result?.terminationFailed || autoApprove || approvedRetry) break;
+        || result?.terminationFailed || autoApprove || agent.toolApproval === "full" || approvedRetry) break;
       // A finished CLI can no longer accept a decision for a single tool.
       // Consent here only permits one fresh attempt under the same policy.
       const approved = await this.requestApproval(agent, { ...result.approval, retryScope: "retry",

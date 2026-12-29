@@ -191,6 +191,40 @@ test("auto-approval needs local per-device consent and a distinct confirmation o
   assert.equal(store.readMeta(sessionId).agents.codex.autoApprove, false);
 });
 
+test("full access requires its own device grant and confirmation, including inherited defaults and reactivation", async t => {
+  const general = { defaultToolApproval: "full" };
+  const { pair, ipc, store, sessionId } = await remoteSettingsFixture(t, { general });
+  const phone = await pair("Phone");
+  const peer = await pair("Peer");
+  const agentId = "codex";
+  const grant = mode => ipc("remote:setToolApprovalAccess", { deviceId: phone.deviceId, mode });
+  const configure = (client, patch) => client.invoke("agentConfigure", { sessionId, agentId, patch });
+  const full = { toolApproval: "full", confirmToolApproval: "full" };
+  const inherit = { ...full, toolApproval: "default" };
+  assert.equal((await grant("wrong")).ok, false);
+  assert.equal((await phone.grant(true)).ok, true);
+  assert.equal((await phone.room()).agentSettings.canEnableFullAccess, false);
+  assert.equal((await phone.patch({ agentId, ...full })).status, 403);
+  assert.equal((await configure(phone, inherit)).status, 403);
+  assert.equal((await configure(phone, { toolApproval: "default", confirmToolApproval: "auto" })).status, 400);
+  assert.equal((await phone.invoke("setToolApprovalAccess", { mode: "full" })).status, 403);
+  assert.equal((await grant("full")).ok, true);
+  assert.equal((await phone.room()).agentSettings.canEnableFullAccess, true);
+  assert.equal((await phone.patch({ agentId, toolApproval: "full" })).status, 400);
+  assert.equal((await phone.patch({ agentId, ...full, enabled: false })).status, 400);
+  assert.equal((await phone.patch({ agentId, ...full })).room.agents[0].toolApproval, "full");
+  assert.equal((await configure(phone, inherit)).ok, true);
+  assert.equal(store.readMeta(sessionId).agents.codex.toolApproval, "default");
+  assert.equal((await configure(peer, full)).status, 403);
+  await phone.patch({ permissionMode: "workspace-read" });
+  assert.equal((await peer.patch({ permissionMode: "workspace-write" })).status, 403);
+  assert.equal((await phone.patch({ permissionMode: "workspace-write" })).status, 200);
+  assert.equal((await grant("auto")).ok, true);
+  assert.equal((await configure(phone, full)).status, 403);
+  assert.equal((await configure(phone, { toolApproval: "manual" })).ok, true);
+  assert.equal((await phone.room()).room.agents[0].toolApproval, "manual");
+});
+
 test("a mirrored PC changes Fast mode only on its own selected thread", async t => {
   const { pair, store, local, sessionId } = await remoteSettingsFixture(t);
   const pc = await pair("Peer");

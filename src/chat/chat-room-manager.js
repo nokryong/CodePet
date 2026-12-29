@@ -2,6 +2,7 @@ const { t: uiText } = require("../ui-i18n");
 const os = require("node:os");
 const path = require("node:path");
 const { toPublicProviders } = require("../providers/provider-capabilities");
+const { approvalChoice, resolveApproval, runApproval } = require("./tool-approval");
 const { roomAgentsFromCapabilities } = require("./chat-agents");
 const { aliasKey, modelMention } = require("./chat-agent-identity");
 const { ChatRoom } = require("./chat-room");
@@ -40,7 +41,16 @@ const TURN_SETTLE_MS = 300;
       agent.mention = modelMention(agent.name, occupied);
       agent.aliases.push(agent.mention);
     }
-    for (const agent of participants) agent.isMain = agent.id === main;
+    const defaultMode = generalSettings().defaultToolApproval;
+    for (const agent of participants) {
+      agent.isMain = agent.id === main;
+      if (agent.providerId === "local") continue;
+      const config = meta?.agents?.[agent.id];
+      agent.defaultToolApproval = defaultMode;
+      agent.toolApprovalChoice = approvalChoice(config);
+      agent.toolApproval = meta?.permissionMode === "workspace-write" ? resolveApproval(config, defaultMode) : "manual";
+      agent.autoApprove = agent.toolApproval === "auto";
+    }
     return meta?.competitionEntry ? participants.filter(agent => agent.id === main) : participants;
   }
 
@@ -108,7 +118,7 @@ const TURN_SETTLE_MS = 300;
         const latestMeta = services.store?.readMeta(sessionId);
         const providerId = payload?.agent?.providerId || payload?.agent?.id;
         const participant = latestMeta?.agents?.[payload?.agent?.id];
-        if (providerId === "codex") {
+        if (providerId === "codex" && runApproval(latestMeta, payload.agent, generalSettings().defaultToolApproval) !== "full") {
           const account = participant?.profileKey ? accountService("codex")?.prepare(participant.profileKey) : null;
           const env = account?.env || options.env || process.env;
           const sourceHome = env.CODEX_HOME || path.join(os.homedir(), ".codex");
@@ -174,9 +184,9 @@ const TURN_SETTLE_MS = 300;
     });
     room.on("agents", (agents) => {
       const meta = services.store.readMeta(sessionId);
-      const agentSettings = Object.fromEntries(agents.map(({ id, autoApprove }) => {
+      const agentSettings = Object.fromEntries(agents.map(({ id, autoApprove, toolApprovalChoice }) => {
         const { model = "", effort = "", character = "", profileKey, providerId } = meta?.agents?.[id] || {};
-        return [id, { model, effort, autoApprove, character, ...(profileKey ? { profileKey, providerId } : {}) }];
+        return [id, { model, effort, autoApprove, toolApproval: toolApprovalChoice, character, ...(profileKey ? { profileKey, providerId } : {}) }];
       }));
       broadcast("chat:agents", { sessionId, agents, agentSettings, permissionMode: meta?.permissionMode });
     });

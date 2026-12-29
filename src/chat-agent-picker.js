@@ -207,57 +207,30 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
     });
     if (agent.providerId !== "local") root.append(makeField(uiText("추론"), effortSelect));
 
-    const autoApproveToggle = document.createElement("input");
-    autoApproveToggle.type = "checkbox";
-    autoApproveToggle.checked = Boolean(config.autoApprove);
-    const accessHint = document.createElement("p");
-    accessHint.className = "popover-hint";
-    let access;
-    function approvalScope() {
-      return isRemoteMirror && !access?.workspaceAutoApprove
-        ? uiText("이전 버전의 호스트에서는 자동 승인 시 작업 폴더 밖까지 전체 권한이 허용될 수 있습니다.")
-        : uiText("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다.");
-    }
-    function renderApprovalAccess() {
-      const reason = isRemoteMirror && !access ? uiText("대상 PC의 CodePet을 업데이트해 주세요.")
-        : autoApproveToggle.checked ? ""
-        : !provider.available ? uiText("CLI를 사용할 수 없습니다.")
-        : sessionMeta?.permissionMode !== "workspace-write" ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
-        : isRemoteMirror && !access.canEnableAutoApprove ? uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.") : "";
-      autoApproveToggle.disabled = Boolean(reason || storeReadOnly || sessionMeta?.readOnly);
-      autoApproveToggle.title = reason || approvalScope();
-      accessHint.hidden = !isRemoteMirror || !reason;
-      accessHint.textContent = reason;
-    }
-    autoApproveToggle.addEventListener("change", async () => {
-      if (sessionId !== activeSessionId) return;
-      const enabled = autoApproveToggle.checked;
-      if (enabled) {
-        const target = isRemoteMirror ? `${window.chatApi.pcTarget.pcName} · ${sessionMeta.title}` : "";
-        // The remote PC/thread line goes under the question, not above it.
-        const question = uiText`${agent.name}의 도구 자동 승인을 켤까요?`;
-        const confirmed = await globalThis.codepetDialog.confirm([question, target, approvalScope()].filter(Boolean).join("\n"),
-          { confirmLabel: uiText("켜기") });
-        if (!confirmed || sessionId !== activeSessionId) { autoApproveToggle.checked = false; return; }
-      }
-      autoApproveToggle.disabled = true;
-      const result = await configureAgent(agentId, {
-        autoApprove: enabled, ...(isRemoteMirror && enabled ? { confirmAutoApprove: true } : {}),
-      });
-      autoApproveToggle.checked = result ? Boolean(result.meta?.agents?.[agentId]?.autoApprove) : !enabled;
-      renderApprovalAccess();
-    });
     if (agent.providerId !== "local") {
-      root.append(makeField(uiText("도구 자동 승인"), autoApproveToggle), accessHint);
-      renderApprovalAccess();
+      const field = makeField(uiText("도구 승인"), document.createElement("select"));
+      const hint = document.createElement("p");
+      hint.className = "popover-hint";
+      function renderApproval(access) {
+        const control = globalThis.codepetToolApproval.create({
+          uiText, agent, permissionMode: sessionMeta?.permissionMode, remote: isRemoteMirror, access, locked: !canEdit,
+          target: isRemoteMirror ? `${window.chatApi.pcTarget.pcName} · ${sessionMeta.title}` : "",
+          askApproval: (message, confirmLabel) => globalThis.codepetDialog.confirm(message, { confirmLabel, danger: true }),
+          save: patch => sessionId === activeSessionId && configureAgent(agentId, patch),
+        });
+        field.lastElementChild.replaceWith(control.select);
+        hint.textContent = control.hint.textContent;
+        hint.hidden = control.hint.hidden;
+      }
+      root.append(field, hint);
+      renderApproval();
       if (isRemoteMirror) {
-        accessHint.hidden = true;
-        window.chatApi.remoteAgentSettings(sessionId).then(settings => {
-          access = settings;
-          renderApprovalAccess();
+        hint.hidden = true;
+        window.chatApi.remoteAgentSettings(sessionId).then(access => {
+          if (sessionId === activeSessionId && field.isConnected) renderApproval(access);
         }).catch(() => {
-          accessHint.textContent = uiText("이 PC에 연결할 수 없어요");
-          accessHint.hidden = false;
+          hint.textContent = uiText("이 PC에 연결할 수 없어요");
+          hint.hidden = false;
         });
       }
     }

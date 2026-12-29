@@ -57,7 +57,7 @@ test("live invocation preserves runtime overrides, model, sandbox and images", (
   assert.throws(() => liveInvocation(["exec", "--unknown"], "/chat"), /지원하지 않는 인자/);
 });
 
-test("Codex workspace auto-approval keeps the sandbox and prompts for extra rights on new and resumed threads", async () => {
+test("Codex uses native auto-review for new and resumed threads and still relays residual prompts", async () => {
   for (const resume of [false, true]) {
     const fake = startServer();
     const run = runCodexLive({ commandPath: "codex", autoApprove: true, cwd: "/project",
@@ -67,10 +67,27 @@ test("Codex workspace auto-approval keeps the sandbox and prompts for extra righ
     const request = fake.requests.find(message => message.method === (resume ? "thread/resume" : "thread/start"));
     assert.equal(request.params.sandbox, "workspace-write");
     assert.equal(request.params.approvalPolicy, "on-request");
-    assert.equal(request.params.approvalsReviewer, "user");
+    assert.equal(request.params.approvalsReviewer, "auto_review");
     fake.send(commandRequest(60));
     await flush();
     assert.deepEqual(fake.requests.find(m => m.id === 60).result, { decision: "decline" });
+    run.cancel();
+    await run.promise;
+  }
+});
+
+test("Codex full access needs explicit consent and carries never on start and resume", async () => {
+  for (const resume of [false, true]) {
+    const fake = startServer();
+    const run = runCodexLive({ commandPath: "codex", fullAccess: true, cwd: "/project",
+      argv: ["exec", "--sandbox", "danger-full-access", ...(resume ? ["resume", "saved-thread", "-"] : [])],
+      spawnProcess: () => fake.child });
+    await ready(run);
+    const request = fake.requests.find(m => m.method === (resume ? "thread/resume" : "thread/start"));
+    assert.equal(request.params.sandbox, "danger-full-access");
+    assert.equal(request.params.approvalPolicy, "never");
+    assert.equal(request.params.approvalsReviewer, undefined);
+    assert.ok(!fake.requests.some(m => m.params?.ephemeral));
     run.cancel();
     await run.promise;
   }

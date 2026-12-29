@@ -1,3 +1,4 @@
+const { FULL_ACCESS_OPTIONS } = require("./tool-approval");
 const { t: uiText } = require("../ui-i18n");
 const { spawn } = require("node:child_process");
 const { StringDecoder } = require("node:string_decoder");
@@ -9,7 +10,7 @@ const { createCodexApprovals } = require("./codex-approvals");
 
 // Keep accepting the validated exec invocation so account/runtime configuration
 // has a single owner. Only the transport changes to the native app-server API.
-function liveInvocation(argv, cwd, autoApprove = false) {
+function liveInvocation(argv, cwd, autoApprove = false, fullAccess = false) {
   const serverArgv = ["app-server", "--stdio"];
   const thread = { cwd };
   const input = [];
@@ -25,19 +26,20 @@ function liveInvocation(argv, cwd, autoApprove = false) {
     }
     if (["--model", "-m"].includes(arg)) { thread.model = argv[++index]; continue; }
     if (["--cd", "-C"].includes(arg)) { thread.cwd = argv[++index]; continue; }
-    if (["--sandbox", "-s"].includes(arg) && ["read-only", "workspace-write"].includes(argv[index + 1])) {
+    if (["--sandbox", "-s"].includes(arg) && (["read-only", "workspace-write"].includes(argv[index + 1])
+        || (fullAccess === true && !autoApprove && argv[index + 1] === FULL_ACCESS_OPTIONS.codex))) {
       thread.sandbox = argv[++index];
       continue;
     }
     if (arg === "--image") { input.push({ type: "localImage", path: argv[++index] }); continue; }
     throw new Error(uiText`Codex 실시간 전달에서 지원하지 않는 인자입니다: ${arg}`);
   }
-  // Keep the user's normal policy unless they explicitly selected automatic
-  // workspace work. Requests for extra access still go to the user.
+  // Keep the workspace sandbox. Codex reviews eligible requests (including
+  // installed tools) and can still forward individual prompts to the host.
   if (thread.sandbox !== "workspace-write") thread.approvalPolicy = "never";
   else if (autoApprove) {
     thread.approvalPolicy = "on-request";
-    thread.approvalsReviewer = "user";
+    thread.approvalsReviewer = "auto_review";
   }
   return { serverArgv, thread, input, resumeId };
 }
@@ -270,7 +272,7 @@ function runCodexLive(options) {
     notification(message);
   }
   try {
-    invocation = liveInvocation(argv, cwd, options.autoApprove);
+    invocation = liveInvocation(argv, cwd, options.autoApprove, options.fullAccess);
     child = spawnProcess(needsShell ? quoteForShell(commandPath) : commandPath,
       needsShell ? invocation.serverArgv.map(quoteArgForShell) : invocation.serverArgv,
       { cwd, env, shell: Boolean(needsShell), windowsHide: true, detached: platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
@@ -336,7 +338,8 @@ function runCodexLive(options) {
       // before any prompt is sent, including when resuming an old thread.
       const sandbox = response.sandbox?.type;
       if (sandbox != null && sandbox !== "readOnly"
-          && !(sandbox === "workspaceWrite" && invocation.thread.sandbox === "workspace-write")) {
+          && !(sandbox === "workspaceWrite" && ["workspace-write", FULL_ACCESS_OPTIONS.codex].includes(invocation.thread.sandbox))
+          && !(sandbox === "dangerFullAccess" && invocation.thread.sandbox === FULL_ACCESS_OPTIONS.codex)) {
         throw new Error(uiText("현재 Codex 승인 설정을 확인할 수 없습니다."));
       }
       synthetic({ type: "thread.started", thread_id: threadId });

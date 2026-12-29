@@ -156,7 +156,7 @@
         </nav>
 
         <div class="sidebar-foot">
-          <span class="version" id="app-version">VERSION 1.8.31</span>
+          <span class="version" id="app-version">VERSION 1.8.32</span>
           <button
             class="update-download"
             id="download-update"
@@ -313,14 +313,19 @@
                 </div>
               </div>
 
-              <label class="settings-row switch-row" for="default-tool-auto-approve">
-                <span>
-                  <strong>도구 자동 승인</strong>
-                  <small>이 PC에서 쓰기 권한으로 새로 시작하는 스레드의 CLI에 적용합니다.</small>
-                </span>
-                <input id="default-tool-auto-approve" type="checkbox" />
-                <i aria-hidden="true"></i>
-              </label>
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>도구 승인</strong>
+                  <small id="default-tool-approval-note">쓰기 권한이 있는 스레드에서 앱 기본값을 따르는 CLI에 적용합니다.</small>
+                </div>
+                <div class="row-control">
+                  <select id="default-tool-approval" class="compact-select" aria-label="도구 승인" aria-describedby="default-tool-approval-note">
+                    <option value="manual">수동 승인</option>
+                    <option value="auto">자동 승인</option>
+                    <option value="full">전체 권한</option>
+                  </select>
+                </div>
+              </div>
 
               <div class="settings-row">
                 <div class="row-copy">
@@ -1045,6 +1050,7 @@
 
     <script src="./ui-messages.js"></script>
     <script src="./ui-i18n.js"></script>
+    <script src="./tool-approval-select.js"></script>
     <script src="./chat-model-labels.js"></script>
     <script src="./chat-artwork.js"></script>
     <script src="./appearance-settings.js"></script>

@@ -2,6 +2,22 @@
   if (typeof module === "object" && module.exports) module.exports = messages;
   else root.codepetUiMessages = messages;
 })(globalThis, {
+  "도구 승인": ["Tool approval","ツールの承認","工具批准","工具核准"],
+  "수동 승인": ["Manual approval","手動承認","手动批准","手動核准"],
+  "자동 승인": ["Auto-approval","自動承認","自动批准","自動核准"],
+  "쓰기 권한이 있는 스레드에서 앱 기본값을 따르는 CLI에 적용합니다.": ["Applies to CLIs using the app default in threads with write access.","書き込み権限のあるスレッドでアプリの既定値に従う CLI に適用します。","适用于有写入权限的会话中使用应用默认值的 CLI。","適用於有寫入權限的會話中使用應用程式預設值的 CLI。"],
+  "CLI의 도구 승인과 작업 폴더 제한을 해제합니다. 다른 폴더의 파일을 변경하거나 삭제할 수 있고 네트워크에 접근할 수 있습니다.": ["Disables CLI tool approval prompts and workspace restrictions. The agent can change or delete files outside the workspace and access the network.","CLI のツール承認と作業フォルダーの制限を解除します。他のフォルダーのファイルを変更・削除し、ネットワークにアクセスできます。","关闭 CLI 的工具批准提示和工作区限制。智能体可以修改或删除其他文件夹中的文件，并访问网络。","關閉 CLI 的工具核准提示及工作區限制。代理程式可修改或刪除其他資料夾中的檔案，並存取網路。"],
+  "AI가 도구 실행 위험을 판단합니다. CLI가 직접 확인을 요구하는 작업은 승인창이 뜰 수 있습니다.": ["AI assesses tool risks. The CLI may still ask you to approve some actions.","AI がツール実行のリスクを判断します。CLI が確認を求める場合は承認画面が表示されます。","AI 会判断工具操作的风险。部分操作仍可能需要你在 CLI 中确认。","AI 會判斷工具操作的風險。部分操作仍可能需要你在 CLI 中確認。"],
+  "CLI가 승인을 요청하면 직접 확인합니다.": ["Review approval requests from the CLI yourself.","CLI の承認要求を自分で確認します。","手动确认 CLI 发出的批准请求。","手動確認 CLI 發出的核准要求。"],
+  "전체 권한을 기본값으로 지정할까요?": ["Set full access as the default?","フルアクセスを既定値にしますか？","将完全权限设为默认值吗？","要將完整權限設為預設值嗎？"],
+  "{0}에게 전체 권한을 줄까요?": ["Grant full access to {0}?","{0} にフルアクセスを許可しますか？","授予 {0} 完全权限吗？","要授予 {0} 完整權限嗎？"],
+  "전체 권한을 확인해 주세요.": ["Confirm full access.","フルアクセスを確認してください。","请确认完全权限。","請確認完整權限。"],
+  "도구 승인 방식을 선택해 주세요.": ["Select a tool approval mode.","ツールの承認方法を選択してください。","请选择工具批准模式。","請選擇工具核准模式。"],
+  "도구 승인 설정이 변경됐어요. 다시 보내 주세요.": ["Tool approval settings changed. Send your message again.","ツール承認の設定が変更されました。もう一度送信してください。","工具批准设置已更改。请重新发送。","工具核准設定已變更。請重新傳送。"],
+  "허용할 도구 승인 범위": ["Maximum tool access","ツール承認の上限","工具权限上限","工具權限上限"],
+  "{0}에서 설정할 수 있는 도구 승인 범위를 변경할까요?": ["Change the maximum tool access that {0} can select?","{0} で選択できるツール権限の上限を変更しますか？","更改 {0} 可选择的工具权限上限吗？","要變更 {0} 可選擇的工具權限上限嗎？"],
+  "대상 PC의 원격 접속 설정에서 이 기기에 전체 권한을 허용해 주세요.": ["Allow this device to select full access in Remote access on the host PC.","接続先 PC のリモートアクセス設定でこの端末にフルアクセスの選択を許可してください。","请在主机的远程访问设置中允许此设备选择完全权限。","請在主機的遠端存取設定中允許此裝置選擇完整權限。"],
+  "먼저 전체 권한을 해제해 주세요.": ["Turn off full access first.","先にフルアクセスを解除してください。","请先关闭完全权限。","請先關閉完整權限。"],
   "현재 권한으로 한 번 더 시도할까요?": ["Retry once with the current permissions?", "現在の権限でもう一度試しますか？", "使用当前权限再试一次吗？", "使用目前的權限再試一次嗎？"],
   "같은 권한으로 재시도": ["Retry with the same permissions", "同じ権限で再試行", "使用相同权限重试", "使用相同權限重試"],
   "이번 턴에만 허용": ["Allow for this turn only", "このターンのみ許可", "仅本轮允许", "僅本回合允許"],

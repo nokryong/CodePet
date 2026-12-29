@@ -75,9 +75,17 @@ function createAgyInputSession(io, options = {}) {
     sessionId = result.sessionId || options.cliSessionId;
     if (!sessionId) throw new Error(uiText("AGY 세션 ID를 받지 못했습니다."));
     if (options.cliSessionId && sessionId !== options.cliSessionId) throw new Error(uiText("AGY가 요청한 대화와 다른 세션을 반환했습니다."));
+    // Auto requires a supported sandbox and account. Never substitute a mode
+    // that skips permissions if this particular ACP session cannot use auto.
+    const modes = result.modes?.availableModes;
+    const supportsAuto = Array.isArray(modes) && modes.some(mode => mode?.id === "auto");
     const modeId = options.permissionMode !== "workspace-write" ? "plan"
-      : options.autoApprove ? "accept-edits" : "default";
-    await request("session/set_mode", { sessionId, modeId });
+      : !options.autoApprove ? "default" : supportsAuto ? "auto" : "accept-edits";
+    // Full access is selected on the ACP process itself. A set_mode call
+    // here would replace that policy on both new and resumed sessions.
+    if (!(options.fullAccess === true && options.permissionMode === "workspace-write")) {
+      await request("session/set_mode", { sessionId, modeId });
+    }
     if (options.model && options.model !== "default") {
       await request("session/set_model", { sessionId, modelId: options.model });
     }

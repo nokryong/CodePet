@@ -217,7 +217,7 @@
         return { meta: asSession(room, projects) };
       },
       agentConfigure: async ({ sessionId, agentId, patch = {} }) => {
-        if (patch.autoApprove !== undefined) return unavailable();
+        if (patch.autoApprove !== undefined || patch.toolApproval !== undefined) return unavailable();
         const { enabled, model, effort } = patch;
         if ([enabled, model, effort].every(item => item === undefined)) return unavailable();
         const { room } = await client.updateRoom(sessionId, { agentId, enabled, model, effort });

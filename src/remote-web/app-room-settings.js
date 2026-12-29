@@ -248,10 +248,10 @@
         const summary = document.createElement("summary");
         summary.textContent = [selected?.label || (model === "default" ? uiText("CLI 설정") : model),
           efforts.length ? effortName(agent.effort || "default") : ""].filter(Boolean).join(" · ");
-        if (agent.autoApprove) {
+        if (agent.autoApprove || agent.toolApproval === "full") {
           const badge = document.createElement("span");
           badge.className = "approval-badge";
-          badge.textContent = uiText("도구 자동 승인");
+          badge.textContent = agent.toolApproval === "full" ? uiText("전체 권한") : uiText("자동 승인");
           summary.append(badge);
         }
         details.append(summary);
@@ -270,27 +270,19 @@
           config.append(hint);
         }
         details.append(config);
-        const on = agent.autoApprove === true;
-        const reason = !editor.access ? uiText("대상 PC의 CodePet을 업데이트해 주세요.")
-          : on ? "" : mode !== "workspace-write" ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
-          : !editor.access.canEnableAutoApprove ? uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.")
-          : agent.available === false ? uiText("사용 불가") : "";
-        const approval = settingSwitch(uiText("도구 자동 승인"), on, async () => {
-          if (on) return change({ autoApprove: false });
-          const target = `${state.pcName || state.activePcKey} · ${activeRoom.title}\n\n`;
-          const scope = editor.access?.workspaceAutoApprove
-            ? uiText("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다.")
-            : uiText("이전 버전의 호스트에서는 자동 승인 시 작업 폴더 밖까지 전체 권한이 허용될 수 있습니다.");
-          const ok = await ctx.remoteConfirm(
-            target + uiText`${name}의 도구 자동 승인을 켤까요?` + "\n" + scope,
-            { title: uiText("도구 자동 승인"), confirmLabel: uiText("켜기"), danger: true },
-          );
-          if (ok) {
-            change({ autoApprove: true, confirmAutoApprove: true });
-          }
-        }, reason, locked || Boolean(reason));
-        approval.classList.add("agent-approval");
-        details.append(approval);
+        const approval = globalThis.codepetToolApproval.create({
+          uiText, agent: { ...agent, name }, permissionMode: mode, remote: true, access: editor.access, locked,
+          target: `${state.pcName || state.activePcKey} · ${activeRoom.title}`,
+          askApproval: (message, confirmLabel) => ctx.remoteConfirm(message, { title: uiText("도구 승인"), confirmLabel, danger: true }),
+          save: patch => updateRoomPatch({ agentId: agent.id, ...patch }, editor),
+        });
+        const field = document.createElement("label");
+        field.className = "agent-config-field agent-approval";
+        const heading = document.createElement("span");
+        heading.textContent = uiText("도구 승인");
+        field.append(heading, approval.select);
+        if (!approval.hint.hidden) field.append(approval.hint);
+        config.append(field);
         li.append(details);
         return li;
       });

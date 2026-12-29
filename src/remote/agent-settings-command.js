@@ -12,7 +12,7 @@ function describe(room, agent) {
   const options = room.providers?.find(p => p.id === agent.id)?.modelOptions || [];
   const efforts = options.find(opt => opt.id === model)?.efforts || [];
   return [
-    `${agent.name} (${agent.id}) · ${model} · ${agent.effort || "default"} · ${t("도구 자동 승인")} ${label(agent.autoApprove)}`,
+    `${agent.name} (${agent.id}) · ${model} · ${agent.effort || "default"} · ${agent.toolApproval === "full" ? t("전체 권한") : t("도구 자동 승인") + " " + label(agent.autoApprove)}`,
     `${t("모델")} — ${["app", "default", ...options.map(opt => opt.id)].join(", ")}`,
     `${t("추론 강도")} — ${["app", "default", ...efforts].join(", ")}`,
   ].join("\n");
@@ -70,7 +70,7 @@ function settingsCommand({ text, room, pcName, device, context, now, apply }) {
         const code = randomBytes(4).toString("hex");
         context.pendingAutoApprove = { agentId: agent.id, sessionId: room.id, updatedAt: room.updatedAt, code, expires: now + 60_000 };
         return [header, t`${agent.name}의 도구 자동 승인을 켤까요?`,
-          t("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다."),
+          t("AI가 도구 실행 위험을 판단합니다. CLI가 직접 확인을 요구하는 작업은 승인창이 뜰 수 있습니다."),
           t("60초 안에 다음 명령을 입력해 주세요."), `${prefix} ${ko ? "확인" : "confirm"} ${code}`].join("\n\n");
       }
     } else return invalid();

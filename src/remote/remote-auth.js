@@ -138,12 +138,14 @@ class RemoteAuth {
       device.lastSeenAt = now;
       try { this.save(); } catch {}
     }
-    return { id: device.id, name: device.name, ...(device.canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: device.canEnableAutoApprove === true };
+    return { id: device.id, name: device.name, ...(device.canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: device.canEnableAutoApprove === true,
+      ...(device.canEnableFullAccess === true && { canEnableFullAccess: true }) };
   }
 
   listDevices() {
-    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canEnableAutoApprove, canManageHost }) =>
-      ({ id, name, createdAt, lastSeenAt, ...(canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: canEnableAutoApprove === true }));
+    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canEnableAutoApprove, canEnableFullAccess, canManageHost }) =>
+      ({ id, name, createdAt, lastSeenAt, ...(canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: canEnableAutoApprove === true,
+        ...(canEnableFullAccess === true && { canEnableFullAccess: true }) }));
   }
 
   // Only the local settings window can grant this. A new pairing starts without it.
@@ -152,12 +154,21 @@ class RemoteAuth {
   }
 
   setAutoApproveAccess(deviceId, enabled) {
-    return this.setDeviceFlag(deviceId, enabled, "canEnableAutoApprove");
+    return typeof enabled === "boolean" && this.setToolApprovalAccess(deviceId, enabled ? "auto" : "manual");
+  }
+
+  setToolApprovalAccess(deviceId, mode) {
+    if (!["manual", "auto", "full"].includes(mode)) return false;
+    return this.updateDevice(deviceId, { canEnableAutoApprove: mode !== "manual", canEnableFullAccess: mode === "full" });
   }
 
   setDeviceFlag(deviceId, enabled, flag) {
-    if (this.readOnly() || typeof enabled !== "boolean" || !this.state.devices.some(d => d.id === deviceId)) return false;
-    const devices = this.state.devices.map(d => d.id === deviceId ? { ...d, [flag]: enabled } : d);
+    return typeof enabled === "boolean" && this.updateDevice(deviceId, { [flag]: enabled });
+  }
+
+  updateDevice(deviceId, patch) {
+    if (this.readOnly() || !this.state.devices.some(d => d.id === deviceId)) return false;
+    const devices = this.state.devices.map(d => d.id === deviceId ? { ...d, ...patch } : d);
     const next = { ...this.state, devices };
     this.save(next);
     this.state = next;

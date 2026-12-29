@@ -9,6 +9,7 @@ const { avatarFolders, emoticonFolder, emoticonFile, characterNames } = require(
 const { redactSensitiveText } = require("../chat/chat-run-diagnostics");
 const { methods: desktopMethods, events: desktopEvents } = require("./desktop-chat-contract");
 const { t: uiText } = require("../ui-i18n");
+const { MODES: TOOL_APPROVAL_MODES } = require("../chat/tool-approval");
 const { isSettingsCommand, settingsCommand } = require("./agent-settings-command");
 
 // 폰 CodePet이 집 PC의 CodePet을 조종하는 원격 창구입니다. 규격은 docs/remote/protocol.md.
@@ -257,6 +258,7 @@ class RemoteBridge {
           room: this.roomView(this.api.getRoom(parts[2])),
           // Device permissions must never enter the shared room snapshot or event stream.
           agentSettings: { canEnableAutoApprove: current.canEnableAutoApprove === true, workspaceAutoApprove: true, fastMode: true,
+            toolApprovalModes: true, canEnableFullAccess: current.canEnableFullAccess === true,
             ...(this.api.desktopInvoke ? { characterNames } : {}) },
         });
       }
@@ -323,6 +325,7 @@ class RemoteBridge {
     }
     context.canManageHost = device.canManageHost === true;
     context.canEnableAutoApprove = device.canEnableAutoApprove === true;
+    context.canEnableFullAccess = device.canEnableFullAccess === true;
     return context;
   }
 
@@ -503,20 +506,40 @@ class RemoteBridge {
       || (patch.effort !== undefined && (typeof patch.effort !== "string" || patch.effort.length > 16))) {
       throw new HttpError(400, "bad_arguments");
     }
+    if (patch.toolApproval !== undefined) {
+      const mode = patch.toolApproval === "default" ? this.api.defaultToolApproval?.() : patch.toolApproval;
+      if (!TOOL_APPROVAL_MODES.includes(mode) || (mode !== "manual" && patch.confirmToolApproval !== mode)
+          || Object.keys(patch).some(key => !["toolApproval", "confirmToolApproval"].includes(key))) {
+        throw new HttpError(400, "bad_arguments");
+      }
+      this.checkApprovalAccess(device, mode);
+      return;
+    }
     if (patch.autoApprove === undefined) return;
     if (typeof patch.autoApprove !== "boolean" || (patch.autoApprove && patch.confirmAutoApprove !== true)
       || Object.keys(patch).some(key => !["autoApprove", "confirmAutoApprove"].includes(key))) {
       throw new HttpError(400, "bad_arguments");
     }
-    if (patch.autoApprove && !device.canEnableAutoApprove) {
+    if (patch.autoApprove) this.checkApprovalAccess(device, "auto");
+  }
+
+  checkApprovalAccess(device, mode) {
+    if (mode === "full" && !device.canEnableFullAccess) {
+      throw new HttpError(403, "full_access_not_allowed", uiText("대상 PC의 원격 접속 설정에서 이 기기에 전체 권한을 허용해 주세요."));
+    }
+    if (mode === "auto" && !device.canEnableAutoApprove) {
       throw new HttpError(403, "auto_approve_not_allowed", uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요."));
     }
   }
 
   checkWriteTransition(device, sessionId, mode) {
-    if (mode !== "workspace-write" || device.canEnableAutoApprove) return;
+    if (mode !== "workspace-write") return;
     this.requireRoom(sessionId);
-    if (this.api.wouldResumeAutoApproval?.(sessionId)) {
+    const approval = this.api.approvalOnWrite?.(sessionId);
+    if (approval === "full" && !device.canEnableFullAccess) {
+      throw new HttpError(403, "full_access_not_allowed", uiText("먼저 전체 권한을 해제해 주세요."));
+    }
+    if (approval === "auto" && !device.canEnableAutoApprove) {
       throw new HttpError(403, "auto_approve_not_allowed", uiText("먼저 도구 자동 승인을 꺼 주세요."));
     }
   }
@@ -541,11 +564,12 @@ class RemoteBridge {
       if (typeof body.fastMode !== "boolean") throw new HttpError(400, "bad_arguments");
       patch.fastMode = body.fastMode;
     }
-    const agentKeys = ["enabled", "model", "effort", "autoApprove"];
+    const agentKeys = ["enabled", "model", "effort", "autoApprove", "toolApproval"];
     if (agentKeys.some(key => body[key] !== undefined)) {
       const { agentId, ...settings } = body;
       this.checkAgentPatch(device, sessionId, agentId, settings);
       patch.agentId = agentId;
+      if (settings.toolApproval !== undefined) patch.confirmToolApproval = settings.confirmToolApproval;
       for (const key of agentKeys) if (settings[key] !== undefined) patch[key] = settings[key];
     }
     if (!Object.keys(patch).length) throw new HttpError(400, "empty_patch", "Nothing to change.");

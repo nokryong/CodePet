@@ -1,3 +1,4 @@
+const { MODES: TOOL_APPROVAL_MODES, resolveApproval } = require("./tool-approval");
 const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -606,12 +607,21 @@ function createChatFeature(options) {
       const invalidSelection = selectionError(record, selection.model, effort);
       if (invalidSelection) throw new Error(invalidSelection);
     }
-    if (typeof patch?.autoApprove === "boolean") {
-      if (patch.autoApprove && record.providerId === "local") throw new Error(uiText("로컬 모델에는 실행 도구가 없습니다."));
-      if (patch.autoApprove && meta.permissionMode !== "workspace-write") {
-        throw new Error(uiText("자동 승인은 워크스페이스 쓰기 권한에서만 켤 수 있습니다."));
+    if (patch?.toolApproval !== undefined || patch?.autoApprove !== undefined) {
+      const legacy = patch.toolApproval === undefined && typeof patch.autoApprove === "boolean";
+      const choice = legacy ? (patch.autoApprove ? "auto" : "manual") : patch.toolApproval;
+      if ((!legacy && patch.autoApprove !== undefined) || (choice !== "default" && !TOOL_APPROVAL_MODES.includes(choice))) {
+        throw new Error(uiText("도구 승인 방식을 선택해 주세요."));
       }
-      next.autoApprove = patch.autoApprove;
+      if (record.providerId === "local") throw new Error(uiText("로컬 모델에는 실행 도구가 없습니다."));
+      const mode = resolveApproval({ toolApproval: choice }, generalSettings().defaultToolApproval);
+      if (mode !== "manual" && meta.permissionMode !== "workspace-write") {
+        throw new Error(uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다"));
+      }
+      if (mode === "full" && patch.confirmToolApproval !== "full") throw new Error(uiText("전체 권한을 확인해 주세요."));
+      next.toolApproval = choice;
+      if (choice === "default") delete next.autoApprove;
+      else next.autoApprove = mode === "auto";
     }
     return { ...meta.agents, [agentId]: next };
   }
@@ -832,7 +842,6 @@ function createChatFeature(options) {
     initialCliSettings, roomMeta, participantProviders,
   } = createChatParticipants({
     services, options, activeQuotaAccounts, savedQuota, rooms, ensureCapabilityService, providerRecords,
-    generalSettings: (...args) => generalSettings(...args),
   });
 
   const {

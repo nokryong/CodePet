@@ -22,7 +22,7 @@ test("remote room creation and participant changes never inherit the host tool a
   const { id: projectId } = store.createProject(root);
   const { client, call } = await phone(t, fixture);
   const local = await ipc("sessions:create", { projectId });
-  assert.equal(store.readMeta(local.activeSessionId).agents.codex.autoApprove, true);
+  assert.equal(local.session.agents.find(a => a.id === "codex").toolApproval, "auto");
   const legacy = await client.createRoom({ projectId });
   const desktop = await call("sessionsCreate", { projectId });
   const blank = await call("sessionsCreate");
@@ -31,6 +31,7 @@ test("remote room creation and participant changes never inherit the host tool a
     const meta = store.readMeta(id);
     assert.equal(meta.permissionMode, "workspace-write");
     assert.ok(!meta.agents.codex.autoApprove);
+    assert.notEqual(meta.agents.codex.toolApproval, "default");
   }
   await call("sessionsSelect", { sessionId: local.activeSessionId });
   await call("agentAdd", { sessionId: local.activeSessionId, providerId: "claude", profileKey: "" });

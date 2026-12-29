@@ -1,5 +1,6 @@
 const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
+const { roomApproval } = require("./tool-approval");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
 const { normalizeGeneralSettings } = require("../appearance-settings");
 
@@ -29,21 +30,11 @@ function createChatProjectWorkspace({
 
   function updateThreadWorkspace(sessionId, patch, context) {
     if (services.workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
-    // Consume the opt-in once, when a new local thread receives its first workspace.
-    // Reopening a room or changing the global setting never overwrites an agent's choice.
     const current = services.store.readMeta(sessionId);
-    if (context && !context.canEnableAutoApprove && patch.permissionMode === "workspace-write"
-        && current.permissionMode !== "workspace-write" && Object.values(current.agents || {}).some(agent => agent?.autoApprove)) {
-      throw new Error(uiText("먼저 도구 자동 승인을 꺼 주세요."));
-    }
-    if (current.pendingToolAutoApprove && (patch.workspace || patch.projectId)) {
-      patch = { ...patch, pendingToolAutoApprove: false };
-      if (!context && patch.permissionMode === "workspace-write" && generalSettings().defaultToolAutoApprove) {
-        patch.defaultToolAutoApprove = true;
-        patch.agents = Object.fromEntries(Object.entries(current.agents).map(([id, config]) => [
-          id, config.providerId === "local" || Object.hasOwn(config, "autoApprove") ? config : { ...config, autoApprove: true },
-        ]));
-      }
+    if (context && patch.permissionMode === "workspace-write" && current.permissionMode !== "workspace-write") {
+      const mode = roomApproval(current, generalSettings().defaultToolApproval);
+      if (mode === "full" && !context.canEnableFullAccess) throw new Error(uiText("먼저 전체 권한을 해제해 주세요."));
+      if (mode === "auto" && !context.canEnableAutoApprove) throw new Error(uiText("먼저 도구 자동 승인을 꺼 주세요."));
     }
     const meta = services.store.updateMeta(sessionId, patch);
     refreshRoomAgents(sessionId);

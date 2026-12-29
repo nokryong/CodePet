@@ -181,8 +181,6 @@
   font-size: calc(var(--text-xs) * .92);
   border-radius: 99px;
 }
-.agent-approval { margin-top: 10px; }
-.agent-approval .is-on { background: var(--danger-ink); color: var(--surface); }
 #room-settings-error { position: sticky; bottom: 0; background: var(--danger-soft); padding: 8px; }
 
 .agent-config-row {

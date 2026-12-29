@@ -74,7 +74,7 @@ function registerPreferencesIpc({
       "sendKey",
       "busyMessageMode",
       "defaultPermissionMode",
-      "defaultToolAutoApprove",
+      "defaultToolApproval",
       "defaultWorkspaceMode",
     ];
     if (typeof normalizeGeneralSettings === "function" && generalKeys.some((key) => Object.hasOwn(next, key))) {
@@ -87,6 +87,10 @@ function registerPreferencesIpc({
       for (const key of generalKeys) {
         if (Object.hasOwn(next, key)) patch[key] = normalizedGeneral[key];
       }
+    }
+    if (Object.hasOwn(patch, "defaultToolApproval")) {
+      // An older client may only read the boolean. Never express full access as automatic approval.
+      patch.defaultToolAutoApprove = patch.defaultToolApproval === "auto";
     }
     if (Object.hasOwn(next, "bubbleBgColor")) {
       patch.bubbleBgColor = typeof next.bubbleBgColor === "string" ? next.bubbleBgColor.trim() : "";
@@ -151,7 +155,7 @@ function registerPreferencesIpc({
       localeChanged = uiI18n.locale !== previousLocale;
     }
     if (patch.autoUpdate === true) checkForAutomaticUpdate();
-    if (patch.chatAgentDefaults || patch.chatModelDefaults) chatFeature.refreshAgents();
+    if (patch.chatAgentDefaults || patch.chatModelDefaults || patch.defaultToolApproval) chatFeature.refreshAgents();
     const effectiveWorkMode = Object.hasOwn(patch, "workMode") ? patch.workMode : Boolean(previousSettings.workMode);
     const effectiveHidePet = Object.hasOwn(patch, "hideDesktopPet") ? patch.hideDesktopPet : Boolean(previousSettings.hideDesktopPet);
     if (Object.hasOwn(patch, "workMode") || Object.hasOwn(patch, "hideDesktopPet")) {

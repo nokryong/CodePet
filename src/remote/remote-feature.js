@@ -142,6 +142,11 @@ function createRemoteFeature({
       notify();
       return status();
     },
+    setToolApprovalAccess(deviceId, mode) {
+      if (!auth.setToolApprovalAccess(deviceId, mode)) throw new Error("Cannot change access for this device.");
+      notify();
+      return status();
+    },
     setAutoApproveAccess(deviceId, enabled) {
       if (!auth.setAutoApproveAccess(deviceId, enabled)) throw new Error("Cannot change access for this device.");
       notify();

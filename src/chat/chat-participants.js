@@ -6,7 +6,6 @@ const { remainingQuotaPercent } = require("../usage-monitor");
 
 function createChatParticipants({
   services, options, activeQuotaAccounts, savedQuota, rooms, ensureCapabilityService, providerRecords,
-  generalSettings,
 }) {
   const accountServices = new Map();
   const accountProviders = ["codex", "claude"];
@@ -125,13 +124,13 @@ function createChatParticipants({
 
   function createThread(input = {}, { local = false } = {}) {
     const mainAgentId = defaultCli(providerRecords());
-    const pendingToolAutoApprove = local && generalSettings().defaultToolAutoApprove;
-    return services.store.createSession({ ...input, pendingToolAutoApprove, mainAgentId, agents: mainAgentId ? { [mainAgentId]: {} } : {} });
+    const config = local ? { toolApproval: "default" } : {};
+    return services.store.createSession({ ...input, inheritToolApproval: local, mainAgentId,
+      agents: mainAgentId ? { [mainAgentId]: config } : {} });
   }
 
   function initialCliSettings(meta, context) {
-    return !context && meta.defaultToolAutoApprove === true && meta.permissionMode === "workspace-write"
-      ? { autoApprove: true } : {};
+    return !context && meta.inheritToolApproval === true ? { toolApproval: "default" } : {};
   }
 
   // Once initialized, the keys of agents are the roster. A missing mainAgentId

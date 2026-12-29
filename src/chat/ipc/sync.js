@@ -62,11 +62,12 @@ function registerSyncIpc({
       if (action === "startPairing") return services.remote.startPairing();
       if (action === "cancelPairing") return services.remote.cancelPairing();
       if (action === "setHostAccess") return services.remote.setHostAccess(input.deviceId, input.enabled);
+      if (action === "setToolApprovalAccess") return services.remote.setToolApprovalAccess(input.deviceId, input.mode);
       if (action === "setAutoApproveAccess") return services.remote.setAutoApproveAccess(input.deviceId, input.enabled);
       return services.remote.revoke(input.deviceId);
     });
   }
-  for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "setHostAccess", "setAutoApproveAccess", "revoke"]) {
+  for (const action of ["getStatus", "enable", "disable", "startPairing", "cancelPairing", "setHostAccess", "setToolApprovalAccess", "setAutoApproveAccess", "revoke"]) {
     ipcMain.handle(`chat:remote:${action}`, remoteHandler(action));
   }
   ipcMain.handle("chat:remote:openDesktop", wrap(async (_input, event) => {

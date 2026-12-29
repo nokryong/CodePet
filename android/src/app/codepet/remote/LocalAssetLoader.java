@@ -34,7 +34,7 @@ public final class LocalAssetLoader {
         String assetPath;
         if (path.startsWith("/assets/")) {
             assetPath = path.substring("/assets/".length());
-        } else if ("/ui-messages.js".equals(path) || "/ui-i18n.js".equals(path)) {
+        } else if ("/ui-messages.js".equals(path) || "/ui-i18n.js".equals(path) || "/tool-approval-select.js".equals(path)) {
             assetPath = path.substring(1);
         } else {
             return notFound();

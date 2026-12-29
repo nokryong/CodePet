@@ -17,7 +17,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     sendKey: "enter",
     busyMessageMode: { codex: "steer", claude: "steer", agy: "steer" },
     defaultPermissionMode: "chat",
-    defaultToolAutoApprove: false,
+    defaultToolApproval: "manual",
     defaultWorkspaceMode: "local",
   };
   const busyMessageModeDraft = new Map();
@@ -62,6 +62,13 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     path.setAttribute("d", "m13 2-8 12h6l-1 8 9-13h-6l1-7Z");
     svg.appendChild(path);
     return svg;
+  }
+
+  function renderToolApproval() {
+    const select = $("#default-tool-approval");
+    if (!select) return;
+    select.value = generalDraft.defaultToolApproval;
+    select.title = globalThis.codepetToolApproval.description(uiText, select.value);
   }
 
   function hideError() {
@@ -205,7 +212,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       select.value = busyMessageModeDraft.get(providerId) || generalDraft.busyMessageMode?.[providerId] || "steer";
     }
     $("#default-permission-mode").value = generalDraft.defaultPermissionMode;
-    $("#default-tool-auto-approve").checked = generalDraft.defaultToolAutoApprove === true;
+    renderToolApproval();
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
     renderMainAgentChoice();
 
@@ -378,9 +385,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       generalDraft.defaultPermissionMode = committedGeneral.defaultPermissionMode;
       if ($("#default-permission-mode")) $("#default-permission-mode").value = committedGeneral.defaultPermissionMode;
     }
-    if (Object.hasOwn(batch, "defaultToolAutoApprove") && !hasPendingKey("defaultToolAutoApprove")) {
-      generalDraft.defaultToolAutoApprove = committedGeneral.defaultToolAutoApprove === true;
-      if ($("#default-tool-auto-approve")) $("#default-tool-auto-approve").checked = generalDraft.defaultToolAutoApprove;
+    if (Object.hasOwn(batch, "defaultToolApproval") && !hasPendingKey("defaultToolApproval")) {
+      generalDraft.defaultToolApproval = committedGeneral.defaultToolApproval;
+      renderToolApproval();
     }
     if (Object.hasOwn(batch, "defaultWorkspaceMode") && !hasPendingKey("defaultWorkspaceMode")) {
       generalDraft.defaultWorkspaceMode = committedGeneral.defaultWorkspaceMode;
@@ -568,16 +575,22 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#default-main-agent")?.addEventListener("change", () => {
       void queueSettingsSave({ chatMainAgent: $("#default-main-agent").value });
     });
-    $("#default-tool-auto-approve")?.addEventListener("change", async (event) => {
-      const toggle = event.currentTarget;
-      if (toggle.checked && !(await globalThis.codepetDialog.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작한 스레드에만 적용합니다. 기존 스레드와 원격에서 만든 스레드는 유지됩니다.")
-        + "\n" + uiText("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다."),
-        { confirmLabel: uiText("켜기") }))) {
-        toggle.checked = false;
-        return;
+    $("#default-tool-approval")?.addEventListener("change", async (event) => {
+      const select = event.currentTarget;
+      const mode = select.value;
+      select.disabled = true;
+      try {
+        if (mode === "full" && !await globalThis.codepetDialog.confirm(
+          uiText("전체 권한을 기본값으로 지정할까요?") + "\n" +
+          uiText("쓰기 권한이 있는 스레드에서 앱 기본값을 따르는 CLI에 적용합니다.") + "\n" +
+          globalThis.codepetToolApproval.description(uiText, mode), { confirmLabel: uiText("전체 권한") }
+        )) return;
+        generalDraft.defaultToolApproval = mode;
+        void queueSettingsSave({ defaultToolApproval: mode });
+      } finally {
+        renderToolApproval();
+        select.disabled = false;
       }
-      generalDraft.defaultToolAutoApprove = toggle.checked;
-      void queueSettingsSave({ defaultToolAutoApprove: toggle.checked });
     });
     $("#default-permission-mode")?.addEventListener("change", () => {
       generalDraft.defaultPermissionMode = $("#default-permission-mode").value;

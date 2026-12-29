@@ -16,17 +16,21 @@ function fixture(options = {}) {
   }, { cwd: "C:/fixture", permissionMode: "chat", ...options });
   const reply = (request, result = {}) => session.receive({ jsonrpc: "2.0", id: request.id, result });
   const flush = () => new Promise(resolve => setImmediate(resolve));
-  async function boot() {
+  async function boot(modes) {
     const started = session.start("Original prompt");
     reply(writes.at(-1), { agentCapabilities: {} });
     await flush();
     const creation = writes.at(-1);
     assert.equal(creation.method, options.cliSessionId ? "session/resume" : "session/new");
-    reply(creation, { sessionId: options.cliSessionId || "room", models: {}, configOptions: [] });
+    reply(creation, { sessionId: options.cliSessionId || "room", models: {}, configOptions: [], modes });
     await flush();
-    assert.equal(writes.at(-1).method, "session/set_mode");
-    reply(writes.at(-1));
-    await flush();
+    if (options.fullAccess && options.permissionMode === "workspace-write") {
+      assert.ok(!writes.some(row => row.method === "session/set_mode"));
+    } else {
+      assert.equal(writes.at(-1).method, "session/set_mode");
+      reply(writes.at(-1));
+      await flush();
+    }
     if (options.model) {
       assert.equal(writes.at(-1).method, "session/set_model");
       reply(writes.at(-1));
@@ -56,6 +60,15 @@ function requestPermission(f, id, extras = {}) {
     sessionId: "room", toolCall: { toolCallId: "tool" }, options: permissionOptions, ...extras,
   } });
 }
+
+test("AGY leaves the selected full-access policy in place on start and resume", async t => {
+  for (const cliSessionId of [undefined, "old-native"]) {
+    const f = fixture({ cliSessionId, permissionMode: "workspace-write", fullAccess: true, model: "chosen" });
+    t.after(() => f.session.close());
+    assert.ok(await f.boot());
+    assert.equal(f.writes[2].method, "session/set_model");
+  }
+});
 
 test("AGY restores a native session, permission mode, model and effort before prompting", async t => {
   const f = fixture({ cliSessionId: "old-native", permissionMode: "workspace-read", model: "gemini-4-neon-high", effort: "high" });
@@ -161,7 +174,29 @@ test("permissions are declined and surfaced, tool metadata survives status updat
   assert.equal(f.events.at(-1).step_update.state, "ERROR");
 });
 
-test("AGY auto-approves edits only and still requires a one-time decision for additional requests", async t => {
+test("AGY uses its advertised auto mode for new and resumed writes only", async t => {
+  const modes = { availableModes: ["default", "plan", "accept-edits", "auto"].map(id => ({ id })) };
+  for (const cliSessionId of [null, "stored"]) {
+    for (const [permissionMode, autoApprove, expected] of [
+      ["workspace-write", true, "auto"], ["workspace-write", false, "default"],
+      ["workspace-read", true, "plan"], ["chat", true, "plan"],
+    ]) {
+      const f = fixture({ cliSessionId, permissionMode, autoApprove });
+      t.after(() => f.session.close());
+      await f.boot(modes);
+      assert.equal(f.writes[2].params.modeId, expected);
+    }
+  }
+});
+
+test("AGY without auto keeps edit mode, never selects an unrestricted option", async t => {
+  const f = fixture({ permissionMode: "workspace-write", autoApprove: true });
+  t.after(() => f.session.close());
+  await f.boot({ availableModes: [{ id: "accept-edits" }, { id: "turbo" }] });
+  assert.equal(f.writes[2].params.modeId, "accept-edits");
+});
+
+test("AGY still requires a one-time decision when the CLI explicitly asks for review", async t => {
   const approvals = [];
   const f = fixture({ permissionMode: "workspace-write", autoApprove: true, onCommandApproval: (approval, signal) =>
     new Promise(resolve => approvals.push({ approval, signal, resolve })) });

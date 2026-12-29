@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.32 — 2026-12-30
+
+### 한국어
+
+- 설정에서 도구 승인 기본값을 정하고, 스레드마다 각 CLI가 기본값을 따르거나 수동 승인·자동 승인·전체 권한을 쓰도록 선택할 수 있어요.
+- 자동 승인은 지원되는 CLI에서 AI가 위험을 판단합니다. 전체 권한은 도구 승인과 작업 폴더 제한을 해제하므로 신뢰하는 작업에서만 선택하세요. 기존 자동 승인 설정은 전체 권한으로 바뀌지 않습니다.
+- PC와 [Android 앱](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)을 모두 업데이트하세요. PC의 **설정 → 원격 접속**에서 기기별로 허용할 도구 승인 범위를 정한 뒤, 휴대폰의 **방 설정**에서 에이전트를 펼쳐 선택할 수 있습니다.
+
+### English
+
+- Choose a tool approval default in Settings. Each CLI in a thread can follow that default or use Manual approval, Auto-approval, or Full access.
+- With Auto-approval, supported CLIs use AI to assess tool risks. Full access removes CLI approval prompts and workspace limits. Use it only for trusted tasks. Existing auto-approval settings stay at Auto-approval.
+- Update the host PC and the [Android app](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk). Set the maximum tool access for each device under **Settings → Remote access** on the host. Expand an agent in **Room settings** on your phone to choose a mode.
+
+### 日本語
+
+- 設定でツール承認の既定値を選べます。スレッド内の CLI ごとに、アプリの既定値、手動承認、自動承認、フルアクセスを選択できます。
+- 自動承認では対応する CLI の AI がリスクを判断します。フルアクセスはツール承認と作業フォルダーの制限を解除するため、信頼できる作業にだけ使用してください。以前の自動承認はそのまま維持されます。
+- 接続先の PC と [Android アプリ](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)を更新してください。PC の**設定 → リモートアクセス**で端末ごとの権限の上限を設定し、スマートフォンの**ルーム設定**でエージェントを展開して選択します。
+
+### 简体中文
+
+- 可在设置中选择工具批准的默认值。每个会话中的 CLI 都可以使用应用默认值，或单独选择手动批准、自动批准或完全权限。
+- 自动批准由支持该功能的 CLI 使用 AI 判断风险。完全权限会取消 CLI 的工具批准提示及工作区限制，请仅用于可信任务。原有的自动批准设置将继续保留。
+- 请更新主机和 [Android 应用](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)。在主机的**设置 → 远程访问**中为各设备设置工具权限上限，再在手机的**聊天室设置**中展开智能体并选择模式。
+
+### 繁體中文
+
+- 可在設定中選擇工具核准的預設值。各會話中的 CLI 可沿用應用程式預設值，或個別選擇手動核准、自動核准或完整權限。
+- 自動核准由支援此功能的 CLI 使用 AI 判斷風險。完整權限會解除 CLI 的工具核准提示及工作區限制，請僅用於信任的作業。原有的自動核准設定會保留。
+- 請更新主機和 [Android 應用程式](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)。在主機的**設定 → 遠端存取**中為各裝置設定工具權限上限，再於手機的**聊天室設定**中展開代理程式並選擇模式。
+
 ## 1.8.31 — 2026-12-29
 
 ### 한국어

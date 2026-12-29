@@ -351,7 +351,30 @@
         copy.append(el("small", "", lastSeen
           ? uiText`최근 접속: ${formatDateTime(lastSeen)}`
           : uiText("접속 기록 없음")));
-        if (typeof api?.setAutoApproveAccess === "function") {
+        if (typeof api?.setToolApprovalAccess === "function") {
+          const label = el("label", "remote-device-access");
+          const select = el("select", "compact-select");
+          const saved = device.canEnableFullAccess ? "full" : device.canEnableAutoApprove ? "auto" : "manual";
+          for (const [mode, text] of Object.entries(globalThis.codepetToolApproval.labels(uiText))) {
+            select.append(new Option(text, mode));
+          }
+          select.value = saved;
+          select.disabled = busy || status.readOnly || revokingIds.has(device.id);
+          select.addEventListener("change", async () => {
+            const mode = select.value;
+            select.disabled = true;
+            try {
+              if (mode !== "manual" && !await globalThis.codepetDialog.confirm(
+                uiText`${device.name}에서 설정할 수 있는 도구 승인 범위를 변경할까요?` + "\n" +
+                globalThis.codepetToolApproval.description(uiText, mode),
+                { confirmLabel: globalThis.codepetToolApproval.labels(uiText)[mode] }
+              )) { select.value = saved; return; }
+              await runDeviceAction(device.id, () => api.setToolApprovalAccess(device.id, mode));
+            } finally { select.disabled = busy || status.readOnly || revokingIds.has(device.id); }
+          });
+          label.append(el("span", "", uiText("허용할 도구 승인 범위")), select);
+          copy.append(label);
+        } else if (typeof api?.setAutoApproveAccess === "function") {
           const label = el("label", "remote-device-access");
           const allow = el("input", "remote-device-approval");
           allow.type = "checkbox";

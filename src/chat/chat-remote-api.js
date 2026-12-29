@@ -1,3 +1,5 @@
+const { normalizeGeneralSettings } = require("../appearance-settings");
+const { roomApproval } = require("./tool-approval");
 const { t: uiText } = require("../ui-i18n");
 const { methods: desktopChatMethods } = require("../remote/desktop-chat-contract");
 const { toPublicProviders } = require("../providers/provider-capabilities");
@@ -15,6 +17,7 @@ function createChatRemoteApi({
 }) {
   // 폰 원격 창구가 쓰는 채팅 기능입니다. 데스크톱 IPC와 같은 검사를 거칩니다.
   function remoteApi() {
+    const defaultToolApproval = () => normalizeGeneralSettings(options.getGeneralSettings?.()).defaultToolApproval;
     const agentName = (sessionId, agentId) =>
       rooms.get(sessionId)?.findAgent(agentId)?.name || services.store?.readMeta(sessionId)?.agents?.[agentId]?.name || null;
     const roomAgents = (sessionId, meta) => {
@@ -32,6 +35,8 @@ function createChatRemoteApi({
         modelOverride: meta?.agents?.[agent.id]?.model || "", effortOverride: meta?.agents?.[agent.id]?.effort || "",
         fastModeSupported: Boolean(agent.fastModeSupported), fastMode: Boolean(agent.fastMode),
         autoApprove: Boolean(agent.autoApprove),
+        ...(agent.toolApprovalChoice && { toolApprovalChoice: agent.toolApprovalChoice,
+          defaultToolApproval: agent.defaultToolApproval, toolApproval: agent.toolApproval }),
       }));
     };
     const roomView = (session, projects, { withAgents = true } = {}) => {
@@ -66,9 +71,10 @@ function createChatRemoteApi({
         return handler(undefined, args, context);
       },
       hasRoom: (sessionId) => Boolean(ensureStore() && typeof sessionId === "string" && services.store.hasSession(sessionId)),
-      wouldResumeAutoApproval: sessionId => {
+      defaultToolApproval,
+      approvalOnWrite: sessionId => {
         const meta = services.store.readMeta(sessionId);
-        return meta?.permissionMode !== "workspace-write" && Object.values(meta?.agents || {}).some(agent => agent?.autoApprove);
+        return meta?.permissionMode === "workspace-write" ? "manual" : roomApproval(meta, defaultToolApproval());
       },
       activeAgents: () => [...rooms].flatMap(([sessionId, room]) => {
         const { typing } = room.state();
@@ -119,6 +125,7 @@ function createChatRemoteApi({
         if (typeof patch.agentId === "string") {
           changes.agents = configuredAgents(meta, patch.agentId, {
             enabled: patch.enabled, model: patch.model, autoApprove: patch.autoApprove,
+            toolApproval: patch.toolApproval, confirmToolApproval: patch.confirmToolApproval,
             effort: patch.effort ?? (patch.model !== undefined ? "" : undefined),
           });
         }

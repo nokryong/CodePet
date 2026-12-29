@@ -1,3 +1,4 @@
+const { FULL_ACCESS_OPTIONS } = require("./tool-approval");
 const { t: uiText } = require("../ui-i18n");
 // 프로바이더별 실행 인자를 만드는 순수 모듈입니다.
 // - 사용자 프롬프트는 stdin 또는 임시 파일로 전달합니다. argv 전달은 stdin을
@@ -20,8 +21,14 @@ function normalizeChoice(value) {
   return text;
 }
 
-function assertSafeArgv(argv) {
-  for (const arg of argv) {
+function assertSafeArgv(argv, { fullAccess, providerId, permissionMode } = {}) {
+  const full = fullAccess === true && permissionMode === "workspace-write";
+  for (const [i, arg] of argv.entries()) {
+    if (full && (
+      (providerId === "codex" && argv[i - 1] === "--sandbox" && arg === FULL_ACCESS_OPTIONS.codex) ||
+      (providerId === "claude" && argv[i - 1] === "--permission-mode" && arg === FULL_ACCESS_OPTIONS.claude) ||
+      (providerId === "agy" && i === (argv[0] === "acp" ? 2 : 0) && arg === FULL_ACCESS_OPTIONS.agy)
+    )) continue;
     const text = String(arg);
     if (/dangerously|bypass|^danger-full-access$/i.test(text)) {
       throw new Error(uiText`금지된 실행 플래그가 생성되었습니다: ${arg}`);
@@ -55,7 +62,7 @@ function supportsLiveInput(provider) {
   return true;
 }
 
-function claudeArgv({ permissionMode, workspace, model, effort, fastMode, attachmentsDir, hasPathDeliveries, autoApprove, liveInput }) {
+function claudeArgv({ permissionMode, workspace, model, effort, fastMode, attachmentsDir, hasPathDeliveries, autoApprove, fullAccess, liveInput }) {
   const argv = [
     "-p",
     "--output-format",
@@ -78,15 +85,15 @@ function claudeArgv({ permissionMode, workspace, model, effort, fastMode, attach
     if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
     return argv;
   }
-  // Older one-shot clients cannot ask about individual edits. Retain their
-  // existing edit policy; only live sessions can opt into manual review.
-  argv.push("--permission-mode", autoApprove || !liveInput ? "acceptEdits" : "default");
+  // Let Claude classify compound commands and tool calls. Explicit ask/deny
+  // rules still apply. Legacy one-shot clients keep their existing edit mode.
+  argv.push("--permission-mode", fullAccess ? FULL_ACCESS_OPTIONS.claude : !liveInput ? "acceptEdits" : autoApprove ? "auto" : "default");
   argv.push("--add-dir", workspace);
   if (hasPathDeliveries && attachmentsDir) argv.push("--add-dir", attachmentsDir);
   return argv;
 }
 
-function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile, imagePaths, cliSessionId }) {
+function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile, imagePaths, cliSessionId, fullAccess }) {
   // exec-only options must precede the resume subcommand (notably sandbox/cd/color).
   const argv = ["exec", ...(cliSessionId ? [] : ["-"]), "--skip-git-repo-check", "--color", "never", "--json"];
   if (outputFile) argv.push("-o", outputFile);
@@ -100,7 +107,7 @@ function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile,
   } else if (permissionMode === "workspace-read") {
     argv.push("--sandbox", "read-only", "--cd", workspace);
   } else {
-    argv.push("--sandbox", "workspace-write", "--cd", workspace);
+    argv.push("--sandbox", fullAccess ? FULL_ACCESS_OPTIONS.codex : "workspace-write", "--cd", workspace);
   }
   if (cliSessionId) argv.push("resume", cliSessionId, "-");
   return argv;
@@ -109,13 +116,14 @@ function codexArgv({ permissionMode, workspace, model, effort, tier, outputFile,
 // AGY의 실시간 권한 모드는 ACP 세션을 시작하거나 재개한 후 지정합니다.
 // - chat: plan 모드(수정 불가) + 샌드박스 + 슬래시 명령 차단
 // - workspace-read: plan 모드 + 샌드박스 + add-dir
-// - workspace-write: 샌드박스 + add-dir. 실시간 수동 승인은 default, 자동 승인은 accept-edits.
-function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, acp }) {
-  const argv = acp ? ["acp", "--stdio", "--sandbox"] : ["--sandbox", "--disable-slash-commands", "--output-format", "stream-json"];
+// - workspace-write: 샌드박스 + add-dir. 실시간 자동 심사 모드는 ACP가 알려 준 지원 목록에서 선택합니다.
+function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, hasPathDeliveries, acp, fullAccess }) {
+  const policy = fullAccess ? FULL_ACCESS_OPTIONS.agy : "--sandbox";
+  const argv = acp ? ["acp", "--stdio", policy] : [policy, "--disable-slash-commands", "--output-format", "stream-json"];
   if (!acp) {
     if (model) argv.push("--model", model);
     if (effort) argv.push("--effort", effort);
-    argv.push("--mode", permissionMode === "workspace-write" ? "accept-edits" : "plan");
+    if (!fullAccess) argv.push("--mode", permissionMode === "workspace-write" ? "accept-edits" : "plan");
   }
   if (permissionMode !== "chat") {
     argv.push("--add-dir", workspace);
@@ -168,6 +176,7 @@ function buildAgentInvocation(input = {}) {
     attachmentsDir = null,
     outputFile = null,
     autoApprove = false,
+    fullAccess = false,
     cliSessionId = null,
   } = input;
 
@@ -179,6 +188,9 @@ function buildAgentInvocation(input = {}) {
   }
   if (permissionMode !== "chat" && !workspace) {
     return { ok: false, error: uiText("워크스페이스가 선택되지 않았습니다.") };
+  }
+  if (typeof fullAccess !== "boolean" || (fullAccess && (permissionMode !== "workspace-write" || autoApprove))) {
+    return { ok: false, error: uiText("도구 승인 방식을 선택해 주세요.") };
   }
   if (autoApprove && permissionMode !== "workspace-write") {
     return { ok: false, error: uiText("자동 승인은 workspace-write 모드에서만 사용할 수 있습니다.") };
@@ -229,11 +241,12 @@ function buildAgentInvocation(input = {}) {
       attachmentsDir,
       hasPathDeliveries,
       autoApprove,
+      fullAccess,
       liveInput,
     });
     if (liveInput) {
       argv.push("--input-format", "stream-json", "--replay-user-messages");
-      if (permissionMode === "workspace-write") argv.push("--permission-prompt-tool", "stdio");
+      if (permissionMode === "workspace-write" && !fullAccess) argv.push("--permission-prompt-tool", "stdio");
       createInputSession = io => createClaudeInputSession(io, { permissionMode });
     }
   } else if (provider.id === "codex") {
@@ -246,6 +259,7 @@ function buildAgentInvocation(input = {}) {
       tier: fastOption && typeof fastMode === "boolean" ? (fastMode ? "fast" : "default") : null,
       outputFile,
       imagePaths,
+      fullAccess,
       cliSessionId,
     });
   } else if (provider.id === "agy") {
@@ -257,10 +271,11 @@ function buildAgentInvocation(input = {}) {
       attachmentsDir,
       hasPathDeliveries,
       acp: liveInput,
+      fullAccess,
     });
     if (liveInput) {
       createInputSession = io => createAgyInputSession(io, {
-        cwd, permissionMode, autoApprove, model: normalizedModel, effort: normalizedEffort, cliSessionId,
+        cwd, permissionMode, autoApprove, fullAccess, model: normalizedModel, effort: normalizedEffort, cliSessionId,
       });
     }
   } else {
@@ -274,14 +289,14 @@ function buildAgentInvocation(input = {}) {
 
   return {
     ok: true,
-    argv: assertSafeArgv(argv),
+    argv: assertSafeArgv(argv, { fullAccess, providerId: provider.id, permissionMode }),
     cwd,
     stdinPrompt: provider.id !== "agy" || liveInput,
     promptTransport: liveInput ? "protocol" : provider.id === "agy" ? "argv" : "stdin",
     ...(createInputSession && { createInputSession }),
     deliveries,
     ...(fastOption && fastMode === true ? { fastMode: true } : {}),
-    enforcement: permissionInfo.enforcement,
+    enforcement: fullAccess ? "full" : permissionInfo.enforcement,
   };
 }
 
