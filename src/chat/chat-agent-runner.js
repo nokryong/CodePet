@@ -8,6 +8,7 @@ const { randomUUID } = require("node:crypto");
 const { StringDecoder } = require("node:string_decoder");
 const { buildRunDiagnostics, redactSensitiveText } = require("./chat-run-diagnostics");
 const { createLineParser } = require("./chat-events");
+const { watchProcessClose } = require("./chat-process-close");
 
 // 에이전트 작업은 며칠간 이어질 수도 있으므로 기본 실행 시간 제한을 두지 않습니다.
 // timeoutMs는 테스트나 명시적인 호출자가 양수를 전달한 경우에만 적용됩니다.
@@ -216,8 +217,7 @@ function runCliProcess({
   let inputSession = null;
   let liveApprovalDenied = false;
   let cancelCleanup = Promise.resolve();
-  let closing;
-  const closed = new Promise((resolve) => { closing = resolve; });
+  let lifecycle;
 
   const requestCancelCleanup = () => {
     if (cancelCleanupStarted || typeof onCancel !== "function") return;
@@ -234,11 +234,10 @@ function runCliProcess({
     child?.stdout?.resume();
     child?.stderr?.resume();
     cancellation = (async () => {
-      if (!child?.pid) { await cancelCleanup; return; }
+      if (!child?.pid || lifecycle.exited) { await cancelCleanup; return; }
       if (platform === "win32") {
         const confirmed = await killTree(child, platform);
-        await closed;
-        if (!confirmed) throw new Error(uiText("프로세스 트리 종료를 확인하지 못했습니다."));
+        if (!(await lifecycle.waitForExit()) || !confirmed) throw new Error(uiText("프로세스 트리 종료를 확인하지 못했습니다."));
       } else {
         const signalGroup = (signal) => {
           try { process.kill(-child.pid, signal); return true; }
@@ -247,7 +246,7 @@ function runCliProcess({
         signalGroup("SIGTERM");
         await new Promise((resolve) => setTimeout(resolve, cancelGraceMs));
         signalGroup("SIGKILL");
-        await closed;
+        if (!(await lifecycle.waitForExit())) throw new Error(uiText("프로세스 그룹 종료를 확인하지 못했습니다."));
         const deadline = Date.now() + 2000;
         while (groupRunning(child.pid, platform)) {
           if (Date.now() >= deadline) throw new Error(uiText("프로세스 그룹 종료를 확인하지 못했습니다."));
@@ -255,7 +254,7 @@ function runCliProcess({
         }
       }
       await cancelCleanup;
-    })();
+    })().finally(() => lifecycle?.release());
     cancellation.catch(() => {});
     return cancellation;
   };
@@ -433,7 +432,7 @@ function runCliProcess({
       if (traceWrites) {
         // Let the pipe provide backpressure while batched trace writes finish.
         // Long runs keep their full history without building a memory queue.
-        child.stdout.pause();
+        if (!lifecycle.exited) child.stdout.pause();
         traceWrites.catch(() => {}).finally(() => { if (!settled) child.stdout.resume(); });
       }
     });
@@ -441,12 +440,10 @@ function runCliProcess({
       if (!settled) stderr = textTail(stderr, stderrDecoder.write(chunk), MAX_STDERR_BYTES);
     });
     child.on("error", (error) => {
-      if (!child.pid) closing();
-      else terminate();
+      if (child.pid) terminate();
       finish({ ok: false, error: uiText`실행 실패: ${error.message}` });
     });
-    child.on("close", (code) => {
-      closing();
+    lifecycle = watchProcessClose(child, (code) => {
       if (settled) return;
       if (cancelled) {
         finish({ ok: false, status: "cancelled", error: uiText("중지됨"), cancelled: true });

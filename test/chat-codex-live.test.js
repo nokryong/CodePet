@@ -313,6 +313,77 @@ test("successful completion closes stdin and allows rollout flushing before exit
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("exit drains the last Codex event without a newline even when another process holds the pipes", { timeout: 4000 }, async () => {
+  const fake = startServer();
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  await ready(run);
+  fake.send({ method: "item/completed", params: { item: { type: "agentMessage", text: "끝" } } });
+  fake.child.exitCode = 0;
+  fake.child.emit("exit", 0);
+  // Output may arrive after exit, before either stream closes.
+  fake.child.stdout.write(JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } }));
+  const result = await run.promise;
+  assert.equal(result.ok, true);
+  assert.equal(result.text, "끝");
+  assert.equal(fake.child.stdout.destroyed, true);
+  assert.equal(fake.child.stderr.destroyed, true);
+  fake.child.emit("close", 0);
+});
+
+test("a normal close flushes a final Codex event without its newline", async () => {
+  const fake = startServer();
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  await ready(run);
+  fake.send({ method: "item/completed", params: { item: { type: "agentMessage", text: "answer" } } });
+  fake.child.stdout.write(JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } }));
+  fake.child.emit("close", 0);
+  assert.deepEqual(await run.promise, { ok: true, exitCode: 0, status: "completed", text: "answer" });
+});
+
+test("an unconfirmed server shutdown preserves the completed answer and releases both pipes", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const fake = startServer();
+  fake.child.pid = Number.MAX_SAFE_INTEGER;
+  const signals = [];
+  fake.child.kill = signal => { signals.push(signal); return false; };
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  await ready(run);
+  fake.send({ method: "item/completed", params: { item: { type: "agentMessage", text: "saved" } } });
+  fake.child.stdout.end(JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } }));
+  await flush();
+  assert.equal(fake.child.stdin.writableEnded, true);
+  assert.deepEqual(signals, []);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.deepEqual(signals, ["SIGKILL"]);
+  t.mock.timers.tick(1000);
+  const result = await run.promise;
+  assert.equal(result.terminationFailed, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.status, "completed");
+  assert.equal(result.text, "saved");
+  assert.equal(fake.child.stderr.destroyed, true);
+});
+
+test("stop interrupts graceful shutdown without waiting for inherited pipes or killing the group", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const fake = startServer();
+  fake.child.pid = Number.MAX_SAFE_INTEGER;
+  let stopped = 0;
+  fake.child.kill = () => { fake.child.emit("exit", null, "SIGKILL"); return true; };
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child, onCancel: () => { stopped++; } });
+  await ready(run);
+  fake.send({ method: "turn/completed", params: { turn: { status: "completed" } } });
+  run.cancel();
+  run.cancel();
+  const result = await run.promise;
+  assert.equal(stopped, 1);
+  assert.equal(result.cancelled, true);
+  assert.equal(result.terminationFailed, undefined);
+  assert.equal(fake.child.stdout.destroyed, true);
+  assert.equal(fake.child.stderr.destroyed, true);
+});
+
 test("Codex commentary arrives once before the tool and is distinct from the final answer", async () => {
   const fake = startServer();
   const events = [];

@@ -25,6 +25,39 @@ test("exit 7 preserves partial output and failure diagnostics", async () => {
   assert.ok(result.diagnostics);
 });
 
+test("a descendant holding stdio cannot delay the final unterminated line past the drain window", { timeout: 10000 }, async () => {
+  // On Windows, Node's own inherited handles can close with the parent. Use
+  // .NET to reproduce the redirected handles left by a PowerShell command.
+  const windows = process.platform === "win32";
+  const script = windows ? `
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $env:CODEPET_TEST_NODE
+    $info.Arguments = '-e "setTimeout(()=>{},4500)"'
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $bg = [Diagnostics.Process]::Start($info)
+    [Console]::Write('{"kind":"final","text":"' + $bg.Id + '"}')
+  ` : `
+    const bg = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(()=>{},4500)"],
+      { stdio: ["ignore", "inherit", "inherit"] });
+    bg.unref();
+    process.stdout.write(JSON.stringify({ kind: "final", text: String(bg.pid) }));
+  `;
+  const events = [];
+  const run = runNode(script, {
+    ...(windows ? { commandPath: "powershell.exe",
+      argv: ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+      env: { ...process.env, CODEPET_TEST_NODE: process.execPath } } : {}),
+    parseLine: JSON.parse, onEvent: event => events.push(event),
+  });
+  const result = await run.promise;
+  assert.equal(result.ok, true, result.error);
+  assert.match(result.text, /^\d+$/);
+  assert.deepEqual(events, [{ kind: "final", text: result.text }]);
+  // Only this short-lived fixture process has the PID returned by the CLI.
+  assert.doesNotThrow(() => process.kill(Number(result.text), 0));
+});
+
 test("duplicate immediate cancellation awaits asynchronous cleanup once", async () => {
   let cleanups = 0;
   const run = runNode("setInterval(()=>{},1000)", { onCancel: async () => {

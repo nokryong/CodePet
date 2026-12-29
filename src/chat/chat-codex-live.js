@@ -4,6 +4,7 @@ const { StringDecoder } = require("node:string_decoder");
 const { killTree, quoteForShell, quoteArgForShell, matchApprovalHint } = require("./chat-agent-runner");
 const { buildRunDiagnostics, redactSensitiveText } = require("./chat-run-diagnostics");
 const { createLineParser } = require("./chat-events");
+const { watchProcessClose } = require("./chat-process-close");
 
 // Keep accepting the validated exec invocation so account/runtime configuration
 // has a single owner. Only the transport changes to the native app-server API.
@@ -72,7 +73,7 @@ function runCodexLive(options) {
   let activeMessage = null;
   let lastError = "";
   let timer;
-  let finishing = null;
+  let finishing = false;
   let resolveResult;
   const pending = new Map();
   const commandApprovals = new Map();
@@ -80,8 +81,9 @@ function runCodexLive(options) {
   const decoder = new StringDecoder("utf8");
   const stderrDecoder = new StringDecoder("utf8");
   let buffer = "";
-  let closeResolve;
-  const closed = new Promise(resolve => { closeResolve = resolve; });
+  let lifecycle;
+  let interruptShutdown;
+  const stop = new Promise(resolve => { interruptShutdown = resolve; });
   let readyResolve;
   const ready = new Promise(resolve => { readyResolve = resolve; });
   let turnRequested = false;
@@ -123,48 +125,52 @@ function runCodexLive(options) {
       });
     });
   }
-  function finish(result) {
-    if (finishing) return finishing;
+  async function shutdown(completed) {
+    if (!child?.pid || lifecycle.exited) return;
+    if (completed) {
+      // Let app-server flush the rollout. Once the turn has completed, never
+      // kill a process tree just because a background job inherited its pipes.
+      child.stdin.end();
+      if (await lifecycle.waitForExit(1000, stop)) return;
+      child.kill("SIGKILL");
+    } else if (platform === "win32") {
+      if (!(await killTree(child, platform))) throw new Error(uiText("Codex 프로세스 트리 종료를 확인하지 못했습니다."));
+    } else {
+      const signalGroup = signal => {
+        try { process.kill(-child.pid, signal); }
+        catch (error) { if (error.code !== "ESRCH") throw error; }
+      };
+      signalGroup("SIGTERM");
+      await new Promise(resolve => setTimeout(resolve, 100));
+      signalGroup("SIGKILL");
+    }
+    if (!(await lifecycle.waitForExit())) throw new Error(uiText("Codex 프로세스 트리 종료를 확인하지 못했습니다."));
+  }
+  async function finish(result) {
+    if (finishing) return;
+    finishing = true;
     clearTimeout(timer);
     readyResolve(false);
     rejectPending();
     for (const approval of commandApprovals.values()) approval.abort();
     commandApprovals.clear();
-    finishing = (async () => {
-      if (result.ok && child?.pid && child.exitCode === null && child.signalCode == null) {
-        // EOF lets the server flush its rollout and shut down using its normal
-        // lifecycle. A bounded fallback still handles an unresponsive server.
-        child.stdin.end();
-        let gracefulTimer;
-        await Promise.race([closed, new Promise(resolve => { gracefulTimer = setTimeout(resolve, 2000); })]);
-        clearTimeout(gracefulTimer);
+    try {
+      await shutdown(result.ok);
+    } catch (error) {
+      result.terminationFailed = true;
+      if (!result.ok) result.error = redactSensitiveText(error.message);
+    } finally {
+      lifecycle?.release();
+    }
+    if (cancelled) {
+      try { await onCancel?.(); } catch (error) {
+        result.terminationFailed = true;
+        result.error = redactSensitiveText(error.message);
       }
-      if (child?.pid && child.exitCode === null && child.signalCode == null) {
-        if (platform === "win32") {
-          if (!(await killTree(child, platform))) throw new Error(uiText("Codex 프로세스 트리 종료를 확인하지 못했습니다."));
-        } else {
-          const signalGroup = signal => {
-            try { process.kill(-child.pid, signal); }
-            catch (error) { if (error.code !== "ESRCH") throw error; }
-          };
-          signalGroup("SIGTERM");
-          await new Promise(resolve => setTimeout(resolve, 100));
-          signalGroup("SIGKILL");
-        }
-        await closed;
-      }
-      if (cancelled) {
-        try { await onCancel?.(); } catch (error) { result = { ...result, terminationFailed: true, error: error.message }; }
-      }
-      settled = true;
-      resolveResult({ status: result.ok ? "completed" : result.text ? "partial" : "failed", ...result,
-        ...(cancelled ? { ok: false, cancelled: true, status: "cancelled" } : {}) });
-    })().catch(error => {
-      settled = true;
-      resolveResult({ ok: false, cancelled, terminationFailed: true, status: cancelled ? "cancelled" : "failed",
-        error: redactSensitiveText(error.message) });
-    });
-    return finishing;
+    }
+    settled = true;
+    resolveResult({ status: result.ok ? "completed" : result.text ? "partial" : "failed", ...result,
+      ...(cancelled ? { ok: false, cancelled: true, status: "cancelled", error: result.error || uiText("중지됨") } : {}) });
   }
   function failure(error) {
     emit(parseLine.finishOutput?.());
@@ -301,12 +307,12 @@ function runCodexLive(options) {
       needsShell ? invocation.serverArgv.map(quoteArgForShell) : invocation.serverArgv,
       { cwd, env, shell: Boolean(needsShell), windowsHide: true, detached: platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", error => { if (!finishing) failure(error); });
-    child.stdout.on("data", chunk => {
+    function readOutput(chunk, flush = false) {
       if (settled || finishing) return;
-      buffer += decoder.write(chunk);
+      buffer += flush ? decoder.end() + "\n" : decoder.write(chunk);
       let index;
       try {
-        while ((index = buffer.indexOf("\n")) >= 0) {
+        while (!finishing && (index = buffer.indexOf("\n")) >= 0) {
           const line = buffer.slice(0, index).trim();
           buffer = buffer.slice(index + 1);
           if (Buffer.byteLength(line) > 8 * 1024 * 1024) throw new Error(uiText("Codex 실행 이벤트가 너무 큽니다."));
@@ -315,14 +321,21 @@ function runCodexLive(options) {
         if (Buffer.byteLength(buffer) > 8 * 1024 * 1024) throw new Error(uiText("Codex 실행 이벤트가 너무 큽니다."));
         const traceWrites = parseLine?.flushTraces?.();
         if (traceWrites) {
-          child.stdout.pause();
+          if (!lifecycle.exited) child.stdout.pause();
           traceWrites.catch(() => {}).finally(() => { if (!settled) child.stdout.resume(); });
         }
       } catch (error) { failure(error); }
-    });
+    }
+    child.stdout.on("data", readOutput);
+    child.stdout.once("end", () => readOutput(null, true));
     child.stderr.on("data", chunk => { stderr = (stderr + stderrDecoder.write(chunk)).slice(-256 * 1024); });
-    child.on("error", error => { if (!child.pid) closeResolve(); failure(error); });
-    child.on("close", () => { closeResolve(); if (!finishing) failure(lastError || stderr.trim().split(/\r?\n/).slice(-3).join(" ") || uiText("Codex 연결이 종료되었습니다.")); });
+    child.on("error", error => { if (!finishing) failure(error); });
+    lifecycle = watchProcessClose(child, () => {
+      if (finishing) return;
+      stderr += stderrDecoder.end();
+      readOutput(null, true);
+      if (!finishing) failure(lastError || stderr.trim().split(/\r?\n/).slice(-3).join(" ") || uiText("Codex 연결이 종료되었습니다."));
+    });
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
       timer = setTimeout(() => failure(uiText`시간 초과 (${Math.round(timeoutMs / 1000)}초)`), timeoutMs);
       timer.unref?.();
@@ -361,7 +374,12 @@ function runCodexLive(options) {
 
   return {
     promise,
-    cancel() { if (settled || finishing) return; cancelled = true; finish({ ok: false, error: uiText("중지됨"), text: finalText || deltaText }); },
+    cancel() {
+      if (settled || cancelled) return;
+      cancelled = true;
+      interruptShutdown();
+      if (!finishing) finish({ ok: false, error: uiText("중지됨"), text: finalText || deltaText });
+    },
     get canSteer() { return !settled && !finishing && !cancelled; },
     async steer(text, { imagePaths = [] } = {}) {
       if (settled || finishing || cancelled || !String(text || "").trim()) return false;
