@@ -1,5 +1,42 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.31 — 2026-12-29
+
+### 한국어
+
+- 백그라운드 작업이 출력 연결을 계속 사용해도 완료된 답변이 채팅에 도착해요. 답변을 전달하기 위해 실행 중인 개발 서버를 종료하지 않아요. [#56](https://github.com/nokryong/CodePet/issues/56)
+- 도구 자동 승인을 켜도 CLI의 작업 폴더 권한 정책을 유지해요. 재시도는 같은 권한으로 한 번만 진행해요. [#57](https://github.com/nokryong/CodePet/issues/57)
+- Claude의 도구 실행과 Codex의 파일 변경은 요청별로 승인할 수 있어요. Codex가 별도로 요청한 추가 권한은 이번 턴이 끝나면 만료돼요.
+- 새 승인 정책은 작업을 실행하는 PC에 적용돼요. PC와 [Android 앱](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk)을 함께 업데이트해 주세요.
+
+### English
+
+- Completed replies now reach chat even when a background process keeps the output pipes open. Running development servers stay up. [#56](https://github.com/nokryong/CodePet/issues/56)
+- Tool auto-approval keeps the CLI's workspace policy in effect. Retries run once with the same permissions. [#57](https://github.com/nokryong/CodePet/issues/57)
+- You can approve individual Claude tool calls and Codex file changes. Additional permissions requested separately by Codex expire at the end of the current turn.
+- The host PC enforces the new approval policy. Update both the host and the [Android app](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk).
+
+### 日本語
+
+- バックグラウンドのプロセスが出力先を開いたままでも、完了した回答がチャットに届くようになりました。実行中の開発サーバーはそのまま動作します。 [#56](https://github.com/nokryong/CodePet/issues/56)
+- ツールの自動承認を有効にしても、CLI のワークスペース権限が維持されます。再試行は同じ権限で一度だけ行います。 [#57](https://github.com/nokryong/CodePet/issues/57)
+- Claude のツール実行と Codex のファイル変更を個別に承認できます。Codex が別途要求した追加権限は、現在のターンが終わると失効します。
+- 新しい承認ポリシーは処理を実行する PC に適用されます。PC と [Android アプリ](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk)の両方を更新してください。
+
+### 简体中文
+
+- 即使后台进程一直占用输出管道，已完成的回复也能送达聊天窗口。正在运行的开发服务器会继续运行。 [#56](https://github.com/nokryong/CodePet/issues/56)
+- 开启工具自动批准后，CLI 的工作区权限策略仍然生效。重试只会以原有权限执行一次。 [#57](https://github.com/nokryong/CodePet/issues/57)
+- 可以逐项批准 Claude 的工具调用和 Codex 的文件更改。Codex 单独申请的额外权限在当前轮次结束时失效。
+- 新的批准策略由执行任务的电脑实施。请同时更新电脑端和 [Android 应用](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk)。
+
+### 繁體中文
+
+- 即使背景程序持續占用輸出管道，已完成的回覆也能送達聊天視窗。執行中的開發伺服器會繼續運作。 [#56](https://github.com/nokryong/CodePet/issues/56)
+- 開啟工具自動核准後，CLI 的工作區權限原則仍然生效。重試只會以原有權限執行一次。 [#57](https://github.com/nokryong/CodePet/issues/57)
+- 可逐項核准 Claude 的工具呼叫和 Codex 的檔案變更。Codex 另行要求的額外權限會在本輪結束時失效。
+- 新的核准原則由執行工作的電腦套用。請同時更新電腦版與 [Android 應用程式](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk)。
+
 ## 1.8.30 — 2026-12-23
 
 ### 한국어
