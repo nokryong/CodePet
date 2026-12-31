@@ -126,12 +126,25 @@ function createChatParticipants({
     return !context || context.canEnableFullAccess === true;
   }
 
+  function initialParticipants(records, mainAgentId, config) {
+    if (!mainAgentId) return {};
+    const agents = { [mainAgentId]: { ...config } };
+    const additional = options.getAdditionalAgents?.();
+    if (!Array.isArray(additional)) return agents;
+    const available = new Set(records.filter(({ id }) => canSelectMainAgent(id)).map(({ id }) => id));
+    for (const id of additional) {
+      if (available.has(id)) agents[id] ??= { ...config };
+    }
+    return agents;
+  }
+
   function createThread(input = {}, context) {
-    const mainAgentId = defaultCli(providerRecords());
+    const records = providerRecords();
+    const mainAgentId = defaultCli(records);
     const inheritToolApproval = canFollowDefault(context);
     const config = inheritToolApproval ? { toolApproval: "default" } : {};
     return services.store.createSession({ ...input, inheritToolApproval, mainAgentId,
-      agents: mainAgentId ? { [mainAgentId]: config } : {} });
+      agents: initialParticipants(records, mainAgentId, config) });
   }
 
   function initialCliSettings(meta, context) {
@@ -159,6 +172,9 @@ function createChatParticipants({
     const main = defaultCli(records.filter(({ id }) => !ids.length || ids.includes(id)), agents)
       || records.find(({ id, status }) => status === "cli" && ids.includes(id) && !agents[id]?.profileKey)?.id || "";
     if (!legacy && !main) return meta;
+    // A new empty roster awaiting CLI discovery gets the defaults once, like createThread.
+    // Existing and migrated rosters keep their own membership.
+    if (!legacy && !ids.length) Object.assign(agents, initialParticipants(records, main, initialCliSettings(meta)));
     if (main) agents[main] ??= initialCliSettings(meta);
     return services.store.initializeParticipants(meta, agents, main);
   }

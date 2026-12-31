@@ -108,6 +108,30 @@
       select.disabled = options.length === 1;
     }
 
+    function renderAdditionalAgentChoices() {
+      const state = ctx.getState();
+      const group = $("#default-additional-agents");
+      if (!group || !state) return;
+      const saved = new Set(Array.isArray(state.chatAdditionalAgents) ? state.chatAdditionalAgents : []);
+      const options = (state.chatPetProviders || []).map(({ id, name, available }) => {
+        const label = createElement("label", "additional-agent-option");
+        const input = doc.createElement("input");
+        input.type = "checkbox";
+        input.value = id;
+        input.checked = saved.has(id);
+        // A logged-out saved CLI can be unchecked, but cannot be newly chosen.
+        input.disabled = available === false && !input.checked;
+        const title = createElement("span", "", available === false ? uiText`${name} (로그인 필요)` : name);
+        input.addEventListener("change", () => {
+          void queueSettingsSave({ chatAdditionalAgents: Array.from(group.querySelectorAll("input:checked"), item => item.value) });
+        });
+        label.append(input, title);
+        return label;
+      });
+      if (!options.length) options.push(createElement("span", "row-copy", uiText("사용 가능한 CLI 없음")));
+      group.replaceChildren(...options);
+    }
+
     function previewProviderArtwork(select, id) {
       const portrait = select.parentElement.querySelector("img");
       const art = globalThis.codepetChatArtwork.avatarArtwork(select.value || id);
@@ -323,6 +347,7 @@
       fillChatModelChoices,
       loadChatModels,
       renderMainAgentChoice,
+      renderAdditionalAgentChoices,
       renderChatDefaults,
       syncProviderArtwork,
       previewProviderArtwork,

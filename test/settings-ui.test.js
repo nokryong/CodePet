@@ -299,6 +299,50 @@ test("즉시 저장은 실패 시 이전 값으로 복구하고 연속 변경에
   assert.equal(elements.get("#default-permission-mode").value, "workspace-write");
 });
 
+test("additional agent controls retain saved choices and save an independent multi-selection", () => {
+  const element = (tag) => ({
+    tag, children: [], events: {},
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    addEventListener(name, callback) { this.events[name] = callback; },
+    querySelectorAll() {
+      return this.children.flatMap(label => label.children).filter(child => child.tag === "input" && child.checked);
+    },
+  });
+  const group = element("div");
+  const saves = [];
+  const state = {
+    chatMainAgent: "codex",
+    chatAdditionalAgents: ["agy"],
+    chatPetProviders: [
+      { id: "codex", name: "Codex", available: true },
+      { id: "claude", name: "Claude", available: true },
+      { id: "agy", name: "Gemini", available: false },
+      { id: "unavailable", name: "Offline", available: false },
+    ],
+  };
+  const controller = createSettingsAgents({
+    document: { createElement: element },
+    getState: () => state,
+    $: selector => selector === "#default-additional-agents" ? group : null,
+    createElement: (tag, className, textContent) => Object.assign(element(tag), { className, textContent }),
+    queueSettingsSave: patch => saves.push(patch),
+  });
+  controller.renderAdditionalAgentChoices();
+  const inputs = group.children.map(label => label.children[0]);
+  assert.deepEqual(inputs.map(input => [input.value, input.checked, input.disabled]), [
+    ["codex", false, false], ["claude", false, false], ["agy", true, false], ["unavailable", false, true],
+  ]);
+  inputs[1].checked = true;
+  inputs[1].events.change();
+  assert.deepEqual(saves.at(-1), { chatAdditionalAgents: ["claude", "agy"] });
+  inputs[2].checked = false;
+  inputs[2].events.change();
+  assert.deepEqual(saves.at(-1), { chatAdditionalAgents: ["claude"] });
+  assert.equal(state.chatMainAgent, "codex");
+  assert.match(settingsHtml, /id="default-additional-agents"[^>]*role="group"/);
+});
+
 test("에이전트 탭의 환경 진단·CLI 다시 탐지는 document 이벤트 규약과 미응답 처리를 따른다", async () => {
   const makeButton = (label) => ({
     textContent: label,

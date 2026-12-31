@@ -291,6 +291,24 @@
   flex-wrap: wrap;
 }
 
+#default-additional-agents {
+  justify-content: flex-start;
+  gap: 10px 18px;
+}
+.additional-agent-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+.additional-agent-option input {
+  width: auto;
+  height: auto;
+  min-height: 0;
+  accent-color: var(--accent);
+}
+
 .artwork-control {
   display: flex;
   align-items: center;

@@ -24,7 +24,7 @@ function fixture(t, options = {}) {
   delete require.cache[modulePath];
   const { createChatFeature } = require(modulePath);
   const handlers = new Map();
-  const feature = createChatFeature({ store, ...options, getGeneralSettings: () => settings, getMainAgent: () => settings.main, getDefaultIdentities: () => defaults,
+  const feature = createChatFeature({ store, ...options, getGeneralSettings: () => settings, getMainAgent: () => settings.main, getAdditionalAgents: () => settings.additional, getDefaultIdentities: () => defaults,
     getLocalModels: () => local, electron: { ipcMain: { handle: (key, fn) => handlers.set(key, fn), on() {} },
       BrowserWindow: class {}, dialog: {}, shell: {} } });
   t.after(async () => {
@@ -157,6 +157,41 @@ test("new threads use one default CLI, membership and main changes stay with the
   const original = await invoke("sessions:select", { sessionId });
   assert.equal(original.session.agents.find(a => a.isMain).id, "claude");
   assert.equal(original.session.agents.length, 4);
+});
+
+test("additional default CLIs join new threads once without changing main, forks or existing rosters", async t => {
+  const { invoke, store, settings, defs, defaults, feature } = fixture(t);
+  settings.additional = ["claude", "codex", "agy", "claude", "local-1", "__proto__"];
+  defs[2].authStatus = "unauthenticated";
+  const first = await invoke("sessions:create");
+  assert.deepEqual(first.session.agents.map(a => [a.id, a.isMain]), [["claude", false], ["codex", true]]);
+  assert.deepEqual(store.readMeta(first.activeSessionId).agents, { codex: { toolApproval: "default" }, claude: { toolApproval: "default" } });
+  defs[2].authStatus = "authenticated";
+  defaults.claude = { hidden: true };
+  feature.refreshAgents();
+  const second = await invoke("sessions:create");
+  assert.deepEqual(second.session.agents.map(a => [a.id, a.isMain]), [["codex", true], ["agy", false]]);
+  settings.additional = [];
+  const third = await invoke("sessions:create");
+  assert.deepEqual(third.session.agents.map(a => a.id), ["codex"]);
+  const fork = await invoke("sessions:fork", { sessionId: first.activeSessionId });
+  assert.deepEqual(Object.keys(fork.session.meta.agents).sort(), ["claude", "codex"]);
+  assert.equal(fork.session.meta.mainAgentId, "codex");
+  assert.deepEqual(Object.keys(store.readMeta(first.activeSessionId).agents).sort(), ["claude", "codex"]);
+});
+
+test("empty new roster applies additional defaults once capability discovery becomes ready", async t => {
+  const { invoke, settings, defs, feature } = fixture(t);
+  settings.additional = ["claude", "agy"];
+  for (const record of defs) record.authStatus = "unauthenticated";
+  const initial = await invoke("sessions:create");
+  assert.deepEqual(initial.session.agents, []);
+  for (const record of defs) record.authStatus = "authenticated";
+  await feature.loadModelCatalog(true);
+  const loaded = await invoke("state");
+  assert.deepEqual(loaded.session.agents.map(a => [a.id, a.isMain]), [["claude", false], ["codex", true], ["agy", false]]);
+  settings.additional = [];
+  assert.equal((await invoke("state")).session.agents.length, 3);
 });
 
 test("opening a legacy room preserves CLI settings, profiles, history and timestamp without enrolling future logins", async t => {

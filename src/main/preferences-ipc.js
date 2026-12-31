@@ -118,6 +118,17 @@ function registerPreferencesIpc({
       }
       patch.chatMainAgent = id;
     }
+    if (Object.hasOwn(next, "chatAdditionalAgents")) {
+      const ids = next.chatAdditionalAgents;
+      const previous = Array.isArray(previousSettings.chatAdditionalAgents) ? previousSettings.chatAdditionalAgents : [];
+      const defaults = patch.chatAgentDefaults || previousSettings.chatAgentDefaults;
+      // Keep existing choices if a CLI logs out, but do not accept newly selected unavailable CLIs.
+      if (!Array.isArray(ids) || ids.some(id => !PROVIDER_DEFS.some(def => def.id === id) ||
+          (!previous.includes(id) && !chatFeature.canSelectMainAgent(id, defaults)))) {
+        return { ok: false, error: uiText("로그인이 필요합니다.") };
+      }
+      patch.chatAdditionalAgents = [...new Set(ids)];
+    }
     if (next.chatAutoDelegate && typeof next.chatAutoDelegate === "object" && !Array.isArray(next.chatAutoDelegate)) {
       patch.chatAutoDelegate = normalizeAutoDelegate(next.chatAutoDelegate);
     }
