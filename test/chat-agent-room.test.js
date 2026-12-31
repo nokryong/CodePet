@@ -65,7 +65,9 @@ test("the room opens without a project, and the IPC still requires the active th
   const { pathToFileURL } = require("node:url");
   const { ChatStore } = require("../src/chat/chat-store");
   const { createChatFeature } = require("../src/chat/chat-ipc");
-  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "codepet-agent-room-"));
+  // macOS may expose its temp root through /var -> /private/var. The
+  // workspace file tool correctly rejects aliased paths, so use a canonical fixture.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(require("node:os").tmpdir(), "codepet-agent-room-")));
   const store = new ChatStore({ root }).init();
   const session = store.createSession({});
   const other = store.createSession({});
