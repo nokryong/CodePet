@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.35 — 2026-12-31
+
+### 한국어
+
+- 채팅마다 미전송 초안을 독립적으로 유지해요. 다른 채팅으로 전환하거나 메시지를 전송해도 기존 초안에 영향을 주지 않아요. [#62](https://github.com/nokryong/CodePet/issues/62)
+- 답변 생성 중에도 제목, 목록, 코드 블록 등 마크다운 서식을 점진적으로 표시해요. [#63](https://github.com/nokryong/CodePet/issues/63)
+- 채팅별 작업 패널의 열림 여부, 선택 탭, 지원되는 스크롤 위치를 복원해요. 터미널과 브라우저는 명시적으로 다시 열어야 해요. [#64](https://github.com/nokryong/CodePet/issues/64)
+
+### English
+
+- Keep unsent drafts separate for each chat. Switching chats or sending a message no longer affects another chat's draft. [#62](https://github.com/nokryong/CodePet/issues/62)
+- Markdown formatting, including headings, lists, and code blocks, appears progressively while a response streams. [#63](https://github.com/nokryong/CodePet/issues/63)
+- Restore each chat's work-panel visibility, selected tab, and supported scroll positions. Explicitly reopen terminal and browser tools. [#64](https://github.com/nokryong/CodePet/issues/64)
+
+### 日本語
+
+- 未送信の下書きを会話ごとに保持します。会話の切り替えやメッセージの送信が別の会話の下書きに影響しなくなります。 [#62](https://github.com/nokryong/CodePet/issues/62)
+- 応答のストリーミング中にも、見出し、リスト、コードブロックなどの Markdown 書式を順次表示します。 [#63](https://github.com/nokryong/CodePet/issues/63)
+- 会話ごとに作業パネルの開閉状態、選択タブ、対応するスクロール位置を復元します。ターミナルとブラウザーは明示的に開き直してください。 [#64](https://github.com/nokryong/CodePet/issues/64)
+
+### 简体中文
+
+- 按会话独立保留未发送草稿。切换会话或发送消息不会影响其他会话的草稿。 [#62](https://github.com/nokryong/CodePet/issues/62)
+- 流式回复时逐步显示标题、列表、代码块等 Markdown 格式。 [#63](https://github.com/nokryong/CodePet/issues/63)
+- 恢复各会话工作面板的展开状态、所选标签和支持的滚动位置。终端与浏览器需要主动重新打开。 [#64](https://github.com/nokryong/CodePet/issues/64)
+
+### 繁體中文
+
+- 依會話獨立保留未傳送草稿。切換會話或傳送訊息不會影響其他會話的草稿。 [#62](https://github.com/nokryong/CodePet/issues/62)
+- 串流回覆時逐步顯示標題、清單、程式碼區塊等 Markdown 格式。 [#63](https://github.com/nokryong/CodePet/issues/63)
+- 還原各會話工作面板的開關狀態、所選分頁與支援的捲動位置。終端機與瀏覽器需要明確重新開啟。 [#64](https://github.com/nokryong/CodePet/issues/64)
+
 ## 1.8.34 — 2026-12-31
 
 ### 한국어

@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.34](https://github.com/nokryong/CodePet/releases/tag/v1.8.34) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.35](https://github.com/nokryong/CodePet/releases/tag/v1.8.35) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -47,6 +47,7 @@ Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデ�
 
 ## 最近の更新
 
+- **1.8.35** 未送信の下書きと作業パネルの状態を会話ごとに保持し、応答中にも Markdown の書式を順次表示します。
 - **1.8.34** 新しい会話に既定で参加する追加エージェントを選択でき、進行メッセージのキャラクター絵文字を正しく表示します。
 - **1.8.33** 接続したスマートフォンの**ルーム設定**で、エージェント名の下にある**ツール承認 → フルアクセス**を選び、その場で確認できます。
 - **1.8.31** バックグラウンド処理で回答が届かなくなる問題を修正しました。自動承認と再試行でも権限を維持し、PC と Android で個別に承認できます。
