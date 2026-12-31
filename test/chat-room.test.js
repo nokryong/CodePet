@@ -1347,6 +1347,115 @@ test("progress is stored immediately and dispatches explicit mentions without wa
   assert.equal(claudeReply.invocation.messageId, progress.id);
 });
 
+test("commentary and final replies store the same parsed character emote instead of a raw tag", async () => {
+  let finish;
+  const room = new ChatRoom({ agents: makeAgents(), runAgent: ({ emitEvent }) => {
+    emitEvent({ kind: "commentary", text: "확인할게요.\n[[CODEPET_EMOTE:요이]]\n진행 중입니다." });
+    return { promise: new Promise(resolve => { finish = resolve; }), cancel() {} };
+  } });
+  room.sendUserMessage("@codex 진행해줘");
+  await new Promise(resolve => setImmediate(resolve));
+  const progress = room.messages.find(message => message.phase === "commentary");
+  const expected = [
+    { type: "text", text: "확인할게요." },
+    { type: "emoticon", key: "요이", file: "요이.webp", folder: "gpt" },
+    { type: "text", text: "진행 중입니다." },
+  ];
+  assert.equal(progress.text, "확인할게요.\n진행 중입니다.");
+  assert.deepEqual(progress.contentParts, expected);
+  assert.deepEqual(progress.emoticons, [{ key: "요이", file: "요이.webp", folder: "gpt" }]);
+  finish({ ok: true, text: "확인할게요.\n[[CODEPET_EMOTE:요이]]\n진행 중입니다." });
+  await settle(room);
+  const final = room.messages.at(-1);
+  assert.deepEqual(final.contentParts, progress.contentParts);
+  assert.deepEqual(final.emoticons, progress.emoticons);
+  assert.equal(final.runId, progress.runId);
+  const saved = JSON.parse(JSON.stringify(room.state().messages)).find(message => message.id === progress.id);
+  assert.deepEqual(saved.contentParts, expected);
+
+  // Exercise the actual desktop renderer on both the persisted progress message and final reply.
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const path = require("node:path");
+  const artwork = require("../src/chat-artwork");
+  const element = (tag) => ({
+    tag, children: [], dataset: {}, attributes: {},
+    append(...items) { this.children.push(...items); },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    getAttribute(name) { return this[name] ?? this.attributes[name] ?? null; },
+  });
+  const sandbox = {
+    document: { createElement: element }, window: {},
+    codepetChatArtwork: artwork, chatModelLabels: { effortLabel: value => value },
+    uiText: value => value, agents: makeAgents(),
+    renderRichText: (target, value) => { target.text = value; },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/chat-appearance.js"), "utf8"), sandbox);
+  for (const message of [saved, final]) {
+    const bubble = element("div");
+    sandbox.renderAgentMessageContent(bubble, message);
+    assert.deepEqual(bubble.children.map(item => item.className), ["message-text-segment", "message-emoticons", "message-text-segment"]);
+    const image = bubble.children[1].children[0];
+    assert.equal(image.tag, "img");
+    assert.equal(image.src, artwork.emoticonUrl("gpt", "요이.webp"));
+    assert.ok(fs.existsSync(path.join(__dirname, "../src", decodeURIComponent(image.src))));
+  }
+});
+
+test("commentary strips unsupported and excess emotes while preserving literal examples and tag-only valid emotes", async () => {
+  const room = new ChatRoom({ agents: makeAgents(), runAgent: ({ emitEvent }) => {
+    emitEvent({ kind: "commentary", text: "[[CODEPET_EMOTE:요이]]\n[[CODEPET_EMOTE:하트]]" });
+    emitEvent({ kind: "commentary", text: "[[CODEPET_EMOTE:없는키]]" });
+    emitEvent({ kind: "commentary", text: "예시: \`[[CODEPET_EMOTE:요이]]\`\n[[CODEPET_EMOTE:없는키]]" });
+    return { promise: Promise.resolve({ ok: true, text: "완료" }), cancel() {} };
+  } });
+  room.sendUserMessage("@codex 진행해줘");
+  await settle(room);
+  const progress = room.messages.filter(message => message.phase === "commentary");
+  assert.equal(progress.length, 2);
+  assert.equal(progress[0].text, "");
+  assert.deepEqual(progress[0].emoticons.map(item => item.key), ["요이"]);
+  assert.deepEqual(progress[0].contentParts, [
+    { type: "emoticon", key: "요이", file: "요이.webp", folder: "gpt" },
+  ]);
+  assert.equal(progress[1].text, "예시: \`[[CODEPET_EMOTE:요이]]\`");
+  assert.equal(progress[1].contentParts, undefined);
+});
+
+test("work-mode commentary drops emotes and does not store an empty emote-only progress message", async () => {
+  const room = new ChatRoom({ agents: makeAgents(), meta: { workMode: true }, runAgent: ({ emitEvent }) => {
+    emitEvent({ kind: "commentary", text: "확인 중\n[[CODEPET_EMOTE:요이]]" });
+    emitEvent({ kind: "commentary", text: "[[CODEPET_EMOTE:검토완료]]" });
+    return { promise: Promise.resolve({ ok: true, text: "완료" }), cancel() {} };
+  } });
+  room.sendUserMessage("@codex 확인해");
+  await settle(room);
+  const progress = room.messages.filter(message => message.phase === "commentary");
+  assert.equal(progress.length, 1);
+  assert.equal(progress[0].text, "확인 중");
+  assert.equal(progress[0].emoticons, undefined);
+  assert.equal(progress[0].contentParts, undefined);
+});
+
+test("commentary emotes retain the selected character for a custom local agent", async () => {
+  const room = new ChatRoom({
+    agents: [{ id: "local-2", providerId: "local", name: "작은 모델", aliases: ["local-2"], available: true, enabled: true }],
+    getLocalCharacter: () => "claude",
+    runAgent: ({ emitEvent }) => {
+      emitEvent({ kind: "commentary", text: "확인 중\n[[CODEPET_EMOTE:요이]]" });
+      return { promise: Promise.resolve({ ok: true, text: "완료" }), cancel() {} };
+    },
+  });
+  room.sendUserMessage("@local-2 확인해");
+  await settle(room);
+  const progress = room.messages.find(message => message.phase === "commentary");
+  assert.equal(progress.author, "local-2");
+  assert.equal(progress.agentMeta.providerId, "local");
+  assert.equal(progress.agentMeta.character, "claude");
+  assert.equal(progress.contentParts.at(-1).folder, "claude");
+});
+
 test("commentary dispatches multiple participants concurrently before the caller finishes", async () => {
   const agents = makeAgents().map(agent => ({ ...agent, available: true }));
   const resolvers = new Map();

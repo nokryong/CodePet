@@ -866,10 +866,22 @@ class ChatRoom extends EventEmitter {
           return;
         }
         if (event.kind === "commentary") {
-          const text = extractMemoryUpdates(event.text).text.trim();
-          if (!text) return;
+          const extracted = extractEmoticons(extractMemoryUpdates(event.text).text, undefined, characterId);
+          const text = extracted.text;
+          const emoticons = this.meta.workMode ? [] : extracted.emoticons;
+          if (!text && !emoticons.length) return;
           const progress = this.appendMessage({
             authorType: "agent", author: agent.id, text, runId, phase: "commentary",
+            ...(emoticons.length ? {
+              agentMeta: {
+                providerId,
+                ...(characterId !== providerId ? { character: characterId } : {}),
+                name: agent.name,
+                mention: agentMention(agent),
+              },
+              emoticons,
+              contentParts: extracted.parts,
+            } : {}),
           });
           // 작업 도중 보낸 분담·호출도 최종 답변을 기다리지 않고 바로 전달합니다.
           if (!context.discussion) {
