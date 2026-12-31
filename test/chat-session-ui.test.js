@@ -3,7 +3,8 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const { readChatRenderer } = require("./helpers/chat-renderer");
 
-const source = readChatRenderer();
+// Git checkouts on Windows use CRLF; renderer function markers are logical lines.
+const source = readChatRenderer().replace(/\r\n/g, "\n");
 function between(first, last) {
   const start = source.indexOf(first);
   const end = source.indexOf(last, start);
