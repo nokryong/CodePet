@@ -16,6 +16,10 @@ window.chatApi.onMaximizedState?.((isMaximized) => {
 
 // --- 상태 적용 ---
 function applyFullState(full) {
+  const nextSessionId = Object.hasOwn(full, "activeSessionId") ? full.activeSessionId : activeSessionId;
+  // Never mix a session's messages/attachments with another session's draft.
+  if (full.session?.meta?.id && full.session.meta.id !== nextSessionId) return false;
+  if (nextSessionId && nextSessionId !== activeSessionId && full.session?.meta?.id !== nextSessionId) return false;
   if (Object.hasOwn(full, "providersLoading")) providersLoading = full.providersLoading;
   if (full.appearance) applyAppearance(full.appearance);
   applyUsageWarningThreshold(full.usageWarningThreshold);
@@ -31,14 +35,14 @@ function applyFullState(full) {
     newSessionButton.disabled = storeReadOnly;
     newProjectButton.disabled = storeReadOnly;
   }
-  const nextSessionId = Object.hasOwn(full, "activeSessionId") ? full.activeSessionId : previousSessionId;
   const changedSession = previousSessionId !== nextSessionId;
   if (changedSession) {
     saveComposerDraft(previousSessionId);
     saveSessionSidePanel(previousSessionId);
-    // The host selects the new session and disposes old workspace resources first.
-    // Only tear down the outgoing renderer; a late null activation could close the new tool.
-    setSidePanelOpen(false, { deactivate: false });
+    // The host normally disposes old tools on selection. Local close is scoped
+    // to this outgoing session, so a late null activation cannot close a new
+    // tool. Older remote hosts do not guarantee scoped null activation.
+    setSidePanelOpen(false, { deactivate: !isRemoteMirror });
   }
   activeSessionId = nextSessionId;
   if (full.sessions) {
@@ -92,6 +96,7 @@ function applyFullState(full) {
   renderPendingAttachments();
   remoteMirrorUi?.reapply();
   if (changedSession) restoreSessionSidePanel(activeSessionId);
+  return true;
 }
 
 // --- 이벤트 구독 ---
@@ -243,10 +248,10 @@ window.chatApi.onAppearance?.(applyAppearance);
 window.chatApi.onLocalLinkError?.((error) => flashNotice(error));
 window.chatApi.onRemoteResync?.(async () => {
   if (sessionSelectionPending) return;
-  const request = sessionSelectionRequest;
-  const sessionId = activeSessionId;
-  const full = await call(window.chatApi.state({ backgroundProviders: true }));
-  if (full && request === sessionSelectionRequest && !sessionSelectionPending && sessionId === activeSessionId) applyFullState(full);
+  await queueSessionNavigation(async () => {
+    const full = await call(window.chatApi.state({ backgroundProviders: true }));
+    if (full) applyFullState(full);
+  });
 });
 
 // --- 초기화 ---
@@ -271,10 +276,12 @@ const remotePcSwitcher = !isRemoteMirror
   : null;
 
 (async () => {
-  const full = await call(window.chatApi.state({ backgroundProviders: true }));
-  if (full) {
-    applyFullState(full);
-    if (!isRemoteMirror && !providersLoading && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
-  }
+  await queueSessionNavigation(async () => {
+    const full = await call(window.chatApi.state({ backgroundProviders: true }));
+    if (full) {
+      applyFullState(full);
+      if (!isRemoteMirror && !providersLoading && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
+    }
+  });
   composerInput.focus();
 })();

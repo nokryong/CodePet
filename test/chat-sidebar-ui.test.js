@@ -358,10 +358,12 @@ test('saved collapsed and expanded folders survive rerender and selecting a thre
   const ui = createFixture(); withFolders(ui);
   const isCollapsed = () => ui.sessionListEl.querySelectorAll('.folder-toggle').map(el => el.attributes['aria-expanded']);
   assert.deepEqual(isCollapsed(), ['true', 'false']);
-  vm.runInContext(chatJs.slice(chatJs.indexOf('async function selectSession('), chatJs.indexOf('// --- 헤더 ---')), ui.context);
+  vm.runInContext(chatJs.slice(chatJs.indexOf('function queueSessionNavigation('), chatJs.indexOf('// --- 헤더 ---')), ui.context);
   ui.context.narrowLayout = { matches: false };
   ui.context.sessionSelectionPending = false;
   ui.context.sessionSelectionRequest = 0;
+  ui.context.pendingSessionNavigations = 0;
+  ui.context.sessionNavigationTail = Promise.resolve();
   ui.context.renderHeader = () => {};
   ui.context.applyFullState = result => { ui.context.activeSessionId = result.activeSessionId; ui.context.applyProjectState(result); };
   ui.context.resetSessionSearchState = () => {};

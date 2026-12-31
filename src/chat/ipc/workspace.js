@@ -92,11 +92,15 @@ function registerWorkspaceIpc({
   register("chat:tools:activate", wrap(({ sessionId, tab }, event, context) => {
     if (!context) return activateWorkspaceTool({ sessionId, tab }, event);
     if (![null, "changes", "files", "memory", "room"].includes(tab)) throw new Error(uiText("원격에서는 아직 지원하지 않아요."));
+    if (tab === null) {
+      if (context.workspaceFiles?.sessionId === sessionId) context.workspaceFiles = null;
+      return {};
+    }
+    const workspace = activeWorkspace(sessionId, context);
     if (tab !== "files") {
       context.workspaceFiles = null;
       return {};
     }
-    const workspace = activeWorkspace(sessionId, context);
     context.workspaceFiles = workspace
       ? { sessionId, workspace, files: require("../chat-workspace-tools").createWorkspaceFiles(workspace) }
       : null;

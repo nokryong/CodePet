@@ -13,13 +13,14 @@ function between(first, last) {
 const composerSource = between("const sessionDrafts = new Map();", 'composerInput.addEventListener("input"');
 const panelSource = between("const MAX_DIFF_LINES =", "for (const button of sideTabs) {\n  button.addEventListener");
 const stateSource = between("function applyFullState(full)", "// --- 이벤트 구독 ---");
-const selectionSource = between("async function selectSession(sessionId)", "// --- 헤더 ---");
+const selectionSource = between("function queueSessionNavigation(action)", "// --- 헤더 ---");
 
 function fixture() {
   const nothing = () => {};
   const calls = [];
   const pending = [];
   const sent = [];
+  let hostSession = null;
   const panels = new Map();
   const list = new Map();
   const classList = { add: nothing, remove: nothing, toggle: nothing };
@@ -62,6 +63,7 @@ function fixture() {
     closeMentionPopup: nothing, pendingReplyTo: null, pendingAttachments: [],
     clearPendingReply: nothing, renderPendingAttachments: nothing,
     activeSessionId: null, sessionSelectionRequest: 0, sessionSelectionPending: false,
+    pendingSessionNavigations: 0, sessionNavigationTail: Promise.resolve(), isRemoteMirror: true,
     sessions: entries, providers: [], diagnostics: [], agents: [], typingAgents: new Set(),
     normalizeTurnState: value => value || {}, turnState: {}, sessionMeta: null, contextUsage: {},
     call: async value => value, renderAllMessages: nothing, renderEmptyThread: nothing,
@@ -80,7 +82,13 @@ function fixture() {
     window: {
       chatAgentRoom: { createState: () => ({ reset: nothing }), mount: () => ({ dispose: nothing }) },
       chatApi: {
-        sessionsSelect: id => new Promise(resolve => pending.push({ id, resolve })),
+        sessionsSelect: id => new Promise(resolve => pending.push({
+          id, resolve: result => {
+            if (result) hostSession = result.activeSessionId;
+            resolve(result);
+          },
+        })),
+        state: async () => hostSession ? full(hostSession) : null,
         send: (id, text) => new Promise(resolve => sent.push({ id, text, resolve })),
         activateWorkspaceTool: async (id, tab) => { calls.push([id, tab]); return { ok: true }; },
       },
@@ -157,33 +165,79 @@ test("a send finishing after return to its own thread does not remove a newly at
   assert.equal(ctx.pendingAttachments[0].id, "new");
 });
 
-test("latest A→B→C selection wins out-of-order responses, pending sends are refused and a failed selection keeps the shown draft", async () => {
-  const { ctx, input, full, pending, sent } = fixture();
+test("A→B→C requests are serialized through the asynchronous host and failed selection keeps the shown draft", async () => {
+  const { ctx, input, full, pending, sent, settle } = fixture();
   ctx.applyFullState(full("a"));
   input.value = "A draft";
   const toB = ctx.selectSession("b");
   const toC = ctx.selectSession("c");
+  await settle();
   assert.equal(ctx.sessionSelectionPending, true);
+  assert.deepEqual(pending.map(({ id }) => id), ["b"], "C must not reach an older host before B has finished");
   await ctx.sendCurrentMessage();
   assert.equal(sent.length, 0);
+  pending[0].resolve(full("b"));
+  await toB;
+  await settle();
+  assert.equal(ctx.activeSessionId, "b");
+  assert.equal(ctx.sessionSelectionPending, true);
+  assert.equal(input.value, "");
+  await ctx.sendCurrentMessage();
+  assert.equal(sent.length, 0);
+  assert.deepEqual(pending.map(({ id }) => id), ["b", "c"]);
   pending[1].resolve(full("c"));
   await toC;
   assert.equal(ctx.activeSessionId, "c");
+  assert.equal(ctx.sessionSelectionPending, false);
   input.value = "C draft";
-  pending[0].resolve(full("b"));
-  await toB;
-  assert.equal(ctx.activeSessionId, "c");
-  assert.equal(input.value, "C draft");
   const failed = ctx.selectSession("b");
+  await settle();
   pending[2].resolve(null);
   await failed;
   assert.equal(ctx.activeSessionId, "c");
   assert.equal(input.value, "C draft");
   assert.equal(ctx.sessionSelectionPending, false);
   const toA = ctx.selectSession("a");
+  await settle();
   pending[3].resolve(full("a"));
   await toA;
   assert.equal(input.value, "A draft");
+});
+
+test("mismatched session detail cannot be used with another session's draft", () => {
+  const { ctx, input, full } = fixture();
+  ctx.applyFullState(full("a"));
+  input.value = "A draft";
+  const inconsistent = full("b");
+  inconsistent.session.meta.id = "c";
+  inconsistent.session.pendingAttachments = [{ id: "c-file" }];
+  assert.equal(ctx.applyFullState(inconsistent), false);
+  assert.equal(ctx.activeSessionId, "a");
+  assert.equal(input.value, "A draft");
+  assert.equal(ctx.pendingAttachments.length, 0);
+});
+
+test("state refresh, create-like navigation and selection share the host request queue", async () => {
+  const { ctx, input, full, pending, settle } = fixture();
+  ctx.applyFullState(full("a"));
+  input.value = "A draft";
+  let finish;
+  const waiting = ctx.queueSessionNavigation(async () => {
+    await new Promise(resolve => { finish = resolve; });
+    ctx.applyFullState(full("b"));
+  });
+  const select = ctx.selectSession("c");
+  await settle();
+  assert.equal(pending.length, 0);
+  assert.equal(ctx.sessionSelectionPending, true);
+  finish();
+  await waiting;
+  await settle();
+  assert.deepEqual(pending.map(({ id }) => id), ["c"]);
+  pending[0].resolve(full("c"));
+  await select;
+  assert.equal(ctx.activeSessionId, "c");
+  assert.equal(input.value, "");
 });
 
 test("workspace panels preserve open, selected tab and applicable scroll separately; no cross-session null activation", async () => {
