@@ -376,6 +376,7 @@ const chatFeature = createChatFeature({
     return { status, currentVersion, latestVersion, supported: updater.supported };
   },
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
+  getAgentPresets: () => readSettings().chatAgentPresets || {},
   getMainAgent: () => readSettings().chatMainAgent || "",
   getAdditionalAgents: () => readSettings().chatAdditionalAgents,
   getLocalModels: () => readSettings().localModels || [],
@@ -829,6 +830,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     petKey: resolveSelectedPet()?.key || "",
     chatPetKeys: settings.chatPetKeys || {},
     chatAgentDefaults: settings.chatAgentDefaults || {},
+    chatAgentPresets: settings.chatAgentPresets || {},
     chatMainAgent: settings.chatMainAgent || "",
     chatAdditionalAgents: Array.isArray(settings.chatAdditionalAgents) ? settings.chatAdditionalAgents : [],
     chatModelDefaults: settings.chatModelDefaults || {},

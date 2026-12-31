@@ -51,7 +51,7 @@
     permissionSet: ["chat:permission:set", "sessionId", "mode"],
     agentConfigure: ["chat:agent:configure", "sessionId", "agentId", "patch"],
     accountsList: ["chat:accounts:list"],
-    agentAdd: ["chat:agent:add", "sessionId", "profileKey", "name", "providerId", "character"],
+    agentAdd: ["chat:agent:add", "sessionId", "profileKey", "name", "providerId", "character", "presetId"],
     agentRemove: ["chat:agent:remove", "sessionId", "agentId"],
     providersRefresh: ["chat:providers:refresh"],
     continueWork: ["chat:work-continue", "sessionId", "id", "targetId", "stopFirst"],

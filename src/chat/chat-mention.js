@@ -27,10 +27,13 @@ function tokenMatchesAlias(token, alias) {
   return rest === "" || !/^[a-z0-9_-]/i.test(rest);
 }
 
-function parseMentions(text, agents, groupAliases = []) {
+function parseMentionRouting(text, agents, groupAliases = []) {
   const source = maskLinks(maskNonCallingText(text)).normalize("NFC");
   const mentioned = [];
   const seen = new Set();
+  let explicit = false;
+  let group = false;
+  const directIds = new Set();
   // Exact names win over Korean particle matching; longer names win over prefixes.
   const aliases = [
     ...groupAliases.map((alias) => ({ alias, group: true })),
@@ -52,14 +55,20 @@ function parseMentions(text, agents, groupAliases = []) {
     const target = aliases.find(({ alias }) => token.toLowerCase() === alias.toLowerCase())
       || aliases.find(({ alias }) => tokenMatchesAlias(token, alias));
     if (target?.group) {
+      explicit = true;
+      group = true;
       for (const agent of agents) {
-        if (agent.available !== false && agent.enabled !== false) add(agent);
+        if (agent.available !== false && agent.enabled !== false && agent.includeInGroup !== false) add(agent);
       }
       continue;
     }
-    if (target?.agent) add(target.agent);
+    if (target?.agent) { explicit = true; directIds.add(target.agent.id); add(target.agent); }
   }
-  return mentioned;
+  return { mentionedIds: mentioned, explicit, group, directIds: [...directIds] };
 }
 
-module.exports = { parseMentions, tokenMatchesAlias, maskNonCallingText };
+function parseMentions(text, agents, groupAliases = []) {
+  return parseMentionRouting(text, agents, groupAliases).mentionedIds;
+}
+
+module.exports = { parseMentions, parseMentionRouting, tokenMatchesAlias, maskNonCallingText };

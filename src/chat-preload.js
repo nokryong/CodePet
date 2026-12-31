@@ -190,7 +190,7 @@ contextBridge.exposeInMainWorld("chatApi", {
   agentConfigure: (sessionId, agentId, patch) =>
     ipcRenderer.invoke(INVOKE.AGENT_CONFIGURE, { sessionId, agentId, patch }),
   accountsList: () => ipcRenderer.invoke(INVOKE.ACCOUNTS_LIST),
-  agentAdd: (sessionId, profileKey, name, providerId, character) => ipcRenderer.invoke(INVOKE.AGENT_ADD, { sessionId, profileKey, name, providerId, character }),
+  agentAdd: (sessionId, profileKey, name, providerId, character, presetId) => ipcRenderer.invoke(INVOKE.AGENT_ADD, { sessionId, profileKey, name, providerId, character, presetId }),
   agentRemove: (sessionId, agentId) => ipcRenderer.invoke(INVOKE.AGENT_REMOVE, { sessionId, agentId }),
 
   attachmentsAdd: (sessionId) => ipcRenderer.invoke(INVOKE.ATTACH_ADD, { sessionId }),

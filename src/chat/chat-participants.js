@@ -3,6 +3,7 @@ const { CodexChatAccounts } = require("./codex-chat-accounts");
 const { SavedChatAccounts } = require("./saved-chat-accounts");
 const { localModelRecord } = require("./local-models");
 const { remainingQuotaPercent } = require("../usage-monitor");
+const { PRESET_PROVIDERS, isPresetId } = require("./chat-agent-presets");
 
 function createChatParticipants({
   services, options, activeQuotaAccounts, savedQuota, rooms, ensureCapabilityService, providerRecords,
@@ -72,6 +73,11 @@ function createChatParticipants({
     const base = ensureCapabilityService().getRecord(id);
     if (base) return base;
     const config = meta?.agents?.[id];
+    if (isPresetId(config?.presetId) && !config.profileKey && PRESET_PROVIDERS.includes(config.providerId)) {
+      const provider = ensureCapabilityService().getRecord(config.providerId);
+      // Distinct participant IDs share only the active CLI login, never the base aliases.
+      return provider ? { ...provider, id, providerId: config.providerId, aliases: [id] } : null;
+    }
     if (!config?.profileKey) return null;
     if (config.providerId === "local") {
       const profile = options.getLocalModels?.().find((entry) => entry.key === config.profileKey);

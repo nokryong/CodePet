@@ -1691,3 +1691,58 @@ test("비객체이거나 필수 필드가 잘못된 인용 정보는 저장하�
     assert.equal(Object.hasOwn(entry, "replyTo"), false);
   }
 });
+
+test("group opt-out blocks hidden calls but explicit mentions and implicit main routing remain available", async () => {
+  const agents = makeAgents().filter(a => a.available).map(a => ({ ...a, includeInGroup: a.id !== "claude" }));
+  const calls = [];
+  const prepared = [];
+  const room = new ChatRoom({ agents, delegation: () => ({ enabled: true, threshold: 10 }),
+    quotaRemaining: agent => agent.id === "codex" ? 1 : 100,
+    prepareQuota: async list => prepared.push(list.map(a => a.id)),
+    runAgent: fakeRunner({ codex: [{ ok: true, text: "@claude please review" }] }, calls) });
+  room.sendUserMessage("@all check");
+  await settle(room);
+  assert.deepEqual(calls.map(c => c.agentId), ["codex"]);
+  assert.deepEqual(prepared[0], ["codex"]);
+  room.sendUserMessage("@claude review");
+  await settle(room);
+  assert.equal(calls.at(-1).agentId, "claude");
+  room.sendUserMessage("@all @claude both");
+  await settle(room);
+  assert.deepEqual(calls.slice(-2).map(c => c.agentId).sort(), ["claude", "codex"]);
+  room.setAgents(agents.map(a => ({ ...a, includeInGroup: false })));
+  const count = calls.length;
+  room.sendUserMessage("@all no participants");
+  await settle(room);
+  assert.equal(calls.length, count);
+  room.sendUserMessage("@claude direct");
+  await settle(room);
+  assert.equal(calls.length, count + 1);
+  room.sendUserMessage("implicit");
+  await settle(room);
+  assert.equal(calls.length, count + 2);
+});
+
+test("opting out while group request preparation is pending cancels the announced run without invoking a model", async () => {
+  const agents = makeAgents().filter(a => a.id === "codex");
+  for (const patch of [{ includeInGroup: false }, { enabled: false }, { available: false }]) {
+    let finish;
+    const called = [];
+    const events = [];
+    const room = new ChatRoom({ agents, prepareAgent: () => new Promise(resolve => { finish = resolve; }),
+      runAgent: fakeRunner({}, called) });
+    room.on("run-event", event => events.push(event.kind));
+    room.sendUserMessage("@all check");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof finish, "function");
+    room.setAgents(agents.map(a => ({ ...a, ...patch })));
+    finish();
+    await settle(room);
+    assert.deepEqual(called, []);
+    assert.deepEqual(events.filter(kind => kind === "run-start" || kind === "run-end"), ["run-start", "run-end"]);
+    assert.equal(room.activeRuns, 0);
+    assert.deepEqual(room.turnState().runs, []);
+    assert.deepEqual(room.turnState().queue, []);
+    assert.equal(room.quotaWatchers.size, 0);
+  }
+});

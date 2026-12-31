@@ -77,20 +77,23 @@
       if (!editor.accounts) {
         actions.append(ui.actionButton(uiText("참가자 추가"), locked, () => void participantAction(editor, "accountsList"), true));
       } else {
-        const accounts = editor.accounts.filter(account => !agents.some(agent => account.kind === "cli"
-          ? agent.id === account.providerId
-          : agent.providerId === (account.providerId || "codex") && agent.profileKey === account.key));
+        const accounts = editor.accounts.filter(account => !agents.some(agent => account.kind === "preset"
+          ? agent.presetId === account.id : account.kind === "cli"
+            ? agent.id === account.providerId
+            : agent.providerId === (account.providerId || "codex") && agent.profileKey === account.key));
         if (accounts.length) {
           const select = document.createElement("select");
           accounts.forEach((account, index) => {
-            const kind = account.kind === "cli" ? uiText("기본 CLI") : account.kind === "api" ? "API" : account.providerId;
-            select.append(new Option(`${account.label || account.email || account.model || account.providerId} · ${kind}`, String(index)));
+            const kind = account.kind === "preset" ? [uiText("프리셋"), "@" + account.mention, account.providerId, account.model].join(" · ")
+              : account.kind === "cli" ? uiText("기본 CLI") : account.kind === "api" ? "API" : account.providerId;
+            select.append(new Option(`${account.name || account.label || account.email || account.model || account.providerId} · ${kind}`, String(index)));
           });
-          panel.append(ui.participantField(uiText("참가자 추가 (CLI·로컬·API 모델)"), select, locked));
+          panel.append(ui.participantField(uiText("참가자 추가 (CLI·프리셋·로컬·API 모델)"), select, locked));
           actions.append(ui.actionButton(uiText("추가"), locked, () => {
             const account = accounts[select.selectedIndex];
             if (account) void participantAction(editor, "agentAdd", {
-              providerId: account.providerId || "codex", profileKey: account.kind === "cli" ? "" : account.key,
+              providerId: account.providerId || "codex", profileKey: account.kind === "cli" || account.kind === "preset" ? "" : account.key,
+              ...(account.kind === "preset" ? { presetId: account.id } : {}),
             });
           }, true));
         } else {
@@ -227,6 +230,9 @@
         head.classList.add("agent-toggle-head");
         head.prepend(ui.createAvatarElement(providerId, name, { small: true, avatarUrl: agent.avatarUrl }));
         li.append(head);
+        // Older hosts omit this field and do not support the new option.
+        if (typeof agent.includeInGroup === "boolean") li.append(settingSwitch(uiText("그룹 호출에 포함"), agent.includeInGroup,
+          () => change({ includeInGroup: !agent.includeInGroup }), uiText("그룹 호출에서 제외해도 직접 멘션할 수 있어요."), locked));
         if (ctx.state.supportsRoomActions) li.append(participantDetails(editor, agent, locked, expanded));
         if (providerId === "local") return li;
 
@@ -316,7 +322,8 @@
         const remote = ctx.state.client;
         const reply = await remote.invoke(method, { sessionId: roomId, ...args });
         if (editor !== ctx.state.roomEditor || editor.epoch !== ctx.state.connectEpoch || roomId !== store.getState().activeRoomId) return;
-        editor.accounts = method === "accountsList" ? reply.accounts : null;
+        editor.accounts = method === "accountsList"
+          ? [...(reply.presets || []).map(preset => ({ ...preset, kind: "preset" })), ...(reply.accounts || [])] : null;
         if (method !== "accountsList") return remote.getRoom(roomId);
       });
     }

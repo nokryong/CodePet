@@ -330,3 +330,36 @@ test("installed Android clients can configure the room without sending settings 
   assert.equal(store.readMeta(sessionId).agents.codex.autoApprove, false);
   assert.equal(store.readMessagesPage(sessionId).messages.length, 0);
 });
+
+test("paired phone adds saved CLI presets without permission escalation and edits group participation", async t => {
+  const { createRemoteClient } = require("../src/remote-web/protocol-client");
+  const id = "10000000-0000-4000-8000-000000000001";
+  const presets = { [id]: { providerId: "codex", name: "Reviewer", mention: "review", model: "reason",
+    effort: "high", character: "claude", includeInGroup: false, profileKey: "must-not-leak", toolApproval: "full" } };
+  const { pair, sessionId, store } = await remoteSettingsFixture(t, { participants: true, presets,
+    general: { defaultPermissionMode: "workspace-write", defaultToolApproval: "full" } });
+  const device = await pair("Phone");
+  await device.grant(false);
+  const phone = createRemoteClient(device);
+  const call = (method, args = {}) => phone.invoke(method, { sessionId, ...args });
+  await call("sessionsSelect");
+  const list = await call("accountsList");
+  assert.equal(list.presets[0].id, id);
+  assert.doesNotMatch(JSON.stringify(list.presets), /must-not-leak|toolApproval/);
+  await call("agentAdd", { profileKey: "", providerId: "codex", presetId: id });
+  const agents = async () => (await phone.getRoom(sessionId)).room.agents;
+  const agent = (await agents()).find(a => a.presetId === id);
+  assert.equal(agent.id, "codex-2");
+  assert.equal(agent.mention, "review");
+  assert.equal(agent.includeInGroup, false);
+  assert.equal(agent.model, "reason");
+  assert.equal(agent.effort, "high");
+  assert.equal(agent.toolApproval, "manual");
+  assert.equal(store.readMeta(sessionId).agents[agent.id].profileKey, undefined);
+  await assert.rejects(call("agentConfigure", { agentId: agent.id, patch: { includeInGroup: "true" } }));
+  await call("agentConfigure", { agentId: agent.id, patch: { includeInGroup: true } });
+  assert.equal((await agents()).find(a => a.id === agent.id).includeInGroup, true);
+  assert.equal((await device.patch({ agentId: agent.id, includeInGroup: false })).status, 200);
+  assert.equal((await agents()).find(a => a.id === agent.id).includeInGroup, false);
+  await assert.rejects(call("agentAdd", { profileKey: "", providerId: "codex", presetId: id }));
+});

@@ -12,7 +12,7 @@ agentMoreButton.setAttribute("aria-expanded", "false");
 agentMoreButton.addEventListener("click", () => openParticipantsPopover(agentMoreButton));
 
 function isDefaultCliAgent(agent) {
-  return Boolean(agent) && agent.providerId !== "local" && !sessionMeta?.agents?.[agent.id]?.profileKey;
+  return Boolean(agent) && agent.providerId !== "local" && agent.id === (agent.providerId || agent.id) && !sessionMeta?.agents?.[agent.id]?.profileKey;
 }
 
 function orderedAgents() {

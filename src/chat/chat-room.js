@@ -3,7 +3,7 @@ const { EventEmitter } = require("node:events");
 const { createHash, randomUUID } = require("node:crypto");
 const { GROUP_ALIASES } = require("./chat-agents");
 const { agentMention } = require("./chat-agent-identity");
-const { parseMentions } = require("./chat-mention");
+const { parseMentions, parseMentionRouting } = require("./chat-mention");
 const { buildAgentPrompt, DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 const { extractEmoticons } = require("./chat-emoticons");
 const { repeatFailureNotice } = require("./chat-repeat-failure");
@@ -158,6 +158,7 @@ class ChatRoom extends EventEmitter {
       id: agent.id,
       isMain: agent.isMain === true,
       providerId: agent.providerId || agent.id,
+      ...(agent.presetId ? { presetId: agent.presetId } : {}),
       ...(agent.character ? { character: agent.character } : {}),
       accountLabel: agent.accountLabel || "",
       name: agent.name,
@@ -166,6 +167,7 @@ class ChatRoom extends EventEmitter {
       aliases: agent.aliases,
       available: Boolean(agent.available),
       enabled: agent.enabled !== false,
+      includeInGroup: agent.includeInGroup !== false,
       reason: agent.reason || "",
       model: agent.model || "default",
       effort: agent.effort || "default",
@@ -225,13 +227,14 @@ class ChatRoom extends EventEmitter {
 
     this.mentionsMuted = false;
     // A competition sends the literal same task to each isolated candidate.
-    const mentionedIds = this.meta.competitionEntry ? []
-      : parseMentions(trimmed, [...this.agents, ...(this.meta.excludedClis || [])], GROUP_ALIASES);
+    const { mentionedIds, explicit, group, directIds } = this.meta.competitionEntry ? { mentionedIds: [], explicit: false }
+      : parseMentionRouting(trimmed, [...this.agents, ...(this.meta.excludedClis || [])], GROUP_ALIASES);
     const main = this.agents.find(agent => agent.isMain);
-    const targets = mentionedIds.length > 0
+    // An explicit group call with no opted-in participants must not fall back to the main agent.
+    const targets = explicit
       ? mentionedIds.map((agentId) => this.findAgent(agentId)).filter(Boolean)
       : main ? [main] : this.meta.mainAgentId ? [] : this.enabledAgents().slice(0, 1);
-    if (!targets.length && (mentionedIds.length || this.meta.mainAgentId)) {
+    if (!targets.length && (explicit || this.meta.mainAgentId)) {
       this.appendSystem(uiText("참여할 에이전트를 추가하거나 켜 주세요."));
     }
     const respondents = [];
@@ -260,6 +263,7 @@ class ChatRoom extends EventEmitter {
           invocationSource: { kind: "user", messageId: entry.id, author: "user", name: uiText("나") },
           turnRootId: entry.id,
           parallelBatch: respondents.length > 1 ? entry.id : null,
+          ...(group ? { groupParticipantIds: respondents.map(item => item.id), groupDirectIds: directIds } : {}),
           ...(respondents.length > 1
             ? { broadcast: { position: index + 1, total: respondents.length, parallel: true } }
             : {}),
@@ -405,6 +409,12 @@ class ChatRoom extends EventEmitter {
     return this.deliverQueued(messageId, agentIds, "userMessage");
   }
 
+  groupEligible(agent, scope = {}) {
+    if (!scope.groupParticipantIds) return true;
+    return !!agent && agent.available && agent.enabled !== false && scope.groupParticipantIds.includes(agent.id) &&
+      (agent.includeInGroup !== false || scope.groupDirectIds?.includes(agent.id));
+  }
+
   async deliverQueued(messageId, agentIds, field) {
     const wanted = agentIds ? new Set(agentIds) : null;
     const items = [...this.turnQueue, ...this.deferredTurnQueue].filter(item =>
@@ -414,6 +424,10 @@ class ChatRoom extends EventEmitter {
     const requested = [];
     await Promise.all(items.map(async item => {
       const message = item.context[field];
+      if (!item.steerPromise && !this.groupEligible(this.findAgent(item.agent.id), item.context)) {
+        this.removeQueuedTurn(item.turnId, false);
+        return;
+      }
       if (item.steerPromise) {
         const outcome = await item.steerPromise;
         if (outcome === "delivered") delivered.push(item.agent.id);
@@ -709,7 +723,8 @@ class ChatRoom extends EventEmitter {
     if (!policy || context.delegatedFrom) return null;
     const own = this.remainingQuota(agent);
     if (reason !== "exhausted" && (own === null || own > policy.threshold)) return null;
-    const next = this.pickDelegate(agent, policy.threshold, context.turnRootId, context.discussion?.participantIds);
+    const groupIds = context.groupParticipantIds?.filter(id => this.groupEligible(this.findAgent(id), context));
+    const next = this.pickDelegate(agent, policy.threshold, context.turnRootId, context.discussion?.participantIds || groupIds);
     return next && { ...next, own };
   }
 
@@ -729,12 +744,14 @@ class ChatRoom extends EventEmitter {
 
     // 큐에서 기다리는 사이 참가자가 비활성화되거나 CLI가 사라졌다면 실행하지 않습니다.
     const currentAgent = this.findAgent(agent.id);
-    if (!currentAgent || !currentAgent.available || currentAgent.enabled === false) return;
+    if (!currentAgent || !currentAgent.available || currentAgent.enabled === false || !this.groupEligible(currentAgent, context)) return;
     agent = currentAgent;
+    const groupScope = context.groupParticipantIds
+      ? { groupParticipantIds: context.groupParticipantIds, groupDirectIds: context.groupDirectIds } : {};
 
     if (this.delegationPolicy() && this.prepareQuota && !context.delegatedFrom) {
-      await this.prepareQuota(this.enabledAgents());
-      if (generation !== this.generation) return;
+      await this.prepareQuota(this.enabledAgents().filter(candidate => this.groupEligible(candidate, context)));
+      if (generation !== this.generation || !this.groupEligible(this.findAgent(agent.id), context)) return;
     }
     const handedOff = this.delegate(agent, context, generation, "low");
     if (handedOff) return handedOff;
@@ -747,7 +764,7 @@ class ChatRoom extends EventEmitter {
       broadcast = { ...broadcast, position };
     }
 
-    const promptAgents = this.enabledAgents();
+    const promptAgents = this.enabledAgents().filter(candidate => this.groupEligible(candidate, context));
     const providerId = agent.providerId || agent.id;
     const characterId = characterFor(providerId, providerId === "local" ? this.getLocalCharacter?.() : undefined, agent.character);
     const recentMessages = context.promptMessages || this.promptMessages();
@@ -887,7 +904,7 @@ class ChatRoom extends EventEmitter {
           if (!context.discussion) {
             const files = this.activeRunTimes.get(runId)?.files;
             this.scheduleMentionReplies(agent, text, mentionDepth, context.attachments || [],
-              context.turnRootId, promptAgents, progress?.id || null, files?.length ? { files } : null, commentaryCallees);
+              context.turnRootId, promptAgents, progress?.id || null, files?.length ? { files } : null, commentaryCallees, groupScope);
           }
           return;
         }
@@ -938,6 +955,13 @@ class ChatRoom extends EventEmitter {
         if (typeof this.prepareAgent === "function") {
           await this.prepareAgent({ agent, runId, autoApprove });
           if (generation !== this.generation) return;
+        }
+        if (!this.groupEligible(this.findAgent(agent.id), context)) {
+          // Preferences may change while asynchronous preparation is pending.
+          // Close the already-announced run without starting a model request.
+          result = { ok: false, cancelled: true };
+          emitEvent({ kind: "run-end", ok: false });
+          return;
         }
         run = this.runAgent({
           agent,
@@ -1166,7 +1190,8 @@ class ChatRoom extends EventEmitter {
         promptAgents,
         responseMessage.id,
         result.workEvidence,
-        commentaryCallees
+        commentaryCallees,
+        groupScope
       );
     }
     return { ok: true, discussionSignal };
@@ -1175,7 +1200,7 @@ class ChatRoom extends EventEmitter {
   // 에이전트가 @이름으로 부르면 그 에이전트가 실제로 이어서 응답합니다.
   // 자기 자신과 그룹 별칭은 개별 참가자 호출에서 제외합니다.
   // Only an explicit follow-up can call the same recipient twice in a single run.
-  scheduleMentionReplies(agent, text, depth, attachments = [], turnRootId = null, routingAgents = this.agents, sourceMessageId = null, handoffEvidence = null, skipIds = null) {
+  scheduleMentionReplies(agent, text, depth, attachments = [], turnRootId = null, routingAgents = this.agents, sourceMessageId = null, handoffEvidence = null, skipIds = null, groupScope = {}) {
     if (this.mentionsMuted) return [];
     const mode = /^\s*\[(공유|추가)\]\s*(?=@)/u.exec(text)?.[1];
     const mentionedIds = parseMentions(text, routingAgents).filter(id => id !== agent.id);
@@ -1185,7 +1210,7 @@ class ChatRoom extends EventEmitter {
     let priorityIndex = 0;
     for (const agentId of mentionedIds) {
       const target = this.findAgent(agentId);
-      if (!target || !target.available || target.enabled === false) continue;
+      if (!target || !target.available || target.enabled === false || !this.groupEligible(target, groupScope)) continue;
       const key = mode ? JSON.stringify([mode, agentId, text.trim().replace(/\s+/gu, " ")]) : agentId;
       if (skipIds?.has(key)) continue;
       skipIds?.add(key);
@@ -1215,7 +1240,7 @@ class ChatRoom extends EventEmitter {
       }
       this.scheduleResponse(
         target,
-        { mentionDepth: depth + 1, attachments, turnRootId, parallelBatch, handoffEvidence,
+        { mentionDepth: depth + 1, attachments, turnRootId, parallelBatch, handoffEvidence, ...groupScope,
           ...(peerMessage ? { peerMessage, peerTargetTurnId: activeTurn.turnId } : {}),
           invocationSource: { kind: "peer", author: agent.id, name: agent.name, messageId: sourceMessageId } },
         { priorityIndex, deferPump: true }

@@ -623,3 +623,12 @@
   display: grid;
   gap: 2px;
 }
+
+.agent-presets-list { display: grid; gap: 10px; }
+.agent-preset-form { padding: 12px; }
+.agent-preset-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.agent-preset-fields > label { display: grid; align-content: start; gap: 5px; min-width: 0; font-size: var(--text-xs); }
+.agent-preset-fields input[type="text"],
+.agent-preset-fields select { width: 100%; min-width: 0; }
+.agent-preset-fields input[type="checkbox"] { justify-self: start; }
+.agent-preset-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
