@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.33](https://github.com/nokryong/CodePet/releases/tag/v1.8.33) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.34](https://github.com/nokryong/CodePet/releases/tag/v1.8.34) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.34** 可选择新会话的默认附加智能体，进度消息中的角色表情也能正常显示。
 - **1.8.33** 在已配对手机的**聊天室设置**中，直接在智能体名称下选择**工具批准 → 完全权限**并在手机上确认。
 - **1.8.31** 修复了后台进程导致回复卡住的问题。自动批准和重试会保留原有权限，电脑和 Android 端均可逐项批准请求。
 - **Android 1.8.30** 修复了 Android 版开启工具自动审批时确认窗口只显示标题的问题。现在可以看到说明和两个操作按钮。

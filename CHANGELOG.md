@@ -1,5 +1,32 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.34 — 2026-12-31
+
+### 한국어
+
+- 설정에서 새 대화에 기본 참가할 추가 CLI 에이전트를 여러 명 선택할 수 있어요. 기본 에이전트는 그대로이며 기존 대화와 선택하지 않은 에이전트에는 영향을 주지 않아요. [#58](https://github.com/nokryong/CodePet/issues/58)
+- 진행 메시지에 캐릭터 이모티콘 태그 대신 이미지가 표시돼요. [#59](https://github.com/nokryong/CodePet/issues/59)
+
+### English
+
+- Select additional CLI agents to join new threads by default. The main agent remains the default, and existing threads are preserved. [#58](https://github.com/nokryong/CodePet/issues/58)
+- Character emote images now render in progress messages instead of raw emote tags. [#59](https://github.com/nokryong/CodePet/issues/59)
+
+### 日本語
+
+- 新規スレッドに既定で参加する追加 CLI エージェントを選択できます。メインエージェントと既存のスレッドは変更されません。 [#58](https://github.com/nokryong/CodePet/issues/58)
+- 進行メッセージでキャラクター絵文字のタグではなく画像が表示されます。 [#59](https://github.com/nokryong/CodePet/issues/59)
+
+### 简体中文
+
+- 可选择默认加入新会话的其他 CLI 智能体。主智能体仍为默认，现有会话保持不变。 [#58](https://github.com/nokryong/CodePet/issues/58)
+- 进度消息会显示角色表情图片，而不是原始表情标签。 [#59](https://github.com/nokryong/CodePet/issues/59)
+
+### 繁體中文
+
+- 可選擇預設加入新會話的其他 CLI 代理程式。主要代理程式仍為預設，既有會話維持不變。 [#58](https://github.com/nokryong/CodePet/issues/58)
+- 進度訊息會顯示角色表情圖片，而非原始表情標籤。 [#59](https://github.com/nokryong/CodePet/issues/59)
+
 ## 1.8.33 — 2026-12-30
 
 ### 한국어
