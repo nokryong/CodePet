@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.36](https://github.com/nokryong/CodePet/releases/tag/v1.8.36) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.8.37](https://github.com/nokryong/CodePet/releases/tag/v1.8.37) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫이자 멀티 에이전트 작업 공간입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 협업할 수 있습니다.
 
@@ -47,6 +47,7 @@ Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫�
 
 ## 최근 업데이트
 
+- **1.8.37** 완료된 답변에서 굵게·기울임·취소선 안의 마크다운 링크를 클릭할 수 있어요. 생성 중 미완성 링크는 비활성 상태를 유지해요.
 - **1.8.36** 그룹 호출에 참여할 에이전트를 선택하고, 모델·추론·호출명·캐릭터를 지정한 CLI 프리셋을 재사용해요.
 - **1.8.35** 채팅마다 미전송 초안과 작업 패널 상태를 유지하고, 답변이 생성되는 중에도 마크다운 서식을 표시해요.
 - **1.8.34** 새 대화에 기본 참가할 추가 에이전트를 선택하고, 진행 메시지의 캐릭터 이모티콘을 정상적으로 표시해요.

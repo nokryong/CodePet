@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.36](https://github.com/nokryong/CodePet/releases/tag/v1.8.36) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.37](https://github.com/nokryong/CodePet/releases/tag/v1.8.37) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -47,6 +47,7 @@ The desktop app supports Windows, Linux, and macOS. From Android, you can follow
 
 ## Recent updates
 
+- **1.8.37** Links within bold, italic and strikethrough Markdown are clickable in completed replies; incomplete streaming links remain inactive.
 - **1.8.36** Choose which agents respond to group mentions and save reusable CLI presets with independent model, reasoning, mention and character settings.
 - **1.8.35** Unsent drafts and work-panel state are now kept per chat; Markdown renders progressively during responses.
 - **1.8.34** Choose additional default agents for new conversations, and see character emotes correctly in progress messages.

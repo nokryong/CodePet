@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.36](https://github.com/nokryong/CodePet/releases/tag/v1.8.36) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.37](https://github.com/nokryong/CodePet/releases/tag/v1.8.37) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.37** 已完成回复中的粗体、斜体和删除线内的 Markdown 链接可点击；流式输出中的未完成链接保持禁用。
 - **1.8.36** 可选择参与群组调用的智能体，并复用带有独立模型、推理、提及名和角色设置的 CLI 预设。
 - **1.8.35** 按会话保留未发送草稿和工作面板状态，回复时逐步呈现 Markdown 格式。
 - **1.8.34** 可选择新会话的默认附加智能体，进度消息中的角色表情也能正常显示。

@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.37 — 2027-01-01
+
+### 한국어
+
+- 완료된 답변에서 굵게·기울임·취소선 안의 마크다운 링크를 클릭할 수 있어요. 생성 중 미완성 링크는 비활성 상태를 유지해요. [#69](https://github.com/nokryong/CodePet/issues/69)
+
+### English
+
+- Links within bold, italic and strikethrough Markdown are clickable in completed replies; incomplete streaming links remain inactive. [#69](https://github.com/nokryong/CodePet/issues/69)
+
+### 日本語
+
+- 完了した応答では太字・斜体・取り消し線内の Markdown リンクをクリックできます。ストリーミング中の未完成リンクは無効のままです。 [#69](https://github.com/nokryong/CodePet/issues/69)
+
+### 简体中文
+
+- 已完成回复中的粗体、斜体和删除线内的 Markdown 链接可点击；流式输出中的未完成链接保持禁用。 [#69](https://github.com/nokryong/CodePet/issues/69)
+
+### 繁體中文
+
+- 已完成回覆中的粗體、斜體和刪除線內的 Markdown 連結可點擊；串流輸出中的未完成連結維持停用。 [#69](https://github.com/nokryong/CodePet/issues/69)
+
 ## 1.8.36 — 2027-01-01
 
 ### 한국어
