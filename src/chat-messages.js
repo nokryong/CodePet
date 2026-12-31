@@ -440,6 +440,14 @@ function cancelLiveUpdate() {
   liveTimer = null;
 }
 
+function hasLiveSelection(live) {
+  const selection = document.getSelection?.();
+  if (!selection || selection.isCollapsed) return false;
+  // Preserve drag/text selections, including a selection spanning multiple messages.
+  return live.textEl.contains(selection.anchorNode) || live.textEl.contains(selection.focusNode)
+    || (selection.rangeCount > 0 && selection.getRangeAt(0).intersectsNode(live.textEl));
+}
+
 function scheduleLiveUpdate() {
   if (liveFrame !== null || liveTimer !== null) return;
   liveTimer = setTimeout(() => {
@@ -447,19 +455,25 @@ function scheduleLiveUpdate() {
     liveFrame = requestAnimationFrame(() => {
       liveFrame = null;
       const stick = isNearBottom();
+      let changed = false;
       for (const live of liveRuns.values()) {
-        if (!live.dirty) continue;
-        if (live.resetText) {
-          live.textNode.data = live.text;
-          live.resetText = false;
-        } else {
-          live.textNode.appendData(live.text.slice(live.renderedLength));
-        }
-        live.renderedLength = live.text.length;
+        if (!live.dirty || hasLiveSelection(live)) continue;
+        renderLiveMarkdown(live);
         live.statusEl.textContent = "";
         live.dirty = false;
+        changed = true;
       }
-      if (stick) scrollToBottom(true);
+      if (stick && changed) scrollToBottom(true);
     });
   }, 100);
 }
+
+document.addEventListener("selectionchange", () => {
+  // A run can have stopped sending deltas while the user was selecting text.
+  for (const live of liveRuns.values()) {
+    if (live.dirty && !hasLiveSelection(live)) {
+      scheduleLiveUpdate();
+      break;
+    }
+  }
+});
