@@ -308,3 +308,37 @@ test("thousands of unmatched named destinations stay literal without repeated su
   const source = "[x](".repeat(15000) + ")";
   assert.deepEqual(tokenizeInline("**" + source + "**"), [{ type: "bold", text: source }]);
 });
+
+test("bare link interiors preserve exact destinations alongside emphasis and plain text", () => {
+  const cases = [
+    ["**https://example.com/*path**", "https://example.com/*path", "bold"],
+    ["**URL https://example.com/*path**", "https://example.com/*path", "bold"],
+    ["_https://example.com/path_foo_", "https://example.com/path_foo", "italic"],
+    ["~~https://example.com/path~foo~~", "https://example.com/path~foo", "strike"],
+  ];
+  for (const [source, href, type] of cases) {
+    const tokens = tokenizeInline(source);
+    assert.equal(tokens[0].type, type, source);
+    assert.equal(tokens[0].children.find(t => t.type === "link").href, href, source);
+  }
+  const bare = "https://example.com/*path";
+  for (const source of [bare, "**" + bare]) {
+    assert.deepEqual(tokenizeInline(source).filter(t => t.type === "link").map(t => t.href), [bare], source);
+  }
+  assert.deepEqual(tokenizePlain("[**Label**](https://example.com)"), [{
+    type: "link", href: "https://example.com/", text: "**Label**",
+  }]);
+});
+
+test("repeated bold bare links and truncated named links never activate partial destinations", () => {
+  const source = ("**https://example.com/*path**\n**[bad](https://example.com/**\n").repeat(1000);
+  let links = 0;
+  function inspect(tokens) {
+    for (const token of tokens) {
+      if (token.type === "link") { assert.equal(token.href, "https://example.com/*path"); links++; }
+      if (token.children) inspect(token.children);
+    }
+  }
+  inspect(tokenizeInline(source));
+  assert.equal(links, 1000);
+});

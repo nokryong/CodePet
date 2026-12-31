@@ -31,7 +31,7 @@
     /\[(?<localLabel>[^\[\]\r\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|\[(?<otherLabel>[^\[\]\r\n]+)\]\(|<(?<angleTarget>(?:[a-z]:[\\/]|file:|\/(?![/\\]))[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<mention>@[\p{L}\p{N}_-]+)/u;
   const BARE_PATH = /(?<![^\s(["'“‘])(?<barePath>(?:[a-z]:[\\/]|\/(?![/\\]))[^\s<>"'`\[\]*]+)/u;
   const INLINE_PATTERN = new RegExp(`${INLINE_CODE.source}|${WEB_LINKS}|${INLINE_FORMATS.source}|${BARE_PATH.source}`, "giu");
-  const INLINE_PROTECTION = new RegExp(`${INLINE_CODE.source}|\\[(?<protectedLabel>[^\\[\\]\\r\\n]{1,4096})\\]\\(|<(?<protectedAngle>(?:${WEB_START}|[a-z]:[\\\\/]|file:|\\/(?![/\\\\]))[^<>\\r\\n]+)>`, "giu");
+  const INLINE_PROTECTION = new RegExp(`${INLINE_CODE.source}|\\[(?<protectedLabel>[^\\[\\]\\r\\n]{1,4096})\\]\\(|<(?<protectedAngle>(?:${WEB_START}|[a-z]:[\\\\/]|file:|\\/(?![/\\\\]))[^<>\\r\\n]+)>|(?<![\\p{L}\\p{N}.@:/\\\\-])(?<protectedBare>(?:${WEB_START})${WEB_SUFFIX})`, "giu");
 
   function openFence(line) {
     return FENCE_OPEN.exec(line);
@@ -155,7 +155,7 @@
   // the matcher sees these placeholders; all displayed text and destinations
   // are sliced from the unmodified source.
   function protectInlineDelimiters(source, readDestination) {
-    if (!/[*_~]/.test(source) || (!source.includes("](") && !source.includes("`") && !source.includes("<"))) return source;
+    if (!/[*_~]/.test(source)) return source;
     const matcher = new RegExp(INLINE_PROTECTION);
     const parts = [];
     let previousEnd = 0;
@@ -166,10 +166,18 @@
         if (!destination) continue;
         matcher.lastIndex = destination.end;
       }
-      const span = source.slice(match.index, matcher.lastIndex);
+      let end = matcher.lastIndex;
+      if (match.groups.protectedBare !== undefined) {
+        const target = bareWebTarget(match.groups.protectedBare);
+        matcher.lastIndex = match.index + target.length;
+        // Preserve trailing emphasis delimiters; only URL interior markers
+        // need protection. The main scanner restores the exact source URL.
+        end = match.index + target.replace(/[*_~]+$/, "").length;
+      }
+      const span = source.slice(match.index, end);
       if (!/[*_~]/.test(span)) continue;
       parts.push(source.slice(previousEnd, match.index), span.replace(/[*_~]/g, "\uE000"));
-      previousEnd = matcher.lastIndex;
+      previousEnd = end;
     }
     return previousEnd ? parts.join("") + source.slice(previousEnd) : source;
   }
@@ -315,9 +323,13 @@
         else if (closesFence(line, fence)) fence = "";
         return { type: "text", text: line };
       }
-      return tokenizeInline(line).map((token) =>
-        token.type === "link" || token.type === "local-link" || token.type === "mention" ? token : { type: "text", text: token.text }
-      );
+      return tokenizeInline(line).map((token) => {
+        if (token.type === "link" || token.type === "local-link") {
+          const { children, ...plain } = token;
+          return plain;
+        }
+        return token.type === "mention" ? token : { type: "text", text: token.text };
+      });
     });
   }
 
