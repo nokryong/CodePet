@@ -14,6 +14,8 @@ const storage = require("../src/remote-web/state");
 
 const host = "codepet-1234abcd.mesh.ts.net";
 const origin = "codepet-remote://desktop";
+const imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDJcAAAAASUVORK5CYII=", "base64");
+const imageAttachment = { id: "screen-1", name: "screen.png", kind: "image", mime: "image/png" };
 const script = fs.readFileSync(path.join(__dirname, "../src/remote/remote-chat-api.js"), "utf8");
 
 async function remoteFixture(t, { advertiseV4 = false, routeV4 = false, savedHost = host } = {}) {
@@ -34,7 +36,12 @@ async function remoteFixture(t, { advertiseV4 = false, routeV4 = false, savedHos
       listProjects: () => [{ id: "project", name: "Repo", workspace: "remote-repo" }],
       turns: () => ({}),
       usage: () => [],
-      readMessages: () => ({ messages: [{ id: "message-1", author: "user", text: "Existing message", ts: 1 }], before: null }),
+      readMessages: sessionId => ({ messages: [{ id: "message-1", author: "user", text: "Existing message", ts: 1,
+        attachments: sessionId === "s1" ? [imageAttachment] : [] }], before: null }),
+      readImage(sessionId, attachmentId) {
+        if (sessionId !== "s1" || attachmentId !== imageAttachment.id) throw new Error("not found");
+        return { mime: imageAttachment.mime, bytes: imageBytes };
+      },
       send: (sessionId, text) => {
         sent.push({ sessionId, text });
         return { id: "sent", author: "user", text, ts: 2 };
@@ -42,6 +49,10 @@ async function remoteFixture(t, { advertiseV4 = false, routeV4 = false, savedHos
       ...(advertiseV4 ? {
         desktopInvoke(method, args) {
           if (method === "send") sent.push({ sessionId: args.sessionId, text: args.text });
+          if (method === "attachmentsPreview") {
+            if (args.sessionId !== "s1" || args.attachmentId !== imageAttachment.id || args.raw !== true) return { ok: false };
+            return { ok: true, mime: imageAttachment.mime, base64: imageBytes.toString("base64") };
+          }
           return { ok: true, mirrored: true };
         },
       } : {}),
@@ -143,4 +154,16 @@ test("the desktop adapter reuses a pairing stored with uppercase DNS characters"
   const { api, requests } = await remoteFixture(t, { savedHost: host.toUpperCase(), advertiseV4: true, routeV4: true });
   assert.equal((await api.state()).mirrored, true);
   assert.deepEqual(requests, ["/v1/health", "/v4/invoke"]);
+});
+
+test("the original image API transfers exact bytes from both legacy and current paired remote hosts", async t => {
+  for (const v4 of [false, true]) {
+    const { api } = await remoteFixture(t, { advertiseV4: v4, routeV4: v4 });
+    assert.equal((await api.state()).ok, true);
+    const result = await api.attachmentImage("s1", imageAttachment.id);
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.mime, imageAttachment.mime);
+    assert.deepEqual(Buffer.from(result.bytes), imageBytes);
+    assert.equal((await api.attachmentImage("s2", imageAttachment.id)).ok, false);
+  }
 });

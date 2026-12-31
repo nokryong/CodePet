@@ -507,6 +507,16 @@
   max-width: 220px;
 }
 
+.attachment-preview-button {
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: zoom-in;
+}
+
 .attachment-thumb {
   width: 24px;
   height: 24px;
@@ -621,6 +631,22 @@
   border-radius: var(--radius-m);
   color: var(--ink);
   background: var(--surface);
+}
+
+.message-image-viewer.is-attachment-preview {
+  width: calc(100vw - 32px);
+  box-sizing: border-box;
+}
+
+.message-image-viewer.is-attachment-preview .message-image-frame {
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.message-image-viewer.is-attachment-preview .message-image-frame img {
+  width: auto;
+  height: auto;
+  max-height: max(1px, calc(100dvh - 112px));
 }
 
 .message-image-viewer::backdrop { background: rgb(0 0 0 / 55%); }

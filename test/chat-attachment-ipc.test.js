@@ -242,3 +242,50 @@ test("이미지 메뉴는 선택한 응답 이미지만 복사, 표시, 저장�
     setLocale(["ko"]);
   }
 });
+
+test("raw image preview returns original bytes for a user attachment, not another session or removed draft", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-original-image-"));
+  const store = new ChatStore({ root: path.join(root, "store") }).init();
+  const sessionId = store.createSession({}).id;
+  const otherSessionId = store.createSession({}).id;
+  const handlers = new Map();
+  class BrowserWindow {
+    constructor() { this.webContents = { mainFrame: {} }; }
+    on() {}
+    once() {}
+    isDestroyed() { return false; }
+    setMenuBarVisibility() {}
+    loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; }
+  }
+  const feature = createChatFeature({
+    store, electron: { ipcMain: { handle: (name, fn) => handlers.set(name, fn), on() {} },
+      BrowserWindow, shell: {}, dialog: {} },
+  });
+  t.after(async () => {
+    await feature.shutdown();
+    store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  feature.registerIpcHandlers();
+  const { webContents } = feature.openWindow(sessionId);
+  const event = { sender: webContents, senderFrame: webContents.mainFrame };
+  const original = Buffer.concat([PNG_BYTES, Buffer.alloc(5 * 1024 * 1024, 0x42)]);
+  const paste = handlers.get("chat:attachments:add-pasted");
+  const preview = handlers.get("chat:attachments:preview");
+  const remove = handlers.get("chat:attachments:remove");
+  const pasted = await paste(event, { sessionId, images: [{ name: "original.png", data: original }] });
+  const attachmentId = pasted.attachments[0].id;
+  const args = { sessionId, attachmentId, raw: true };
+  assert.equal((await preview(event, { ...args, raw: false })).ok, false, "thumbnail retains its existing size cap");
+  assert.deepEqual(Buffer.from((await preview(event, args)).bytes), original);
+  assert.equal((await preview(event, { ...args, sessionId: otherSessionId })).ok, false);
+  assert.equal((await preview(event, { ...args, attachmentId: "../original.png" })).ok, false);
+  assert.equal((await preview({}, args)).ok, false, "raw access requires the actual chat window");
+  await remove(event, { sessionId, attachmentId });
+  assert.equal((await preview(event, args)).ok, false, "removed unsent image is not accessible by its ID");
+  const imported = importAttachmentBuffer({ name: "original.png", data: original, attachmentsDir: store.attachmentsDir(sessionId) });
+  store.appendEvent(sessionId, { kind: "message", message: { id: "sent", authorType: "user", author: "user", attachments: [imported.attachment] } });
+  assert.deepEqual(Buffer.from((await preview(event, args)).bytes), original);
+  fs.unlinkSync(path.join(store.attachmentsDir(sessionId), imported.attachment.fileName));
+  assert.equal((await preview(event, args)).ok, false);
+});

@@ -28,6 +28,9 @@ const chatImages = (() => {
     if (!reply?.ok || !isCurrent()) {
       return { ok: false, missing: reply?.missing === true, error: reply?.error || "" };
     }
+    if (!/^image\/(?:png|jpeg|webp|gif|bmp)$/i.test(reply.mime) || !reply.bytes?.byteLength) {
+      return { ok: false, error: uiText("이미지 형식이 아닙니다.") };
+    }
     const url = URL.createObjectURL(new Blob([reply.bytes], { type: reply.mime }));
     image.src = url;
     try {
@@ -37,9 +40,11 @@ const chatImages = (() => {
     finally { URL.revokeObjectURL(url); }
   }
 
-  function open(sessionId, images, attachment, trigger, grid, markMissing, onAttach) {
+  function open(sessionId, images, attachment, trigger, grid, markMissing, onAttach, attachmentView = false) {
     close();
     const dialog = element("dialog", "message-image-viewer");
+    const savedScroll = attachmentView ? chatScroll.scrollTop : null;
+    if (attachmentView) dialog.classList.add("is-attachment-preview");
     dialog.setAttribute("aria-label", uiText("이미지 크게 보기"));
     const header = element("header", "message-image-viewer-bar");
     const title = element("p", "message-image-title");
@@ -76,11 +81,12 @@ const chatImages = (() => {
       image.alt = attachment.alt || attachment.name;
       const status = element("p", "message-image-status", uiText("이미지 불러오는 중…"));
       frame.replaceChildren(status);
-      const current = () => viewer === dialog && dialog.open && request === seq;
+      const current = () => viewer === dialog && dialog.open && request === seq
+        && (!attachmentView || activeSessionId === sessionId);
       const loaded = await loadImage(image, sessionId, attachment, current);
       if (loaded.ok) {
         image.tabIndex = 0;
-        image.addEventListener("contextmenu", async (event) => {
+        if (!attachmentView) image.addEventListener("contextmenu", async (event) => {
           event.preventDefault();
           if (!current() || menuOpen) return;
           menuOpen = true;
@@ -106,7 +112,7 @@ const chatImages = (() => {
         frame.replaceChildren(image);
       }
       else if (current()) {
-        if (loaded.missing) markMissing(attachment, loaded.error);
+        if (loaded.missing && markMissing) markMissing(attachment, loaded.error);
         else status.textContent = loaded.error || uiText("이미지를 불러오지 못했어요.");
       }
     }
@@ -118,7 +124,7 @@ const chatImages = (() => {
       index = Math.min(index, images.length - 1);
       void show();
     }
-    grid.addEventListener("images-changed", updateAvailable);
+    grid?.addEventListener("images-changed", updateAvailable);
     function step(delta) {
       if (menuOpen) return;
       const target = index + delta;
@@ -131,26 +137,46 @@ const chatImages = (() => {
     next.addEventListener("click", () => step(1));
     dismiss.addEventListener("click", () => dialog.close());
     dialog.addEventListener("keydown", (event) => {
+      if (attachmentView && event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        dialog.close();
+        return;
+      }
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         step(event.key === "ArrowLeft" ? -1 : 1);
       }
     });
     dialog.addEventListener("close", () => {
-      grid.removeEventListener("images-changed", updateAvailable);
+      grid?.removeEventListener("images-changed", updateAvailable);
       if (viewer === dialog) {
         viewer = null;
         if (addedAttachments) onAttach(sessionId, addedAttachments);
-        else if (trigger.isConnected) trigger.focus({ preventScroll: true });
+        else if (!attachmentView || activeSessionId === sessionId) {
+          if (trigger.isConnected) trigger.focus({ preventScroll: true });
+          if (attachmentView) chatScroll.scrollTop = savedScroll;
+        }
       }
       dialog.remove();
     }, { once: true });
     dialog.showModal();
-    dismiss.focus();
+    dismiss.focus({ preventScroll: true });
     void show();
   }
 
-  function close() { viewer?.close(); }
+  function close() {
+    const previous = viewer;
+    // Invalidate synchronously: the native close event may run after navigation.
+    viewer = null;
+    previous?.close();
+  }
+
+  function openAttachment(sessionId, attachment, trigger) {
+    if (!sessionId || sessionId !== activeSessionId || sessionSelectionPending || !trigger.isConnected
+      || attachment.kind !== "image" || !attachment.id) return;
+    open(sessionId, [attachment], attachment, trigger, null, null, null, true);
+  }
 
   function gallery(sessionId, images, onAttach) {
     const grid = element("div", "message-image-grid");
@@ -208,5 +234,5 @@ const chatImages = (() => {
     for (const tile of container.querySelectorAll(".message-image-tile")) observer.unobserve(tile);
   }
 
-  return { gallery, close, release };
+  return { gallery, openAttachment, close, release };
 })();
