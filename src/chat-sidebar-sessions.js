@@ -213,14 +213,25 @@ function startInlineRename(titleTextEl, sessionId) {
 }
 
 async function selectSession(sessionId) {
-  if (sessionId === activeSessionId) {
+  if (sessionId === activeSessionId && !sessionSelectionPending) {
     resetSessionSearchState(true);
     if (narrowLayout.matches) setSidebarCollapsed(true, false);
     return;
   }
-  const result = await call(window.chatApi.sessionsSelect(sessionId));
-  if (result) {
-    applyFullState(result);
-    if (narrowLayout.matches) setSidebarCollapsed(true, false);
+  const request = ++sessionSelectionRequest;
+  sessionSelectionPending = true;
+  renderHeader();
+  try {
+    const result = await call(window.chatApi.sessionsSelect(sessionId));
+    if (request !== sessionSelectionRequest) return;
+    if (result && result.activeSessionId === sessionId) {
+      applyFullState(result);
+      if (narrowLayout.matches) setSidebarCollapsed(true, false);
+    }
+  } finally {
+    if (request === sessionSelectionRequest) {
+      sessionSelectionPending = false;
+      renderHeader();
+    }
   }
 }

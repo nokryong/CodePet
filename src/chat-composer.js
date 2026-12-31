@@ -1,12 +1,45 @@
 // 채팅 창: 입력창·전송·발언 제어
 // --- 입력창 ---
+const sessionDrafts = new Map();
+
+function saveComposerDraft(sessionId) {
+  if (!sessionId) return;
+  const text = composerInput.value;
+  if (!text) {
+    sessionDrafts.delete(sessionId);
+    return;
+  }
+  sessionDrafts.set(sessionId, {
+    text,
+    start: composerInput.selectionStart,
+    end: composerInput.selectionEnd,
+    direction: composerInput.selectionDirection,
+    skills: [...pickedSkills],
+  });
+}
+
+function restoreComposerDraft(sessionId) {
+  const draft = sessionDrafts.get(sessionId);
+  composerInput.value = draft?.text || "";
+  if (draft) composerInput.setSelectionRange(draft.start, draft.end, draft.direction);
+  pickedSkills.clear();
+  for (const [name, id] of draft?.skills || []) pickedSkills.set(name, id);
+  closeMentionPopup();
+  autoresize();
+}
+
+function pruneComposerDrafts(entries) {
+  const ids = new Set(entries.map(({ id }) => id));
+  for (const id of sessionDrafts.keys()) if (!ids.has(id)) sessionDrafts.delete(id);
+}
+
 function autoresize() {
   composerInput.style.height = "auto";
   composerInput.style.height = `${Math.min(composerInput.scrollHeight, 132)}px`;
 }
 
 async function sendCurrentMessage() {
-  if (sendButton.disabled) return;
+  if (sendButton.disabled || sessionSelectionPending || !activeSessionId) return;
   const text = composerInput.value.trim();
   if (!text && pendingAttachments.length === 0) return;
   const sessionId = activeSessionId;
@@ -14,16 +47,17 @@ async function sendCurrentMessage() {
   const replyTo = pendingReplyTo;
   const skillIds = pickedSkillIds(text);
   composerInput.value = "";
+  sessionDrafts.delete(sessionId);
   pickedSkills.clear();
   closeMentionPopup();
   autoresize();
   const result = await call(window.chatApi.send(sessionId, text, attachmentIds, replyTo, skillIds));
   if (result && sessionId === activeSessionId) {
-    pendingAttachments = [];
+    pendingAttachments = pendingAttachments.filter(attachment => !attachmentIds.includes(attachment.id));
     renderPendingAttachments();
     if (pendingReplyTo === replyTo) clearPendingReply();
   }
-  composerInput.focus();
+  if (sessionId === activeSessionId) composerInput.focus();
 }
 
 composerInput.addEventListener("input", () => {

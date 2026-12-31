@@ -31,15 +31,26 @@ function applyFullState(full) {
     newSessionButton.disabled = storeReadOnly;
     newProjectButton.disabled = storeReadOnly;
   }
-  if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
+  const nextSessionId = Object.hasOwn(full, "activeSessionId") ? full.activeSessionId : previousSessionId;
+  const changedSession = previousSessionId !== nextSessionId;
+  if (changedSession) {
+    saveComposerDraft(previousSessionId);
+    saveSessionSidePanel(previousSessionId);
+    // The host selects the new session and disposes old workspace resources first.
+    // Only tear down the outgoing renderer; a late null activation could close the new tool.
+    setSidePanelOpen(false, { deactivate: false });
+  }
+  activeSessionId = nextSessionId;
+  if (full.sessions) {
+    pruneComposerDrafts(sessions);
+    pruneSessionSidePanels(sessions);
+  }
   if (previousSessionId !== activeSessionId) workReview.close();
   if (previousSessionId !== activeSessionId) window.chatCompetition?.close();
   if (previousSessionId !== activeSessionId) {
     roomState.reset();
-    closeMentionPopup();
-    pickedSkills.clear();
+    restoreComposerDraft(activeSessionId);
   }
-  if (previousSessionId !== activeSessionId) setSidePanelOpen(false);
   if (previousSessionId !== activeSessionId) chatImages.close();
   if (previousSessionId !== activeSessionId) clearPendingReply();
   if (previousSessionId !== activeSessionId) resetSessionSearchState();
@@ -58,6 +69,7 @@ function applyFullState(full) {
     historyScrollTop = chatScroll.scrollTop;
   } else if (Object.hasOwn(full, "activeSessionId") && !full.activeSessionId) {
     sessionMeta = null;
+    pendingAttachments = [];
     agents = [];
     turnState = normalizeTurnState(null);
     renderEmptyThread();
@@ -79,6 +91,7 @@ function applyFullState(full) {
   renderTurnQueue();
   renderPendingAttachments();
   remoteMirrorUi?.reapply();
+  if (changedSession) restoreSessionSidePanel(activeSessionId);
 }
 
 // --- 이벤트 구독 ---
@@ -229,9 +242,11 @@ window.chatApi.onApprovalResolved(({ sessionId, approvalId }) => {
 window.chatApi.onAppearance?.(applyAppearance);
 window.chatApi.onLocalLinkError?.((error) => flashNotice(error));
 window.chatApi.onRemoteResync?.(async () => {
+  if (sessionSelectionPending) return;
+  const request = sessionSelectionRequest;
   const sessionId = activeSessionId;
   const full = await call(window.chatApi.state({ backgroundProviders: true }));
-  if (full && sessionId === activeSessionId) applyFullState(full);
+  if (full && request === sessionSelectionRequest && !sessionSelectionPending && sessionId === activeSessionId) applyFullState(full);
 });
 
 // --- 초기화 ---

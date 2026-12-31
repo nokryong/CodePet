@@ -4,6 +4,53 @@ let changesRequest = 0;
 let diffRequest = 0;
 let sideTab = "changes";
 let sideTabRequest = 0;
+let sideTabSuspended = false;
+const sessionSidePanels = new Map();
+let sidePanelScroll = {};
+// Only preserve presentation, not process state or workspace contents.
+const PANEL_SCROLL_TARGETS = {
+  changes: [".changes-list"],
+  files: [".files-tree:not(.file-search-results):not([hidden])"],
+  memory: [".memory-body"],
+  room: [":scope"],
+};
+
+function captureSidePanelScroll(tab) {
+  const panel = document.getElementById(`side-tab-${tab}`);
+  if (!panel || panel.hidden) return;
+  const saved = sidePanelScroll[tab] ||= {};
+  for (const selector of PANEL_SCROLL_TARGETS[tab] || []) {
+    const node = selector === ":scope" ? panel : panel.querySelector(selector);
+    if (node && node.scrollHeight > node.clientHeight) saved[selector] = node.scrollTop;
+  }
+}
+
+function restoreSidePanelScroll(tab, request) {
+  if (request !== sideTabRequest || sidePanel?.hidden || sideTab !== tab) return;
+  const panel = document.getElementById(`side-tab-${tab}`);
+  for (const [selector, top] of Object.entries(sidePanelScroll[tab] || {})) {
+    const node = selector === ":scope" ? panel : panel?.querySelector(selector);
+    if (node) node.scrollTop = top;
+  }
+}
+
+function saveSessionSidePanel(sessionId) {
+  if (!sessionId || !sidePanel) return;
+  if (!sidePanel.hidden) captureSidePanelScroll(sideTab);
+  sessionSidePanels.set(sessionId, { open: !sidePanel.hidden, tab: sideTab, scroll: sidePanelScroll });
+}
+
+function restoreSessionSidePanel(sessionId) {
+  const state = sessionSidePanels.get(sessionId);
+  sideTab = state?.tab || "changes";
+  sidePanelScroll = state?.scroll || {};
+  if (sessionId && state?.open) setSidePanelOpen(true, { restore: true });
+}
+
+function pruneSessionSidePanels(entries) {
+  const ids = new Set(entries.map(({ id }) => id));
+  for (const id of sessionSidePanels.keys()) if (!ids.has(id)) sessionSidePanels.delete(id);
+}
 let terminalView;
 let browserView;
 let memoryView;
@@ -35,9 +82,10 @@ function changesNotice(text) {
   return item;
 }
 
-function setSidePanelOpen(open) {
+function setSidePanelOpen(open, { deactivate = true, restore = false } = {}) {
   if (!sidePanelBody || !sidePanelButton || !sidePanel) return;
   if (sidePanel.hidden === !open) return;
+  if (!open && deactivate) captureSidePanelScroll(sideTab);
   sidePanel.hidden = !open;
   sidePanelButton.setAttribute("aria-expanded", String(open));
   if (open) {
@@ -51,10 +99,11 @@ function setSidePanelOpen(open) {
     updateSidePanelExpandButton();
     const selected = sideTabs.find(button => button.dataset.tab === sideTab && !button.disabled);
     const fallback = sideTabs.find(button => !button.disabled);
-    void selectSideTab((selected || fallback)?.dataset.tab || sideTab);
+    void selectSideTab((selected || fallback)?.dataset.tab || sideTab, false, { restore });
   } else {
     appEl.classList.remove("is-side-panel-full", "is-side-panel-wide");
     sidePanel.classList.remove("is-full-width");
+    sideTabSuspended = false;
     sideTabRequest++;
     changesRequest++;
     diffRequest++;
@@ -67,13 +116,16 @@ function setSidePanelOpen(open) {
     browserView = null;
     memoryView?.dispose?.();
     memoryView = null;
-    window.chatApi.activateWorkspaceTool(activeSessionId, null).catch(() => {});
+    if (deactivate) window.chatApi.activateWorkspaceTool(activeSessionId, null).catch(() => {});
   }
 }
 
-async function selectSideTab(tab, focusTerminal = false) {
+async function selectSideTab(tab, focusTerminal = false, { restore = false } = {}) {
   if (!sidePanel || sidePanel.hidden) return;
+  if (tab !== sideTab) captureSidePanelScroll(sideTab);
   if (tab !== "room") closeAgentRoom();
+  if (sideTabSuspended) document.getElementById(`side-tab-${sideTab}`)?.replaceChildren();
+  sideTabSuspended = false;
   sideTab = tab;
   const request = ++sideTabRequest;
   const sessionId = activeSessionId;
@@ -91,6 +143,18 @@ async function selectSideTab(tab, focusTerminal = false) {
   const panel = document.getElementById(`side-tab-${tab}`);
   if (!sessionId) {
     panel.replaceChildren(changesNotice(uiText("먼저 스레드를 열어 주세요.")));
+    return;
+  }
+  // Returning to a session restores the selected tool's UI, but does not
+  // implicitly start a shell or open a browser. The previous tools were closed.
+  if (restore && (tab === "terminal" || tab === "browser")) {
+    sideTabSuspended = true;
+    const resume = workspaceControl("button", "button", uiText("작업 탭 열기"));
+    resume.type = "button";
+    resume.addEventListener("click", () => {
+      if (sessionId === activeSessionId && request === sideTabRequest) void selectSideTab(tab, true);
+    });
+    panel.replaceChildren(changesNotice(uiText("작업 탭을 다시 열려면 버튼을 눌러 주세요.")), resume);
     return;
   }
   if (window.chatApi.mountHostTool) {
@@ -122,13 +186,15 @@ async function selectSideTab(tab, focusTerminal = false) {
     }
   }
   if (tab === "changes") {
-    void refreshWorkspaceChanges();
+    await refreshWorkspaceChanges();
+    restoreSidePanelScroll(tab, request);
     return;
   }
   if (tab === "room") {
     roomView ||= window.chatAgentRoom.mount(panel, roomState, {
       text: uiText, mention: insertAgentMention, mentionFor: roomMention,
     });
+    restoreSidePanelScroll(tab, request);
     return;
   }
   if (tab === "memory") {
@@ -141,9 +207,11 @@ async function selectSideTab(tab, focusTerminal = false) {
         formatRelativeTime,
         appendHighlightedText,
       });
+      await memoryView.ready;
     } else {
-      void memoryView?.reload?.();
+      await memoryView?.reload?.();
     }
+    restoreSidePanelScroll(tab, request);
     return;
   }
   if ((tab === "files" || tab === "terminal") && !sessionMeta?.workspace) {
@@ -151,7 +219,11 @@ async function selectSideTab(tab, focusTerminal = false) {
     return;
   }
   if (!panel.childElementCount) {
-    if (tab === "files") mountWorkspaceFiles(panel, sessionId);
+    if (tab === "files") {
+      await mountWorkspaceFiles(panel, sessionId);
+      restoreSidePanelScroll(tab, request);
+      return;
+    }
     if (tab === "terminal") {
       const fallback = () => {
         terminalView = { update: mountWorkspaceCommand(panel, sessionId) };
@@ -160,6 +232,7 @@ async function selectSideTab(tab, focusTerminal = false) {
     }
     if (tab === "browser") browserView = mountWorkspaceBrowser(panel, sessionId);
   }
+  if (tab === "files") restoreSidePanelScroll(tab, request);
   if (tab === "browser") browserView?.resize();
   if (tab === "terminal") {
     if (focusTerminal) terminalView?.focus?.();
@@ -169,7 +242,7 @@ async function selectSideTab(tab, focusTerminal = false) {
 
 for (const button of sideTabs) {
   button.addEventListener("click", (event) => {
-    if (sideTab !== button.dataset.tab) void selectSideTab(button.dataset.tab, event.detail > 0);
+    if (sideTab !== button.dataset.tab || sideTabSuspended) void selectSideTab(button.dataset.tab, event.detail > 0);
   });
   button.addEventListener("keydown", (event) => {
     const available = sideTabs.filter(tab => !tab.disabled);
@@ -180,7 +253,7 @@ for (const button of sideTabs) {
     const target = available[(next + available.length) % available.length];
     if (!target) return;
     target.focus();
-    if (sideTab !== target.dataset.tab) void selectSideTab(target.dataset.tab);
+    if (sideTab !== target.dataset.tab || sideTabSuspended) void selectSideTab(target.dataset.tab);
   });
 }
 document.addEventListener("visibilitychange", () => {

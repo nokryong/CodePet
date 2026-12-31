@@ -360,6 +360,9 @@ test('saved collapsed and expanded folders survive rerender and selecting a thre
   assert.deepEqual(isCollapsed(), ['true', 'false']);
   vm.runInContext(chatJs.slice(chatJs.indexOf('async function selectSession('), chatJs.indexOf('// --- 헤더 ---')), ui.context);
   ui.context.narrowLayout = { matches: false };
+  ui.context.sessionSelectionPending = false;
+  ui.context.sessionSelectionRequest = 0;
+  ui.context.renderHeader = () => {};
   ui.context.applyFullState = result => { ui.context.activeSessionId = result.activeSessionId; ui.context.applyProjectState(result); };
   ui.context.resetSessionSearchState = () => {};
   ui.win.chatApi.sessionsSelect = async id => ({ activeSessionId: id, projects: structuredClone(ui.context.projects) });
