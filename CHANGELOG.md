@@ -1,5 +1,37 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.36 — 2027-01-01
+
+### 한국어
+
+- 각 에이전트의 **그룹 호출에 포함**을 끄면 `@all`에서 제외돼요. 직접 멘션하면 여전히 응답하며, 모든 참가자를 제외한 그룹 호출은 기본 에이전트로 넘어가지 않아요. [#67](https://github.com/nokryong/CodePet/issues/67)
+- **설정 → 에이전트**에서 Codex·Claude·agy 프리셋을 저장할 수 있어요. 이름·호출명·모델·추론·캐릭터·그룹 호출 참여 여부를 지정하고, 같은 CLI의 여러 프리셋을 채팅에 독립 참가자로 추가하세요. 기존 대화의 참가자 설정은 유지돼요. [#68](https://github.com/nokryong/CodePet/issues/68)
+- 연결된 원격 클라이언트에서도 호스트에 저장된 프리셋 추가와 그룹 호출 참여 설정을 이용할 수 있어요. 계정 로그인과 도구 승인 정책은 그대로 유지돼요.
+
+### English
+
+- Turn off **Include in group calls** for an agent to exclude it from `@all` while keeping direct mentions available. An empty group selection does not fall back to the main agent. [#67](https://github.com/nokryong/CodePet/issues/67)
+- Save reusable Codex, Claude and agy presets in **Settings → Agents**, with separate names, mention handles, models, reasoning effort, characters and group-call preferences. Add multiple presets from the same CLI as independent participants; existing chat participant settings are preserved. [#68](https://github.com/nokryong/CodePet/issues/68)
+- Paired remote clients can add presets saved on the host and change group-call participation under existing permissions. Account sign-in and tool-approval policies are unchanged.
+
+### 日本語
+
+- エージェントの**グループ呼び出しに含める**をオフにすると、`@all` から除外されます。個別メンションは引き続き利用でき、対象がいないグループ呼び出しはメインエージェントに転送されません。 [#67](https://github.com/nokryong/CodePet/issues/67)
+- **設定 → エージェント**で Codex、Claude、agy のプリセットを保存できます。名前、メンション名、モデル、推論設定、キャラクター、グループ呼び出しへの参加を指定し、同じ CLI の複数プリセットを独立した参加者として追加できます。既存の会話設定は保持されます。 [#68](https://github.com/nokryong/CodePet/issues/68)
+- 接続済みのリモートクライアントでも、ホストに保存されたプリセットの追加とグループ呼び出し設定を既存の権限内で利用できます。ログインとツール承認ポリシーは変更されません。
+
+### 简体中文
+
+- 关闭智能体的**加入群组调用**后，可将其排除在 `@all` 之外，仍可直接提及它。没有参与者的群组调用不会回退到主智能体。 [#67](https://github.com/nokryong/CodePet/issues/67)
+- 在**设置 → 智能体**中保存 Codex、Claude 和 agy 预设，独立设置名称、提及名、模型、推理强度、角色与群组调用偏好。可将同一 CLI 的多个预设作为独立参与者加入会话；现有参与者设置保持不变。 [#68](https://github.com/nokryong/CodePet/issues/68)
+- 已配对的远程客户端可以在现有权限内添加主机保存的预设并修改群组调用参与设置。账户登录和工具批准策略不变。
+
+### 繁體中文
+
+- 關閉代理程式的**加入群組呼叫**後，可將其排除在 `@all` 之外，仍可直接提及它。沒有參與者的群組呼叫不會回退至主要代理程式。 [#67](https://github.com/nokryong/CodePet/issues/67)
+- 在**設定 → 代理程式**中儲存 Codex、Claude 與 agy 預設，獨立設定名稱、提及名稱、模型、推理強度、角色與群組呼叫偏好。可將同一 CLI 的多個預設作為獨立參與者加入會話；既有參與者設定維持不變。 [#68](https://github.com/nokryong/CodePet/issues/68)
+- 已配對的遠端用戶端可在既有權限內加入主機儲存的預設並修改群組呼叫參與設定。帳號登入與工具核准政策不變。
+
 ## 1.8.35 — 2026-12-31
 
 ### 한국어
