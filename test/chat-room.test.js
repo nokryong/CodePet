@@ -1722,3 +1722,27 @@ test("group opt-out blocks hidden calls but explicit mentions and implicit main 
   await settle(room);
   assert.equal(calls.length, count + 2);
 });
+
+test("opting out while group request preparation is pending cancels the announced run without invoking a model", async () => {
+  const agents = makeAgents().filter(a => a.id === "codex");
+  for (const patch of [{ includeInGroup: false }, { enabled: false }, { available: false }]) {
+    let finish;
+    const called = [];
+    const events = [];
+    const room = new ChatRoom({ agents, prepareAgent: () => new Promise(resolve => { finish = resolve; }),
+      runAgent: fakeRunner({}, called) });
+    room.on("run-event", event => events.push(event.kind));
+    room.sendUserMessage("@all check");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof finish, "function");
+    room.setAgents(agents.map(a => ({ ...a, ...patch })));
+    finish();
+    await settle(room);
+    assert.deepEqual(called, []);
+    assert.deepEqual(events.filter(kind => kind === "run-start" || kind === "run-end"), ["run-start", "run-end"]);
+    assert.equal(room.activeRuns, 0);
+    assert.deepEqual(room.turnState().runs, []);
+    assert.deepEqual(room.turnState().queue, []);
+    assert.equal(room.quotaWatchers.size, 0);
+  }
+});

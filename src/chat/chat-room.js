@@ -411,7 +411,7 @@ class ChatRoom extends EventEmitter {
 
   groupEligible(agent, scope = {}) {
     if (!scope.groupParticipantIds) return true;
-    return !!agent && scope.groupParticipantIds.includes(agent.id) &&
+    return !!agent && agent.available && agent.enabled !== false && scope.groupParticipantIds.includes(agent.id) &&
       (agent.includeInGroup !== false || scope.groupDirectIds?.includes(agent.id));
   }
 
@@ -956,7 +956,13 @@ class ChatRoom extends EventEmitter {
           await this.prepareAgent({ agent, runId, autoApprove });
           if (generation !== this.generation) return;
         }
-        if (!this.groupEligible(this.findAgent(agent.id), context)) return;
+        if (!this.groupEligible(this.findAgent(agent.id), context)) {
+          // Preferences may change while asynchronous preparation is pending.
+          // Close the already-announced run without starting a model request.
+          result = { ok: false, cancelled: true };
+          emitEvent({ kind: "run-end", ok: false });
+          return;
+        }
         run = this.runAgent({
           agent,
           prompt,
