@@ -4,7 +4,7 @@ function makeLocalLink(token) {
   const anchor = document.createElement("a");
   anchor.href = "#";
   anchor.className = "local-file-link";
-  anchor.textContent = token.text;
+  renderTokenContents(anchor, token);
   anchor.title = token.path;
   anchor.addEventListener("click", (event) => {
     event.preventDefault();
@@ -18,6 +18,11 @@ function makeLocalLink(token) {
   return anchor;
 }
 
+function renderTokenContents(container, token, { preview = false } = {}) {
+  if (token.children) renderInlineTokens(container, token.children, { preview });
+  else container.textContent = token.text;
+}
+
 function renderInlineTokens(container, tokens, { preview = false } = {}) {
   for (const token of tokens) {
     if (token.type === "code") {
@@ -27,25 +32,26 @@ function renderInlineTokens(container, tokens, { preview = false } = {}) {
       container.append(code);
     } else if (token.type === "bold") {
       const strong = document.createElement("strong");
-      strong.textContent = token.text;
+      renderTokenContents(strong, token, { preview });
       container.append(strong);
     } else if (token.type === "italic") {
       const emphasis = document.createElement("em");
-      emphasis.textContent = token.text;
+      renderTokenContents(emphasis, token, { preview });
       container.append(emphasis);
     } else if (token.type === "strike") {
       const deleted = document.createElement("del");
-      deleted.textContent = token.text;
+      renderTokenContents(deleted, token, { preview });
       container.append(deleted);
     } else if (preview && (token.type === "local-link" || token.type === "link")) {
       // A streaming link can still change. Do not expose a transient destination.
-      container.append(document.createTextNode(token.text));
+      if (token.children) renderInlineTokens(container, token.children, { preview });
+      else container.append(document.createTextNode(token.text));
     } else if (token.type === "local-link") {
       container.append(makeLocalLink(token));
     } else if (token.type === "link") {
       const anchor = document.createElement("a");
       anchor.href = token.href;
-      anchor.textContent = token.text;
+      renderTokenContents(anchor, token);
       anchor.rel = "noreferrer noopener";
       anchor.title = token.href;
       const open = (event) => {

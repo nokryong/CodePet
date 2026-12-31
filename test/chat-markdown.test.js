@@ -262,3 +262,83 @@ test("GFM tables parse alignment, escaped pipes and pipes inside inline code", (
 test("a pipe line without a divider row stays a paragraph", () => {
   assert.deepEqual(tokenizeBlocks("a | b\nc | d").map((block) => block.type), ["paragraph"]);
 });
+
+test("nested formatting keeps link masking and plain rendering contracts", () => {
+  const source = "**_[Doc](https://example.com/?q=@agy)_**";
+  assert.equal(tokenizeInline(source)[0].children[0].children[0].href, "https://example.com/?q=@agy");
+  assert.deepEqual(tokenizePlain(source), [{ type: "text", text: "_[Doc](https://example.com/?q=@agy)_" }]);
+  assert.deepEqual(parseMentions(source + " @codex", [
+    { id: "agy", aliases: ["agy"] }, { id: "codex", aliases: ["codex"] }
+  ]), ["codex"]);
+});
+
+test("nested markup is bounded under repeated formatting and malformed link patterns", () => {
+  const source = ("~~**_[doc](https://example.com/path)_**~~\n" + "**[bad](https://example.com/**\n").repeat(1000);
+  const tokens = tokenizeInline(source);
+  let links = 0;
+  function inspect(items, depth = 0) {
+    assert.ok(depth <= 8);
+    for (const token of items) {
+      if (token.type === "link") {
+        assert.equal(token.href, "https://example.com/path");
+        links++;
+      }
+      if (token.children) inspect(token.children, depth + 1);
+    }
+  }
+  inspect(tokens);
+  assert.equal(links, 1000);
+});
+
+test("a large unmatched bracket run inside bold remains bounded literal content", () => {
+  const text = "[".repeat(60 * 1024);
+  assert.deepEqual(tokenizeInline("**" + text + "**"), [{ type: "bold", text }]);
+});
+
+test("angle links preserve case, punctuation and formatting delimiters in their exact targets", () => {
+  const web = tokenizeInline("**<HTTPS://example.com/*>**")[0];
+  assert.equal(web.type, "bold");
+  assert.equal(web.children[0].href, "https://example.com/*");
+  const local = tokenizeInline("~~<C:/tmp/memo~v1.txt>~~")[0];
+  assert.equal(local.type, "strike");
+  assert.equal(local.children[0].path, "C:/tmp/memo~v1.txt".replaceAll("/", String.fromCharCode(92)));
+});
+
+test("thousands of unmatched named destinations stay literal without repeated suffix scans", () => {
+  const source = "[x](".repeat(15000) + ")";
+  assert.deepEqual(tokenizeInline("**" + source + "**"), [{ type: "bold", text: source }]);
+});
+
+test("bare link interiors preserve exact destinations alongside emphasis and plain text", () => {
+  const cases = [
+    ["**https://example.com/*path**", "https://example.com/*path", "bold"],
+    ["**URL https://example.com/*path**", "https://example.com/*path", "bold"],
+    ["_https://example.com/path_foo_", "https://example.com/path_foo", "italic"],
+    ["~~https://example.com/path~foo~~", "https://example.com/path~foo", "strike"],
+  ];
+  for (const [source, href, type] of cases) {
+    const tokens = tokenizeInline(source);
+    assert.equal(tokens[0].type, type, source);
+    assert.equal(tokens[0].children.find(t => t.type === "link").href, href, source);
+  }
+  const bare = "https://example.com/*path";
+  for (const source of [bare, "**" + bare]) {
+    assert.deepEqual(tokenizeInline(source).filter(t => t.type === "link").map(t => t.href), [bare], source);
+  }
+  assert.deepEqual(tokenizePlain("[**Label**](https://example.com)"), [{
+    type: "link", href: "https://example.com/", text: "**Label**",
+  }]);
+});
+
+test("repeated bold bare links and truncated named links never activate partial destinations", () => {
+  const source = ("**https://example.com/*path**\n**[bad](https://example.com/**\n").repeat(1000);
+  let links = 0;
+  function inspect(tokens) {
+    for (const token of tokens) {
+      if (token.type === "link") { assert.equal(token.href, "https://example.com/*path"); links++; }
+      if (token.children) inspect(token.children);
+    }
+  }
+  inspect(tokenizeInline(source));
+  assert.equal(links, 1000);
+});
