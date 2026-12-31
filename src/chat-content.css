@@ -223,9 +223,13 @@
 }
 
 .live-text {
-  white-space: pre-wrap;
+  white-space: normal;
   overflow-wrap: anywhere;
   color: var(--ink-soft);
+}
+
+.live-plain {
+  white-space: pre-wrap;
 }
 
 .live-text:empty {

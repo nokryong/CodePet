@@ -260,7 +260,12 @@
     });
   }
 
-  function tokenizeBlocks(text) {
+  function tokenizeBlocks(text, { maxInlineLength = Infinity } = {}) {
+    // Live previews may repeatedly tokenize unfinished text. Bound single-line
+    // inline scans there; completed messages keep the normal full parser.
+    const parseInline = line => line.length > maxInlineLength
+      ? [{ type: "text", text: line }]
+      : tokenizeInline(line);
     const lines = String(text || "").split(/\r?\n/);
     const blocks = [];
     let paragraph = [];
@@ -268,19 +273,26 @@
 
     const flushParagraph = () => {
       if (paragraph.length === 0) return;
-      blocks.push({ type: "paragraph", lines: paragraph.map(tokenizeInline) });
+      blocks.push({ type: "paragraph", lines: paragraph.map(parseInline) });
       paragraph = [];
     };
 
     while (index < lines.length) {
       const line = lines[index];
+      // Oversized unfinished lines are literal in the live preview, including
+      // their block markers, to avoid repeatedly scanning adversarial syntax.
+      if (line.length > maxInlineLength) {
+        paragraph.push(line);
+        index += 1;
+        continue;
+      }
       const fenceMatch = openFence(line);
       if (fenceMatch) {
         flushParagraph();
         const [, marker, lang] = fenceMatch;
         const codeLines = [];
         index += 1;
-        while (index < lines.length && !closesFence(lines[index], marker)) {
+        while (index < lines.length && (lines[index].length > maxInlineLength || !closesFence(lines[index], marker))) {
           codeLines.push(lines[index]);
           index += 1;
         }
@@ -289,20 +301,20 @@
         continue;
       }
 
-      if (line.includes("|") && index + 1 < lines.length && TABLE_DIVIDER.test(lines[index + 1])) {
+      if (line.includes("|") && index + 1 < lines.length && lines[index + 1].length <= maxInlineLength && TABLE_DIVIDER.test(lines[index + 1])) {
         const header = splitTableRow(line);
         const align = tableAlignments(lines[index + 1]);
         if (header.length === align.length && header.length <= MAX_TABLE_COLUMNS) {
           flushParagraph();
           const rows = [];
           index += 2;
-          while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+          while (index < lines.length && lines[index].length <= maxInlineLength && lines[index].includes("|") && lines[index].trim()) {
             const cells = splitTableRow(lines[index]).slice(0, header.length);
             while (cells.length < header.length) cells.push("");
-            rows.push(cells.map(tokenizeInline));
+            rows.push(cells.map(parseInline));
             index += 1;
           }
-          blocks.push({ type: "table", align, header: header.map(tokenizeInline), rows });
+          blocks.push({ type: "table", align, header: header.map(parseInline), rows });
           continue;
         }
       }
@@ -313,9 +325,10 @@
         const ordered = /^\d/.test(listMatch[2]);
         const items = [];
         while (index < lines.length) {
+          if (lines[index].length > maxInlineLength) break;
           const itemMatch = lines[index].match(LIST_ITEM);
           if (!itemMatch || /^\d/.test(itemMatch[2]) !== ordered) break;
-          items.push(tokenizeInline(itemMatch[3]));
+          items.push(parseInline(itemMatch[3]));
           index += 1;
         }
         blocks.push({ type: "list", ordered, items });
@@ -328,7 +341,7 @@
         blocks.push({
           type: "heading",
           level: headingMatch[1].length,
-          tokens: tokenizeInline(headingMatch[2]),
+          tokens: parseInline(headingMatch[2]),
         });
         index += 1;
         continue;
@@ -339,9 +352,10 @@
         flushParagraph();
         const quoteLines = [];
         while (index < lines.length) {
+          if (lines[index].length > maxInlineLength) break;
           const currentQuote = lines[index].match(QUOTE_LINE);
           if (!currentQuote) break;
-          quoteLines.push(tokenizeInline(currentQuote[1]));
+          quoteLines.push(parseInline(currentQuote[1]));
           index += 1;
         }
         blocks.push({ type: "quote", lines: quoteLines });

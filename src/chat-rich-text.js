@@ -18,7 +18,7 @@ function makeLocalLink(token) {
   return anchor;
 }
 
-function renderInlineTokens(container, tokens) {
+function renderInlineTokens(container, tokens, { preview = false } = {}) {
   for (const token of tokens) {
     if (token.type === "code") {
       const code = document.createElement("code");
@@ -37,6 +37,9 @@ function renderInlineTokens(container, tokens) {
       const deleted = document.createElement("del");
       deleted.textContent = token.text;
       container.append(deleted);
+    } else if (preview && (token.type === "local-link" || token.type === "link")) {
+      // A streaming link can still change. Do not expose a transient destination.
+      container.append(document.createTextNode(token.text));
     } else if (token.type === "local-link") {
       container.append(makeLocalLink(token));
     } else if (token.type === "link") {
@@ -212,7 +215,7 @@ function renderWidgetBlock(container, block) {
   else queueMicrotask(() => start());
 }
 
-function renderTableBlock(container, block) {
+function renderTableBlock(container, block, options) {
   const wrap = document.createElement("div");
   wrap.className = "md-table-wrap";
   const table = document.createElement("table");
@@ -222,7 +225,7 @@ function renderTableBlock(container, block) {
   block.header.forEach((tokens, column) => {
     const cell = document.createElement("th");
     if (block.align[column]) cell.style.textAlign = block.align[column];
-    renderInlineTokens(cell, tokens);
+    renderInlineTokens(cell, tokens, options);
     headRow.append(cell);
   });
   head.append(headRow);
@@ -232,7 +235,7 @@ function renderTableBlock(container, block) {
     row.forEach((tokens, column) => {
       const cell = document.createElement("td");
       if (block.align[column]) cell.style.textAlign = block.align[column];
-      renderInlineTokens(cell, tokens);
+      renderInlineTokens(cell, tokens, options);
       tr.append(cell);
     });
     body.append(tr);
@@ -242,24 +245,25 @@ function renderTableBlock(container, block) {
   container.append(wrap);
 }
 
-function renderRichText(container, text) {
-  const blocks = chatMarkdown.tokenizeBlocks(text);
-  if (blocks.length === 0) {
-    container.textContent = text;
-    return;
-  }
-  for (const block of blocks) {
-    if (block.type === "fence" && WIDGET_LANGS.has(String(block.lang || "").toLowerCase()) && block.code.trim()) {
-      renderWidgetBlock(container, block);
-    } else if (block.type === "table") {
-      renderTableBlock(container, block);
-    } else if (block.type === "fence") {
-      const wrap = document.createElement("div");
-      wrap.className = "code-block";
-      const bar = document.createElement("div");
-      bar.className = "code-bar";
-      const lang = document.createElement("span");
-      lang.textContent = block.lang || "code";
+function renderRichBlock(container, block, { preview = false } = {}) {
+  if (block.type === "plain") {
+    const plain = document.createElement("div");
+    plain.className = "live-plain";
+    plain.textContent = block.text;
+    container.append(plain);
+  } else if (!preview && block.type === "fence" && WIDGET_LANGS.has(String(block.lang || "").toLowerCase()) && block.code.trim()) {
+    renderWidgetBlock(container, block);
+  } else if (block.type === "table") {
+    renderTableBlock(container, block, { preview });
+  } else if (block.type === "fence") {
+    const wrap = document.createElement("div");
+    wrap.className = "code-block";
+    const bar = document.createElement("div");
+    bar.className = "code-bar";
+    const lang = document.createElement("span");
+    lang.textContent = block.lang || "code";
+    bar.append(lang);
+    if (!preview) {
       const copyBtn = document.createElement("button");
       copyBtn.type = "button";
       copyBtn.className = "code-copy";
@@ -273,53 +277,78 @@ function renderRichText(container, text) {
           }, 1500);
         } catch {}
       });
-      bar.append(lang, copyBtn);
-      const pre = document.createElement("pre");
-      const code = document.createElement("code");
-      code.textContent = block.code;
-      pre.append(code);
-      wrap.append(bar, pre);
-      container.append(wrap);
-      if (block.lang) {
-        void window.chatCodeHighlight?.highlightElement(code, {
-          code: block.code,
-          lang: block.lang,
-          request: window.chatApi?.highlightCode,
-        });
-      }
-    } else if (block.type === "list") {
-      const list = document.createElement(block.ordered ? "ol" : "ul");
-      list.className = "md-list";
-      for (const itemTokens of block.items) {
-        const item = document.createElement("li");
-        renderInlineTokens(item, itemTokens);
-        list.append(item);
-      }
-      container.append(list);
-    } else if (block.type === "heading") {
-      const level = Math.min(3, Math.max(1, Number(block.level) || 1));
-      const heading = document.createElement(`h${level}`);
-      heading.className = `md-heading md-heading-${level}`;
-      renderInlineTokens(heading, block.tokens);
-      container.append(heading);
-    } else if (block.type === "quote") {
-      const quote = document.createElement("blockquote");
-      quote.className = "md-quote";
-      block.lines.forEach((lineTokens, lineIndex) => {
-        if (lineIndex > 0) quote.append(document.createElement("br"));
-        renderInlineTokens(quote, lineTokens);
-      });
-      container.append(quote);
-    } else {
-      const paragraph = document.createElement("p");
-      paragraph.className = "md-paragraph";
-      block.lines.forEach((lineTokens, lineIndex) => {
-        if (lineIndex > 0) paragraph.append(document.createElement("br"));
-        renderInlineTokens(paragraph, lineTokens);
-      });
-      container.append(paragraph);
+      bar.append(copyBtn);
     }
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    code.textContent = block.code;
+    pre.append(code);
+    wrap.append(bar, pre);
+    container.append(wrap);
+    if (!preview && block.lang) {
+      void window.chatCodeHighlight?.highlightElement(code, {
+        code: block.code,
+        lang: block.lang,
+        request: window.chatApi?.highlightCode,
+      });
+    }
+  } else if (block.type === "list") {
+    const list = document.createElement(block.ordered ? "ol" : "ul");
+    list.className = "md-list";
+    for (const itemTokens of block.items) {
+      const item = document.createElement("li");
+      renderInlineTokens(item, itemTokens, { preview });
+      list.append(item);
+    }
+    container.append(list);
+  } else if (block.type === "heading") {
+    const level = Math.min(3, Math.max(1, Number(block.level) || 1));
+    const heading = document.createElement(`h${level}`);
+    heading.className = `md-heading md-heading-${level}`;
+    renderInlineTokens(heading, block.tokens, { preview });
+    container.append(heading);
+  } else if (block.type === "quote") {
+    const quote = document.createElement("blockquote");
+    quote.className = "md-quote";
+    block.lines.forEach((lineTokens, lineIndex) => {
+      if (lineIndex > 0) quote.append(document.createElement("br"));
+      renderInlineTokens(quote, lineTokens, { preview });
+    });
+    container.append(quote);
+  } else {
+    const paragraph = document.createElement("p");
+    paragraph.className = "md-paragraph";
+    block.lines.forEach((lineTokens, lineIndex) => {
+      if (lineIndex > 0) paragraph.append(document.createElement("br"));
+      renderInlineTokens(paragraph, lineTokens, { preview });
+    });
+    container.append(paragraph);
   }
+}
+
+function renderRichText(container, text) {
+  const blocks = chatMarkdown.tokenizeBlocks(text);
+  if (blocks.length === 0) {
+    container.textContent = text;
+    return;
+  }
+  for (const block of blocks) renderRichBlock(container, block);
+}
+
+// Re-tokenize the bounded live text, but only replace blocks that changed. A later
+// delimiter may change a paragraph into a table or extend a code fence/list.
+// Do not instantiate widgets, activate links or request highlighting for previews.
+function renderLiveMarkdown(live) {
+  const blocks = live.truncated ? [] : chatMarkdown.tokenizeBlocks(live.text, { maxInlineLength: 2048 });
+  if (blocks.length === 0 && live.text) blocks.push({ type: "plain", text: live.text });
+  const keys = blocks.map(block => JSON.stringify(block));
+  let common = 0;
+  while (common < keys.length && keys[common] === live.blockKeys[common]) common += 1;
+  while (live.textEl.childNodes.length > common) live.textEl.lastChild.remove();
+  for (let index = common; index < blocks.length; index += 1) {
+    renderRichBlock(live.textEl, blocks[index], { preview: true });
+  }
+  live.blockKeys = keys;
 }
 
 function renderTextWithMentions(container, text) {

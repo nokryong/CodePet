@@ -44,8 +44,6 @@ function handleRunEvent(payload) {
     }) || null;
     const textEl = document.createElement("div");
     textEl.className = "live-text";
-    const textNode = document.createTextNode("");
-    textEl.append(textNode);
     if (stepsView) bubble.append(statusEl, stepsView.el, textEl);
     else bubble.append(statusEl, textEl);
     body.append(meta, bubble);
@@ -62,7 +60,7 @@ function handleRunEvent(payload) {
     }
     item.append(avatar, body);
     messageList.append(item);
-    liveRuns.set(runId, { item, statusEl, stepsView, textEl, textNode, text: "", renderedLength: 0 });
+    liveRuns.set(runId, { item, statusEl, stepsView, textEl, text: "", blockKeys: [] });
     renderMentionDeliveryStatuses();
     updateWorkTimes();
     if (stick) scrollToBottom(true);
@@ -82,7 +80,9 @@ function handleRunEvent(payload) {
     // 스트리밍 미리보기만 제한하며 최종 메시지는 별도로 온전하게 표시합니다.
     if (live.text.length > 64 * 1024) {
       live.text = `…\n${live.text.slice(-60 * 1024)}`;
-      live.resetText = true;
+      // The retained suffix may begin inside a Markdown construct, so show it
+      // literally until the complete final message arrives.
+      live.truncated = true;
     }
     live.dirty = true;
     scheduleLiveUpdate();
