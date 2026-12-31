@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | **繁體中文**
 
-[v1.8.37](https://github.com/nokryong/CodePet/releases/tag/v1.8.37) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
+[v1.8.38](https://github.com/nokryong/CodePet/releases/tag/v1.8.38) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
 
 專為 Codex、Antigravity（AGY）、Claude Code 與本地模型打造的桌面寵物與多代理程式工作空間。隨時追蹤代理程式工作狀態、查看剩餘用量限額、切換帳號，並在共享聊天室中與已安裝的代理程式共同協作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.38** 使用者附加的圖片可在保留原始畫質與長寬比的檢視器中開啟，包括超過縮圖大小限制的圖片及已配對遠端用戶端的圖片。
 - **1.8.37** 已完成回覆中的粗體、斜體和刪除線內的 Markdown 連結可點擊；串流輸出中的未完成連結維持停用。
 - **1.8.36** 可選擇參與群組呼叫的代理程式，並重複使用含獨立模型、推理、提及名稱與角色設定的 CLI 預設。
 - **1.8.35** 依會話保留未傳送草稿與工作面板狀態，回覆時逐步呈現 Markdown 格式。

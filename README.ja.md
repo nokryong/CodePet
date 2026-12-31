@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.37](https://github.com/nokryong/CodePet/releases/tag/v1.8.37) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.38](https://github.com/nokryong/CodePet/releases/tag/v1.8.38) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -47,6 +47,7 @@ Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデ�
 
 ## 最近の更新
 
+- **1.8.38** ユーザーの添付画像を元の画質と縦横比を保ったビューアーで開けます。サムネイルのサイズ制限を超える画像やペアリング済みリモートクライアントの画像にも対応します。
 - **1.8.37** 完了した応答では太字・斜体・取り消し線内の Markdown リンクをクリックできます。ストリーミング中の未完成リンクは無効のままです。
 - **1.8.36** グループ呼び出しへの参加を選び、モデル・推論・メンション名・キャラクターを指定した CLI プリセットを再利用できます。
 - **1.8.35** 未送信の下書きと作業パネルの状態を会話ごとに保持し、応答中にも Markdown の書式を順次表示します。

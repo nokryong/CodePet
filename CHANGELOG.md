@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.38 — 2027-01-01
+
+### 한국어
+
+- 사용자 첨부 이미지를 원본 화질과 비율을 유지한 뷰어에서 열 수 있어요. 썸네일 크기 제한을 넘는 이미지와 연결된 원격 클라이언트의 이미지도 지원해요. [#72](https://github.com/nokryong/CodePet/issues/72)
+
+### English
+
+- Open user-attached images at original quality in an aspect-ratio-preserving viewer, including images larger than the thumbnail limit and images from paired remote clients. [#72](https://github.com/nokryong/CodePet/issues/72)
+
+### 日本語
+
+- ユーザーの添付画像を元の画質と縦横比を保ったビューアーで開けます。サムネイルのサイズ制限を超える画像やペアリング済みリモートクライアントの画像にも対応します。 [#72](https://github.com/nokryong/CodePet/issues/72)
+
+### 简体中文
+
+- 用户附加的图片可在保留原始画质和宽高比的查看器中打开，包括超过缩略图大小限制的图片及已配对远程客户端的图片。 [#72](https://github.com/nokryong/CodePet/issues/72)
+
+### 繁體中文
+
+- 使用者附加的圖片可在保留原始畫質與長寬比的檢視器中開啟，包括超過縮圖大小限制的圖片及已配對遠端用戶端的圖片。 [#72](https://github.com/nokryong/CodePet/issues/72)
+
 ## 1.8.37 — 2027-01-01
 
 ### 한국어
