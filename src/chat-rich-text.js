@@ -368,21 +368,32 @@ function formatBytes(size) {
 }
 
 function makeAttachmentPill(attachment, { removable = false } = {}) {
+  const sessionId = activeSessionId;
   const pill = document.createElement("span");
   pill.className = "attachment-pill";
   pill.title = `${attachment.name} · ${attachment.mime} · ${formatBytes(attachment.size)}`;
 
   if (attachment.kind === "image") {
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.className = "attachment-preview-button";
+    preview.title = uiText`${attachment.name} 크게 보기`;
+    preview.setAttribute("aria-label", preview.title);
+    preview.addEventListener("click", () => chatImages.openAttachment(sessionId, attachment, preview));
     const img = document.createElement("img");
     img.className = "attachment-thumb";
     img.alt = attachment.name;
     window.chatApi
-      .attachmentsPreview(activeSessionId, attachment.id)
+      .attachmentsPreview(sessionId, attachment.id)
       .then((result) => {
-        if (result?.ok && result.dataUrl) img.src = result.dataUrl;
+        if (!result?.ok || sessionId !== activeSessionId || !preview.isConnected) return;
+        // Legacy remote hosts provide the same authorized image as base64.
+        const dataUrl = result.dataUrl || (result.base64 ? `data:${result.mime};base64,${result.base64}` : "");
+        if (/^data:image\/(?:png|jpeg|webp|gif|bmp);base64,/i.test(dataUrl)) img.src = dataUrl;
       })
       .catch(() => {});
-    pill.append(img);
+    preview.append(img);
+    pill.append(preview);
   } else {
     const icon = document.createElement("span");
     icon.className = "attachment-icon";
@@ -402,8 +413,10 @@ function makeAttachmentPill(attachment, { removable = false } = {}) {
     remove.textContent = "×";
     remove.title = uiText("첨부 제거");
     remove.addEventListener("click", async () => {
-      const result = await call(window.chatApi.attachmentsRemove(activeSessionId, attachment.id));
-      if (result) {
+      if (sessionId !== activeSessionId || sessionSelectionPending) return;
+      const request = sessionSelectionRequest;
+      const result = await call(window.chatApi.attachmentsRemove(sessionId, attachment.id));
+      if (result && sessionId === activeSessionId && request === sessionSelectionRequest && !sessionSelectionPending) {
         pendingAttachments = result.pendingAttachments || [];
         renderPendingAttachments();
       }

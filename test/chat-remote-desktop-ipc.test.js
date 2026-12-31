@@ -64,6 +64,18 @@ test("participant, refresh, hand-off and diff review actions reach their handler
     const result = await remote(channel, args);
     assert.notEqual(result.error, localOnly, channel);
   }
+  const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+  const upload = await remote("chat:attachments:add-pasted", { sessionId, images: [{ name: "screen.png", data: bytes }] });
+  assert.equal(upload.ok, true, upload.error);
+  const attachmentId = upload.attachments[0].id;
+  const imageArgs = { sessionId, attachmentId, raw: true };
+  const original = await remote("chat:attachments:preview", imageArgs);
+  assert.equal(original.mime, "image/png");
+  assert.deepEqual(Buffer.from(original.base64, "base64"), bytes);
+  assert.equal((await handlers.get("chat:attachments:preview")(undefined, imageArgs,
+    { pendingAttachments: new Map(), activeSessionId: sessionId })).ok, false, "another device cannot read this pending upload");
+  await remote("chat:attachments:remove", { sessionId, attachmentId });
+  assert.equal((await remote("chat:attachments:preview", imageArgs)).ok, false);
   // The local window check still applies to ordinary IPC calls without a trusted sender.
   const local = await handlers.get("chat:workspace:hunk")({}, { sessionId, path: "a.txt" });
   assert.equal(local.error, localOnly);
