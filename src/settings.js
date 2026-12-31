@@ -167,6 +167,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   const syncBubbleTextControl = () => themeController.syncBubbleTextControl();
   const syncBubbleColorControls = () => themeController.syncBubbleColorControls();
   const renderMainAgentChoice = () => agentsController.renderMainAgentChoice();
+  const renderAdditionalAgentChoices = () => agentsController.renderAdditionalAgentChoices();
   const renderChatDefaults = () => agentsController.renderChatDefaults();
   const renderArtworkPreview = () => agentsController.renderArtworkPreview();
   const syncProviderArtwork = (select, id) => agentsController.syncProviderArtwork(select, id);
@@ -215,6 +216,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     renderToolApproval();
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
     renderMainAgentChoice();
+    renderAdditionalAgentChoices();
 
     // Pet panel
     replaceOptions(
@@ -484,6 +486,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     }
     if (Object.hasOwn(batch, "memoryEmbeddings") && !hasPendingKey("memoryEmbeddings")) renderMemorySearch();
     if (Object.hasOwn(batch, "chatMainAgent") && !hasPendingKey("chatMainAgent")) renderMainAgentChoice();
+    if ((Object.hasOwn(batch, "chatAdditionalAgents") || Object.hasOwn(batch, "chatAgentDefaults"))
+        && !hasPendingKey("chatAdditionalAgents")) renderAdditionalAgentChoices();
     if (Object.hasOwn(batch, "chatAutoDelegate") && !hasPendingKey("chatAutoDelegate")) {
       if ($("#auto-delegate")) $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
       if ($("#auto-delegate-threshold")) $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);

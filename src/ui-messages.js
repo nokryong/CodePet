@@ -2155,6 +2155,8 @@
   "참가자 추가 (CLI·로컬·API 모델)": ["Add participant (CLI, local or API model)", "参加者を追加（CLI・ローカル・API モデル）", "添加参与者（CLI·本地·API 模型）", "新增參與者（CLI·本機·API 模型）"],
   "메인 에이전트": ["Main agent", "メインエージェント", "主要智能体", "主要代理程式"],
   "새 스레드에 처음 참여하고 멘션 없는 메시지에 답하는 CLI": ["The CLI that starts in new threads and replies to messages without a mention", "新しいスレッドに最初から参加し、メンションなしのメッセージに返信する CLI", "新会话中默认加入并回复未提及消息的 CLI", "新會話中預設加入並回覆未提及訊息的 CLI"],
+  "추가 에이전트": ["Additional agents", "追加エージェント", "附加智能体", "附加代理程式"],
+  "새 스레드에 함께 참여할 CLI를 선택합니다. 메인과 중복되면 한 번만 참여합니다.": ["Choose CLIs to join new threads. The main agent joins only once.", "新しいスレッドに参加する CLI を選択します。メインと重複する場合は一度だけ参加します。", "选择默认加入新会话的 CLI。与主要智能体重复时只加入一次。", "選擇預設加入新會話的 CLI。若與主要代理程式重複，只會加入一次。"],
   "새 스레드 메인 에이전트": ["Main agent for new threads", "新しいスレッドのメインエージェント", "新会话的主要智能体", "新會話的主要代理程式"],
   "자동 (로그인된 첫 CLI)": ["Automatic (first signed-in CLI)", "自動（ログイン済みの最初の CLI）", "自动（第一个已登录的 CLI）", "自動（第一個已登入的 CLI）"],
   "사용 가능한 CLI 없음": ["No CLI available", "利用できる CLI がありません", "没有可用的 CLI", "沒有可用的 CLI"],

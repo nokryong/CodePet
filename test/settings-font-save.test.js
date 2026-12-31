@@ -32,6 +32,25 @@ test("settings save accepts a visible signed-in main CLI or automatic selection 
   }
 });
 
+test("settings save validates and deduplicates additional CLIs without changing the main agent", async () => {
+  const saved = { chatMainAgent: "codex", chatAdditionalAgents: ["claude"] };
+  let allowed = new Set(["codex", "claude", "agy"]);
+  const handler = settingsHandler(saved, { chatFeature: { canSelectMainAgent: id => allowed.has(id) }, uiText: text => text });
+  for (const bad of [null, "agy", ["local-1"], ["__proto__"], [null]]) {
+    assert.equal((await handler(null, { chatAdditionalAgents: bad })).ok, false);
+    assert.deepEqual(saved.chatAdditionalAgents, ["claude"]);
+  }
+  assert.equal((await handler(null, { chatAdditionalAgents: ["claude", "agy", "claude"] })).ok, true);
+  assert.deepEqual(saved.chatAdditionalAgents, ["claude", "agy"]);
+  allowed = new Set(["codex"]);
+  assert.equal((await handler(null, { chatAdditionalAgents: ["claude", "codex"] })).ok, true);
+  assert.deepEqual(saved.chatAdditionalAgents, ["claude", "codex"]);
+  assert.equal((await handler(null, { chatAdditionalAgents: ["agy"] })).ok, false);
+  assert.equal((await handler(null, { chatAdditionalAgents: [] })).ok, true);
+  assert.deepEqual(saved.chatAdditionalAgents, []);
+  assert.equal(saved.chatMainAgent, "codex");
+});
+
 test("settings save waits for font discovery only when selecting a different font", async () => {
   let reads = 0;
   const saved = { fontFamily: "Saved Font", fontSize: 14 };
