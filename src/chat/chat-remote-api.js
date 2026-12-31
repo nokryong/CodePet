@@ -27,9 +27,11 @@ function createChatRemoteApi({
       return agents.filter(agent => !agent.hidden).map(agent => ({
         id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id, isMain: !!agent.isMain,
         ...(meta?.agents?.[agent.id]?.profileKey ? { profileKey: meta.agents[agent.id].profileKey } : {}),
+        ...(meta?.agents?.[agent.id]?.presetId ? { presetId: meta.agents[agent.id].presetId } : {}),
         characterOverride: meta?.agents?.[agent.id]?.character || "",
         character: characterFor(agent.providerId || agent.id, localDefault, agent.character),
         enabled: agent.enabled !== false, available: Boolean(agent.available),
+        includeInGroup: agent.includeInGroup !== false,
         model: agent.model || "default", effort: agent.effort || "default",
         defaultModel: agent.defaultModel || "default", defaultEffort: agent.defaultEffort || "default",
         modelOverride: meta?.agents?.[agent.id]?.model || "", effortOverride: meta?.agents?.[agent.id]?.effort || "",
@@ -124,7 +126,7 @@ function createChatRemoteApi({
         }
         if (typeof patch.agentId === "string") {
           changes.agents = configuredAgents(meta, patch.agentId, {
-            enabled: patch.enabled, model: patch.model, autoApprove: patch.autoApprove,
+            enabled: patch.enabled, includeInGroup: patch.includeInGroup, model: patch.model, autoApprove: patch.autoApprove,
             toolApproval: patch.toolApproval, confirmToolApproval: patch.confirmToolApproval,
             effort: patch.effort ?? (patch.model !== undefined ? "" : undefined),
           });

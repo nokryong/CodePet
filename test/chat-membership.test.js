@@ -251,3 +251,89 @@ test("a missing CLI or a named nonmember never redirects the message to a differ
   await room.waitForIdle();
   assert.deepEqual(calls, ["local-1"]);
 });
+
+test("reusable CLI presets snapshot identity and independent model settings without changing account or permissions", async t => {
+  let presets = {};
+  const { invoke, store, defs, feature, defaults, settings } = fixture(t, { getAgentPresets: () => presets });
+  const ids = ["10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"];
+  const codex = defs.find(record => record.id === "codex");
+  codex.models = ["quick-model", "review-model"];
+  codex.modelOptions = [{ id: "quick-model", efforts: ["low"] }, { id: "review-model", efforts: ["high"] }];
+  const fast = { providerId: "codex", name: "Quick", mention: "Quick", model: "quick-model",
+    effort: "low", character: "agy", includeInGroup: true };
+  const review = { providerId: "codex", name: "Review", mention: "Review", model: "review-model",
+    effort: "high", character: "claude", includeInGroup: false };
+  presets = feature.validateAgentPresets(presets, { [ids[0]]: { ...fast, profileKey: "other-account", toolApproval: "full" }, [ids[1]]: review }, defaults);
+  assert.equal(presets[ids[0]].profileKey, undefined);
+  assert.equal(presets[ids[0]].toolApproval, undefined);
+  for (const mention of ["@all", "CoDeX", "클", "QUICK"]) {
+    assert.throws(() => feature.validateAgentPresets(presets, { [ids[1]]: { ...review, mention } }, defaults));
+  }
+  assert.throws(() => feature.validateAgentPresets(presets, { [ids[1]]: { ...review, effort: "bogus" } }, defaults));
+  assert.deepEqual((await invoke("accounts:list")).presets.map(p => p.id), ids);
+  const { activeSessionId: sessionId } = await invoke("sessions:create");
+  const add = (presetId, providerId = "codex", profileKey = "") => invoke("agent:add", { sessionId, providerId, profileKey, presetId });
+  assert.equal((await add(ids[0], "claude")).ok, false);
+  assert.equal((await add(ids[0], "codex", "other-account")).ok, false);
+  const first = await add(ids[0]);
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const second = await add(ids[1]);
+  assert.equal(second.ok, true, JSON.stringify(second));
+  const snapshot = second.session.agents.filter(a => a.presetId).map(a =>
+    [a.id, a.mention, a.model, a.effort, a.character, a.includeInGroup, a.toolApproval]);
+  assert.deepEqual(snapshot, [["codex-2", "Quick", "quick-model", "low", "agy", true, "manual"],
+    ["codex-3", "Review", "review-model", "high", "claude", false, "manual"]]);
+  assert.equal(store.readMeta(sessionId).agents["codex-2"].profileKey, undefined);
+  assert.equal((await add(ids[0])).ok, false);
+  assert.equal((await invoke("agent:configure", { sessionId, agentId: "codex-3", patch: { includeInGroup: "yes" } })).ok, false);
+  assert.equal((await invoke("agent:configure", { sessionId, agentId: "codex-3", patch: { enabled: false } })).ok, true);
+  assert.equal((await add(ids[1])).ok, false);
+  // Changes to the library are not implicit updates to existing rooms.
+  presets = feature.validateAgentPresets(presets, { [ids[0]]: { ...fast, name: "New Quick", mention: "new-quick" }, [ids[1]]: null }, defaults);
+  const fork = (await invoke("sessions:fork", { sessionId })).session;
+  assert.equal(fork.agents.find(a => a.id === "codex-2").mention, "Quick");
+  assert.equal(fork.agents.find(a => a.id === "codex-3").enabled, false);
+  const next = await invoke("sessions:create");
+  assert.equal((await invoke("agent:add", { sessionId: next.activeSessionId, providerId: "codex", profileKey: "", presetId: ids[0] })).ok, true);
+  assert.equal(store.readMeta(next.activeSessionId).agents["codex-2"].name, "New Quick");
+  assert.equal((await invoke("agent:add", { sessionId: next.activeSessionId, providerId: "codex", profileKey: "", presetId: ids[1] })).ok, false);
+});
+
+test("desktop send builds separate model and effort CLI invocations for two presets, excluding paid review from group calls", async t => {
+  const calls = [];
+  const runner = require("../src/chat/chat-agent-runner");
+  t.mock.method(runner, "runAgentProcess", input => {
+    calls.push({ model: input.argv[input.argv.indexOf("--model") + 1],
+      effort: input.argv.find(arg => arg.startsWith("model_reasoning_effort=")),
+      sandbox: input.argv[input.argv.indexOf("--sandbox") + 1],
+      autoApprove: input.autoApprove });
+    return { promise: Promise.resolve({ ok: true, text: "finished" }), cancel() {} };
+  });
+  const ids = ["10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"];
+  const presets = {
+    [ids[0]]: { providerId: "codex", name: "Quick", mention: "quick", model: "quick-model", effort: "low", includeInGroup: true },
+    [ids[1]]: { providerId: "codex", name: "Review", mention: "review", model: "review-model", effort: "high", includeInGroup: false },
+  };
+  const { invoke, store, defs, settings } = fixture(t, { getAgentPresets: () => presets,
+    codexRuntime: { async prepareSandbox() {}, prepare() { return { home: store.root, env: {}, argv: [], finish() {} }; } } });
+  defs.find(record => record.id === "codex").modelOptions = [{ id: "quick-model", efforts: ["low"] }, { id: "review-model", efforts: ["high"] }];
+  defs.find(record => record.id === "codex").permissions = { "workspace-write": { supported: true } };
+  const { id: projectId } = store.createProject(store.root);
+  settings.defaultPermissionMode = "workspace-write";
+  const { activeSessionId: sessionId } = await invoke("sessions:create", { projectId });
+  for (const presetId of ids) assert.equal((await invoke("agent:add", { sessionId, providerId: "codex", profileKey: "", presetId })).ok, true);
+  await invoke("agent:configure", { sessionId, agentId: "codex", patch: { includeInGroup: false } });
+  async function send(text, expectedCount) {
+    assert.equal((await invoke("send", { sessionId, text })).ok, true);
+    for (let i = 0; i < 100 && store.readMessagesPage(sessionId).messages.filter(m => m.authorType === "agent").length < expectedCount; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(calls.length, expectedCount, JSON.stringify(store.readMessagesPage(sessionId).messages));
+  }
+  await send("@all quick job", 1);
+  await send("@review paid review", 2);
+  assert.deepEqual(calls, [
+    { model: "quick-model", effort: "model_reasoning_effort=low", sandbox: "workspace-write", autoApprove: false },
+    { model: "review-model", effort: "model_reasoning_effort=high", sandbox: "workspace-write", autoApprove: false },
+  ]);
+});

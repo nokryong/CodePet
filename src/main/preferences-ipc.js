@@ -3,6 +3,7 @@ const { normalizeFontFamily, normalizeFontSize, normalizeThemeSettings, normaliz
 const { PROVIDER_DEFS } = require("../providers/provider-capabilities");
 const { updateChatPetKeys } = require("../chat/chat-pets");
 const { updateDefaultIdentities } = require("../chat/chat-agent-identity");
+const { assertPresetMentions } = require("../chat/chat-agent-presets");
 const { isCharacter } = require("../chat-artwork");
 const { embeddingSettings } = require("../chat/chat-memory-embeddings");
 
@@ -109,6 +110,20 @@ function registerPreferencesIpc({
       } catch (error) {
         return { ok: false, error: error.message };
       }
+    }
+    if (Object.hasOwn(next, "chatAgentPresets")) {
+      try {
+        patch.chatAgentPresets = chatFeature.validateAgentPresets(previousSettings.chatAgentPresets, next.chatAgentPresets,
+          patch.chatAgentDefaults || previousSettings.chatAgentDefaults);
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    }
+    if (patch.chatAgentDefaults) {
+      try {
+        assertPresetMentions(patch.chatAgentPresets || previousSettings.chatAgentPresets,
+          PROVIDER_DEFS, patch.chatAgentDefaults);
+      } catch (error) { return { ok: false, error: error.message }; }
     }
     if (Object.hasOwn(next, "chatMainAgent")) {
       const id = next.chatMainAgent;

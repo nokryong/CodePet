@@ -1,5 +1,7 @@
 const { t: uiText } = require("../../ui-i18n");
-const { aliasKey, modelMention } = require("../chat-agent-identity");
+const { aliasKey, modelMention, identityPatch } = require("../chat-agent-identity");
+const { isPresetId, normalizePreset, presetEntries } = require("../chat-agent-presets");
+const { selectionError } = require("../../providers/provider-model-catalog");
 const { isCharacter } = require("../../chat-artwork");
 const { PERMISSION_MODES } = require("../chat-argv");
 const { localModelRecord } = require("../local-models");
@@ -58,13 +60,47 @@ function registerAgentsIpc({
     const defaults = options.getDefaultIdentities?.();
     const cli = providerRecords().filter(({ id }) => canSelectMainAgent(id, defaults))
       .map(({ id, name }) => ({ key: "", label: defaults?.[id]?.name || name, providerId: id, kind: "cli" }));
-    return { accounts: [...cli, ...local, ...candidates.filter((_profile, index) => available[index])] };
+    const presets = presetEntries(options.getAgentPresets?.(), ensureCapabilityService().defs, defaults)
+      .filter(preset => canSelectMainAgent(preset.providerId, defaults)
+        && !selectionError(ensureCapabilityService().getRecord(preset.providerId), preset.model, preset.effort));
+    return { accounts: [...cli, ...local, ...candidates.filter((_profile, index) => available[index])], presets };
   }));
 
-  register("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex", character = "" }, _event, context) => {
+  register("chat:agent:add", wrap(async ({ sessionId, profileKey, name, providerId = "codex", character = "", presetId }, _event, context) => {
     if (character !== "" && !isCharacter(character)) throw new Error(uiText("캐릭터를 선택해 주세요."));
     requireSession(sessionId);
     if (services.store.readOnly || services.store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
+    if (presetId !== undefined) {
+      if (!isPresetId(presetId) || profileKey !== "") throw new Error(uiText("알 수 없는 에이전트 프리셋입니다."));
+      await ensureCapabilityService().discover();
+      const latest = roomMeta(sessionId);
+      if (!latest || latest.readOnly || latest.competitionEntry) throw new Error(uiText("스레드를 수정할 수 없습니다."));
+      const saved = options.getAgentPresets?.();
+      if (!saved || !Object.hasOwn(saved, presetId)) throw new Error(uiText("알 수 없는 에이전트 프리셋입니다."));
+      const preset = normalizePreset(saved[presetId], ensureCapabilityService().defs, options.getDefaultIdentities?.());
+      if (preset.providerId !== providerId || !canSelectMainAgent(providerId)) throw new Error(uiText("로그인이 필요합니다."));
+      const error = selectionError(ensureCapabilityService().getRecord(providerId), preset.model, preset.effort);
+      if (error) throw new Error(error);
+      if (Object.values(latest.agents || {}).some(config => config.presetId === presetId)) {
+        throw new Error(uiText("이 프리셋은 이미 참여 중입니다."));
+      }
+      const routingAgents = [...buildRoomAgents(latest), ...excludedClis(latest)];
+      const occupied = new Set(routingAgents.flatMap(agent => agent.aliases.map(aliasKey)));
+      const firstIndex = 2;
+      let index = Math.max(firstIndex, Number(latest.nextAccountAgentIndex?.[providerId]) || firstIndex,
+        providerId === "codex" ? Number(latest.nextCodexAgentIndex) || 2 : firstIndex);
+      occupied.add(aliasKey(preset.mention));
+      while (latest.agents?.[providerId + "-" + index] || occupied.has(aliasKey(providerId + "-" + index))) index++;
+      const id = providerId + "-" + index;
+      // The library handle can collide with a room-specific custom alias. Reject
+      // rather than silently renaming an existing participant or routing elsewhere.
+      identityPatch({ name: preset.name, mention: preset.mention }, id, routingAgents);
+      const config = { ...preset, presetId, enabled: true, ...initialCliSettings(latest, context) };
+      services.store.updateMeta(sessionId, { nextAccountAgentIndex: { ...latest.nextAccountAgentIndex, [providerId]: index + 1 },
+        agents: { ...latest.agents, [id]: config } });
+      refreshRoomAgents(sessionId);
+      return { session: sessionState(sessionId, context) };
+    }
     const label = typeof name === "string" ? name.replace(/[\r\n\t]/g, " ").trim().slice(0, 40) : "";
     if (profileKey === "") {
       await ensureCapabilityService().discover();

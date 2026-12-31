@@ -233,6 +233,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
     // Agents panel
     renderChatDefaults();
+    agentsController.renderAgentPresets();
     $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
     $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);
 
@@ -320,7 +321,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
         }
         merged.chatAgentDefaults = nextDefaults;
       } else if (
-        (key === "chatPetKeys" || key === "chatModelDefaults" || key === "busyMessageMode" || key === "chatAutoDelegate")
+        (key === "chatPetKeys" || key === "chatModelDefaults" || key === "busyMessageMode" || key === "chatAutoDelegate" || key === "chatAgentPresets")
         && value
         && typeof value === "object"
       ) {
@@ -483,6 +484,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
           fastInput.defaultChecked = fastInput.checked;
         }
       }
+    }
+    if (Object.hasOwn(batch, "chatAgentPresets") && !revert) {
+      agentsController.syncAgentPresetRows(Object.keys(batch.chatAgentPresets || {}).filter(id => !hasPendingKey("chatAgentPresets", id)));
     }
     if (Object.hasOwn(batch, "memoryEmbeddings") && !hasPendingKey("memoryEmbeddings")) renderMemorySearch();
     if (Object.hasOwn(batch, "chatMainAgent") && !hasPendingKey("chatMainAgent")) renderMainAgentChoice();
@@ -726,6 +730,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
     $("#refresh-instructions").addEventListener("click", () => void instructionsController.loadInstructions());
     void themeController.loadFonts();
+    agentsController.registerAgentPresetControls();
     $("#refresh-chat-models").addEventListener("click", () => void agentsController.loadChatModels(true));
     void agentsController.loadChatModels();
     try {

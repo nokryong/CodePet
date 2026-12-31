@@ -7,7 +7,7 @@ const capabilities = require("../../src/providers/provider-capabilities");
 const { ChatStore } = require("../../src/chat/chat-store");
 
 // Real HTTP, IPC, storage and pairing. Never discover or invoke the developer's CLIs.
-async function remoteSettingsFixture(t, { participants = false, general = {} } = {}) {
+async function remoteSettingsFixture(t, { participants = false, general = {}, presets = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "codepet-remote-config-"));
   const store = new ChatStore({ root }).init();
   const local = store.createSession({ title: "Desktop" }).id;
@@ -47,6 +47,7 @@ async function remoteSettingsFixture(t, { participants = false, general = {} } =
   }
   const feature = createChatFeature({
     getGeneralSettings: () => general,
+    getAgentPresets: () => presets,
     getLocalModels: () => participants ? ["api", "local"].map(kind => ({
       kind, key: "profile-" + kind, label: kind, model: "test", apiKey: "must-not-leak",
     })) : [],

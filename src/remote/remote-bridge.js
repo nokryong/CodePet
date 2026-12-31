@@ -503,6 +503,7 @@ class RemoteBridge {
     if (!patch || typeof patch !== "object" || Array.isArray(patch)
       || typeof agentId !== "string" || !agentId || agentId.length > 80 || typeof sessionId !== "string" || !sessionId
       || (patch.enabled !== undefined && typeof patch.enabled !== "boolean")
+      || (patch.includeInGroup !== undefined && typeof patch.includeInGroup !== "boolean")
       || (patch.model !== undefined && (typeof patch.model !== "string" || patch.model.length > 64))
       || (patch.effort !== undefined && (typeof patch.effort !== "string" || patch.effort.length > 16))) {
       throw new HttpError(400, "bad_arguments");
@@ -565,7 +566,7 @@ class RemoteBridge {
       if (typeof body.fastMode !== "boolean") throw new HttpError(400, "bad_arguments");
       patch.fastMode = body.fastMode;
     }
-    const agentKeys = ["enabled", "model", "effort", "autoApprove", "toolApproval"];
+    const agentKeys = ["enabled", "includeInGroup", "model", "effort", "autoApprove", "toolApproval"];
     if (agentKeys.some(key => body[key] !== undefined)) {
       const { agentId, ...settings } = body;
       this.checkAgentPatch(device, sessionId, agentId, settings);

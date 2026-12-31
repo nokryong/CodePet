@@ -185,8 +185,9 @@ const TURN_SETTLE_MS = 300;
     room.on("agents", (agents) => {
       const meta = services.store.readMeta(sessionId);
       const agentSettings = Object.fromEntries(agents.map(({ id, autoApprove, toolApprovalChoice }) => {
-        const { model = "", effort = "", character = "", profileKey, providerId } = meta?.agents?.[id] || {};
-        return [id, { model, effort, autoApprove, toolApproval: toolApprovalChoice, character, ...(profileKey ? { profileKey, providerId } : {}) }];
+        const { model = "", effort = "", character = "", profileKey, presetId, providerId, includeInGroup } = meta?.agents?.[id] || {};
+        return [id, { model, effort, autoApprove, toolApproval: toolApprovalChoice, character, includeInGroup: includeInGroup !== false,
+          ...(profileKey ? { profileKey, providerId } : {}), ...(presetId ? { presetId, providerId } : {}) }];
       }));
       broadcast("chat:agents", { sessionId, agents, agentSettings, permissionMode: meta?.permissionMode });
     });
