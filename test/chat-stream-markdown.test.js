@@ -238,3 +238,103 @@ test("unusually long unfinished inline markup stays literal without repeatedly s
   assert.equal(ui.tag("p").textContent, long);
   assert.equal(ui.tag("a"), null);
 });
+
+test("desktop final renderer retains bold formatting and clicks both CodePet links", () => {
+  const ui = fixture();
+  const final = new Element("div");
+  const url = "https://github.com/nokryong/CodePet";
+  ui.context.renderRichText(final, "**[CodePet](" + url + ")**\n\n[CodePet](" + url + ")");
+  const anchors = walk(final).filter(node => node.tagName === "a");
+  assert.equal(anchors.length, 2);
+  const strong = final.querySelector("strong");
+  assert.equal(strong.textContent, "CodePet");
+  assert.equal(strong.querySelector("a"), anchors[0]);
+  assert.deepEqual(anchors.map(node => [node.textContent, node.href]), [["CodePet", url], ["CodePet", url]]);
+  const opened = [];
+  ui.context.call = value => value;
+  ui.context.chatApi.openWebLink = href => opened.push(href);
+  for (const anchor of anchors) anchor.listeners.get("click")({ preventDefault() {} });
+  assert.deepEqual(opened, [url, url]);
+});
+
+test("formatted links and formatted labels use the existing safe web and local click handlers", () => {
+  const ui = fixture();
+  const final = new Element("div");
+  const url = "https://example.com/doc_(v2)?q=one%20two#part";
+  ui.context.renderRichText(final, "**_[Doc](" + url + ")_**\n\n~~**[local](C:/tmp/report.txt)**~~\n\n[**Label**](" + url + ")");
+  const links = walk(final).filter(node => node.tagName === "a");
+  assert.equal(links.length, 3);
+  assert.equal(final.querySelector("strong").querySelector("em").querySelector("a"), links[0]);
+  assert.equal(links[0].href, url);
+  assert.equal(links[0].textContent, "Doc");
+  assert.equal(final.querySelector("del").querySelector("strong").querySelector("a"), links[1]);
+  assert.equal(links[1].title, "C:/tmp/report.txt".replaceAll("/", String.fromCharCode(92)));
+  assert.equal(links[2].querySelector("strong").textContent, "Label");
+  const opened = [];
+  ui.context.call = value => value;
+  ui.context.chatApi.openWebLink = href => opened.push(["web", href]);
+  ui.context.chatApi.openLocalLink = path => opened.push(["local", path]);
+  for (const link of links) link.listeners.get("click")({ preventDefault() {} });
+  assert.deepEqual(opened, [["web", url], ["local", links[1].title], ["web", url]]);
+});
+
+test("nested markup cannot turn code, unsafe destinations, escaped syntax or truncated named links into anchors", () => {
+  const ui = fixture();
+  const tick = String.fromCharCode(96);
+  const slash = String.fromCharCode(92);
+  const sources = [
+    "**" + tick + "[link](https://example.com)" + tick + "**",
+    "**[bad](javascript:alert(1))**",
+    "~~_[bad](file://server/share/file.png)_~~",
+    "**[bad](https://user@example.com/)**",
+    "**[bad](ms-settings:display)**",
+    "**[bad](data:text/html,hello)**",
+    "**" + slash + "[link](https://example.com)**",
+    slash + "**[link](https://example.com)**",
+    "**[link](https://example.com)" + slash + "**",
+    "**[link](https://example.com/**",
+    "**[bad](javascript:<https://example.com/>)**",
+    "**[bad](data:text/html,<https://example.com/>)**",
+    "**<img src=x onerror=alert(1)> <script>alert(2)</script>**",
+  ];
+  for (const text of sources) {
+    const final = new Element("div");
+    ui.context.renderRichText(final, text);
+    assert.equal(final.querySelector("a"), null, text);
+    assert.equal(final.querySelector("img"), null, text);
+    assert.equal(final.querySelector("script"), null, text);
+  }
+  const final = new Element("div");
+  ui.context.renderRichText(final, "[**https://label.example**](https://example.com/destination)");
+  assert.equal(walk(final).filter(n => n.tagName === "a").length, 1);
+  assert.equal(final.querySelector("a").href, "https://example.com/destination");
+  assert.equal(final.querySelector("a").querySelector("strong").textContent, "https://label.example");
+  const wildcard = new Element("div");
+  ui.context.renderRichText(wildcard, "**[link](https://example.com/*)**");
+  assert.equal(wildcard.querySelector("strong").querySelector("a").href, "https://example.com/*");
+  const code = new Element("div");
+  ui.context.renderRichText(code, "**" + tick + "*[example](https://example.com)*" + tick + "**");
+  assert.equal(code.querySelector("a"), null);
+  assert.equal(code.querySelector("strong").querySelector("code").textContent, "*[example](https://example.com)*");
+});
+
+test("partially streamed bold links stay inert until the validated final message", () => {
+  const ui = fixture();
+  const url = "https://github.com/nokryong/CodePet";
+  ui.delta("**[CodePet](https://github.com/");
+  ui.flush();
+  assert.equal(ui.tag("a"), null);
+  ui.delta("nokryong/CodePet)**");
+  ui.flush();
+  assert.equal(ui.tag("a"), null);
+  assert.equal(ui.tag("strong").textContent, "CodePet");
+  ui.delta("\n\nMore text");
+  ui.flush();
+  assert.equal(ui.tag("a"), null);
+  const text = "**[CodePet](" + url + ")**\n\nMore text";
+  ui.run("run-end", { ok: true });
+  ui.context.appendMessage({ id: "final", authorType: "agent", runId: "run", text });
+  assert.equal(ui.finalMessages[0].text, text);
+  const final = ui.context.messageList.querySelector("strong");
+  assert.equal(final.querySelector("a").href, url);
+});

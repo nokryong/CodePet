@@ -262,3 +262,49 @@ test("GFM tables parse alignment, escaped pipes and pipes inside inline code", (
 test("a pipe line without a divider row stays a paragraph", () => {
   assert.deepEqual(tokenizeBlocks("a | b\nc | d").map((block) => block.type), ["paragraph"]);
 });
+
+test("nested formatting keeps link masking and plain rendering contracts", () => {
+  const source = "**_[Doc](https://example.com/?q=@agy)_**";
+  assert.equal(tokenizeInline(source)[0].children[0].children[0].href, "https://example.com/?q=@agy");
+  assert.deepEqual(tokenizePlain(source), [{ type: "text", text: "_[Doc](https://example.com/?q=@agy)_" }]);
+  assert.deepEqual(parseMentions(source + " @codex", [
+    { id: "agy", aliases: ["agy"] }, { id: "codex", aliases: ["codex"] }
+  ]), ["codex"]);
+});
+
+test("nested markup is bounded under repeated formatting and malformed link patterns", () => {
+  const source = ("~~**_[doc](https://example.com/path)_**~~\n" + "**[bad](https://example.com/**\n").repeat(1000);
+  const tokens = tokenizeInline(source);
+  let links = 0;
+  function inspect(items, depth = 0) {
+    assert.ok(depth <= 8);
+    for (const token of items) {
+      if (token.type === "link") {
+        assert.equal(token.href, "https://example.com/path");
+        links++;
+      }
+      if (token.children) inspect(token.children, depth + 1);
+    }
+  }
+  inspect(tokens);
+  assert.equal(links, 1000);
+});
+
+test("a large unmatched bracket run inside bold remains bounded literal content", () => {
+  const text = "[".repeat(60 * 1024);
+  assert.deepEqual(tokenizeInline("**" + text + "**"), [{ type: "bold", text }]);
+});
+
+test("angle links preserve case, punctuation and formatting delimiters in their exact targets", () => {
+  const web = tokenizeInline("**<HTTPS://example.com/*>**")[0];
+  assert.equal(web.type, "bold");
+  assert.equal(web.children[0].href, "https://example.com/*");
+  const local = tokenizeInline("~~<C:/tmp/memo~v1.txt>~~")[0];
+  assert.equal(local.type, "strike");
+  assert.equal(local.children[0].path, "C:/tmp/memo~v1.txt".replaceAll("/", String.fromCharCode(92)));
+});
+
+test("thousands of unmatched named destinations stay literal without repeated suffix scans", () => {
+  const source = "[x](".repeat(15000) + ")";
+  assert.deepEqual(tokenizeInline("**" + source + "**"), [{ type: "bold", text: source }]);
+});
