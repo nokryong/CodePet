@@ -1672,10 +1672,10 @@
       })
       : () => {};
 
-    void load();
-    void loadSleepStatus();
+    const ready = Promise.all([load(), loadSleepStatus()]);
 
     return {
+      ready,
       reload: () => {
         void loadSleepStatus();
         return load();

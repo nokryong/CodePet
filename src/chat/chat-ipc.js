@@ -707,7 +707,7 @@ function createChatFeature(options) {
   function activateWorkspaceTool({ sessionId, tab }, event) {
     const win = requireLocalLinkWindow(event);
     if (tab === null) {
-      closeWorkspaceTools();
+      if (services.workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
       return {};
     }
     if (!["changes", "files", "terminal", "browser", "memory", "room"].includes(tab)) throw new Error(uiText("알 수 없는 작업 탭입니다."));

@@ -65,7 +65,9 @@ test("the room opens without a project, and the IPC still requires the active th
   const { pathToFileURL } = require("node:url");
   const { ChatStore } = require("../src/chat/chat-store");
   const { createChatFeature } = require("../src/chat/chat-ipc");
-  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "codepet-agent-room-"));
+  // macOS may expose its temp root through /var -> /private/var. The
+  // workspace file tool correctly rejects aliased paths, so use a canonical fixture.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(require("node:os").tmpdir(), "codepet-agent-room-")));
   const store = new ChatStore({ root }).init();
   const session = store.createSession({});
   const other = store.createSession({});
@@ -74,6 +76,8 @@ test("the room opens without a project, and the IPC still requires the active th
     webContents = { mainFrame: {}, send() {} };
     loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; }
     isDestroyed() { return false; }
+    show() {}
+    focus() {}
     setMenuBarVisibility() {}
     on() {}
     once() {}
@@ -96,6 +100,34 @@ test("the room opens without a project, and the IPC still requires the active th
   assert.equal((await activate(trusted, { ...input, tab: "unknown" })).ok, false);
   assert.equal((await activate(null, input, {})).ok, true);
   assert.equal((await activate(null, { ...input, tab: "terminal" }, {})).ok, false);
+
+  const aDir = path.join(root, "a");
+  const bDir = path.join(root, "b");
+  fs.mkdirSync(aDir);
+  fs.mkdirSync(bDir);
+  fs.writeFileSync(path.join(aDir, "a.txt"), "a");
+  fs.writeFileSync(path.join(bDir, "b.txt"), "b");
+  store.updateMeta(session.id, { workspace: aDir });
+  store.updateMeta(other.id, { workspace: bDir });
+  const files = handlers.get("chat:tools:files");
+  assert.equal((await activate(trusted, { sessionId: session.id, tab: "files" })).ok, true);
+  assert.equal((await files(trusted, { sessionId: session.id })).ok, true);
+  feature.openWindow(other.id);
+  assert.equal((await files(trusted, { sessionId: session.id })).ok, false);
+  assert.equal((await activate(trusted, { sessionId: other.id, tab: "files" })).ok, true);
+  // A delayed outgoing renderer close must not close a new thread's active tool.
+  assert.equal((await activate(trusted, { sessionId: session.id, tab: null })).ok, true);
+  assert.deepEqual((await files(trusted, { sessionId: other.id })).entries.map(entry => entry.name), ["b.txt"]);
+  assert.equal((await activate(trusted, { sessionId: other.id, tab: null })).ok, true);
+  assert.equal((await files(trusted, { sessionId: other.id })).ok, false);
+
+  const remote = { activeSessionId: other.id, pendingAttachments: new Map() };
+  assert.equal((await activate(null, { sessionId: other.id, tab: "files" }, remote)).ok, true);
+  assert.equal((await activate(null, { sessionId: session.id, tab: null }, remote)).ok, true);
+  assert.equal((await activate(null, { sessionId: session.id, tab: "room" }, remote)).ok, false);
+  assert.deepEqual((await files(null, { sessionId: other.id }, remote)).entries.map(entry => entry.name), ["b.txt"]);
+  assert.equal((await activate(null, { sessionId: other.id, tab: null }, remote)).ok, true);
+  assert.equal((await files(null, { sessionId: other.id }, remote)).ok, false);
 });
 
 function setup() {

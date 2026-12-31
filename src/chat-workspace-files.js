@@ -211,7 +211,7 @@ function mountWorkspaceFiles(panel, sessionId) {
       }
     }, textMode ? 300 : 180);
   });
-  void populate(tree);
+  return populate(tree);
 }
 
 function mountWorkspaceCommand(panel, sessionId) {

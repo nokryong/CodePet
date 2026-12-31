@@ -103,12 +103,13 @@ function makeSessionItem(entry, group, project = null, archived = false) {
       { confirmLabel: uiText("휴지통으로 이동"), danger: true }
     );
     if (!yes) return;
-    const result = await call(window.chatApi.sessionsDelete(entry.id));
-    if (result) {
-      resetSessionSearchState();
-      applyFullState(result);
-      if (result.worktreeNotice) flashNotice(result.worktreeNotice, false);
-    }
+    await queueSessionNavigation(async () => {
+      const result = await call(window.chatApi.sessionsDelete(entry.id));
+      if (await applyNavigationState(result)) {
+        resetSessionSearchState(true);
+        if (result.worktreeNotice) flashNotice(result.worktreeNotice, false);
+      }
+    });
   });
   const moreBtn = document.createElement("button");
   moreBtn.type = "button";
@@ -212,15 +213,42 @@ function startInlineRename(titleTextEl, sessionId) {
   input.addEventListener("blur", () => commit(true));
 }
 
+// The backend (especially older remote hosts) may finish a selection only after
+// asynchronous reads. Serialize operations which select or read the active
+// thread; a renderer-only request generation would not protect host state.
+function queueSessionNavigation(action) {
+  sessionSelectionRequest++;
+  pendingSessionNavigations++;
+  sessionSelectionPending = true;
+  renderHeader();
+  const task = sessionNavigationTail.then(action);
+  sessionNavigationTail = task.catch(() => {});
+  return task.finally(() => {
+    pendingSessionNavigations--;
+    sessionSelectionPending = pendingSessionNavigations > 0;
+    renderHeader();
+  });
+}
+
+async function applyNavigationState(full) {
+  if (full && applyFullState(full) !== false) return true;
+  // The host may have selected a thread before an asynchronous read failed.
+  // Reconcile its actual selection without clearing a same-thread draft.
+  const actual = await call(window.chatApi.state({ backgroundProviders: true }));
+  if (actual) applyFullState(actual);
+  return false;
+}
+
 async function selectSession(sessionId) {
-  if (sessionId === activeSessionId) {
+  if (sessionId === activeSessionId && !sessionSelectionPending) {
     resetSessionSearchState(true);
     if (narrowLayout.matches) setSidebarCollapsed(true, false);
     return;
   }
-  const result = await call(window.chatApi.sessionsSelect(sessionId));
-  if (result) {
-    applyFullState(result);
-    if (narrowLayout.matches) setSidebarCollapsed(true, false);
-  }
+  return queueSessionNavigation(async () => {
+    const result = await call(window.chatApi.sessionsSelect(sessionId));
+    if (await applyNavigationState(result?.activeSessionId === sessionId ? result : null)) {
+      if (narrowLayout.matches) setSidebarCollapsed(true, false);
+    }
+  });
 }

@@ -16,6 +16,10 @@ window.chatApi.onMaximizedState?.((isMaximized) => {
 
 // --- 상태 적용 ---
 function applyFullState(full) {
+  const nextSessionId = Object.hasOwn(full, "activeSessionId") ? full.activeSessionId : activeSessionId;
+  // Never mix a session's messages/attachments with another session's draft.
+  if (full.session?.meta?.id && full.session.meta.id !== nextSessionId) return false;
+  if (nextSessionId && nextSessionId !== activeSessionId && full.session?.meta?.id !== nextSessionId) return false;
   if (Object.hasOwn(full, "providersLoading")) providersLoading = full.providersLoading;
   if (full.appearance) applyAppearance(full.appearance);
   applyUsageWarningThreshold(full.usageWarningThreshold);
@@ -31,15 +35,26 @@ function applyFullState(full) {
     newSessionButton.disabled = storeReadOnly;
     newProjectButton.disabled = storeReadOnly;
   }
-  if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
+  const changedSession = previousSessionId !== nextSessionId;
+  if (changedSession) {
+    saveComposerDraft(previousSessionId);
+    saveSessionSidePanel(previousSessionId);
+    // The host normally disposes old tools on selection. Local close is scoped
+    // to this outgoing session, so a late null activation cannot close a new
+    // tool. Older remote hosts do not guarantee scoped null activation.
+    setSidePanelOpen(false, { deactivate: !isRemoteMirror });
+  }
+  activeSessionId = nextSessionId;
+  if (full.sessions) {
+    pruneComposerDrafts(sessions);
+    pruneSessionSidePanels(sessions);
+  }
   if (previousSessionId !== activeSessionId) workReview.close();
   if (previousSessionId !== activeSessionId) window.chatCompetition?.close();
   if (previousSessionId !== activeSessionId) {
     roomState.reset();
-    closeMentionPopup();
-    pickedSkills.clear();
+    restoreComposerDraft(activeSessionId);
   }
-  if (previousSessionId !== activeSessionId) setSidePanelOpen(false);
   if (previousSessionId !== activeSessionId) chatImages.close();
   if (previousSessionId !== activeSessionId) clearPendingReply();
   if (previousSessionId !== activeSessionId) resetSessionSearchState();
@@ -58,6 +73,7 @@ function applyFullState(full) {
     historyScrollTop = chatScroll.scrollTop;
   } else if (Object.hasOwn(full, "activeSessionId") && !full.activeSessionId) {
     sessionMeta = null;
+    pendingAttachments = [];
     agents = [];
     turnState = normalizeTurnState(null);
     renderEmptyThread();
@@ -79,6 +95,8 @@ function applyFullState(full) {
   renderTurnQueue();
   renderPendingAttachments();
   remoteMirrorUi?.reapply();
+  if (changedSession) restoreSessionSidePanel(activeSessionId);
+  return true;
 }
 
 // --- 이벤트 구독 ---
@@ -229,9 +247,11 @@ window.chatApi.onApprovalResolved(({ sessionId, approvalId }) => {
 window.chatApi.onAppearance?.(applyAppearance);
 window.chatApi.onLocalLinkError?.((error) => flashNotice(error));
 window.chatApi.onRemoteResync?.(async () => {
-  const sessionId = activeSessionId;
-  const full = await call(window.chatApi.state({ backgroundProviders: true }));
-  if (full && sessionId === activeSessionId) applyFullState(full);
+  if (sessionSelectionPending) return;
+  await queueSessionNavigation(async () => {
+    const full = await call(window.chatApi.state({ backgroundProviders: true }));
+    if (full) applyFullState(full);
+  });
 });
 
 // --- 초기화 ---
@@ -256,10 +276,12 @@ const remotePcSwitcher = !isRemoteMirror
   : null;
 
 (async () => {
-  const full = await call(window.chatApi.state({ backgroundProviders: true }));
-  if (full) {
-    applyFullState(full);
-    if (!isRemoteMirror && !providersLoading && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
-  }
+  await queueSessionNavigation(async () => {
+    const full = await call(window.chatApi.state({ backgroundProviders: true }));
+    if (full) {
+      applyFullState(full);
+      if (!isRemoteMirror && !providersLoading && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
+    }
+  });
   composerInput.focus();
 })();

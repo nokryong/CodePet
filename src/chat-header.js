@@ -35,7 +35,7 @@ fastModeButton?.addEventListener("click", async () => {
 function renderHeader() {
   renderFastMode();
   const participantCount = agents.filter(agent => agent.available && agent.enabled).length;
-  sendButton.disabled = participantCount === 0;
+  sendButton.disabled = sessionSelectionPending || !activeSessionId || participantCount === 0;
   composerInput.placeholder = participantCount > 1 ? uiText("메시지 보내기  ·  @로 에이전트 지정")
     : participantCount || providersLoading ? uiText("메시지 보내기") : uiText("참여할 에이전트를 추가하거나 켜 주세요.");
   const entry = activeSessionEntry();

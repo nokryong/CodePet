@@ -266,8 +266,9 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
       remove.disabled = Boolean(turnState.current);
       remove.addEventListener("click", async () => {
         const sessionId = activeSessionId;
+        const request = sessionSelectionRequest;
         const result = await call(window.chatApi.agentRemove(sessionId, agentId));
-        if (result && activeSessionId === sessionId) { closePopover(); applyFullState(result); }
+        if (result && request === sessionSelectionRequest && !sessionSelectionPending && activeSessionId === sessionId) { closePopover(); applyFullState(result); }
       });
       root.append(remove);
     }
@@ -413,8 +414,9 @@ async function openAddAgentPopover(anchor) {
       add.disabled = true;
       add.textContent = uiText("모델 확인 중…");
       const account = accounts[Number(select.value)];
+      const request = sessionSelectionRequest;
       const added = await call(window.chatApi.agentAdd(sessionId, account.kind === "cli" ? "" : account.key, name.value, account.providerId || "codex", character.value));
-      if (added && activeSessionId === sessionId) { closePopover(); applyFullState(added); }
+      if (added && request === sessionSelectionRequest && !sessionSelectionPending && activeSessionId === sessionId) { closePopover(); applyFullState(added); }
       add.disabled = false;
       add.textContent = uiText("추가");
     });

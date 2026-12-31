@@ -5,12 +5,13 @@ async function createThread(projectId, button, inheritProject = false, folderId 
   creatingThread = true;
   button.disabled = true;
   try {
-    const result = await call(window.chatApi.sessionsCreate(projectId, inheritProject, folderId));
-    if (result) {
-      applyFullState(result);
-      if (narrowLayout.matches) setSidebarCollapsed(true, false);
-      if (result.worktreeNotice) flashNotice(result.worktreeNotice, true);
-    }
+    await queueSessionNavigation(async () => {
+      const result = await call(window.chatApi.sessionsCreate(projectId, inheritProject, folderId));
+      if (await applyNavigationState(result)) {
+        if (narrowLayout.matches) setSidebarCollapsed(true, false);
+        if (result.worktreeNotice) flashNotice(result.worktreeNotice, true);
+      }
+    });
   } finally {
     creatingThread = false;
     button.disabled = storeReadOnly;
@@ -82,12 +83,13 @@ async function forkThread(sessionId, untilMessageId = null, button = null) {
   forkingThread = true;
   if (button) button.disabled = true;
   try {
-    const result = await call(window.chatApi.sessionsFork(sessionId, untilMessageId));
-    if (result) {
-      resetSessionSearchState();
-      applyFullState(result);
-      flashNotice(uiText("스레드를 분기했습니다."), false);
-    }
+    await queueSessionNavigation(async () => {
+      const result = await call(window.chatApi.sessionsFork(sessionId, untilMessageId));
+      if (await applyNavigationState(result)) {
+        resetSessionSearchState(true);
+        flashNotice(uiText("스레드를 분기했습니다."), false);
+      }
+    });
   } finally {
     forkingThread = false;
     if (button) button.disabled = !activeSessionId || storeReadOnly || Boolean(sessionMeta?.readOnly);
@@ -142,8 +144,10 @@ document.addEventListener("codepet:refresh-providers", async (event) => {
 retryStoreButton.addEventListener("click", async () => {
   retryStoreButton.disabled = true;
   try {
-    const full = await call(window.chatApi.state({ backgroundProviders: true }));
-    if (full) applyFullState(full);
+    await queueSessionNavigation(async () => {
+      const full = await call(window.chatApi.state({ backgroundProviders: true }));
+      if (full) applyFullState(full);
+    });
   } finally {
     retryStoreButton.disabled = false;
   }
