@@ -29,7 +29,7 @@ function createChatProjectWorkspace({
   }
 
   function updateThreadWorkspace(sessionId, patch, context) {
-    if (services.workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
+    closeWorkspaceTools(sessionId);
     const current = services.store.readMeta(sessionId);
     if (context && patch.permissionMode === "workspace-write" && current.permissionMode !== "workspace-write") {
       const mode = roomApproval(current, generalSettings().defaultToolApproval);

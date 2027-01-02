@@ -296,3 +296,34 @@ test("restoring a terminal or browser tab never auto-mounts or starts the tool",
     ctx.applyFullState(full("b"));
   }
 });
+
+test("local browser panel restores a retained native view and URL without starting a fresh browser", async () => {
+  const { ctx, full, list, sidePanel, calls, settle } = fixture();
+  const updates = [];
+  let mounted = 0, disposed = 0;
+  ctx.isRemoteMirror = false;
+  ctx.mountWorkspaceBrowser = (panel, id) => {
+    assert.equal(id, "a");
+    mounted++;
+    panel.replaceChildren({});
+    return { resize() {}, update: state => updates.push(state.url), dispose: () => disposed++ };
+  };
+  ctx.window.chatApi.activateWorkspaceTool = async (id, tab) => {
+    calls.push([id, tab]);
+    return { ok: true, retained: true, browserState: { url: "https://example.org/" } };
+  };
+  ctx.applyFullState(full("a"));
+  ctx.setSidePanelOpen(true);
+  await settle();
+  await ctx.selectSideTab("browser");
+  assert.equal(mounted, 1);
+  ctx.applyFullState(full("b"));
+  assert.equal(disposed, 1);
+  assert.equal(sidePanel.hidden, true);
+  ctx.applyFullState(full("a"));
+  await settle();
+  assert.equal(list.get("browser").hidden, false);
+  assert.equal(mounted, 2, "renderer controls remount, native navigation does not");
+  assert.deepEqual(calls.filter(([, tab]) => tab?.startsWith("browser")), [["a", "browser"], ["a", "browser-restore"]]);
+  assert.deepEqual(updates, ["https://example.org/", "https://example.org/"]);
+});

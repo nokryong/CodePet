@@ -145,9 +145,9 @@ async function selectSideTab(tab, focusTerminal = false, { restore = false } = {
     panel.replaceChildren(changesNotice(uiText("먼저 스레드를 열어 주세요.")));
     return;
   }
-  // Returning to a session restores the selected tool's UI, but does not
-  // implicitly start a shell or open a browser. The previous tools were closed.
-  if (restore && (tab === "terminal" || tab === "browser")) {
+  // Never restart a shell or create a browser just from restoring the UI.
+  // A local browser can restore an already-loaded view without navigation.
+  const showResume = () => {
     sideTabSuspended = true;
     const resume = workspaceControl("button", "button", uiText("작업 탭 열기"));
     resume.type = "button";
@@ -155,6 +155,9 @@ async function selectSideTab(tab, focusTerminal = false, { restore = false } = {
       if (sessionId === activeSessionId && request === sideTabRequest) void selectSideTab(tab, true);
     });
     panel.replaceChildren(changesNotice(uiText("작업 탭을 다시 열려면 버튼을 눌러 주세요.")), resume);
+  };
+  if (restore && (tab === "terminal" || (tab === "browser" && window.chatApi.mountHostTool))) {
+    showResume();
     return;
   }
   if (window.chatApi.mountHostTool) {
@@ -174,8 +177,13 @@ async function selectSideTab(tab, focusTerminal = false, { restore = false } = {
       return;
     }
   }
-  const result = await window.chatApi.activateWorkspaceTool(sessionId, tab).catch(() => null);
-  if (request !== sideTabRequest) return;
+  const restoreBrowser = restore && tab === "browser";
+  const result = await window.chatApi.activateWorkspaceTool(sessionId, restoreBrowser ? "browser-restore" : tab).catch(() => null);
+  if (request !== sideTabRequest || sessionId !== activeSessionId) return;
+  if (restoreBrowser && (!result?.ok || !result.retained)) {
+    showResume();
+    return;
+  }
   if (!result?.ok) {
     if (tab === "memory") {
       if (browserView) await window.chatApi.activateWorkspaceTool(sessionId, "changes").catch(() => null);
@@ -233,7 +241,10 @@ async function selectSideTab(tab, focusTerminal = false, { restore = false } = {
     if (tab === "browser") browserView = mountWorkspaceBrowser(panel, sessionId);
   }
   if (tab === "files") restoreSidePanelScroll(tab, request);
-  if (tab === "browser") browserView?.resize();
+  if (tab === "browser") {
+    if (result.browserState) browserView?.update(result.browserState);
+    browserView?.resize();
+  }
   if (tab === "terminal") {
     if (focusTerminal) terminalView?.focus?.();
     void terminalView?.start?.();

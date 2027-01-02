@@ -22,6 +22,23 @@ function inputUrl(value) {
 
 const { pickElement, cancelPick } = require("./chat-browser-picker");
 
+const downloadGuards = new WeakMap();
+function guardDownloads(browserSession) {
+  let guard = downloadGuards.get(browserSession);
+  if (!guard) {
+    guard = { count: 0, deny: event => event.preventDefault() };
+    browserSession.on("will-download", guard.deny);
+    downloadGuards.set(browserSession, guard);
+  }
+  guard.count++;
+  return () => {
+    if (--guard.count === 0) {
+      browserSession.off("will-download", guard.deny);
+      downloadGuards.delete(browserSession);
+    }
+  };
+}
+
 function createWorkspaceBrowser(win, onEvent, View = require("electron").WebContentsView) {
   if (!View || !win.contentView) throw new Error(uiText("이 환경에서는 내장 브라우저를 열 수 없습니다."));
   const view = new View({
@@ -42,10 +59,9 @@ function createWorkspaceBrowser(win, onEvent, View = require("electron").WebCont
   const abandonPick = () => picking?.(null);
   contents.on("did-start-navigation", (details) => { if (details?.isMainFrame !== false) abandonPick(); });
   contents.on("render-process-gone", abandonPick);
-  const denyDownload = (event) => event.preventDefault();
   browserSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
   browserSession.setPermissionCheckHandler(() => false);
-  browserSession.on("will-download", denyDownload);
+  const releaseDownloadGuard = guardDownloads(browserSession);
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   const guardNavigation = (event, oldUrl) => {
     const url = event.url || oldUrl;
@@ -56,16 +72,15 @@ function createWorkspaceBrowser(win, onEvent, View = require("electron").WebCont
   contents.on("will-attach-webview", (event) => event.preventDefault());
   contents.on("will-prevent-unload", (event) => event.preventDefault());
 
-  const publish = () => {
-    if (closed || contents.isDestroyed()) return;
-    onEvent({
-      url: webUrl(contents.getURL()) || "",
-      back: contents.navigationHistory.canGoBack(),
-      forward: contents.navigationHistory.canGoForward(),
-      loading: contents.isLoading(),
-      error,
-    });
-  };
+  const alive = () => !closed && !contents.isDestroyed() && !contents.isCrashed?.();
+  const state = () => alive() ? {
+    url: webUrl(contents.getURL()) || "",
+    back: contents.navigationHistory.canGoBack(),
+    forward: contents.navigationHistory.canGoForward(),
+    loading: contents.isLoading(),
+    error,
+  } : { url: "", back: false, forward: false, loading: false, error };
+  const publish = () => { if (alive()) onEvent(state()); };
   contents.on("did-start-loading", () => { error = ""; publish(); });
   contents.on("did-navigate", publish);
   contents.on("did-stop-loading", publish);
@@ -81,6 +96,7 @@ function createWorkspaceBrowser(win, onEvent, View = require("electron").WebCont
   view.setVisible(false);
 
   return {
+    alive, state,
     async navigate(input) {
       const url = inputUrl(input);
       if (!url) throw new Error(uiText("올바른 HTTP 또는 HTTPS 주소를 입력하세요."));
@@ -128,14 +144,16 @@ function createWorkspaceBrowser(win, onEvent, View = require("electron").WebCont
         picking = null;
       }
     },
-    cancelPick() {
+    async cancelPick() {
+      if (!picking) return;
       abandonPick();
-      return cancelPick(contents);
+      if (alive()) await cancelPick(contents);
     },
     close() {
+      if (closed) return;
       abandonPick();
       closed = true;
-      browserSession.off("will-download", denyDownload);
+      releaseDownloadGuard();
       if (!win.isDestroyed()) win.contentView.removeChildView(view);
       if (!contents.isDestroyed()) contents.close();
     },

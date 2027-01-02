@@ -3,7 +3,7 @@ const { normalizeFontFamily, normalizeFontSize, normalizeThemeSettings, normaliz
 const { PROVIDER_DEFS } = require("../providers/provider-capabilities");
 const { updateChatPetKeys } = require("../chat/chat-pets");
 const { updateDefaultIdentities } = require("../chat/chat-agent-identity");
-const { assertPresetMentions } = require("../chat/chat-agent-presets");
+const { assertPresetMentions, isPresetId } = require("../chat/chat-agent-presets");
 const { isCharacter } = require("../chat-artwork");
 const { embeddingSettings } = require("../chat/chat-memory-embeddings");
 
@@ -127,24 +127,34 @@ function registerPreferencesIpc({
           PROVIDER_DEFS, patch.chatAgentDefaults);
       } catch (error) { return { ok: false, error: error.message }; }
     }
+    const defaultIdentities = patch.chatAgentDefaults || previousSettings.chatAgentDefaults;
+    const defaultPresets = patch.chatAgentPresets || previousSettings.chatAgentPresets || {};
+    const knownChoice = id => PROVIDER_DEFS.some(def => def.id === id)
+      || (isPresetId(id) && Object.hasOwn(defaultPresets, id));
+    const availableChoice = id => isPresetId(id)
+      ? chatFeature.canSelectDefaultAgent(id, defaultIdentities, defaultPresets)
+      : chatFeature.canSelectMainAgent(id, defaultIdentities);
     if (Object.hasOwn(next, "chatMainAgent")) {
       const id = next.chatMainAgent;
-      if (id !== "" && (!PROVIDER_DEFS.some(def => def.id === id) ||
-          !chatFeature.canSelectMainAgent(id, patch.chatAgentDefaults || previousSettings.chatAgentDefaults))) {
+      if (id !== "" && (!knownChoice(id) || !availableChoice(id))) {
         return { ok: false, error: uiText("로그인이 필요합니다.") };
       }
       patch.chatMainAgent = id;
+    } else if (patch.chatAgentPresets && isPresetId(previousSettings.chatMainAgent)
+        && !Object.hasOwn(defaultPresets, previousSettings.chatMainAgent)) {
+      patch.chatMainAgent = "";
     }
     if (Object.hasOwn(next, "chatAdditionalAgents")) {
       const ids = next.chatAdditionalAgents;
       const previous = Array.isArray(previousSettings.chatAdditionalAgents) ? previousSettings.chatAdditionalAgents : [];
-      const defaults = patch.chatAgentDefaults || previousSettings.chatAgentDefaults;
       // Keep existing choices if a CLI logs out, but do not accept newly selected unavailable CLIs.
-      if (!Array.isArray(ids) || ids.some(id => !PROVIDER_DEFS.some(def => def.id === id) ||
-          (!previous.includes(id) && !chatFeature.canSelectMainAgent(id, defaults)))) {
+      if (!Array.isArray(ids) || ids.some(id => !knownChoice(id) ||
+          (!previous.includes(id) && !availableChoice(id)))) {
         return { ok: false, error: uiText("로그인이 필요합니다.") };
       }
       patch.chatAdditionalAgents = [...new Set(ids)];
+    } else if (patch.chatAgentPresets && Array.isArray(previousSettings.chatAdditionalAgents)) {
+      patch.chatAdditionalAgents = previousSettings.chatAdditionalAgents.filter(knownChoice);
     }
     if (next.chatAutoDelegate && typeof next.chatAutoDelegate === "object" && !Array.isArray(next.chatAutoDelegate)) {
       patch.chatAutoDelegate = normalizeAutoDelegate(next.chatAutoDelegate);

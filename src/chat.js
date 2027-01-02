@@ -39,10 +39,9 @@ function applyFullState(full) {
   if (changedSession) {
     saveComposerDraft(previousSessionId);
     saveSessionSidePanel(previousSessionId);
-    // The host normally disposes old tools on selection. Local close is scoped
-    // to this outgoing session, so a late null activation cannot close a new
-    // tool. Older remote hosts do not guarantee scoped null activation.
-    setSidePanelOpen(false, { deactivate: !isRemoteMirror });
+    // Selection suspends the outgoing host browser; a renderer teardown
+    // is not an explicit user close. Terminal processes still stop on switch.
+    setSidePanelOpen(false, { deactivate: false });
   }
   activeSessionId = nextSessionId;
   if (full.sessions) {

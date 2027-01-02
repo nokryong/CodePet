@@ -62,7 +62,7 @@ function registerSessionsIpc({
       pendingAttachments.delete(sessionId);
       context?.pendingAttachments.delete(sessionId);
       legacyGeneratedImages.delete(sessionId);
-      if (tools) closeWorkspaceTools();
+      closeWorkspaceTools(sessionId);
       let worktreeNotice;
       workspaceJobs.add(sessionId);
       try {

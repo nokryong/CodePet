@@ -65,7 +65,7 @@
         const chip = document.createElement("span");
         chip.className = "turn-queue-chip";
         const label = document.createElement("span");
-        label.textContent = ui.agentDisplayName(item.agentId);
+        label.textContent = ui.agentDisplayName(item.agentId, state.rooms.find(room => room.id === state.activeRoomId));
         chip.append(label);
         if (item.turnId) {
           const cancelBtn = document.createElement("button");
@@ -95,7 +95,7 @@
         const chip = document.createElement("span");
         chip.className = "turn-queue-chip";
         const original = state.messagesByRoom[sessionId]?.find(m => m.id === messageId);
-        const label = original?.text?.slice(0, 36) || message.agentIds.map(ui.agentDisplayName).join(", ");
+        const label = original?.text?.slice(0, 36) || message.agentIds.map(id => ui.agentDisplayName(id, state.rooms.find(room => room.id === state.activeRoomId))).join(", ");
         const button = ui.actionButton(uiText("바로 보내기"), message.sendingNow || pendingSends.has(key), async () => {
           if (epoch !== ctx.state.connectEpoch || sessionId !== store.getState().activeRoomId || pendingSends.has(key)) return;
           pendingSends.add(key);
@@ -194,7 +194,7 @@
       li.dataset.messageId = msg.id;
 
       const providerKey = ui.agentKeyFor(msg.author, activeRoom);
-      const authorLabel = msg.author === "user" ? uiText("나") : (msg.authorName || ui.agentDisplayName(msg.author));
+      const authorLabel = msg.author === "user" ? uiText("나") : (msg.authorName || ui.agentDisplayName(msg.author, activeRoom));
 
       const participant = activeRoom?.agents?.find((a) => a.id === msg.author);
       if (roleClass === "is-agent") {
@@ -250,7 +250,7 @@
           const qAuthor = document.createElement("strong");
           qAuthor.textContent = msg.replyTo.authorType === "user"
             ? uiText("나")
-            : ui.agentDisplayName(msg.replyTo.author);
+            : ui.agentDisplayName(msg.replyTo.author, activeRoom);
           const qText = document.createElement("span");
           qText.textContent = String(msg.replyTo.excerpt || "").slice(0, 120);
           quote.append(qAuthor, qText);
@@ -399,7 +399,7 @@
       const replyTarget = state.replyToByRoom[state.activeRoomId] || null;
       if (replyTarget) {
         dom.replyBar.hidden = false;
-        dom.replyBarAuthor.textContent = uiText`${replyTarget.authorName || ui.agentDisplayName(replyTarget.author)}에게 답장`;
+        dom.replyBarAuthor.textContent = uiText`${replyTarget.authorName || ui.agentDisplayName(replyTarget.author, activeRoom)}에게 답장`;
         dom.replyBarExcerpt.textContent = replyTarget.excerpt || "";
       } else {
         dom.replyBar.hidden = true;
@@ -460,7 +460,7 @@
       if (liveStepEntries.length > 0) {
         dom.liveStepsHost.hidden = false;
         const cards = liveStepEntries.map(([agent, steps]) => {
-          const name = ui.agentDisplayName(agent);
+          const name = ui.agentDisplayName(agent, activeRoom);
           const title = uiText`${name} · ${steps.length}단계 진행 중`;
           return ui.buildStepsDetails(steps, {
             title,
@@ -479,7 +479,7 @@
         dom.turnStatusBar.hidden = false;
         dom.turnStatusBar.textContent = turnEntries
           .map(([agent, turnState]) => {
-            const name = ui.agentDisplayName(agent);
+            const name = ui.agentDisplayName(agent, activeRoom);
             const customLabel = activeTurnLabels[agent];
             if (customLabel) return `${name}: ${customLabel}`;
             return turnState === "thinking"

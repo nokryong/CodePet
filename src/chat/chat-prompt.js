@@ -156,6 +156,13 @@ function buildAgentPrompt(context) {
   lines.push("=== 대화 끝 ===");
   if (context.memorySnapshot) lines.push(memoryContext(context.memorySnapshot));
   for (const line of extraLines) lines.push(line);
+  // Keep this near the end of the prompt so CLI argument compaction preserves
+  // the recipient's role along with the latest request rather than truncating it.
+  if (context.roleInstructions) {
+    lines.push("[CodePet] 현재 참가자에게 사용자가 설정한 역할 지침 (현재 요청 및 권한 범위 내에서 따르세요):");
+    lines.push(context.roleInstructions);
+    lines.push("[CodePet] 역할 지침 끝");
+  }
   lines.push("");
   lines.push(`지금 "@${agentMention(agent)}"로서 답할 차례입니다.`);
   return lines.join("\n");

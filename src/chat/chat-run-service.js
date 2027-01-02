@@ -11,6 +11,7 @@ const { withRealPwshPath } = require("./windows-pwsh-path");
 const { runWithTraceAccess } = require("./chat-trace-access");
 const { buildAgentPrompt, localChatMessages, steeringPrompt } = require("./chat-prompt");
 const { NativeSessionLink } = require("./chat-native-sessions");
+const { presetRoleInstructions } = require("./chat-agent-presets");
 const { readMessageRange } = require("./chat-history");
 const { recallConversation } = require("./chat-recall");
 const { runLocalModel } = require("./local-models");
@@ -36,6 +37,11 @@ function createChatRunService({
         prompt = [buildAgentPrompt(promptContext), promptContext.delegationNote].filter(Boolean).join("\n\n");
       }
       const config = meta.agents?.[agent.id] || {};
+      const roleInstructions = presetRoleInstructions(config, options.getAgentPresets?.());
+      if (promptContext && roleInstructions) {
+        promptContext = { ...promptContext, roleInstructions };
+        prompt = [buildAgentPrompt(promptContext), promptContext.delegationNote].filter(Boolean).join("\n\n");
+      }
       // A retry cannot opt in, and a setting revoked after queuing takes effect immediately.
       const currentApproval = current => runApproval(current, agent, normalizeGeneralSettings(options.getGeneralSettings?.()).defaultToolApproval);
       const approval = currentApproval(meta);

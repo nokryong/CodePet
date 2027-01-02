@@ -137,6 +137,7 @@ function createChatFeature(options) {
   const services = {
     store: null,
     workspaceTools: null,
+    workspaceBrowsers: new Map(),
     codexRuntime: null,
     traceStore: null,
     memoryStore: null,
@@ -450,7 +451,7 @@ function createChatFeature(options) {
       context.activeSessionId = sessionId;
       return;
     }
-    if (services.workspaceTools && services.workspaceTools.sessionId !== sessionId) closeWorkspaceTools();
+    if (services.workspaceTools && services.workspaceTools.sessionId !== sessionId) suspendWorkspaceTools();
     services.store.patchConfig({ activeSessionId: sessionId });
   }
 
@@ -692,11 +693,27 @@ function createChatFeature(options) {
     return win;
   }
 
-  function closeWorkspaceTools() {
+  function suspendWorkspaceTools() {
     const current = services.workspaceTools;
     services.workspaceTools = null;
     current?.terminal?.stop();
-    current?.browser?.close();
+    current?.browser?.bounds(null);
+    current?.browser?.cancelPick().catch(() => {});
+  }
+
+  function closeWorkspaceTools(sessionId = services.workspaceTools?.sessionId) {
+    if (services.workspaceTools && services.workspaceTools.sessionId === sessionId) {
+      services.workspaceTools.terminal?.stop();
+      services.workspaceTools = null;
+    }
+    const retained = services.workspaceBrowsers.get(sessionId);
+    services.workspaceBrowsers.delete(sessionId);
+    retained?.browser.close();
+  }
+
+  function closeAllWorkspaceTools() {
+    closeWorkspaceTools();
+    for (const id of services.workspaceBrowsers.keys()) closeWorkspaceTools(id);
   }
 
   function closeDesktopPcs() {
@@ -716,25 +733,49 @@ function createChatFeature(options) {
   function activateWorkspaceTool({ sessionId, tab }, event) {
     const win = requireLocalLinkWindow(event);
     if (tab === null) {
-      if (services.workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
+      // A late close from an outgoing renderer must not destroy that room's
+      // retained browser after selecting another conversation.
+      if (sessionId === getActiveSessionId()) closeWorkspaceTools(sessionId);
       return {};
     }
+    const restoreBrowser = tab === "browser-restore";
+    if (restoreBrowser) tab = "browser";
     if (!["changes", "files", "terminal", "browser", "memory", "room"].includes(tab)) throw new Error(uiText("알 수 없는 작업 탭입니다."));
     const workspace = activeWorkspace(sessionId);
-    if (services.workspaceTools && (services.workspaceTools.sessionId !== sessionId || services.workspaceTools.workspace !== workspace)) {
-      closeWorkspaceTools();
+    if (services.workspaceTools && services.workspaceTools.sessionId !== sessionId) suspendWorkspaceTools();
+    if (services.workspaceTools?.sessionId === sessionId && services.workspaceTools.workspace !== workspace) closeWorkspaceTools(sessionId);
+    let retained = services.workspaceBrowsers.get(sessionId);
+    if (retained && (retained.workspace !== workspace || !retained.browser.alive())) {
+      closeWorkspaceTools(sessionId);
+      retained = null;
     }
-    if ((tab === "changes" || tab === "room") && !services.workspaceTools) return {};
+    // Restore only a browser that really remains loaded. Never create a new
+    // WebContentsView or navigate merely because the panel UI was restored.
+    if (restoreBrowser && !retained) return { retained: false };
+    if ((tab === "changes" || tab === "room") && !services.workspaceTools && !retained) return {};
     const tools = services.workspaceTools ||= { sessionId, workspace };
     tools.tab = tab;
-    if (tab !== "browser") tools.browser?.bounds(null);
+    if (tab !== "browser") {
+      retained?.browser.bounds(null);
+      retained?.browser.cancelPick().catch(() => {});
+    }
     if (tab === "files" && workspace && !tools.files) {
       tools.files = require("./chat-workspace-tools").createWorkspaceFiles(workspace);
     }
-    if (tab === "browser" && !tools.browser) {
-      tools.browser = require("./chat-workspace-browser").createWorkspaceBrowser(win, (payload) => {
-        if (services.workspaceTools === tools) broadcast("chat:tools:browser-event", { sessionId, ...payload });
-      }, electron.WebContentsView);
+    if (tab === "browser") {
+      if (!retained) {
+        const browser = require("./chat-workspace-browser").createWorkspaceBrowser(win, (payload) => {
+          const active = services.workspaceTools;
+          if (active?.sessionId === sessionId && active.tab === "browser" &&
+              active.browser === services.workspaceBrowsers.get(sessionId)?.browser) {
+            broadcast("chat:tools:browser-event", { sessionId, ...payload });
+          }
+        }, electron.WebContentsView);
+        retained = { workspace, browser };
+        services.workspaceBrowsers.set(sessionId, retained);
+      }
+      tools.browser = retained.browser;
+      return { retained: true, browserState: tools.browser.state() };
     }
     return {};
   }
@@ -847,7 +888,7 @@ function createChatFeature(options) {
 
   const {
     accountProviders, quotaAccount, refreshSavedQuotas, prepareSavedQuotas, accountService,
-    participantRecord, discoverParticipants, canSelectMainAgent, mainAgentChoices, createThread,
+    participantRecord, discoverParticipants, canSelectMainAgent, canSelectDefaultAgent, mainAgentChoices, createThread,
     initialCliSettings, roomMeta, participantProviders,
   } = createChatParticipants({
     services, options, activeQuotaAccounts, savedQuota, rooms, ensureCapabilityService, providerRecords,
@@ -938,25 +979,25 @@ function createChatFeature(options) {
         if (typeof onWindowReady === "function") onWindowReady(services.chatWindow);
       },
       onClosed: () => {
-        closeWorkspaceTools();
+        closeAllWorkspaceTools();
         closeDesktopPcs();
         services.chatWindow = null;
       },
     });
-    services.chatWindow.on("hide", closeWorkspaceTools);
+    services.chatWindow.on("hide", closeAllWorkspaceTools);
     services.chatWindow.on("focus", () => {
       try { services.chatWindow?.flashFrame?.(false); } catch {}
       if (clearAttention(getActiveSessionId())) broadcast("chat:sessions-changed", sessionsPayload());
     });
-    services.chatWindow.on("minimize", closeWorkspaceTools);
+    services.chatWindow.on("minimize", closeAllWorkspaceTools);
     services.chatWindow.on("close", (event) => options.onWindowClose?.(event, services.chatWindow));
     services.chatWindow.webContents.on?.("render-process-gone", () => {
-      closeWorkspaceTools();
+      closeAllWorkspaceTools();
       closeDesktopPcs();
     });
     services.chatWindow.webContents.on?.("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
       if (isMainFrame && !isSameDocument) {
-        closeWorkspaceTools();
+        closeAllWorkspaceTools();
         closeDesktopPcs();
       }
     });
@@ -970,7 +1011,7 @@ function createChatFeature(options) {
   // 앱 종료: 진행 중이던 세션은 interrupted로 남겨 다음 시작 때 안내합니다.
   function shutdown() {
     services.shuttingDown = true;
-    closeWorkspaceTools();
+    closeAllWorkspaceTools();
     closeDesktopPcs();
     activity.clear();
     legacyGeneratedImages.clear();
@@ -995,7 +1036,7 @@ function createChatFeature(options) {
   }
 
   return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, validateAgentPresets,
-    mainAgentChoices, canSelectMainAgent, refreshAgents, updateUsageMini, updateUsageWarningThreshold, resetMemoryEmbeddings, shutdown };
+    mainAgentChoices, canSelectMainAgent, canSelectDefaultAgent, refreshAgents, updateUsageMini, updateUsageWarningThreshold, resetMemoryEmbeddings, shutdown };
 }
 
 module.exports = {
