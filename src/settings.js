@@ -489,8 +489,8 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       agentsController.syncAgentPresetRows(Object.keys(batch.chatAgentPresets || {}).filter(id => !hasPendingKey("chatAgentPresets", id)));
     }
     if (Object.hasOwn(batch, "memoryEmbeddings") && !hasPendingKey("memoryEmbeddings")) renderMemorySearch();
-    if (Object.hasOwn(batch, "chatMainAgent") && !hasPendingKey("chatMainAgent")) renderMainAgentChoice();
-    if ((Object.hasOwn(batch, "chatAdditionalAgents") || Object.hasOwn(batch, "chatAgentDefaults"))
+    if ((Object.hasOwn(batch, "chatMainAgent") || Object.hasOwn(batch, "chatAgentPresets")) && !hasPendingKey("chatMainAgent")) renderMainAgentChoice();
+    if ((Object.hasOwn(batch, "chatAdditionalAgents") || Object.hasOwn(batch, "chatAgentDefaults") || Object.hasOwn(batch, "chatAgentPresets"))
         && !hasPendingKey("chatAdditionalAgents")) renderAdditionalAgentChoices();
     if (Object.hasOwn(batch, "chatAutoDelegate") && !hasPendingKey("chatAutoDelegate")) {
       if ($("#auto-delegate")) $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;

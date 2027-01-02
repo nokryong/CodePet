@@ -5,8 +5,28 @@ const { selectionError } = require("../providers/provider-model-catalog");
 
 const PRESET_PROVIDERS = Object.freeze(["codex", "claude", "agy"]);
 const MAX_PRESETS = 100;
+const MAX_ROLE_INSTRUCTIONS = 8000;
 const PRESET_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const isPresetId = id => typeof id === "string" && PRESET_ID.test(id);
+
+function normalizeRoleInstructions(value) {
+  if (value === undefined) return "";
+  if (typeof value !== "string" || value.length > MAX_ROLE_INSTRUCTIONS || value.includes("\0")) {
+    throw new Error(uiText("역할 지침은 8000자 이내의 텍스트여야 합니다."));
+  }
+  return value.replace(/\r\n?/g, "\n").trim();
+}
+
+function presetRoleInstructions(config, saved) {
+  // Role instructions are applied only for the selected preset/participant.
+  // A deleted or replaced-provider preset keeps the room's original snapshot.
+  if (!isPresetId(config?.presetId) || config.profileKey) return "";
+  const current = saved && Object.hasOwn(saved, config.presetId) ? saved[config.presetId] : null;
+  try {
+    return normalizeRoleInstructions(current?.providerId === config.providerId
+      ? current.roleInstructions : config.roleInstructions);
+  } catch { return ""; }
+}
 
 function reservedAliases(defs, defaults = {}) {
   return defs.map(({ id, aliases }) => ({ id, aliases: [id, ...(aliases || []), defaults?.[id]?.mention].filter(Boolean) }));
@@ -29,7 +49,9 @@ function normalizePreset(value, defs, defaults) {
   if (character !== "" && !isCharacter(character)) throw new Error(uiText("캐릭터를 선택해 주세요."));
   if (typeof includeInGroup !== "boolean") throw new Error(uiText("그룹 호출 참여 여부를 선택해 주세요."));
   // A preset is a UI identity and CLI model choice, not saved credentials or permissions.
-  return { providerId: value.providerId, name, mention, model, effort, character, includeInGroup };
+  const roleInstructions = normalizeRoleInstructions(value.roleInstructions);
+  return { providerId: value.providerId, name, mention, model, effort, character, includeInGroup,
+    ...(roleInstructions ? { roleInstructions } : {}) };
 }
 
 function presetEntries(saved, defs, defaults) {
@@ -67,8 +89,10 @@ function updateAgentPresets(saved, changes, { defs, getRecord }, defaults) {
       delete next[id];
       continue;
     }
-    const preset = normalizePreset(value, defs, defaults);
     const previous = next[id];
+    // Older settings clients may omit the new optional field on update.
+    const preset = normalizePreset({ ...value, roleInstructions: Object.hasOwn(value || {}, "roleInstructions")
+      ? value.roleInstructions : previous?.roleInstructions }, defs, defaults);
     const changedSelection = !previous || previous.providerId !== preset.providerId
       || previous.model !== preset.model || previous.effort !== preset.effort;
     // CLI defaults may be saved while offline. Specific saved choices are rechecked
@@ -84,4 +108,4 @@ function updateAgentPresets(saved, changes, { defs, getRecord }, defaults) {
   return next;
 }
 
-module.exports = { PRESET_PROVIDERS, isPresetId, normalizePreset, presetEntries, assertPresetMentions, updateAgentPresets };
+module.exports = { PRESET_PROVIDERS, MAX_ROLE_INSTRUCTIONS, normalizeRoleInstructions, presetRoleInstructions, isPresetId, normalizePreset, presetEntries, assertPresetMentions, updateAgentPresets };

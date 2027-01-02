@@ -116,7 +116,10 @@
       return uiText("대화 전용");
     }
 
-    function agentDisplayName(agent) {
+    function agentDisplayName(agent, room = null) {
+      const participant = room?.agents?.find(entry => entry.id === agent);
+      if (typeof participant?.name === "string" && participant.name.trim()) return participant.name;
+      agent = participant?.providerId || agent;
       if (agent === "claude") return uiText("클");
       if (agent === "codex") return uiText("짚");
       if (agent === "agy") return uiText("젬");

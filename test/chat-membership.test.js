@@ -26,7 +26,7 @@ function fixture(t, options = {}) {
   const handlers = new Map();
   const feature = createChatFeature({ store, ...options, getGeneralSettings: () => settings, getMainAgent: () => settings.main, getAdditionalAgents: () => settings.additional, getDefaultIdentities: () => defaults,
     getLocalModels: () => local, electron: { ipcMain: { handle: (key, fn) => handlers.set(key, fn), on() {} },
-      BrowserWindow: class {}, dialog: {}, shell: {} } });
+      BrowserWindow: class {}, WebContentsView: options.testView, dialog: {}, shell: {} } });
   t.after(async () => {
     await feature.shutdown();
     store.close();
@@ -34,7 +34,7 @@ function fixture(t, options = {}) {
     delete require.cache[modulePath];
   });
   feature.registerIpcHandlers();
-  const invoke = (method, input) => handlers.get("chat:" + method)({}, input);
+  const invoke = (method, input, win) => handlers.get("chat:" + method)(win ? { sender: win.webContents, senderFrame: win.webContents.mainFrame } : {}, input);
   return { store, invoke, defs, settings, defaults, feature };
 }
 
@@ -336,4 +336,135 @@ test("desktop send builds separate model and effort CLI invocations for two pres
     { model: "quick-model", effort: "model_reasoning_effort=low", sandbox: "workspace-write", autoApprove: false },
     { model: "review-model", effort: "model_reasoning_effort=high", sandbox: "workspace-write", autoApprove: false },
   ]);
+});
+
+test("preset defaults create separate participants and isolate current role text in real desktop send invocations", async t => {
+  const calls = [];
+  const runner = require("../src/chat/chat-agent-runner");
+  t.mock.method(runner, "runAgentProcess", input => {
+    calls.push({ prompt: input.prompt, model: input.argv[input.argv.indexOf("--model") + 1] });
+    return { promise: Promise.resolve({ ok: true, text: "finished" }), cancel() {} };
+  });
+  const ids = ["10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"];
+  let presets = {};
+  const { invoke, store, defs, settings, feature, defaults } = fixture(t, { getAgentPresets: () => presets,
+    codexRuntime: { async prepareSandbox() {}, prepare() { return { home: store.root, env: {}, argv: [], finish() {} }; } } });
+  defs.find(record => record.id === "codex").modelOptions = [{ id: "fixture", efforts: ["high"] }];
+  defs.find(record => record.id === "codex").permissions = { "workspace-write": { supported: true } };
+  const base = { providerId: "codex", model: "fixture", effort: "high" };
+  presets = feature.validateAgentPresets({}, {
+    [ids[0]]: { ...base, name: "Developer", mention: "dev", roleInstructions: "DEV_ONLY_LINE\r\nDEV_SECOND" },
+    [ids[1]]: { ...base, name: "Tester", mention: "tester", roleInstructions: "QA_ONLY_LINE" },
+  }, defaults);
+  assert.throws(() => feature.validateAgentPresets(presets, { [ids[0]]: { ...presets[ids[0]], roleInstructions: "x".repeat(8001) } }, defaults));
+  assert.equal(presets[ids[0]].roleInstructions, "DEV_ONLY_LINE\nDEV_SECOND");
+  assert.equal(feature.canSelectDefaultAgent(ids[0]), true);
+  settings.main = ids[0];
+  settings.additional = [ids[0], ids[1], ids[1]];
+  const { id: projectId } = store.createProject(store.root);
+  const { activeSessionId: sessionId, session } = await invoke("sessions:create", { projectId });
+  assert.deepEqual(session.agents.map(a => [a.id, a.presetId, a.isMain]), [
+    ["codex-2", ids[0], true], ["codex-3", ids[1], false],
+  ]);
+  async function send(text, expected) {
+    assert.equal((await invoke("send", { sessionId, text })).ok, true);
+    for (let i = 0; i < 100 && store.readMessagesPage(sessionId).messages.filter(m => m.authorType === "agent").length < expected; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(calls.length, expected);
+    return calls[expected - 1];
+  }
+  const dev = await send("implement", 1);
+  assert.match(dev.prompt, /DEV_ONLY_LINE\nDEV_SECOND/);
+  assert.doesNotMatch(dev.prompt, /QA_ONLY_LINE/);
+  const qa = await send("@tester verify", 2);
+  assert.match(qa.prompt, /QA_ONLY_LINE/);
+  assert.doesNotMatch(qa.prompt, /DEV_ONLY_LINE/);
+  presets = feature.validateAgentPresets(presets, { [ids[0]]: { ...presets[ids[0]], roleInstructions: "DEV_NEW_ROLE" } }, defaults);
+  const revised = await send("@dev continue", 3);
+  assert.match(revised.prompt, /DEV_NEW_ROLE/);
+  assert.doesNotMatch(revised.prompt, /QA_ONLY_LINE|DEV_ONLY_LINE/);
+  assert.equal(store.readMeta(sessionId).agents["codex-2"].roleInstructions, "DEV_ONLY_LINE\nDEV_SECOND");
+  presets = feature.validateAgentPresets(presets, { [ids[0]]: { ...presets[ids[0]], roleInstructions: "" } }, defaults);
+  const cleared = await send("@dev cleared", 4);
+  assert.doesNotMatch(cleared.prompt, /DEV_NEW_ROLE|DEV_ONLY_LINE/);
+  defs.find(record => record.id === "codex").authStatus = "unauthenticated";
+  assert.equal(feature.canSelectDefaultAgent(ids[0]), false);
+});
+
+test("desktop browser IPC retains each conversation's live view without navigating on return", async t => {
+  const { EventEmitter } = require("node:events");
+  const { pathToFileURL } = require("node:url");
+  const session = new EventEmitter();
+  session.setPermissionRequestHandler = () => {};
+  session.setPermissionCheckHandler = () => {};
+  const views = [];
+  class View {
+    constructor() {
+      const contents = this.webContents = new EventEmitter();
+      contents.session = session;
+      contents.url = "about:blank";
+      contents.loads = 0;
+      contents.destroyed = false;
+      contents.navigationHistory = { canGoBack: () => contents.loads > 1, canGoForward: () => false };
+      contents.isDestroyed = () => contents.destroyed;
+      contents.isCrashed = () => false;
+      contents.isLoading = () => false;
+      contents.getURL = () => contents.url;
+      contents.setWindowOpenHandler = () => {};
+      contents.loadURL = async url => { contents.url = url; contents.loads++; };
+      contents.close = () => { contents.destroyed = true; };
+      views.push(this);
+    }
+    setVisible(value) { this.visible = value; }
+    setBounds(bounds) { this.bounds = bounds; }
+  }
+  const win = new EventEmitter();
+  win.isDestroyed = () => false;
+  win.contentView = { addChildView() {}, removeChildView() {} };
+  win.getContentBounds = () => ({ width: 900, height: 700 });
+  win.webContents = new EventEmitter();
+  win.webContents.mainFrame = { url: pathToFileURL(path.join(__dirname, "../src/chat.html")).href };
+  win.webContents.getZoomFactor = () => 1;
+  win.webContents.send = () => {};
+  t.mock.method(require("../src/chat/chat-window"), "createChatWindow", () => win);
+  const { store, feature, invoke } = fixture(t, { testView: View });
+  feature.openWindow();
+  const { activeSessionId: a } = await invoke("sessions:create");
+  assert.equal((await invoke("tools:activate", { sessionId: a, tab: "browser" }, win)).ok, true);
+  const browser = (id, action, extra = {}) => invoke("tools:browser", { sessionId: id, action, ...extra }, win);
+  const activate = (id, tab) => invoke("tools:activate", { sessionId: id, tab }, win);
+  await browser(a, "navigate", { url: "https://example.org/one" });
+  await browser(a, "navigate", { url: "https://example.org/two" });
+  await browser(a, "bounds", { bounds: { x: 10, y: 10, width: 100, height: 100 } });
+  const first = views[0];
+  first.webContents.form = "unsubmitted";
+  assert.equal(first.visible, true);
+  const { activeSessionId: b } = await invoke("sessions:create");
+  assert.equal(first.visible, false);
+  assert.equal(first.webContents.destroyed, false);
+  assert.equal((await activate(b, "browser-restore")).retained, false);
+  await activate(b, "browser");
+  await browser(b, "navigate", { url: "https://example.net/" });
+  assert.equal(views.length, 2);
+  assert.equal(session.listenerCount("will-download"), 1);
+  await activate(a, null);
+  assert.equal(first.webContents.destroyed, false, "stale outgoing close ignored");
+  assert.equal((await browser(a, "bounds")).ok, false);
+  await invoke("sessions:select", { sessionId: a });
+  const restored = await activate(a, "browser-restore");
+  assert.equal(restored.retained, true);
+  assert.equal(restored.browserState.url, "https://example.org/two");
+  assert.equal(restored.browserState.back, true);
+  assert.equal(first.webContents.loads, 2);
+  assert.equal(first.webContents.form, "unsubmitted");
+  assert.equal(views.length, 2);
+  assert.equal(views[1].visible, false);
+  await activate(a, null);
+  assert.equal(first.webContents.destroyed, true);
+  assert.equal((await activate(a, "browser-restore")).retained, false);
+  assert.equal(views.length, 2, "no silent recreation");
+  await feature.shutdown();
+  assert.equal(views[1].webContents.destroyed, true);
+  assert.equal(session.listenerCount("will-download"), 0);
 });

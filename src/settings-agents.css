@@ -632,3 +632,19 @@
 .agent-preset-fields select { width: 100%; min-width: 0; }
 .agent-preset-fields input[type="checkbox"] { justify-self: start; }
 .agent-preset-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+.agent-preset-role-field {
+  grid-column: 1 / -1;
+}
+.agent-preset-role {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+  padding: .65rem;
+  border: 1px solid var(--border, #777);
+  border-radius: .5rem;
+  background: var(--surface, transparent);
+  color: inherit;
+  box-sizing: border-box;
+}

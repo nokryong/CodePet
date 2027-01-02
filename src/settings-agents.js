@@ -91,12 +91,19 @@
     }
 
     // 로그인된 CLI만 메인으로 고를 수 있습니다. 저장값이 로그아웃된 CLI면 그대로 보여 주되 표시합니다.
+    function defaultAgentOptions(state) {
+      const providers = state.chatPetProviders || [];
+      return [...providers, ...Object.entries(state.chatAgentPresets || {}).map(([id, preset]) => ({
+        id, name: `${preset.name} (@${preset.mention})`,
+        available: providers.some(provider => provider.id === preset.providerId && provider.available !== false),
+      }))];
+    }
     function renderMainAgentChoice() {
       const state = ctx.getState();
       const select = $("#default-main-agent");
       if (!select || !state) return;
       const saved = state.chatMainAgent || "";
-      const options = (state.chatPetProviders || []).map(({ id, name, available }) => {
+      const options = defaultAgentOptions(state).map(({ id, name, available }) => {
         const option = new Option(available === false ? uiText`${name} (로그인 필요)` : name, id);
         option.disabled = available === false && id !== saved;
         return option;
@@ -113,7 +120,7 @@
       const group = $("#default-additional-agents");
       if (!group || !state) return;
       const saved = new Set(Array.isArray(state.chatAdditionalAgents) ? state.chatAdditionalAgents : []);
-      const options = (state.chatPetProviders || []).map(({ id, name, available }) => {
+      const options = defaultAgentOptions(state).map(({ id, name, available }) => {
         const label = createElement("label", "additional-agent-option");
         const input = doc.createElement("input");
         input.type = "checkbox";
@@ -321,6 +328,13 @@
         field(uiText("호출명 (@)"), mention), field(uiText("캐릭터"), character),
         field(uiText("모델"), model), field(uiText("추론"), effort),
         field(uiText("그룹 호출에 포함"), group));
+      const role = createElement("textarea", "agent-preset-role");
+      role.rows = 5;
+      role.maxLength = 8000;
+      role.value = preset.roleInstructions || "";
+      const roleField = field(uiText("역할 지침 (선택 사항)"), role);
+      roleField.classList.add("agent-preset-role-field");
+      fields.append(roleField);
       const actions = createElement("div", "agent-preset-actions");
       const save = createElement("button", "button button-compact", uiText("저장")); save.type = "submit";
       const remove = createElement("button", "text-button", isDraft ? uiText("취소") : uiText("삭제")); remove.type = "button";
@@ -341,7 +355,7 @@
         try {
           await queueSettingsSave({ chatAgentPresets: { [id]: { providerId: provider.value, name: name.value,
             mention: mention.value, character: character.value, model: model.value, effort: effort.value,
-            includeInGroup: group.checked } } });
+            includeInGroup: group.checked, roleInstructions: role.value } } });
         } finally { save.disabled = remove.disabled = false; }
       });
       remove.addEventListener("click", async () => {
