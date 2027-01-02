@@ -138,6 +138,15 @@ const TURN_SETTLE_MS = 300;
     // So the mark waits a moment and is set only when the room is still idle with a reply in hand.
     let turnOutcome = null;
     let settleTimer = null;
+    const persistRoomState = (operation) => {
+      // A derived status/attention failure must not interrupt an in-memory turn
+      // or suppress events after the transcript was written.
+      try { return operation(); }
+      catch (error) {
+        console.warn("[chat-room] Metadata update failed.", error?.code || error?.name);
+        return false;
+      }
+    };
     const settleTurn = () => {
       clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {
@@ -145,7 +154,7 @@ const TURN_SETTLE_MS = 300;
         if (!turnOutcome || room.activeRuns > 0 || services.shuttingDown) return;
         const outcome = turnOutcome;
         turnOutcome = null;
-        if (markAttention(sessionId, outcome.failed ? "failed" : "done", outcome.agentId, outcome.text)) {
+        if (persistRoomState(() => markAttention(sessionId, outcome.failed ? "failed" : "done", outcome.agentId, outcome.text))) {
           broadcast("chat:sessions-changed", sessionsPayload());
         }
       }, TURN_SETTLE_MS);
@@ -194,19 +203,19 @@ const TURN_SETTLE_MS = 300;
     room.on("approval-request", (payload) => {
       const label = uiText("작업 승인을 기다리고 있습니다.");
       notifyChat(sessionId, payload.agentId, "waiting", label);
-      if (markAttention(sessionId, "approval", payload.agentId, label)) broadcast("chat:sessions-changed", sessionsPayload());
+      if (persistRoomState(() => markAttention(sessionId, "approval", payload.agentId, label))) broadcast("chat:sessions-changed", sessionsPayload());
       broadcast("chat:approval-request", { sessionId, ...payload });
     });
     room.on("approval-resolved", (payload) => {
-      if (!room.pendingApprovals.size && services.store.readMeta(sessionId)?.attention === "approval" && clearAttention(sessionId)) {
+      if (!room.pendingApprovals.size && services.store.readMeta(sessionId)?.attention === "approval" && persistRoomState(() => clearAttention(sessionId))) {
         broadcast("chat:sessions-changed", sessionsPayload());
       }
       broadcast("chat:approval-resolved", { sessionId, ...payload });
     });
     room.on("busy", (busy) => {
       if (services.shuttingDown) return;
-      services.store.setSessionStatus(sessionId, busy ? "running" : "idle");
-      if (!busy && !room.pendingApprovals.size && services.store.readMeta(sessionId)?.attention === "approval") clearAttention(sessionId);
+      persistRoomState(() => services.store.setSessionStatus(sessionId, busy ? "running" : "idle"));
+      if (!busy && !room.pendingApprovals.size && services.store.readMeta(sessionId)?.attention === "approval") persistRoomState(() => clearAttention(sessionId));
       if (busy) clearTimeout(settleTimer);
       else if (turnOutcome) settleTurn();
       broadcast("chat:sessions-changed", sessionsPayload());

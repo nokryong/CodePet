@@ -1,5 +1,6 @@
 const { t: uiText } = require("./ui-i18n");
 const fs = require("node:fs");
+const { updateSettingsFile } = require("./atomic-json");
 const os = require("node:os");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
@@ -106,18 +107,10 @@ async function launchNativePet({ electronPath, appRoot }) {
     if (line === "ready:visible" || line === "ready:hidden") resolve();
   }));
   function saveNativePetHidden(hideDesktopPet) {
-    let current = {};
-    try { current = JSON.parse(fs.readFileSync(settingsFile, "utf8")) || {}; }
-    catch (error) { if (error.code !== "ENOENT") return; }
-    if (Boolean(current.hideDesktopPet) === hideDesktopPet) return;
-    current.hideDesktopPet = hideDesktopPet;
-    const temp = `${settingsFile}.${randomUUID()}.tmp`;
-    try {
-      fs.writeFileSync(temp, `${JSON.stringify(current, null, 2)}\n`, "utf8");
-      fs.renameSync(temp, settingsFile);
-    } finally {
-      fs.rmSync(temp, { force: true });
-    }
+    updateSettingsFile(settingsFile, current => {
+      if (Boolean(current.hideDesktopPet) === hideDesktopPet) return undefined;
+      return { ...current, hideDesktopPet };
+    });
   }
 
   output.on("line", (raw) => {

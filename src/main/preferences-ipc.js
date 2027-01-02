@@ -18,7 +18,9 @@ function registerPreferencesIpc({
     const next = input && typeof input === "object" ? input : {};
     const patch = {};
 
-    const previousSettings = readSettings();
+    let previousSettings;
+    try { previousSettings = readSettings(true); }
+    catch { return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") }; }
     if (Object.hasOwn(next, "memoryEmbeddings")) {
       patch.memoryEmbeddings = embeddingSettings(next.memoryEmbeddings);
       if (patch.memoryEmbeddings.mode !== next.memoryEmbeddings?.mode) {
@@ -100,12 +102,12 @@ function registerPreferencesIpc({
       patch.bubbleTextColor = typeof next.bubbleTextColor === "string" ? next.bubbleTextColor.trim() : "";
     }
     if (next.chatPetKeys && typeof next.chatPetKeys === "object" && !Array.isArray(next.chatPetKeys)) {
-      patch.chatPetKeys = updateChatPetKeys(readSettings().chatPetKeys, next.chatPetKeys, listAvailablePets());
+      patch.chatPetKeys = updateChatPetKeys(previousSettings.chatPetKeys, next.chatPetKeys, listAvailablePets());
     }
     if (next.chatAgentDefaults && typeof next.chatAgentDefaults === "object" && !Array.isArray(next.chatAgentDefaults)) {
       try {
         patch.chatAgentDefaults = updateDefaultIdentities(
-          readSettings().chatAgentDefaults, next.chatAgentDefaults, PROVIDER_DEFS
+          previousSettings.chatAgentDefaults, next.chatAgentDefaults, PROVIDER_DEFS
         );
       } catch (error) {
         return { ok: false, error: error.message };
@@ -149,7 +151,7 @@ function registerPreferencesIpc({
     }
     if (next.chatModelDefaults && typeof next.chatModelDefaults === "object" && !Array.isArray(next.chatModelDefaults)) {
       try {
-        patch.chatModelDefaults = chatFeature.validateModelDefaults(readSettings().chatModelDefaults, next.chatModelDefaults);
+        patch.chatModelDefaults = chatFeature.validateModelDefaults(previousSettings.chatModelDefaults, next.chatModelDefaults);
       } catch (error) {
         return { ok: false, error: error.message };
       }
@@ -158,7 +160,7 @@ function registerPreferencesIpc({
       typeof next.petKey === "string" &&
       listAvailablePets().some((pet) => pet.key === next.petKey)
     ) {
-      applyPet(next.petKey);
+      if (applyPet(next.petKey) === false) return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") };
     }
     if (Object.values(ACTIVITY_BUBBLE_MODES).includes(next.activityBubbleMode)) {
       setActivityBubbleMode(next.activityBubbleMode);
