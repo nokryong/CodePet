@@ -2,7 +2,7 @@
 
 [English](README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.39](https://github.com/nokryong/CodePet/releases/tag/v1.8.39) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
+[v1.8.40](https://github.com/nokryong/CodePet/releases/tag/v1.8.40) · [다운로드](https://github.com/nokryong/CodePet/releases/latest) · [릴리즈 노트](CHANGELOG.md) · [AppImage 카탈로그](https://appimage.github.io/CodePet/)
 
 Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫이자 멀티 에이전트 작업 공간입니다. 에이전트의 작업 상태와 남은 한도를 확인하고, 계정을 전환하거나 단체 채팅방에서 함께 협업할 수 있습니다.
 
@@ -47,6 +47,7 @@ Codex, Antigravity(AGY), Claude Code, 로컬 모델을 위한 데스크톱 펫�
 
 ## 최근 업데이트
 
+- **1.8.40** 새 대화에 저장된 프리셋을 기본/추가 에이전트로 선택하고 각 역할 지침을 따로 설정할 수 있어요. 로컬 내장 브라우저를 대화 전환 시 그대로 유지하며 원격 웹 상태 표시줄의 참가자 이름을 수정했어요. Android 앱 APK는 기존 서명 환경에서 별도 배포가 필요해요.
 - **1.8.39** 설정 파일 읽기 실패 시 원본을 보호하고 손상 원본을 백업하며, Windows 대화 저장 중 일시 잠금을 재시도해 저장된 메시지 전달을 유지해요.
 - **1.8.38** 사용자 첨부 이미지를 원본 화질과 비율을 유지한 뷰어에서 열 수 있어요. 썸네일 크기 제한을 넘는 이미지와 연결된 원격 클라이언트의 이미지도 지원해요.
 - **1.8.37** 완료된 답변에서 굵게·기울임·취소선 안의 마크다운 링크를 클릭할 수 있어요. 생성 중 미완성 링크는 비활성 상태를 유지해요.

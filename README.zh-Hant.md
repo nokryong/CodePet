@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | **繁體中文**
 
-[v1.8.39](https://github.com/nokryong/CodePet/releases/tag/v1.8.39) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
+[v1.8.40](https://github.com/nokryong/CodePet/releases/tag/v1.8.40) · [下載](https://github.com/nokryong/CodePet/releases/latest) · [版本說明](CHANGELOG.md) · [AppImage 目錄](https://appimage.github.io/CodePet/)
 
 專為 Codex、Antigravity（AGY）、Claude Code 與本地模型打造的桌面寵物與多代理程式工作空間。隨時追蹤代理程式工作狀態、查看剩餘用量限額、切換帳號，並在共享聊天室中與已安裝的代理程式共同協作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.40** 可將已儲存的預設用於新對話的主要與附加代理，並分別設定角色指示。切換對話時保留本機內建瀏覽器，並修正遠端網頁狀態列的參與者名稱。Android APK 需另行簽署發佈。
 - **1.8.39** 保護讀取失敗的原始設定，備份損毀檔案，並重試 Windows 暫時聊天儲存鎖，維持已儲存訊息的傳遞。
 - **1.8.38** 使用者附加的圖片可在保留原始畫質與長寬比的檢視器中開啟，包括超過縮圖大小限制的圖片及已配對遠端用戶端的圖片。
 - **1.8.37** 已完成回覆中的粗體、斜體和刪除線內的 Markdown 連結可點擊；串流輸出中的未完成連結維持停用。

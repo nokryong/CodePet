@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[v1.8.39](https://github.com/nokryong/CodePet/releases/tag/v1.8.39) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
+[v1.8.40](https://github.com/nokryong/CodePet/releases/tag/v1.8.40) · [ダウンロード](https://github.com/nokryong/CodePet/releases/latest) · [リリースノート](CHANGELOG.md) · [AppImage カタログ](https://appimage.github.io/CodePet/)
 
 Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデスクトップペット兼マルチエージェントワークスペースです。エージェントの作業状況や残り利用上限の確認、アカウント切り替え、共有チャットルームでの共同作業をまとめて行えます。
 
@@ -47,6 +47,7 @@ Codex、Antigravity（AGY）、Claude Code、ローカルモデル向けのデ�
 
 ## 最近の更新
 
+- **1.8.40** 保存済みプリセットを新規会話のメイン・追加エージェントとして選び、個別の役割指示を設定できます。会話切り替え時にローカル内蔵ブラウザーを維持し、リモート Web のステータスバーの参加者名を修正しました。Android APK は別途署名付きで配布する必要があります。
 - **1.8.39** 設定ファイルの読み取り失敗時に元の設定を守り、破損した原本を保存します。Windows の一時的な会話保存ロックを再試行し、保存済みメッセージの表示を維持します。
 - **1.8.38** ユーザーの添付画像を元の画質と縦横比を保ったビューアーで開けます。サムネイルのサイズ制限を超える画像やペアリング済みリモートクライアントの画像にも対応します。
 - **1.8.37** 完了した応答では太字・斜体・取り消し線内の Markdown リンクをクリックできます。ストリーミング中の未完成リンクは無効のままです。

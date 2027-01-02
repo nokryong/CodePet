@@ -2,7 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [繁體中文](README.zh-Hant.md)
 
-[v1.8.39](https://github.com/nokryong/CodePet/releases/tag/v1.8.39) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
+[v1.8.40](https://github.com/nokryong/CodePet/releases/tag/v1.8.40) · [下载](https://github.com/nokryong/CodePet/releases/latest) · [更新日志](CHANGELOG.md) · [AppImage 目录](https://appimage.github.io/CodePet/)
 
 面向 Codex、Antigravity（AGY）、Claude Code 与本地模型的桌面宠物及多智能体协作空间。随时查看智能体工作状态与剩余用量限额、切换账号，并在同一个群聊窗口中让多个已安装的智能体协同工作。
 
@@ -47,6 +47,7 @@
 
 ## 最近更新
 
+- **1.8.40** 可将已保存的预设用于新会话的主代理和附加代理，并分别设置角色指令。切换会话时保留本地内置浏览器，并修复远程网页状态栏的参与者名称。Android APK 需另行签名发布。
 - **1.8.39** 保护读取失败的原始设置，备份损坏文件，并重试 Windows 临时聊天保存锁，保留已保存消息的传递。
 - **1.8.38** 用户附加的图片可在保留原始画质和宽高比的查看器中打开，包括超过缩略图大小限制的图片及已配对远程客户端的图片。
 - **1.8.37** 已完成回复中的粗体、斜体和删除线内的 Markdown 链接可点击；流式输出中的未完成链接保持禁用。

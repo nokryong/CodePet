@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.40 — 2027-01-02
+
+### 한국어
+
+- 새 대화에 저장된 프리셋을 기본/추가 에이전트로 선택하고 각 역할 지침을 따로 설정할 수 있어요. 로컬 내장 브라우저를 대화 전환 시 그대로 유지하며 원격 웹 상태 표시줄의 참가자 이름을 수정했어요. Android 앱 APK는 기존 서명 환경에서 별도 배포가 필요해요. [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+### English
+
+- Choose saved presets as default and additional agents with separate role instructions, keep the local embedded browser alive across conversation switches, and show exact participant names in the remote web status bar. The Android APK requires a separate signed release. [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+### 日本語
+
+- 保存済みプリセットを新規会話のメイン・追加エージェントとして選び、個別の役割指示を設定できます。会話切り替え時にローカル内蔵ブラウザーを維持し、リモート Web のステータスバーの参加者名を修正しました。Android APK は別途署名付きで配布する必要があります。 [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+### 简体中文
+
+- 可将已保存的预设用于新会话的主代理和附加代理，并分别设置角色指令。切换会话时保留本地内置浏览器，并修复远程网页状态栏的参与者名称。Android APK 需另行签名发布。 [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+### 繁體中文
+
+- 可將已儲存的預設用於新對話的主要與附加代理，並分別設定角色指示。切換對話時保留本機內建瀏覽器，並修正遠端網頁狀態列的參與者名稱。Android APK 需另行簽署發佈。 [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
 ## 1.8.39 — 2027-01-02
 
 ### 한국어
