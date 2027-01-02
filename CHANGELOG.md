@@ -1,5 +1,27 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.39 — 2027-01-02
+
+### 한국어
+
+- 설정 파일 읽기 실패 시 원본을 보호하고 손상 원본을 백업하며, Windows 대화 저장 중 일시 잠금을 재시도해 저장된 메시지 전달을 유지해요. [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+### English
+
+- Protect existing settings from failed reads, preserve damaged originals, and retry transient Windows chat-save locks without suppressing saved messages. [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+### 日本語
+
+- 設定ファイルの読み取り失敗時に元の設定を守り、破損した原本を保存します。Windows の一時的な会話保存ロックを再試行し、保存済みメッセージの表示を維持します。 [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+### 简体中文
+
+- 保护读取失败的原始设置，备份损坏文件，并重试 Windows 临时聊天保存锁，保留已保存消息的传递。 [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+### 繁體中文
+
+- 保護讀取失敗的原始設定，備份損毀檔案，並重試 Windows 暫時聊天儲存鎖，維持已儲存訊息的傳遞。 [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
 ## 1.8.38 — 2027-01-01
 
 ### 한국어
