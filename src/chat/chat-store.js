@@ -1,5 +1,6 @@
 const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
+const { writeJsonAtomic, retryFileOperation } = require("../atomic-json");
 const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const path = require("node:path");
@@ -17,7 +18,6 @@ const SEARCH_RESULT_LIMIT = 50;
 const SEARCH_RESULTS_PER_SESSION = 3;
 const SEARCH_CONTEXT_LENGTH = 40;
 
-let tmpSeq = 0;
 let idSeq = 0;
 
 function defaultRoot(env = process.env) {
@@ -26,19 +26,9 @@ function defaultRoot(env = process.env) {
   return path.join(os.homedir(), ".code-pet");
 }
 
-// 같은 디렉터리의 임시 파일에 쓴 뒤 rename 하므로, 도중에 죽어도
-// 원본 파일은 이전 상태 그대로 남습니다.
-function writeJsonAtomic(file, value) {
-  const dir = path.dirname(file);
-  tmpSeq += 1;
-  const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${tmpSeq}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), "utf8");
-  fs.renameSync(tmp, file);
-}
-
 function readJsonSafe(file) {
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
+    return JSON.parse(retryFileOperation(() => fs.readFileSync(file, "utf8")));
   } catch {
     return null;
   }
@@ -740,7 +730,10 @@ class ChatStore {
         }
       }
     }
-    this.updateMeta(id, patch);
+    // The transcript is already durable. Do not make callers retry the event
+    // or skip delivery when only derived metadata/index persistence failed.
+    try { this.updateMeta(id, patch); }
+    catch (error) { console.warn("[chat-store] Event saved; metadata update failed.", error?.code || error?.name); }
     return entry;
   }
 

@@ -353,3 +353,22 @@ test("세션 메타 patch가 워크스페이스/권한/에이전트 설정을 �
   assert.equal(loaded.agents.claude.model, "fable");
   assert.equal(reloaded.listSessions()[0].permissionMode, "workspace-read");
 });
+
+test("a committed transcript event survives metadata sharing failure exactly once", t => {
+  const store = makeStore();
+  t.after(() => store.close());
+  const meta = store.createSession({ title: "keep me" });
+  const rename = fs.renameSync;
+  const saved = fs.readFileSync(store.metaPath(meta.id));
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === store.metaPath(meta.id)) throw Object.assign(new Error("locked"), { code: "EPERM" });
+    return rename(from, to);
+  });
+  const event = { kind: "message", message: { id: "stored", authorType: "agent", text: "answer" } };
+  assert.equal(store.appendEvent(meta.id, event).message.id, "stored");
+  assert.deepEqual(store.readMessages(meta.id), [event.message]);
+  assert.deepEqual(fs.readFileSync(store.metaPath(meta.id)), saved);
+  assert.ok(!fs.readdirSync(path.dirname(store.metaPath(meta.id))).some(name => name.endsWith(".tmp")));
+  assert.throws(() => store.renameSession(meta.id, "not saved"), { code: "EPERM" });
+  assert.deepEqual(fs.readFileSync(store.metaPath(meta.id)), saved);
+});
