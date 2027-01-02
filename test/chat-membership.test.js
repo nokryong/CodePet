@@ -359,6 +359,7 @@ test("preset defaults create separate participants and isolate current role text
   assert.throws(() => feature.validateAgentPresets(presets, { [ids[0]]: { ...presets[ids[0]], roleInstructions: "x".repeat(8001) } }, defaults));
   assert.equal(presets[ids[0]].roleInstructions, "DEV_ONLY_LINE\nDEV_SECOND");
   assert.equal(feature.canSelectDefaultAgent(ids[0]), true);
+  settings.defaultPermissionMode = "workspace-write";
   settings.main = ids[0];
   settings.additional = [ids[0], ids[1], ids[1]];
   const { id: projectId } = store.createProject(store.root);
@@ -371,7 +372,7 @@ test("preset defaults create separate participants and isolate current role text
     for (let i = 0; i < 100 && store.readMessagesPage(sessionId).messages.filter(m => m.authorType === "agent").length < expected; i++) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
-    assert.equal(calls.length, expected);
+    assert.equal(calls.length, expected, JSON.stringify(store.readMessagesPage(sessionId).messages));
     return calls[expected - 1];
   }
   const dev = await send("implement", 1);
@@ -464,7 +465,8 @@ test("desktop browser IPC retains each conversation's live view without navigati
   assert.equal(first.webContents.destroyed, true);
   assert.equal((await activate(a, "browser-restore")).retained, false);
   assert.equal(views.length, 2, "no silent recreation");
-  await feature.shutdown();
+  await invoke("sessions:set-archived", { sessionId: b, archived: true });
   assert.equal(views[1].webContents.destroyed, true);
+  await feature.shutdown();
   assert.equal(session.listenerCount("will-download"), 0);
 });

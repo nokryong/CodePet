@@ -176,7 +176,7 @@ function registerProjectsIpc({
         if (entry.projectId !== projectId) continue;
         const meta = services.store.readMeta(entry.id);
         if (meta?.worktree) continue;
-        if (services.workspaceTools?.sessionId === entry.id) closeWorkspaceTools();
+        closeWorkspaceTools(entry.id);
         if (services.changeListing?.sessionId === entry.id) services.changeListing = null;
         if (rooms.has(entry.id)) refreshRoomAgents(entry.id);
       }
@@ -246,6 +246,7 @@ function registerProjectsIpc({
     requireWritableStore();
     requireSession(sessionId);
     services.store.setSessionArchived(sessionId, archived);
+    if (archived) closeWorkspaceTools(sessionId);
     return sessionsPayload(context);
   }));
 
@@ -273,7 +274,7 @@ function registerProjectsIpc({
     "chat:workspace:clear",
     wrap(async ({ sessionId }, _event, context) => {
       requireIndependentWorkspace(sessionId);
-      if (services.workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
+      closeWorkspaceTools(sessionId);
       // 워크스페이스가 없으면 workspace 권한 모드도 의미가 없어 chat으로 되돌립니다.
       services.store.updateMeta(sessionId, { workspace: null, permissionMode: "chat" });
       refreshRoomAgents(sessionId);

@@ -642,7 +642,7 @@
   resize: vertical;
   font: inherit;
   padding: .65rem;
-  border: 1px solid var(--border, #777);
+  border: 1px solid var(--line);
   border-radius: .5rem;
   background: var(--surface, transparent);
   color: inherit;
